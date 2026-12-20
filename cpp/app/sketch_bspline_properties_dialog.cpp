@@ -1,6 +1,12 @@
 #include "sketch_bspline_properties_dialog.hpp"
 #include <zima/ui/unit_spin_box.hpp>
 
+#include "spline_preview.hpp"
+#include <zima/sketcher/point_ownership.hpp>
+#include <QComboBox>
+#include <QHBoxLayout>
+#include <QSignalBlocker>
+#include <numbers>
 #include <QDoubleSpinBox>
 #include <QCheckBox>
 #include <QFormLayout>
@@ -66,14 +72,94 @@ void SketchBSplinePropertiesDialog::set_exact_geometry(bool source_linked) {
     for (auto* value : y_) value->setReadOnly(source_linked);
 }
 
-bool SketchBSplinePropertiesDialog::submit() {
+void SketchBSplinePropertiesDialog::set_preview(const sketcher::Sketch& sketch,const sketcher::SketchBSpline& curve) {
+    auto* preview=new SplinePreview(this);
+    content_layout()->insertWidget(1,preview);
+    preview->interpolating=curve.interpolating;
+    if(curve.interpolating)degree_->setEnabled(false);
+    const auto fixed=sketcher::externally_linked_point_ids(sketch);
+    auto draft=std::make_shared<sketcher::Sketch>();
+    draft->bsplines.push_back(curve);
+    for(std::size_t i=0;i<x_.size();++i) {
+        const auto& id=curve.control_point_ids[i];
+        const auto* point=sketch.find_point(id);
+        draft->points.push_back(*point);
+        if(point->fixed||fixed.contains(id)){
+            x_[i]->setReadOnly(true);y_[i]->setReadOnly(true);
+        }
+    }
+    auto* segment=new QWidget(this);
+    auto* row=new QHBoxLayout(segment);row->setContentsMargins(0,0,0,0);
+    auto* end=new QComboBox(segment);
+    end->addItems({tr("Počáteční bod"),tr("Koncový bod")});
+    auto* angle=new ui::UnitDoubleSpinBox(ui::InputQuantity::Angle,segment);
+    auto* length=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,segment);
+    angle->setObjectName("poleAngle");length->setObjectName("poleLength");
+    angle->setRange(-360.,360.);length->setRange(0.,3.e6);
+    angle->set_display_decimals(6);length->set_display_decimals(7);
+    row->addWidget(end);row->addWidget(new QLabel(tr("Úhel"),segment));row->addWidget(angle);
+    row->addWidget(new QLabel(tr("Délka"),segment));row->addWidget(length);
+    content_layout()->insertWidget(2,segment);
+    const auto root=[this,end]{return end->currentIndex()?x_.size()-1:std::size_t(0);};
+    const auto adjacent=[root]{return root()?root()-1:1;};
+    const auto refresh=[this,draft,preview,segment,root,adjacent,angle,length] {
+        auto& curve=draft->bsplines.front();
+        curve.degree=degree_->value();curve.closed=closed_->isChecked();
+        preview->loop=curve.closed;
+        QPolygonF controls;
+        const auto coords=values();
+        for(std::size_t i=0;i<coords.size();++i) {
+            draft->points[i].x=coords[i][0];draft->points[i].y=coords[i][1];
+            controls<<QPointF(coords[i][0],coords[i][1]);
+        }
+        segment->setVisible(!curve.closed&&!curve.interpolating&&!exact_geometry_);
+        segment->setEnabled(!x_[adjacent()]->isReadOnly());
+        const auto delta=controls[adjacent()]-controls[root()];
+        const QSignalBlocker a(angle),l(length);
+        angle->setValue(std::atan2(delta.y(),delta.x())*180./std::numbers::pi);
+        length->setValue(std::hypot(delta.x(),delta.y()));
+        try {preview->set(sketcher::sketch_curve_geometry(*draft,curve.id),controls);}
+        catch(const std::exception&){preview->clear();}
+    };
+    const auto move=[this,refresh,draft](int i,QPointF p){
+        if(x_[i]->isReadOnly())return;
+        const auto& ids=draft->bsplines.front().control_point_ids;
+        for(std::size_t j=0;j<ids.size();++j)if(ids[j]==ids[i]){
+            const QSignalBlocker x(x_[j]),y(y_[j]);
+            x_[j]->setValue(p.x());y_[j]->setValue(p.y());
+        }
+        refresh();
+    };
+    preview->move=move;
+    for(const auto& field:{angle,length})connect(field,&QDoubleSpinBox::valueChanged,this,
+        [this,move,angle,length,root,adjacent]{
+            const auto v=values()[root()];
+            const double a=angle->value()*std::numbers::pi/180.;
+            move(int(adjacent()),QPointF(v[0],v[1])+QPointF(std::cos(a),std::sin(a))*length->value());
+        });
+    for(auto* field:x_)connect(field,&QDoubleSpinBox::valueChanged,this,refresh);
+    for(auto* field:y_)connect(field,&QDoubleSpinBox::valueChanged,this,refresh);
+    connect(end,&QComboBox::currentIndexChanged,this,refresh);
+    connect(degree_,&QSpinBox::valueChanged,this,refresh);
+    connect(closed_,&QCheckBox::toggled,this,refresh);
+    refresh();
+}
+
+std::vector<std::array<double,2>> SketchBSplinePropertiesDialog::values() const {
     std::vector<std::array<double, 2>> points;
     points.reserve(x_.size());
     for (std::size_t index = 0; index < x_.size(); ++index) {
         points.push_back({
             x_[index]->value()==displayed_points_[index][0] ? original_points_[index][0] : x_[index]->value(),
             y_[index]->value()==displayed_points_[index][1] ? original_points_[index][1] : y_[index]->value()});
-        if (!exact_geometry_ && index > 0 && points[index] == points[index - 1]) {
+    }
+    return points;
+}
+
+bool SketchBSplinePropertiesDialog::submit() {
+    const auto points=values();
+    for(std::size_t index=1;index<points.size();++index){
+        if (!exact_geometry_ && points[index] == points[index - 1]) {
             error_->setText(tr("Sousední řídicí body musí být odlišné."));
             return false;
         }

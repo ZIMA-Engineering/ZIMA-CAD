@@ -562,8 +562,16 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     update_viewer_body_colors(nullptr, {}, reuse_appearance_scene ? &appearance_scene : nullptr);
     update_body_color_actions();
     phase("appearance preparation");
+    zima::viewer::MeshView::SplineMarkers markers;
+    if(!active_sketch_id_.empty())if(const auto* s=active_sketch())for(const auto& curve:s->bsplines) {
+        if(s->bspline_properties_read_only(curve.id)||curve.control_point_ids.empty())continue;
+        auto& keys=curve.interpolating?markers.fit_points:markers.polygons.emplace_back();
+        for(const auto& point:curve.control_point_ids)keys.push_back("point:"+point);
+        if(!curve.interpolating&&curve.closed)keys.push_back(keys.front());
+    }
     viewer_->set_active_sketch_owner(active_sketch_id_,sketch_external_reference_active_||
-        pending_construction_reference_index_.has_value()||pending_primitive_reference_index_.has_value());
+        pending_construction_reference_index_.has_value()||pending_primitive_reference_index_.has_value(),
+        std::move(markers));
     viewer_->set_geometry_editing_presentation(properties_dialog_!=nullptr||!active_sketch_id_.empty(),
         construction_parameter_preview_ && construction_parameter_preview_->kind == document::ConstructionKind::Curve3D
             ? construction_parameter_preview_->id : std::string{}, workspace_.active_occurrence_path());
@@ -1731,7 +1739,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                              sketch_arc_action_, sketch_three_point_arc_action_, sketch_ellipse_action_,
                              sketch_elliptical_arc_action_,
                              sketch_bspline_action_,
-                             sketch_interpolating_spline_action_, sketch_text_action_,
+                             sketch_interpolating_spline_action_, sketch_equation_action_, sketch_text_action_,
                              sketch_constraints_action_,
                              sketch_dimensions_action_, finish_sketch_action_}) {
             action->setEnabled(false);
@@ -2670,6 +2678,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         sketch_elliptical_arc_action_->setEnabled(!active_sketch_id_.empty());
         sketch_bspline_action_->setEnabled(!active_sketch_id_.empty());
         sketch_interpolating_spline_action_->setEnabled(!active_sketch_id_.empty());
+        sketch_equation_action_->setEnabled(!active_sketch_id_.empty());
         sketch_text_action_->setEnabled(!active_sketch_id_.empty());
         symbol_action_->setEnabled(!properties_dialog_&&!part->symbol_definition);
         append_model_symbols_to_tree();
@@ -3824,6 +3833,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     sketch_elliptical_arc_action_->setEnabled(has_active_part_sketch);
     sketch_bspline_action_->setEnabled(has_active_part_sketch);
     sketch_interpolating_spline_action_->setEnabled(has_active_part_sketch);
+    sketch_equation_action_->setEnabled(has_active_part_sketch);
     sketch_text_action_->setEnabled(has_active_part_sketch);
     symbol_action_->setEnabled(!properties_dialog_);
     append_model_symbols_to_tree();

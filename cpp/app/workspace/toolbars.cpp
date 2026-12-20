@@ -764,7 +764,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                              sketch_circle_action_, sketch_arc_action_, sketch_three_point_arc_action_,
                              sketch_ellipse_action_, sketch_elliptical_arc_action_,
                              sketch_bspline_action_,
-                             sketch_interpolating_spline_action_}) {
+                             sketch_interpolating_spline_action_,sketch_equation_action_}) {
             add_command(action);
             if(action==sketch_polygon_action_)add_group_separator();
         }

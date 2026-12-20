@@ -160,6 +160,11 @@ struct SketchEllipticalArc {
     bool operator==(const SketchEllipticalArc&) const = default;
 };
 
+struct CurveEquation {
+    std::string x, y, start, end, parameters;
+    bool operator==(const CurveEquation&) const = default;
+};
+
 struct SketchBSpline {
     std::string id;
     std::vector<std::string> control_point_ids;
@@ -173,6 +178,10 @@ struct SketchBSpline {
     std::vector<double> weights;
     bool centerline{};
     bool visible_in_3d{true};
+    std::optional<CurveEquation> equation;
+    // Outgoing cubic Bezier handle relative to the interpolation point.
+    // The incoming handle is its negative. Absent entries use Catmull-Rom.
+    std::map<std::string,std::array<double,2>> handles;
     bool operator==(const SketchBSpline&) const = default;
 };
 

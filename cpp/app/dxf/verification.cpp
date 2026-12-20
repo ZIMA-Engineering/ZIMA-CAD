@@ -1,4 +1,5 @@
 #include "verification.hpp"
+#include <numbers>
 #include "drawing.hpp"
 #include "mechanical_blocks.hpp"
 #include "text_fields.hpp"
@@ -666,6 +667,27 @@ int verify_dxf(QApplication& application) {
             Shape cutter{Kind::Spline,{{5,-10},{5,10},{5,15}}};cutter.degree=2;
             check(intersections(weighted,cutter).size()==1&&
                   length(intersections(cutter,weighted).first()-contacts.first())<1.e-7,"spline against spline");
+        }
+        {
+            const auto prior=read().shapes.values();
+            const auto confirmEquation=[&](QDialogButtonBox::StandardButton button) {
+                tool("Equation");
+                auto* dialog=window.findChild<QDialog*>("equationCurveDialog");
+                check(dialog&&dialog->isVisible(),"Equation command did not open");
+                dialog->findChild<QDialogButtonBox*>()->button(button)->click();flush();
+            };
+            confirmEquation(QDialogButtonBox::Cancel);
+            check(read().shapes.values()==prior,"Equation cancel changed DXF");
+            confirmEquation(QDialogButtonBox::Ok);
+            const auto after=read().shapes.values();
+            check(after.size()==prior.size()+1&&after.last().kind==Kind::Spline,"DXF equation is not a spline");
+            for(int i=0;i<=509;++i) {
+                const double u=i/509.,t=2.*std::numbers::pi*u;
+                const auto exact=QPointF(105.*cos(t)+15.*cos(3*t),105.*sin(t)+15.*sin(3*t));
+                check(length(after.last().at(u)-exact)<1.e-7,"Saved DXF equation spline lost accuracy");
+            }
+            page->undo();check(read().shapes.values()==prior,"Equation undo");
+            page->redo();check(read().shapes.values()==after,"Equation redo");page->undo();
         }
         for(const auto* command:{"Spline","Interpolation"}){
             tool(command);point("20;20");point("60;60");point("100;60");point("140;20");key(Qt::Key_Return);

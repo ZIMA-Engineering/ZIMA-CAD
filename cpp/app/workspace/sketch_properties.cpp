@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../sketch_tangent_dialog.hpp"
 #include "../bending_tools_editor.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/sheet_from_body.hpp>
@@ -1118,6 +1119,52 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
     }
 }
 
+void AssemblyWorkspaceWindow::show_sketch_equation(const std::string& id) {
+    const auto* sketch=active_sketch();
+    if(properties_dialog_||!sketch||sketch_bspline_active_)return;
+    auto initial=wankel_equation();
+    if(!id.empty()) {
+        auto it=std::ranges::find(sketch->bsplines,id,&sketcher::SketchBSpline::id);
+        if(it==sketch->bsplines.end()||!it->equation)return;
+        initial=*it->equation;
+    }
+    auto* dialog=new EquationCurveDialog(this,initial,[this,id,initial,owner=sketch->id](const auto& value) {
+        if(!id.empty()&&initial==value)return;
+        if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
+            sketcher::set_equation(pending,id,value);
+        }))throw std::runtime_error("Sketch no longer exists");
+    });
+    properties_dialog_=dialog;
+    connect(dialog,&QObject::destroyed,this,[this] {
+        properties_dialog_=nullptr;
+        preserve_view_on_refresh_=true;
+        refresh_tabs();
+        refresh_scene();
+    });
+    dialog->show();
+}
+
+void AssemblyWorkspaceWindow::edit_spline_handle(const std::string& id,const std::string& point) {
+    const auto* s=active_sketch();
+    if(properties_dialog_||!s||sketch_bspline_active_||s->bspline_properties_read_only(id))return;
+    auto it=std::ranges::find(s->bsplines,id,&sketcher::SketchBSpline::id);
+    if(it==s->bsplines.end()||!it->interpolating||
+        std::ranges::find(it->control_point_ids,point)==it->control_point_ids.end())return;
+    auto* dialog=new SketchTangentDialog(this,*s,*it,point,[this,id,point,owner=s->id](auto handle) {
+        if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
+            sketcher::set_spline_handle(pending,id,point,handle);
+        }))throw std::runtime_error("Sketch no longer exists");
+    });
+    properties_dialog_=dialog;
+    connect(dialog,&QObject::destroyed,this,[this] {
+        properties_dialog_=nullptr;
+        preserve_view_on_refresh_=true;
+        refresh_tabs();
+        refresh_scene();
+    });
+    dialog->show();
+}
+
 void AssemblyWorkspaceWindow::show_sketch_bspline_properties(
     const std::string& sketch_id, const std::string& bspline_id) {
     if (properties_dialog_ != nullptr || sketch_bspline_active_) return;
@@ -1127,6 +1174,7 @@ void AssemblyWorkspaceWindow::show_sketch_bspline_properties(
     const auto spline = std::find_if(sketch->bsplines.begin(), sketch->bsplines.end(),
         [&](const auto& value) { return value.id == bspline_id; });
     if (spline == sketch->bsplines.end()) return;
+    if (spline->equation) {show_sketch_equation(bspline_id);return;}
     std::vector<std::array<double, 2>> points;
     points.reserve(spline->control_point_ids.size());
     for (const auto& point_id : spline->control_point_ids) {
@@ -1147,6 +1195,7 @@ void AssemblyWorkspaceWindow::show_sketch_bspline_properties(
     if (!spline->knots.empty()) {
         dialog->set_exact_geometry(sketch->bspline_properties_read_only(bspline_id));
     }
+    dialog->set_preview(*sketch,*spline);
     properties_dialog_ = dialog;
     connect(dialog, &QObject::destroyed, this, [this] {
         properties_dialog_ = nullptr;

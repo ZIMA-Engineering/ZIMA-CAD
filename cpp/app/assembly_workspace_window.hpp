@@ -420,6 +420,9 @@ private:
     QAction* sketch_elliptical_arc_action_{};
     QAction* sketch_bspline_action_{};
     QAction* sketch_interpolating_spline_action_{};
+    QAction* sketch_equation_action_{};
+    void show_sketch_equation(const std::string& id={});
+    void edit_spline_handle(const std::string& spline_id,const std::string& point_id);
     QAction* sketch_text_action_{};
     QAction* sketch_constraints_action_{};
     SketchInferenceSettings sketch_inference_settings_;

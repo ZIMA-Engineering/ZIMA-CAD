@@ -1192,6 +1192,21 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if (!construction) return;
                 QMenu menu(this);
                 auto* properties=candidate.semantic_key.starts_with("bspline:")?menu.addAction(resource_icon("properties"),tr("Vlastnosti…")):nullptr;
+                if(point!=sketch->points.end()) {
+                    std::vector<std::string> curves;
+                    for(const auto& spline:sketch->bsplines) {
+                        if(spline.interpolating&&!sketch->bspline_properties_read_only(spline.id)&&
+                           std::ranges::find(spline.control_point_ids,geometry_id)!=spline.control_point_ids.end())
+                            curves.push_back(spline.id);
+                    }
+                    int index=0;
+                    for(const auto& id:curves) {
+                        auto label=tr("Edit tangent");
+                        if(curves.size()>1)label+=QStringLiteral(" (%1)").arg(++index);
+                        auto* tangent=menu.addAction(resource_icon("sketch-spline"),label);
+                        connect(tangent,&QAction::triggered,this,[this,id,geometry_id]{edit_spline_handle(id,geometry_id);});
+                    }
+                }
                 append_sketch_geometry_role_actions(menu,*sketch,geometry_id);
                 if(properties)properties->setEnabled(menu.property("sketchRoleSelectionCount").toInt()<=1);
                 auto* remove = menu.addAction(resource_icon("delete"),tr("Odstranit"));

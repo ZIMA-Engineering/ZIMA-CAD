@@ -304,7 +304,12 @@ public:
     [[nodiscard]] std::string sketch_hv_label(std::string label,
         const std::string& owner_id, const std::string& instance_path = {}) const;
     void set_sketch_hv_changed_callback(std::function<void()> callback);
-    void set_active_sketch_owner(std::string owner_id, bool reference_entry = false);
+    struct SplineMarkers {
+        std::vector<std::string> fit_points;
+        std::vector<std::vector<std::string>> polygons;
+    };
+    void set_active_sketch_owner(std::string owner_id, bool reference_entry = false,
+                                 SplineMarkers markers = {});
     void set_geometry_editing_presentation(bool editing,
         const std::string& curve_owner = {}, const std::string& instance_path = {});
     void set_candidate_filter(

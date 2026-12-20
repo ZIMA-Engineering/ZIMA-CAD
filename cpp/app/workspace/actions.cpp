@@ -768,6 +768,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     sketch_elliptical_arc_action_ = make_action(
         tr("Eliptický oblouk"), "sketch-elliptical-arc");
     sketch_elliptical_arc_action_->setObjectName("sketchEllipticalArcAction");
+    sketch_equation_action_=make_action(tr("Curve by equation"),"sketch-spline");
+    sketch_equation_action_->setObjectName("sketchEquationAction");
+    connect(sketch_equation_action_,&QAction::triggered,this,[this]{show_sketch_equation();});
     sketch_bspline_action_ = make_action(
         tr("B-spline – řídicí body"), "sketch-spline");
     sketch_bspline_action_->setObjectName("sketchBSplineAction");

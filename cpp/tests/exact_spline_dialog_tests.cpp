@@ -1,4 +1,5 @@
 #include "../app/sketch_offset_dialog.hpp"
+#include "../app/sketch_tangent_dialog.hpp"
 #include "../app/import_options_dialog.hpp"
 #include "../app/export_options_dialog.hpp"
 #include <QTemporaryDir>
@@ -56,6 +57,84 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  fields[3]->setValue(10);spline_dialog->buttons()->button(QDialogButtonBox::Ok)->click();
  if(!spline_committed || sketch.find_point(pole_ids[1])->y!=10 || sketch.bsplines.front().control_point_ids!=pole_ids)
    throw std::runtime_error("Spline Properties did not use the shared identity-preserving edit");
+ owner.show();
+ {
+   const auto before=sketch.serialized();
+   auto* d=new zima::app::SketchBSplinePropertiesDialog(3,false,{{0,0},{3,10},{7,-3},{10,0}},
+      [](auto,auto,const auto&){throw std::runtime_error("Canceled preview committed");},&owner);
+   d->set_preview(sketch,sketch.bsplines.front());d->show();app.processEvents();
+   auto* a=d->findChild<QDoubleSpinBox*>("poleAngle");
+   auto* l=d->findChild<QDoubleSpinBox*>("poleLength");
+   if(!a||!l||!a->isVisible())throw std::runtime_error("Missing end polygon controls");
+   a->setValue(90);l->setValue(4);
+   if(std::abs(d->findChild<QDoubleSpinBox*>("splineX1")->value())>1.e-7||
+      std::abs(d->findChild<QDoubleSpinBox*>("splineY1")->value()-4.)>1.e-7)
+      throw std::runtime_error("B-spline end vector did not move its pole");
+   d->buttons()->button(QDialogButtonBox::Cancel)->click();app.processEvents();
+   if(before!=sketch.serialized())throw std::runtime_error("Polygon draft leaked");
+ }
+ const auto formula=zima::app::wankel_equation();
+ auto equationSketch=zima::sketcher::Sketch::create_default();
+ std::string equationId;
+ const auto commitEquation=[&](const auto& e){equationId=zima::sketcher::set_equation(equationSketch,equationId,e);};
+ auto* create=new zima::app::EquationCurveDialog(&owner,formula,commitEquation);
+ create->show();app.processEvents();
+ create->findChild<QLineEdit*>("equationEnd")->setText("0");
+ create->buttons()->button(QDialogButtonBox::Ok)->click();
+ if(!create->isVisible()||!equationId.empty())throw std::runtime_error("Invalid equation confirmed");
+ create->findChild<QLineEdit*>("equationEnd")->setText("2*pi");
+ create->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
+ if(equationId.empty()||equationSketch.bsplines.front().equation!=formula)
+    throw std::runtime_error("Equation dialog lost its authored expression");
+ auto* edit=new zima::app::EquationCurveDialog(&owner,formula,commitEquation);
+ edit->show();app.processEvents();
+ edit->findChild<QPlainTextEdit*>("equationParameters")->setPlainText("radius=88\necc=10");
+ edit->buttons()->button(QDialogButtonBox::Cancel)->click();app.processEvents();
+ if(equationSketch.bsplines.front().equation!=formula)throw std::runtime_error("Equation cancel changed parameters");
+ auto fit=zima::sketcher::Sketch::create_default();
+ const auto fid=fit.add_bspline({{0,0},{6,0},{12,0},{18,0}},3,false,false,0.,true);
+ const auto key=fit.bsplines.front().control_point_ids[1];
+ const auto commitTangent=[&](auto v){zima::sketcher::set_spline_handle(fit,fid,key,v);};
+ const auto openTangent=[&] {
+    auto* dialog=new zima::app::SketchTangentDialog(&owner,fit,fit.bsplines.front(),key,commitTangent);
+    dialog->show();app.processEvents();return dialog;
+ };
+ for(int side:{1,-1}) {
+    auto* d=openTangent();
+    auto* canvas=d->findChild<QWidget*>("splinePreview");
+    const auto image=canvas->grab().toImage();
+    const auto purple=QColor("#b779e9");
+    QPoint hit(-1,-1);
+    for(int y=0;y<image.height()&&hit.x()<0;++y)for(int x=0;x<image.width();++x) {
+        const int col=side>0?image.width()-x-1:x;
+        if(image.pixelColor(col,y)==purple){hit=QPoint(col,y);break;}
+    }
+    if(hit.x()<0)throw std::runtime_error("Tangent handle absent");
+    const auto from=QPointF(hit)/image.devicePixelRatio();
+    const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
+        QMouseEvent event(type,p,canvas->mapToGlobal(p),button,buttons,Qt::NoModifier);
+        QApplication::sendEvent(canvas,&event);
+    };
+    mouse(QEvent::MouseButtonPress,from,Qt::LeftButton,Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease,from,Qt::LeftButton,Qt::NoButton);
+    if(!d->findChild<QCheckBox*>()->isChecked())throw std::runtime_error("Click switched tangent to manual");
+    mouse(QEvent::MouseButtonPress,from,Qt::LeftButton,Qt::LeftButton);
+    mouse(QEvent::MouseMove,from+QPointF(0,-20),Qt::NoButton,Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease,from+QPointF(0,-36),Qt::LeftButton,Qt::NoButton);
+    if(!fit.bsplines.front().handles.empty())throw std::runtime_error("Tangent draft leaked");
+    d->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
+    if(fit.bsplines.front().handles.at(key)[1]*side<=0)throw std::runtime_error("Tangent drag direction reversed");
+    d=openTangent();
+    d->findChild<QCheckBox*>()->setChecked(true);
+    d->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
+    if(!fit.bsplines.front().handles.empty())throw std::runtime_error("Automatic tangent reset failed");
+ }
+ auto* numeric=openTangent();
+ numeric->findChild<QDoubleSpinBox*>("tangentAngle")->setValue(90);
+ numeric->findChild<QDoubleSpinBox*>("tangentLength")->setValue(3);
+ numeric->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
+ const auto manual=fit.bsplines.front().handles.at(key);
+ if(std::hypot(manual[0],manual[1]-3.)>1e-9)throw std::runtime_error("Tangent numeric direction or length");
  bool offset_committed=false;
  auto* offset=new zima::app::SketchOffsetDialog({},[&](auto value,bool free){
   if(value.source_id!="own-curve"||value.distance!=2.5||!value.flipped||free)throw std::runtime_error("Wrong offset parameters");offset_committed=true;
@@ -129,6 +208,16 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
   if(!catalog.open(QIODevice::ReadOnly))throw std::runtime_error("Missing import UI catalog");
   ImportCatalog translator;translator.messages=QJsonDocument::fromJson(catalog.readAll()).object();
   app.installTranslator(&translator);
+  auto* curveDialog=new zima::app::EquationCurveDialog(&owner,formula,commitEquation,true);
+  auto* tangentDialog=openTangent();
+  for(auto [dialog,title]:std::initializer_list<std::pair<QDialog*,QString>>{
+        {curveDialog,"Curve by equation"},{tangentDialog,"Edit tangent"}}) {
+      dialog->show();app.processEvents();
+      const auto translated=translator.messages.value(title).toString();
+      if(translated.isEmpty()||!std::ranges::any_of(dialog->findChildren<QLabel*>(),[&](auto* l){return l->text()==translated;}))
+          throw std::runtime_error("Missing localized spline properties title");
+      dialog->reject();
+  }
   zima::app::ImportOptionsDialog neutral(temp.filePath("part.neu"),0.1,&owner,false,true);
   auto* recovery=neutral.findChild<QCheckBox*>("importRecoverHistory");
   if(!recovery || recovery->text()!=translator.messages.value("Recover editable features and sketches").toString() ||

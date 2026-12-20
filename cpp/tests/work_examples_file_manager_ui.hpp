@@ -45,6 +45,8 @@ inline void verify_work_examples(QApplication& application) {
                                 "Pin-A.prtz","Pin-B.prtz","Pin-C.prtz","Pin-D.prtz"}},
             {"06-VALVE-TRAIN",{"Valve-Train.asmz","ArcCam.prtz","Roller.prtz","Valve.prtz","Guide.prtz","Spring.prtz"}},
             {"07-ARCH-BRIDGE",{"Arch-Bridge.prtz"}},
+            {"08-WANKEL",{"Wankel.asmz","Housing.prtz","Eccentric.prtz","Rotor.prtz"}},
+            {"09-WANKEL-GEARED",{"Wankel-Geared.asmz","Housing.prtz","Eccentric.prtz","Rotor.prtz","Pinion.prtz"}},
             {"01-FAN",{"01-blade.prtz","02-fan.prtz"}},
             {"02-COMMANDS",{"01-extrusion.prtz","02-extrusion.prtz","03-extrusion.prtz",
                 "04-edge-treatment.prtz","05-edge-treatment.prtz","06-edge-treatment.prtz",
@@ -68,13 +70,16 @@ inline void verify_work_examples(QApplication& application) {
         for(int i=0;i<files->topLevelItemCount();++i) {
             auto* item=files->topLevelItem(i);const auto name=item->text(0);
             if(!group.second.contains(name))continue;
-            if(group.first=="05-SPHERICAL-4R"||group.first=="06-VALVE-TRAIN"||group.first=="07-ARCH-BRIDGE") {
+            if(group.first=="05-SPHERICAL-4R"||group.first=="06-VALVE-TRAIN"||group.first=="07-ARCH-BRIDGE"||
+               group.first=="08-WANKEL"||group.first=="09-WANKEL-GEARED") {
                 const auto label=zima::app::localized_directory_label(leaf,language);
                 check(!label.isEmpty()&&label!=group.first,"Missing native example directory label");
                 const auto preview=item->data(0,Qt::UserRole+4).toString();
                 check(preview==zima::app::document_thumbnail_path(leaf+"/"+name)&&
                       !item->icon(zima::app::file_preview_column).isNull(),"Missing native example preview");
                 check(files->columnCount()>=6&&!item->text(5).isEmpty(),"Native example component label missing");
+                if(QString(language)=="cs"&&name=="Wankel.asmz")
+                    check(label=="Wankelův motor"&&item->text(5)==label,"Incorrect Czech Wankel label");
                 if(QString(language)=="cs"&&name=="Valve.prtz")
                     check(label=="Vačka s ventilem a pružinou"&&item->text(5)=="Ventil s vidlicí","Incorrect Czech valve labels");
                 if(QString(language)=="cs"&&name=="Arch-Bridge.prtz")

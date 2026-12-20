@@ -53,10 +53,12 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../equation_curve_dialog.hpp"
+
 namespace zima::app {
 using namespace dxf;
 namespace {
-enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Sprocket,Keyway,StraightSpline,Section};
+enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Sprocket,Keyway,StraightSpline,Section,Equation};
 using Items=QMap<int,Shape>;
 struct Edit final:QUndoCommand{
     std::function<void(bool)> apply;
@@ -1758,6 +1760,24 @@ public:
         if(tool==Tool::Text){options->word->setFocus();options->word->selectAll();}
         if(tool==Tool::Frame||tool==Tool::Title)templatePreview();
         if(tool==Tool::Insert)pickBlock();
+        if(tool==Tool::Equation) {
+            const auto layer=doc.layers.value(doc.current);
+            if(!doc.modern||!layer.visible||layer.locked) {
+                choose(Tool::Select);
+                status->setText(doc.modern?tr("Unlock and show the layer first."):tr("This command needs a modern DXF file."));
+                return;
+            }
+            showDialog(new EquationCurveDialog(window(),wankel_equation(),[this](const auto& equation) {
+                const auto curve=sketcher::equation_geometry(equation);
+                Shape s{Kind::Spline,{}};
+                s.layer=doc.current;
+                s.color=colors->currentData().toInt();
+                s.degree=curve.degree;
+                for(auto p:curve.poles)s.points<<QPointF(p.x,p.y);
+                for(double k:curve.knots)s.knots<<k;
+                commit({{doc.next++,s}},{},false);
+            },true));
+        }
         if(mechanicalBlock())generateBlock();
     }
     QString measuredLength(double value)const{
@@ -2218,6 +2238,7 @@ void DxfEditor::Impl::buildUi(){
     add(Tool::EllipticalArc,"EllipticalArc","sketch-elliptical-arc",tr("Eliptický oblouk"));
     add(Tool::Spline,"Spline","sketch-spline",tr("B-spline"));
     add(Tool::Interpolation,"Interpolation","sketch-spline",tr("Interpolační spline"));
+    add(Tool::Equation,"Equation","sketch-spline",tr("Curve by equation"));
     line();
     add(Tool::Trim,"Trim","sketch-trim",tr("Ořezat"));
     add(Tool::Extend,"Extend","dxf-extend",tr("Extend"));

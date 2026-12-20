@@ -224,7 +224,12 @@ string(REGEX REPLACE "(..)" "0x\\1," ZIMA_SKETCH_FONT_BYTES "${ZIMA_SKETCH_FONT_
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sketch_font_data.cpp"
     "#include <span>\nnamespace zima::sketcher { std::span<const unsigned char> bundled_sketch_font() { static const unsigned char bytes[]={${ZIMA_SKETCH_FONT_BYTES}}; return bytes; } }\n")
 
+add_library(zima_relation_program modules/document_core/src/relation_program.cpp)
+target_include_directories(zima_relation_program PUBLIC modules/document_core/include)
+target_compile_options(zima_relation_program PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 add_library(zima_sketcher
+    modules/sketcher/src/equation_curve.cpp
     modules/symbols/src/definition.cpp
     modules/symbols/src/instance.cpp
     modules/symbols/src/placement.cpp
@@ -246,7 +251,7 @@ target_include_directories(zima_sketcher PUBLIC modules/sketcher/include modules
 target_compile_options(zima_sketcher PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 target_link_libraries(zima_sketcher
     PUBLIC zima_kernel_api nlohmann_json::nlohmann_json
-    PRIVATE Freetype::Freetype harfbuzz::harfbuzz Qt6::Core)
+    PRIVATE zima_relation_program Freetype::Freetype harfbuzz::harfbuzz Qt6::Core)
 
 add_library(zima_symbols modules/symbols/src/file.cpp)
 target_include_directories(zima_symbols PUBLIC modules/symbols/include)
@@ -354,7 +359,6 @@ add_library(zima_document_core
     modules/document_core/src/flexibility_definition.cpp
     modules/document_core/src/body_flexibility.cpp
     modules/document_core/src/relations.cpp
-    modules/document_core/src/relation_program.cpp
     modules/document_core/src/named_views.cpp
     modules/document_core/src/metadata.cpp
     modules/document_core/src/sheet_metal_defaults.cpp
@@ -375,6 +379,7 @@ set_property(SOURCE modules/document_core/src/part_document.cpp APPEND PROPERTY
 target_include_directories(zima_document_core PUBLIC
     modules/document_core/include)
 target_link_libraries(zima_document_core
+    PRIVATE zima_relation_program
     PUBLIC zima_kernel_api zima_sketcher zima_transition_core zima_cam zima_mechanisms nlohmann_json::nlohmann_json
     PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd zima_simdjson)
 
@@ -1778,6 +1783,12 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_planar_mechanism_native_tests COMMAND zima_cpp_planar_mechanism_native_tests)
 
     add_executable(zima_cpp_planar_motion_tests tests/planar_motion_tests.cpp)
+    add_executable(zima_cpp_wankel_example_tests tests/wankel_example_tests.cpp)
+    target_link_libraries(zima_cpp_wankel_example_tests PRIVATE zima_assembly_motion_view zima_workspace TKTopAlgo)
+    add_test(NAME zima_cpp_wankel_example COMMAND zima_cpp_wankel_example_tests
+        "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/08-WANKEL")
+    add_test(NAME zima_cpp_wankel_geared_example COMMAND zima_cpp_wankel_example_tests
+        "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/09-WANKEL-GEARED" --geared)
     add_executable(zima_cpp_spatial_motion_tests tests/spatial_motion_tests.cpp)
     target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
@@ -4384,7 +4395,7 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_exact_spline_contract_tests PRIVATE zima_document_core zima_kernel_occt TKBRep TKG3d TKTopAlgo nlohmann_json::nlohmann_json)
     add_test(NAME zima_cpp_exact_spline_contract_tests COMMAND zima_cpp_exact_spline_contract_tests)
     add_executable(zima_cpp_exact_spline_dialog_tests tests/exact_spline_dialog_tests.cpp app/sketch_bspline_properties_dialog.cpp app/import_options_dialog.cpp app/export_options_dialog.cpp)
-    target_link_libraries(zima_cpp_exact_spline_dialog_tests PRIVATE zima_ui zima_sketcher Qt6::Widgets)
+    target_link_libraries(zima_cpp_exact_spline_dialog_tests PRIVATE zima_ui zima_sketcher zima_interchange Qt6::Widgets)
     add_test(NAME zima_cpp_exact_spline_dialog_tests COMMAND zima_cpp_exact_spline_dialog_tests)
     set_tests_properties(zima_cpp_exact_spline_dialog_tests PROPERTIES ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}")
 endif()

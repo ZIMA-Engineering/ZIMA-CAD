@@ -24,11 +24,13 @@ public:
         CommitCallback commit, QWidget* parent);
 
     void set_exact_geometry(bool source_linked);
+    void set_preview(const sketcher::Sketch& sketch,const sketcher::SketchBSpline& curve);
 
 protected:
     bool submit() override;
 
 private:
+    std::vector<std::array<double,2>> values() const;
     bool exact_geometry_{};
     CommitCallback commit_;
     std::vector<std::array<double, 2>> original_points_;

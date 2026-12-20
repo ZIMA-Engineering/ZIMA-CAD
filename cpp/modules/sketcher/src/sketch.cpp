@@ -5,6 +5,7 @@
 #include "rectilinear_template_solver.hpp"
 #include <zima/sketcher/template_image_json.hpp>
 #include <zima/sketcher/sketch.hpp>
+#include <zima/sketcher/equation_curve.hpp>
 #include <zima/sketcher/point_ownership.hpp>
 #include <zima/sketcher/point_presentation.hpp>
 #include <zima/sketcher/face_curve_reference.hpp>
@@ -1448,6 +1449,14 @@ std::vector<std::array<double, 2>> sampled_bspline_points(
     std::vector<std::array<double, 2>> result;
     if (count < degree + 1 || samples < 2) return result;
     result.reserve(samples + 1);
+    if (!spline.handles.empty()) {
+        const auto curve=sketch_curve_geometry(sketch,spline.id);
+        for(std::size_t i=0;i<=samples;++i) {
+            const auto p=kernel::bspline_value(curve,double(i)/samples);
+            result.push_back({p.x,p.y});
+        }
+        return result;
+    }
     if (!spline.knots.empty()) {
         zima::kernel::BSplineGeometry curve{spline.degree, {}, spline.knots, spline.weights};
         for (const auto& id : spline.control_point_ids) {
@@ -2707,6 +2716,14 @@ void Sketch::validate() const {
             spline.control_point_ids.size() <
                 static_cast<std::size_t>(spline.degree) + 1) {
             throw std::runtime_error("Sketch B-spline is invalid");
+        }
+        if(spline.equation&&(spline.knots.empty()||spline.interpolating))
+            throw std::runtime_error("Invalid curve equation or parameter range.");
+        for(const auto& [key,v]:spline.handles) {
+            const double length=std::hypot(v[0],v[1]);
+            if(!spline.interpolating||!std::isfinite(length)||length<=1.e-10||
+               std::ranges::find(spline.control_point_ids,key)==spline.control_point_ids.end())
+                throw std::runtime_error("Sketch B-spline control points are invalid");
         }
         if (!spline.knots.empty() || !spline.weights.empty()) {
             if (spline.interpolating) throw std::runtime_error("Invalid exact spline mode");
@@ -8287,7 +8304,13 @@ MirroredGeometryResult Sketch::mirror_geometry(
             mirrored.closed = spline_source->closed;
             mirrored.construction = spline_source->construction;
             for (const auto& point_id : spline_source->control_point_ids) {
-                mirrored.control_point_ids.push_back(map_point(point_id));
+                const auto key=map_point(point_id);
+                mirrored.control_point_ids.push_back(key);
+                if(const auto h=spline_source->handles.find(point_id);h!=spline_source->handles.end()) {
+                    auto v=reflected_position(h->second,axis->first,axis->second);
+                    const auto o=reflected_position({0.,0.},axis->first,axis->second);
+                    mirrored.handles[key]={v[0]-o[0],v[1]-o[1]};
+                }
             }
             mirrored_id = mirrored.id;
             next.bsplines.push_back(std::move(mirrored));
@@ -9144,6 +9167,8 @@ std::string Sketch::add_bspline(
 }
 
 bool Sketch::bspline_properties_read_only(const std::string& spline_id) const {
+    const auto source=std::ranges::find(bsplines,spline_id,&SketchBSpline::id);
+    if(source!=bsplines.end()&&source->equation)return true;
     if (find_offset(spline_id) || std::ranges::any_of(curve_trims,
             [&](const auto& trim) { return trim.id == spline_id; })) return true;
     return std::ranges::any_of(import_blocks, [&](const auto& block) {
@@ -16469,7 +16494,11 @@ zima::kernel::ViewerMesh Sketch::viewer_mesh(
         edge.construction = spline.construction;
         edge.dash_dot = spline.centerline;
         edge.overlay = true;
-        if (!spline.knots.empty()) {
+        if (!spline.handles.empty()) {
+            auto exact=sketch_curve_geometry(*this,spline.id);
+            for(auto& p:exact.poles)p=world_point(p.x,p.y);
+            edge.exact_spline=std::move(exact);
+        } else if (!spline.knots.empty()) {
             zima::kernel::BSplineGeometry exact{spline.degree, {}, spline.knots, spline.weights};
             for (const auto& id : spline.control_point_ids) {
                 const auto* p=find_point(id); exact.poles.push_back(world_point(p->x,p->y));
@@ -17880,12 +17909,27 @@ nlohmann::json Sketch::serialized_json() const {
         {"end_parameter", arc.end_parameter},
         {"construction", arc.construction}, {"reversed", arc.reversed}});
     nlohmann::json spline_values = nlohmann::json::array();
-    for (const auto& spline : bsplines) spline_values.push_back({
+    const bool extended=std::ranges::any_of(bsplines,[](const auto& c) {
+        return c.equation.has_value()||!c.handles.empty();
+    });
+    for (const auto& spline : bsplines) {
+        spline_values.push_back({
         {"id", spline.id}, {"control_points", spline.control_point_ids},
         {"knots", spline.knots}, {"weights", spline.weights},
         {"degree", spline.degree}, {"interpolating", spline.interpolating},
         {"closed", spline.closed},
         {"construction", spline.construction}});
+        if(extended) {
+            auto& row=spline_values.back();
+            row["handles"]=spline.handles;
+            row["equation"]=nullptr;
+            if(spline.equation) {
+                const auto& e=*spline.equation;
+                row["equation"]={{"x",e.x},{"y",e.y},{"start",e.start},
+                    {"end",e.end},{"parameters",e.parameters}};
+            }
+        }
+    }
     const auto write_roles=[](auto& rows,const auto& values){for(std::size_t i=0;i<values.size();++i){
         rows[i]["centerline"]=values[i].centerline;rows[i]["visible_in_3d"]=values[i].visible_in_3d;
     }};
@@ -18015,7 +18059,7 @@ nlohmann::json Sketch::serialized_json() const {
         value["locked"] = dimension.locked;
         dimension_values.push_back(std::move(value));
     }
-    nlohmann::json root{{"format", "zima-cad-cpp-sketch"}, {"version", 36},
+    nlohmann::json root{{"format", "zima-cad-cpp-sketch"}, {"version", extended?37:36},
         {"id", id}, {"owner_container_id", owner_container_id},
         {"name", name}, {"suppressed", suppressed},
         {"plane", plane_name(plane)}, {"plane_auto", plane_auto},
@@ -18077,7 +18121,8 @@ Sketch Sketch::from_serialized(const std::string& value) {
 }
 
 Sketch Sketch::from_serialized_json(const nlohmann::json& root) {
-    if (root.at("format") != "zima-cad-cpp-sketch" || root.at("version") != 36) {
+    const bool extended=root.at("version")==37;
+    if (root.at("format") != "zima-cad-cpp-sketch" || (!extended&&root.at("version")!=36)) {
         throw std::runtime_error("Unsupported sketch format");
     }
     Sketch sketch;
@@ -18174,7 +18219,8 @@ Sketch Sketch::from_serialized_json(const nlohmann::json& root) {
     }
     for(const auto& v:root.at("curve_trims"))sketch.curve_trims.push_back({v.at("id").get<std::string>(),v.at("support").get<std::string>(),v.at("start").get<double>(),v.at("end").get<double>(),anchor_from_json(v.at("start_anchor")),anchor_from_json(v.at("end_anchor")),v.at("broken").get<bool>()});
     for(const auto& v:root.at("offsets"))sketch.offsets.push_back({v.at("id").get<std::string>(),v.at("source").get<std::string>(),v.at("distance").get<double>(),v.at("flipped").get<bool>(),v.at("tolerance").get<double>(),v.at("start").get<double>(),v.at("end").get<double>(),v.at("broken").get<bool>(),anchor_from_json(v.at("start_anchor")),anchor_from_json(v.at("end_anchor")),v.at("operation").get<std::string>()});
-    for (const auto& value : root.at("bsplines")) sketch.bsplines.push_back({
+    for (const auto& value : root.at("bsplines")) {
+        sketch.bsplines.push_back({
         value.at("id").get<std::string>(),
         value.at("control_points").get<std::vector<std::string>>(),
         value.at("degree").get<unsigned>(),
@@ -18182,6 +18228,32 @@ Sketch Sketch::from_serialized_json(const nlohmann::json& root) {
         value.at("construction").get<bool>(),
         value.at("knots").get<std::vector<double>>(),
         value.at("weights").get<std::vector<double>>()});
+        auto& curve=sketch.bsplines.back();
+        if(!extended) {
+            if(value.contains("equation")||value.contains("handles"))
+                throw std::runtime_error("Unsupported sketch format");
+            // Version 36 -> 37. The existing interpolation stays automatic.
+            curve.equation.reset();
+            curve.handles.clear();
+            continue;
+        }
+        curve.handles=value.at("handles").get<decltype(curve.handles)>();
+        const auto& e=value.at("equation");
+        if(!e.is_null()) {
+            curve.equation=CurveEquation{e.at("x").get<std::string>(),e.at("y").get<std::string>(),
+                e.at("start").get<std::string>(),e.at("end").get<std::string>(),e.at("parameters").get<std::string>()};
+            const auto exact=equation_geometry(*curve.equation);
+            if(exact.degree!=curve.degree||exact.knots!=curve.knots||exact.weights!=curve.weights||
+               exact.poles.size()!=curve.control_point_ids.size()||
+               (exact.poles.front()==exact.poles.back())!=curve.closed)
+                throw std::runtime_error("Invalid curve equation or parameter range.");
+            for(std::size_t j=0;j<exact.poles.size();++j) {
+                const auto* p=sketch.find_point(curve.control_point_ids[j]);
+                if(!p||std::hypot(p->x-exact.poles[j].x,p->y-exact.poles[j].y)>1.e-7)
+                    throw std::runtime_error("Invalid curve equation or parameter range.");
+            }
+        }
+    }
     const auto read_roles=[&](const char* key,auto& values){const auto& rows=root.at(key);
         for(std::size_t i=0;i<values.size();++i){values[i].centerline=rows[i].at("centerline").template get<bool>();
             values[i].visible_in_3d=rows[i].at("visible_in_3d").template get<bool>();}

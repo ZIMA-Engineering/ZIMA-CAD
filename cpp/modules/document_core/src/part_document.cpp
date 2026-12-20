@@ -10008,7 +10008,14 @@ zima::kernel::ExtrusionRequest open_sweep_profile(const zima::sketcher::Sketch& 
         else if(std::ranges::any_of(s.arcs,[&](const auto& l){return l.id==curve.id;}))profile.curves.push_back(E::ArcCurve{world(curve.start),world(curve.at(.5)),world(curve.end)});
         else if(auto it=std::ranges::find_if(s.bsplines,[&](const auto& l){return l.id==curve.id;});it!=s.bsplines.end()){
             E::BSplineCurve spline;spline.start=world(curve.start);spline.end=world(curve.end);spline.degree=it->degree;spline.interpolating=it->interpolating;spline.knots=it->knots;spline.weights=it->weights;
-            for(const auto& id:it->control_point_ids)spline.control_points.push_back(world(point(s,id)));
+            if(it->handles.empty()) {
+                for(const auto& id:it->control_point_ids)spline.control_points.push_back(world(point(s,id)));
+            } else {
+                const auto exact=sketcher::sketch_curve_geometry(s,it->id);
+                spline.interpolating=false;
+                spline.degree=exact.degree;spline.knots=exact.knots;spline.weights=exact.weights;
+                for(auto p:exact.poles)spline.control_points.push_back(s.world_point(p.x,p.y));
+            }
             if(!forward){std::reverse(spline.control_points.begin(),spline.control_points.end());zima::kernel::reverse_bspline_parameters(spline.knots,spline.weights);}profile.curves.push_back(std::move(spline));
         }else{
             const auto ellipse=std::ranges::find_if(s.elliptical_arcs,[&](const auto& l){return l.id==curve.id;});if(ellipse==s.elliptical_arcs.end())throw std::runtime_error("Neznámá křivka profilu");

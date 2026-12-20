@@ -14,7 +14,7 @@ namespace zima::sketcher {
         result.insert(block.point_ids.begin(), block.point_ids.end());
     }
     for(const auto& spline:sketch.bsplines) {
-        if(sketch.find_offset(spline.id) || std::ranges::any_of(sketch.curve_trims,[&](const auto& trim){return trim.id==spline.id;}))
+        if(spline.equation || sketch.find_offset(spline.id) || std::ranges::any_of(sketch.curve_trims,[&](const auto& trim){return trim.id==spline.id;}))
             result.insert(spline.control_point_ids.begin(),spline.control_point_ids.end());
     }
     return result;

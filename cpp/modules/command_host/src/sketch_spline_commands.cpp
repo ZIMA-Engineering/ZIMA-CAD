@@ -1,4 +1,5 @@
 #include "sketch_command_support.hpp"
+#include <zima/sketcher/equation_curve.hpp>
 
 namespace zima::command_host {
 using namespace sketch_commands;
@@ -24,6 +25,11 @@ Json data(const Sketch& sketch, const sketcher::SketchBSpline& curve, std::size_
         {"exact",!curve.knots.empty() || !curve.weights.empty()},
         {"read_only",sketch.bspline_properties_read_only(curve.id)},
         {"point_count",curve.control_point_ids.size()}};
+    if(curve.equation) {
+        const auto& e=*curve.equation;
+        result["equation"]={{"x",e.x},{"y",e.y},{"start",e.start},{"end",e.end},{"parameters",e.parameters}};
+    }
+    if(!curve.handles.empty())result["handles"]=curve.handles;
     const bool omitted = curve.control_point_ids.size() > limit;
     result["geometry_omitted_by_limit"] = omitted;
     if (!omitted) {
@@ -36,6 +42,23 @@ Json data(const Sketch& sketch, const sketcher::SketchBSpline& curve, std::size_
 }
 }
 void Host::register_sketch_spline_commands() {
+    add_sketch_command({"sketch.equation",tr("Curve by equation"),
+        {{"geometry",false},{"x",true},{"y",true},{"start",true},{"end",true},{"parameters",false}}},
+        [](Sketch& sketch,const Json& args) {
+            const auto id=sketcher::set_equation(sketch,args.value("geometry",""),
+                {args.at("x").get<std::string>(),args.at("y").get<std::string>(),
+                 args.at("start").get<std::string>(),args.at("end").get<std::string>(),args.value("parameters","")});
+            return data(sketch,spline(sketch,id),256);
+        });
+    add_sketch_command({"sketch.bspline.tangent",tr("Edit tangent"),
+        {{"geometry",true},{"point_id",true},{"handle",false,Type::Array}}},
+        [](Sketch& sketch,const Json& args) {
+            const auto id=args.at("geometry").get<std::string>();
+            std::optional<std::array<double,2>> handle;
+            if(args.contains("handle"))handle=point(args,"handle");
+            sketcher::set_spline_handle(sketch,id,args.at("point_id").get<std::string>(),handle);
+            return data(sketch,spline(sketch,id),256);
+        });
     add_sketch_query({"sketch.bspline.get",tr("Read spline properties, stable control points and exact parameterization."),
         {{"geometry",true},{"limit",false,Type::Integer}}},[](const Sketch& sketch,const Json& args) {
         return data(sketch,spline(sketch,args["geometry"].get<std::string>()),integer(args,"limit",256,1,4096));

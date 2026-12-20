@@ -601,6 +601,8 @@ struct MeshView::Impl {
     std::set<std::string> feature_preview_owner_ids;
 
     std::string active_sketch_owner_id;
+    std::set<std::string> fit_points,control_points;
+    std::vector<std::vector<std::string>> control_polygons;
     bool geometry_editing_presentation{};
     std::string editing_curve_owner;
     std::string editing_curve_path;
@@ -2718,7 +2720,13 @@ void MeshView::set_sketch_hv_changed_callback(std::function<void()> callback) {
     impl_->sketch_hv_changed=std::move(callback);
 }
 
-void MeshView::set_active_sketch_owner(std::string owner_id,bool reference_entry) {
+void MeshView::set_active_sketch_owner(std::string owner_id,bool reference_entry,SplineMarkers markers) {
+    impl_->fit_points.clear();
+    impl_->fit_points.insert(markers.fit_points.begin(),markers.fit_points.end());
+    impl_->control_points.clear();
+    impl_->control_polygons=std::move(markers.polygons);
+    for(const auto& ids:impl_->control_polygons)
+        impl_->control_points.insert(ids.begin(),ids.end());
     if(owner_id.empty()||!reference_entry)set_sketch_reference_edges({});
     if (impl_->active_sketch_owner_id == owner_id&&impl_->sketch_reference_entry==reference_entry) return;
     impl_->active_sketch_owner_id = std::move(owner_id);
@@ -8460,6 +8468,7 @@ void MeshView::paintGL() {
         // Point is placed at the document or Body Origin.
         if (impl_->active_sketch_owner_id.empty()) draw_origin_points();
         std::vector<QPointF> ordinary_sketch_markers;
+        std::map<std::string,QPointF> pole_centers;
         qulonglong painted_active_sketch_points{};
         const auto cannot_reveal_points=[&](const auto& candidate) {
             return !candidate||(candidate->kind==CandidateKind::Face&&
@@ -8661,8 +8670,21 @@ void MeshView::paintGL() {
                             point.reference.semantic_key.starts_with("point:") &&
                             !point.reference.semantic_key.starts_with("point:from:"))
                             ++painted_active_sketch_points;
+                        const bool active=impl_->active_sketch_geometry(point.reference);
+                        const bool pole=active&&impl_->control_points.contains(point.reference.semantic_key);
+                        const bool fit=active&&impl_->fit_points.contains(point.reference.semantic_key);
+                        if(pole)pole_centers[point.reference.semantic_key]=center;
                         if(ordinary_sketch_point)ordinary_sketch_markers.push_back(center);
-                        else draw_circular_marker(painter, center, marker_color);
+                        else if((pole||fit)&&!selected&&!hovered&&!referenced&&!creation_preview) {
+                            painter.save();
+                            if(pole) {
+                                painter.setPen(QPen(QColor("#71afdb"),1.5));
+                                painter.setBrush(Qt::NoBrush);
+                                painter.drawRect(QRectF(center-QPointF(4,4),QSizeF(8,8)));
+                            }
+                            if(fit)draw_circular_marker(painter,center,QColor("#ed922d"));
+                            painter.restore();
+                        } else draw_circular_marker(painter, center, marker_color);
                     }
                     if (!point.label.empty()) {
                         painter.setPen(QPen(replaced_by_active_point_manipulator
@@ -8674,6 +8696,18 @@ void MeshView::paintGL() {
                     }
                 }
             }
+        }
+        if(!pole_centers.empty()) {
+            painter.save();
+            painter.setPen(QPen(QColor("#71afdb"),1.,Qt::DashLine));
+            for(const auto& polygon:impl_->control_polygons)for(std::size_t i=1;i<polygon.size();++i) {
+                const auto a=pole_centers.find(polygon[i-1]),b=pole_centers.find(polygon[i]);
+                if(a==pole_centers.end()||b==pole_centers.end())continue;
+                QLineF segment(a->second,b->second);
+                const auto len=segment.length();
+                if(len>13.)painter.drawLine(segment.pointAt(6./len),segment.pointAt(1.-6./len));
+            }
+            painter.restore();
         }
         if (property("paintedActiveSketchPointCount").toULongLong() !=
             painted_active_sketch_points)

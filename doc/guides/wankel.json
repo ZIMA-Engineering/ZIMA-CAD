@@ -1,0 +1,93 @@
+{
+  "cs": {
+    "title": "Wankelův motor",
+    "intro": "Sledujte tři vrcholy rotoru. Za tři otáčky hřídele se rotor otočí jednou. Ve skice dílu Housing.prtz najdete rovnici epitrochoidy s poloměrem 105 mm a výstředností 15 mm. Úprava skříně nemění ostatní díly.",
+    "run": "Otevřete Wankel.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Spustit motor.",
+    "download": "Stáhnout celou sestavu (ZIP)",
+    "files": "Rozbalte všechny čtyři soubory do samostatné složky.",
+    "name": "Název",
+    "parts": {
+      "Housing": "Skříň",
+      "Eccentric": "Excentrický hřídel",
+      "Rotor": "Rotor"
+    }
+  },
+  "en": {
+    "title": "Wankel engine",
+    "intro": "Follow the three rotor tips. Three shaft revolutions turn the rotor once. The sketch in Housing.prtz defines an epitrochoid with a 105 mm radius and a 15 mm eccentricity. Editing the housing leaves the other parts unchanged.",
+    "run": "Open Wankel.asmz. On the Mechanisms tab, choose Evaluate constraints and then Start motor.",
+    "download": "Download the complete assembly (ZIP)",
+    "files": "Extract all four files into a separate folder.",
+    "name": "Name",
+    "parts": {
+      "Housing": "Housing",
+      "Eccentric": "Eccentric shaft",
+      "Rotor": "Rotor"
+    }
+  },
+  "de": {
+    "title": "Wankelmotor",
+    "intro": "Beobachten Sie die drei Rotorspitzen. Bei drei Wellenumdrehungen dreht sich der Rotor einmal. Die Skizze in Housing.prtz definiert eine Epitrochoide mit 105 mm Radius und 15 mm Exzentrizität. Änderungen am Gehäuse wirken sich nur auf dieses Teil aus.",
+    "run": "Öffnen Sie Wankel.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Motor starten.",
+    "download": "Gesamte Baugruppe herunterladen (ZIP)",
+    "files": "Entpacken Sie alle vier Dateien in einen eigenen Ordner.",
+    "name": "Bezeichnung",
+    "parts": {
+      "Housing": "Gehäuse",
+      "Eccentric": "Exzenterwelle",
+      "Rotor": "Rotor"
+    }
+  },
+  "fr": {
+    "title": "Moteur Wankel",
+    "intro": "Suivez les trois sommets du rotor. L’arbre effectue trois tours pour un tour du rotor. L’esquisse de Housing.prtz définit une épitrochoïde de rayon 105 mm et d’excentricité 15 mm. Modifier le carter ne change pas les autres pièces.",
+    "run": "Ouvrez Wankel.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Démarrer le moteur.",
+    "download": "Télécharger l’assemblage complet (ZIP)",
+    "files": "Extrayez les quatre fichiers dans un dossier distinct.",
+    "name": "Désignation",
+    "parts": {
+      "Housing": "Carter",
+      "Eccentric": "Arbre excentrique",
+      "Rotor": "Rotor"
+    }
+  },
+  "ru": {
+    "title": "Двигатель Ванкеля",
+    "intro": "Проследите за тремя вершинами ротора. За три оборота вала ротор совершает один оборот. В эскизе Housing.prtz задана эпитрохоида радиусом 105 мм с эксцентриситетом 15 мм. Изменение корпуса не влияет на другие детали.",
+    "run": "Откройте Wankel.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Запустить двигатель».",
+    "download": "Скачать сборку целиком (ZIP)",
+    "files": "Распакуйте все четыре файла в отдельную папку.",
+    "name": "Наименование",
+    "parts": {
+      "Housing": "Корпус",
+      "Eccentric": "Эксцентриковый вал",
+      "Rotor": "Ротор"
+    }
+  },
+  "it": {
+    "title": "Motore Wankel",
+    "intro": "Seguire i tre vertici del rotore. Il rotore compie un giro ogni tre giri dell’albero. Lo schizzo in Housing.prtz definisce un’epitrocoide di raggio 105 mm ed eccentricità 15 mm. La modifica del carter lascia invariate le altre parti.",
+    "run": "Aprire Wankel.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Avvia motore.",
+    "download": "Scarica l’intero assieme (ZIP)",
+    "files": "Estrarre i quattro file in una cartella separata.",
+    "name": "Nome",
+    "parts": {
+      "Housing": "Carter",
+      "Eccentric": "Albero eccentrico",
+      "Rotor": "Rotore"
+    }
+  },
+  "pl": {
+    "title": "Silnik Wankla",
+    "intro": "Obserwuj trzy wierzchołki wirnika. Na trzy obroty wału przypada jeden obrót wirnika. Szkic w pliku Housing.prtz definiuje epitrochoidę o promieniu 105 mm i mimośrodzie 15 mm. Zmiana obudowy nie wpływa na pozostałe części.",
+    "run": "Otwórz Wankel.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Uruchom napęd.",
+    "download": "Pobierz całe złożenie (ZIP)",
+    "files": "Rozpakuj wszystkie cztery pliki do osobnego folderu.",
+    "name": "Nazwa",
+    "parts": {
+      "Housing": "Obudowa",
+      "Eccentric": "Wał mimośrodowy",
+      "Rotor": "Wirnik"
+    }
+  }
+}

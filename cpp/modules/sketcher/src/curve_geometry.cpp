@@ -147,8 +147,12 @@ kernel::BSplineGeometry sketch_curve_geometry(const Sketch& s,const std::string&
             result.poles.push_back(at(0));
             for(unsigned i=0;i<count;++i) {
                 const auto p0=at(int(i)-1),p1=at(i),p2=at(i+1),p3=at(i+2);
-                result.poles.push_back(plus(p1,scale(minus(p2,p0),1.0/6)));
-                result.poles.push_back(minus(p2,scale(minus(p3,p1),1.0/6)));
+                const auto handle=[&](unsigned j,V fallback) {
+                    const auto h=c.handles.find(c.control_point_ids[j%n]);
+                    return h==c.handles.end()?fallback:V{h->second[0],h->second[1],0};
+                };
+                result.poles.push_back(plus(p1,handle(i,scale(minus(p2,p0),1.0/6))));
+                result.poles.push_back(minus(p2,handle(i+1,scale(minus(p3,p1),1.0/6))));
                 result.poles.push_back(p2);result.knots.insert(result.knots.end(),i+1==count?4:3,double(i+1)/count);
             }
         } else if(c.closed) {
