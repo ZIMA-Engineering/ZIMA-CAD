@@ -413,6 +413,35 @@
       childList: true,
       subtree: true
     });
+
+    new MutationObserver(function (records) {
+      // Single-page sites such as STORAGE reuse the sign-in form after logout.
+      // Restoring an ancestor and resetting the inputs need not fire input events.
+      var restored = new Set();
+      for (var record of records) {
+        if (record.target.hidden)
+          continue;
+        for (var form of document.forms) {
+          var state = form.__zimaState;
+          if (!state || !record.target.contains(form) || form.closest('[hidden]') ||
+              pickPasswordInput(form) !== state.passwordInput ||
+              pickUsernameInput(form, state.passwordInput) !== state.usernameInput)
+            continue;
+          restored.add(state);
+        }
+      }
+      restored.forEach(function (state) {
+        if (!state.passwordInput.value) {
+          state.passwordEditedByUser = false;
+          state.passwordAutofilled = false;
+          state.activeUsername = '';
+        }
+        requestAutofill(state);
+      });
+    }).observe(document.documentElement, {
+      attributeFilter: ['hidden'],
+      subtree: true
+    });
   }
 
   if (typeof qt === 'undefined' || !qt.webChannelTransport)

@@ -353,7 +353,32 @@ int main(int argc,char** argv) {
                    rows.every((r,i)=>r.width>0 && r.height>0 && (!i || r.top>=rows[i-1].bottom) &&
                        r.left===rows[0].left && r.right===rows[0].right) && list.scrollWidth<=list.clientWidth;
         })())JS"),"Saved accounts must occupy separate aligned rows in alphabetical order");
+        // STORAGE reuses the same form after sign-out and clears both fields
+        // programmatically, without input events or a page navigation.
+        check(evaluate(R"JS((()=>{
+            const f=document.forms[0];
+            f.elements.username.value='added-user';
+            f.elements.password.value='manual';
+            f.elements.password.dispatchEvent(new Event('input'));
+            f.parentElement.hidden=true;
+            return true;
+        })())JS"),"Could not hide the sign-in form");
+        metadata.beginGroup("Accounts/zz-chooser-new");
+        metadata.setValue("type","form");metadata.setValue("origin",base);
+        metadata.setValue("actionOrigin",base);metadata.setValue("actionPath","/login");
+        metadata.setValue("username","added-user");metadata.endGroup();metadata.sync();
+        evaluate("document.forms[0].reset();document.forms[0].parentElement.hidden=false");
+        wait([&]{return evaluate(R"JS((()=>{
+            const s=document.forms[0].__zimaState;
+            return !s.passwordEditedByUser && !s.passwordInput.value &&
+                s.chooserList.children.length===5 && s.chooserList.firstChild.textContent==='added-user';
+        })())JS");},"Saved account missing on return to the same login form");
+        evaluate("document.forms[0].hidden=true");
+        metadata.remove("Accounts/zz-chooser-new");
         metadata.remove("Accounts/zz-chooser-test");metadata.remove("Accounts/zz-chooser-fourth");metadata.sync();
+        evaluate("document.forms[0].hidden=false");
+        wait([&]{return evaluate("document.forms[0].__zimaState.chooserList.children.length===2");},
+             "Removed accounts are still offered after sign-out");
         check(evaluate("!document.forms[0].elements.password.value"),"A multiple-account form chose an arbitrary password");
         evaluate("const field=document.forms[0].elements.username;field.value='other-user';field.dispatchEvent(new Event('input'))");
         wait([&]{return evaluate("document.forms[0].elements.password.value==='other-fixture'");},"Typed username did not select its saved password");
