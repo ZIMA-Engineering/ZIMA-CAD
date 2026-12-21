@@ -533,11 +533,15 @@ const char* mate_kind_name(MateKind kind) {
     case MateKind::PointCoincident: return "point_coincident";
     case MateKind::PlaneAngle: return "plane_angle";
     case MateKind::Tangent: return "tangent";
+    case MateKind::GearTeeth: return "gear_teeth";
     }
     throw std::invalid_argument("Unknown Assembly mate kind");
 }
 
-MateKind mate_kind_from_name(const std::string& name) {
+MateKind mate_kind_from_name(const std::string& name,int version) {
+    // 74 -> 75 is additive. Earlier rows retain their exact mate kind and
+    // references. Never infer tooth contact from an older pair of faces.
+    if(version>=75 && name=="gear_teeth")return MateKind::GearTeeth;
     if (name == "plane_coincident") return MateKind::PlaneCoincident;
     if (name == "axis_coincident") return MateKind::AxisCoincident;
     if (name == "point_coincident") return MateKind::PointCoincident;
@@ -570,7 +574,17 @@ MateReference load_mate_reference(const nlohmann::json& value) {
         value.at("semantic_key").get<std::string>()};
 }
 
-void validate_tangent_reference(const ComponentPlacementReference& reference) {
+void validate_contact_reference(const ComponentPlacementReference& reference) {
+    if(reference.mate_type==MateKind::GearTeeth) {
+        const auto valid=[](const MateReference& r) {
+            return r.kind==MateReferenceKind::Face&&r.instance_path.occurrence_ids.size()==1&&
+                !r.owner_id.empty()&&is_tooth_flank_key(r.semantic_key);
+        };
+        if(!valid(reference.component_reference)||!valid(reference.target_reference)||
+            reference.component_reference.instance_path==reference.target_reference.instance_path||
+            reference.offset!=0||reference.flip||reference.lower_limit||reference.upper_limit||!reference.offset_locked)
+            throw std::runtime_error("Select an intact involute flank on a cylindrical gear.");
+    }
     if(reference.mate_type==MateKind::Tangent &&
         (!round_plane_pair(reference.component_reference.kind,reference.target_reference.kind) ||
          reference.offset!=0 || reference.lower_limit || reference.upper_limit))
@@ -579,7 +593,7 @@ void validate_tangent_reference(const ComponentPlacementReference& reference) {
 
 nlohmann::json serialize_placement_reference(
     const ComponentPlacementReference& reference) {
-    validate_tangent_reference(reference);
+    validate_contact_reference(reference);
     nlohmann::json serialized{
         {"id", reference.id},
         {"mate_type", mate_kind_name(reference.mate_type)},
@@ -592,10 +606,10 @@ nlohmann::json serialize_placement_reference(
     return serialized;
 }
 
-ComponentPlacementReference load_placement_reference(const nlohmann::json& value) {
+ComponentPlacementReference load_placement_reference(const nlohmann::json& value,int version) {
     ComponentPlacementReference reference;
     reference.id=value.at("id").get<std::string>();
-    reference.mate_type = mate_kind_from_name(value.at("mate_type").get<std::string>());
+    reference.mate_type = mate_kind_from_name(value.at("mate_type").get<std::string>(),version);
     reference.component_reference =
         load_mate_reference(value.at("component_reference"));
     reference.target_reference = load_mate_reference(value.at("target_reference"));
@@ -608,7 +622,7 @@ ComponentPlacementReference load_placement_reference(const nlohmann::json& value
     if (value.contains("upper_limit")) {
         reference.upper_limit = value.at("upper_limit").get<double>();
     }
-    validate_tangent_reference(reference);
+    validate_contact_reference(reference);
     return reference;
 }
 
@@ -920,12 +934,19 @@ PointResolution resolve_point_in_scene(
 kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
     const std::vector<ComponentPlacementReference>& references);
 
+bool has_gear_mate(const PartOccurrence& part) {
+    return std::ranges::any_of(part.placement_references,[](const auto& r){return r.mate_type==MateKind::GearTeeth;});
+}
+
 PlacementSystem make_placement_system(const AssemblyDocument& document,const PartOccurrence& component) {
     PlacementSystem system;
     if(component.placement_references.empty()) return system;
     const auto reference_scene=placement_reference_scene(document,component.placement_references);
     const auto pose=placement_pose(component.placement);
     for(const auto& row:component.placement_references) {
+        // A tooth pair indexes the one remaining shaft rotation after the
+        // bearing and seating equations have been solved in their own frame.
+        if(row.mate_type==MateKind::GearTeeth)continue;
         PlacementEquation equation;equation.kind=row.mate_type;equation.value=row.offset;
         if(!std::isfinite(row.offset)) throw std::runtime_error("Hodnota vazby musí být konečné číslo.");
         Vec3 moving_point{},moving_direction{};
@@ -944,7 +965,7 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
             equation.target_point=target.axis.point;equation.target_direction=target.axis.direction;
         } else if(row.mate_type==MateKind::Tangent) {
             if(row.component_reference.owner_id.empty() || row.target_reference.owner_id.empty())continue;
-            validate_tangent_reference(row);
+            validate_contact_reference(row);
             equation.moving_plane=row.component_reference.kind==MateReferenceKind::Face;
             const auto& round=equation.moving_plane?row.target_reference:row.component_reference;
             equation.cylinder_contact=round.kind==MateReferenceKind::CylinderFace;
@@ -2313,6 +2334,51 @@ std::vector<std::vector<std::size_t>> independent_mate_lanes(const AssemblyDocum
     return lanes;
 }
 
+bool respects_coordinate_locks(const PartOccurrence& component,const ComponentPlacement& result) {
+    const auto& before=component.placement;
+    const std::array<double,6> changes{result.x-before.x,result.y-before.y,result.z-before.z,
+        std::remainder(result.rotation_x-before.rotation_x,360.),std::remainder(result.rotation_y-before.rotation_y,360.),
+        std::remainder(result.rotation_z-before.rotation_z,360.)};
+    const std::array<const char*,6> locks{"placement:x","placement:y","placement:z",
+        "placement:rotation_x","placement:rotation_y","placement:rotation_z"};
+    for(std::size_t i=0;i<changes.size();++i)
+        if(component.value_locks.contains(locks[i])&&std::abs(changes[i])>1e-8)return false;
+    return true;
+}
+
+// Index the selected tooth, never its nearest neighbour. The ordinary
+// placement must leave just the gear's own rotation. Test a finite rotation
+// as well as the actual correction, which may be zero on regeneration.
+bool seat_gear(const AssemblyDocument& doc,PartOccurrence& part,const PlacementSystem& supports) {
+    const auto& rows=part.placement_references;
+    const auto pair=std::ranges::find(rows,MateKind::GearTeeth,&ComponentPlacementReference::mate_type);
+    if(pair==rows.end()||rows.size()!=3||
+       std::ranges::count(rows,MateKind::AxisCoincident,&ComponentPlacementReference::mate_type)!=1||
+       std::ranges::count(rows,MateKind::PlaneCoincident,&ComponentPlacementReference::mate_type)!=1||
+       nullspace(placement_jacobian(supports,placement_pose(part.placement))).size()!=1)return false;
+    validate_contact_reference(*pair);
+    if(pair->component_reference.instance_path.occurrence_ids.front()!=part.occurrence_id)return false;
+    const auto moving=resolve_tooth_flank(doc,pair->component_reference);
+    const auto fixed=resolve_tooth_flank(doc,pair->target_reference);
+    if(!moving||!fixed)return false;
+    const auto fit=align_tooth_flanks(*fixed,*moving);
+    if(fit.issue!=ToothFitIssue::None)return false;
+    const auto respects_supports=[&](const ComponentPlacement& p) {
+        for(const double residual:placement_residuals(supports,placement_pose(p)))
+            if(!std::isfinite(residual)||std::abs(residual)>1e-8)return false;
+        return true;
+    };
+    const auto& before=part.placement;
+    if(!respects_supports(rotate_gear(before,moving->gear,90.)))return false;
+    const auto result=rotate_gear(before,moving->gear,fit.turn_degrees);
+    if(!respects_supports(result)||!respects_coordinate_locks(part,result))return false;
+    part.placement=result;
+    const auto checked=resolve_tooth_flank(doc,pair->component_reference);
+    if(!checked)return false;
+    const auto final_fit=align_tooth_flanks(*fixed,*checked);
+    return final_fit.issue==ToothFitIssue::None&&std::abs(final_fit.turn_degrees)<1e-8;
+}
+
 std::size_t solve_components(AssemblyDocument& document,const PlacementOrder& graph,
         const std::vector<bool>& affected,bool selective,
         const std::vector<ComponentPlacement>* results=nullptr) {
@@ -2339,7 +2405,14 @@ std::size_t solve_components(AssemblyDocument& document,const PlacementOrder& gr
                 if(const auto target=graph.indices.find(path.front());target!=graph.indices.end())
                     component.placement_valid=component.placement_valid&&pending.components[target->second].placement_valid;
             }
-            if(component.placement_valid)component.placement = solve_placement(system, component);
+            if(component.placement_valid) {
+                const auto retained=component.placement;
+                component.placement=solve_placement(system,component);
+                if(has_gear_mate(component)&&!seat_gear(pending,component,system)) {
+                    component.placement=retained;
+                    component.placement_valid=false;
+                }
+            }
         }
     };
     // Resolve fixed and reused inputs before scheduling. A moving target
@@ -2502,7 +2575,7 @@ zima::kernel::Vec3 AssemblyDocument::component_drag_translation(
     const std::string& occurrence_id, const zima::kernel::Vec3& delta) const {
     const auto* component = find_occurrence(occurrence_id);
     if (!component) throw std::invalid_argument("Assembly occurrence does not exist");
-    if (component->grounded) return {};
+    if (component->grounded || has_gear_mate(*component)) return {};
     const auto system = make_placement_system(*this, *component);
     auto jacobian = placement_jacobian(system, placement_pose(component->placement));
     // An origin handle requests translation. Rotational freedoms remain for
@@ -2528,7 +2601,7 @@ std::optional<ComponentPlacement> AssemblyDocument::component_axis_rotation(
     if(!component||component->grounded||component->suppressed||component->derived_copy||
             !std::isfinite(degrees)||index>=component->placement_references.size())return {};
     const auto& row=component->placement_references[index];
-    if(row.mate_type!=MateKind::AxisCoincident)return {};
+    if(row.mate_type!=MateKind::AxisCoincident||has_gear_mate(*component))return {};
     const auto axis=resolve_axis(row.target_reference);
     if(axis.status!=MateStatus::Valid||length(axis.axis.direction)<=1e-12)return {};
     const auto system=make_placement_system(*this,*component);
@@ -2546,21 +2619,14 @@ std::optional<ComponentPlacement> AssemblyDocument::component_axis_rotation(
     auto result=component->placement;
     result.x=pose.position.x;result.y=pose.position.y;result.z=pose.position.z;
     set_placement_rotation(result,pose.rotation);
-    const auto& before=component->placement;
-    const std::array<double,6> changes{result.x-before.x,result.y-before.y,result.z-before.z,
-        std::remainder(result.rotation_x-before.rotation_x,360.),std::remainder(result.rotation_y-before.rotation_y,360.),
-        std::remainder(result.rotation_z-before.rotation_z,360.)};
-    const std::array<const char*,6> locks{"placement:x","placement:y","placement:z",
-        "placement:rotation_x","placement:rotation_y","placement:rotation_z"};
-    for(std::size_t i=0;i<changes.size();++i)
-        if(component->value_locks.contains(locks[i])&&std::abs(changes[i])>1e-8)return {};
+    if(!respects_coordinate_locks(*component,result))return {};
     return result;
 }
 
 ComponentConstraintState AssemblyDocument::component_constraint_state(const std::string& occurrence_id) const {
     const auto* component = find_occurrence(occurrence_id);
     if (!component) throw std::invalid_argument("Assembly occurrence does not exist");
-    if (component->grounded) return {0, {false,false,false,false,false,false}};
+    if (component->grounded || (component->placement_valid&&has_gear_mate(*component))) return {0, {false,false,false,false,false,false}};
     const auto system = make_placement_system(*this, *component);
     if (system.constraints.empty()) return {};
     const auto pose = placement_pose(component->placement);
@@ -3284,6 +3350,7 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                         source.body_color=part.body_color;source.face_colors=part.face_colors;
                         source.appearance=document::component_appearance(part);
                         capture_part_mass(source,part);
+                        capture_gear_source(source,part);
                         if(retain_part)retain_part(std::move(loaded));
                     } else {
                         const auto modified=retain_assembly?std::filesystem::last_write_time(file):std::filesystem::file_time_type{};
@@ -3318,6 +3385,7 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
             component.source_name=source.source_name;
             if (preserve_result) continue;
             component.calculated_source=source.calculated_source;
+            component.gear_source=source.gear_source;
             component.nested_snapshot=source.nested_snapshot;
             component.body_color=source.body_color;component.face_colors=source.face_colors;
             component.appearance=source.appearance;component.density_kg_mm3=source.density_kg_mm3;
@@ -3547,12 +3615,12 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
                 const auto& mates=record.at("mates");
                 if(!mates.is_object())throw std::runtime_error("Invalid Assembly Container data");
                 for(const auto& [id,v]:mates.items())
-                    item.mates.emplace(id,PositionMateValue{mate_kind_from_name(v.at("kind").get<std::string>()),
+                    item.mates.emplace(id,PositionMateValue{mate_kind_from_name(v.at("kind").get<std::string>(),conversion.source_version),
                         v.at("offset").get<double>(),v.at("flip").get<bool>()});
                 if(record.contains("references")) {
                     if(conversion.source_version<64||!record.at("references").is_array())
                         throw std::runtime_error("Invalid Assembly Container data");
-                    for(const auto& r:record.at("references"))item.references.push_back(load_placement_reference(r));
+                    for(const auto& r:record.at("references"))item.references.push_back(load_placement_reference(r,conversion.source_version));
                 } else if(conversion.source_version>=64)
                     throw std::runtime_error("Invalid Assembly Container data");
                 component.positions.push_back(std::move(item));
@@ -3597,7 +3665,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
         if (source.contains("placement_references")) {
             for (const auto& reference_json : source.at("placement_references")) {
                 component.placement_references.push_back(
-                    load_placement_reference(reference_json));
+                    load_placement_reference(reference_json,conversion.source_version));
             }
             if (component.placement_references.size() > 3) {
                 throw std::runtime_error(
@@ -3821,7 +3889,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 74},
+        {"format", "zima-cad-cpp"}, {"format_version", 75},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -3868,7 +3936,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "60"},
+        {"format_version", "61"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

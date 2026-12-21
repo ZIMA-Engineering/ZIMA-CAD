@@ -403,6 +403,7 @@ target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
 
 add_library(zima_assembly
     modules/assembly/src/assembly_document.cpp
+    modules/assembly/src/pitch_transmission_geometry.cpp
     modules/assembly/src/fem_study.cpp
     modules/assembly/src/assembly_mechanisms.cpp
     modules/assembly/src/assembly_sketches.cpp
@@ -416,7 +417,6 @@ target_link_libraries(zima_assembly
     PRIVATE nlohmann_json::nlohmann_json)
 
 add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
-    modules/assembly/src/pitch_transmission_geometry.cpp
     modules/assembly/src/motion_program.cpp
     modules/assembly/src/spatial_motion.cpp)
 target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms PRIVATE zima_kernel_occt)
@@ -899,7 +899,6 @@ add_executable(zima-cad-cpp
     app/mechanism_motion_controller.cpp
     app/motion_program_dialog.cpp
     app/mechanism_definition_dialog.cpp
-    app/gear_alignment_dialog.cpp
     app/flexibility_definition_dialog.cpp
     app/flexibility_definition_command.cpp
     app/flexibility_motion_controller.cpp

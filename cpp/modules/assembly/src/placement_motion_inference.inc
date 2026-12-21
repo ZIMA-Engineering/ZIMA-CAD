@@ -3,13 +3,17 @@
 std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
     if(!authored.couplings.empty()||!authored.flexibility.empty())fail(MotionPreparationIssue::UnsupportedReference,authored.id);
     std::optional<MechanismFollower> inferred;
-    AssemblyDocument geometry=source;for(auto& c:geometry.components)c.visible=true;
+    AssemblyDocument geometry=source;
+    for(auto& c:geometry.components) {
+        c.visible=true;
+        std::erase_if(c.placement_references,[](const auto& r){return r.mate_type==MateKind::GearTeeth;});
+    }
     AssemblyDocument mobility=geometry;
     for(auto& c:mobility.components)std::erase_if(c.placement_references,[](const auto& r){return !r.offset_locked&&
         (r.mate_type==MateKind::PlaneAngle||(r.mate_type==MateKind::PlaneCoincident&&(r.lower_limit||r.upper_limit)));});
     mechanisms::TransmissionDefinition d;d.independent_inputs=true;d.position_tolerance=linear_tolerance;d.angle_tolerance=angular_tolerance;
     std::map<std::string,std::size_t> members;const auto suppressed=source.effectively_suppressed_occurrences();
-    for(const auto& part:source.components) {
+    for(const auto& part:geometry.components) {
         const auto anchored=std::ranges::find(authored.components,part.occurrence_id,&MechanismComponent::occurrence_id);
         const bool fixed=part.grounded||(anchored!=authored.components.end()&&anchored->grounded);
         if(suppressed.contains(part.occurrence_id)||(!fixed&&part.placement_references.empty()))continue;

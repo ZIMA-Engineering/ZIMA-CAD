@@ -1,5 +1,8 @@
 #include "gear_alignment_fixture.hpp"
 #include <iostream>
+#include <zima/assembly/spatial_motion.hpp>
+#include <zima/document/component_source.hpp>
+#include <nlohmann/json.hpp>
 #include <set>
 using namespace zima;
 using namespace zima::test::alignment;
@@ -21,6 +24,7 @@ int main() try {
     moving.placement={40,0,0,0,0,5};
     doc.components={fixed,moving};doc.synchronize_history();
     std::array<std::optional<ToothFlank>,2> found;
+    std::array<MateReference,2> flanks;
     std::set<std::string> seen;
     for(auto ref:final.mesh.triangle_references) {
         if(!ref.valid()||!seen.insert(ref.owner_id+" "+ref.semantic_key).second)continue;
@@ -28,7 +32,10 @@ int main() try {
             ref.instance_path=InstancePath{}.child(doc.components[i].occurrence_id).encoded();
             const auto f=resolve_tooth_flank(doc,part,ref);
             if(!f)continue;
-            if(f->copy==10*i&&f->right&&f->positive_width)found[i]=f;
+            if(f->copy==10*i&&f->right&&f->positive_width) {
+                found[i]=f;
+                flanks[i]={MateReferenceKind::Face,InstancePath::decode(ref.instance_path),ref.owner_id,ref.semantic_key};
+            }
         }
     }
     require(found[0]&&found[1],"Could not resolve two actual named involute faces");
@@ -105,6 +112,70 @@ int main() try {
     }
     const auto value=rotate_gear(moving.placement,b.gear,fit.turn_degrees);
     require(std::abs(value.x-40)<1e-10&&std::abs(value.rotation_z)<1e-9,"Wheel pivot");
+    for(auto& c:doc.components) {
+        c.calculated_source=document::component_source(part,packets);
+        capture_gear_source(c,part);
+        c.placement.x-=40;
+    }
+    const auto id=moving.occurrence_id;
+    const auto support=[&](MateKind kind,MateReferenceKind k,const char* key) {
+        return ComponentPlacementReference{kind,{k,{{id}},part.document_id+":origin",key},
+            {k,{},doc.document_id+":origin",key}};
+    };
+    const auto axis=support(MateKind::AxisCoincident,MateReferenceKind::Axis,"origin:axis:z");
+    const auto seat=support(MateKind::PlaneCoincident,MateReferenceKind::Face,"origin:plane:xy");
+    ComponentPlacementReference teeth{MateKind::GearTeeth,flanks[1],flanks[0]};
+    teeth.offset_locked=true;
+    doc.components[1].placement_references={axis,seat};
+    doc.calculate_placement_references();
+    require(doc.remaining_degrees_of_freedom(id)==1,"Shaft and seat must leave one rotation");
+    auto previous=doc.serialized();
+    previous["format_version"]=74;
+    require(AssemblyDocument::from_serialized(previous).components[1].placement_references==
+        doc.components[1].placement_references,"Previous format changed placement");
+    doc.components[1].placement_references.push_back(teeth);
+    require(resolve_tooth_flank(doc,flanks[0])&&resolve_tooth_flank(doc,flanks[1]),"Missing captured flank identity");
+    doc.calculate_placement_references();
+    require(doc.components[1].placement_valid&&doc.remaining_degrees_of_freedom(id)==0&&
+        std::abs(doc.components[1].placement.rotation_z)<1e-8,"Contact failed to seat the moving wheel");
+    auto invalid=doc.serialized();invalid["format_version"]=74;
+    bool refused=false;
+    try{static_cast<void>(AssemblyDocument::from_serialized(invalid));}catch(const std::exception&){refused=true;}
+    require(refused,"New tooth reference accepted as old schema");
+    auto rotated=doc;
+    for(double angle:{1.,-1.,.5}) {
+        rotated.components[0].placement.rotation_z=angle;
+        rotated.calculate_placement_references();
+        require(rotated.components[1].placement_valid&&
+            std::abs(rotated.components[1].placement.rotation_z+angle)<1e-8,"Regeneration lost conjugate contact");
+    }
+    const auto frame=rotated.components[1].placement;
+    for(bool missing:{false,true}) {
+        auto stale=rotated;
+        if(missing)stale.components[0].gear_source.reset();
+        else stale.components[0].placement.x=-39.9;
+        stale.calculate_placement_references();
+        require(!stale.components[1].placement_valid&&stale.components[1].placement==frame,"Lost last valid pose");
+        stale.components[0]=rotated.components[0];stale.calculate_placement_references();
+        require(stale.components[1].placement_valid,"Repair did not restore contact");
+    }
+    PlanarMechanismDefinition m;
+    m.name="Wheel";m.kinematics=MechanismKinematics::Spatial;
+    m.components.push_back({id,false,false});
+    m.components.push_back({fixed.occurrence_id,true,false});
+    MechanismJoint joint;joint.name="Bearing";joint.kind=MechanismJointKind::Revolute;
+    joint.placement_reference=PlacementReferenceBinding{id,axis.id};
+    m.joints={joint};m.driven_joint_id=joint.id;
+    doc.mechanisms={m};doc.synchronize_history();
+    AssemblySession session(doc);const auto before=session.document().serialized();
+    PreparedSpatialMotion player(session,m.id);
+    for(double angle:{.2,-.4,.8}) {
+        require(player.move_joint(session,0,angle).valid(),"Mechanism did not release gear indexing");
+        const auto p=player.poses().front().point({1,0,0});
+        require(std::hypot(p.x-std::cos(angle),p.y-std::sin(angle),p.z)<1e-8,"Shaft or seat escaped in motion");
+    }
+    player.reset();
+    require(session.document().serialized()==before&&!session.can_undo(),"Motion changed the saved tooth mate");
     std::cout<<"Tooth contact and rejection checks passed"<<std::endl;
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 1;}

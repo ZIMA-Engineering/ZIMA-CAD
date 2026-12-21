@@ -106,7 +106,7 @@ enum class MateReferenceKind { Face, Axis, Point, CylinderFace, SphereFace };
     return a == b || (is_axis_reference(a) && is_axis_reference(b)) || round_plane_pair(a,b);
 }
 enum class MateKind {
-    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle, Tangent
+    PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle, Tangent, GearTeeth
 };
 enum class MateStatus { Uncalculated, Valid, MissingReference, UnsupportedGeometry };
 
@@ -303,6 +303,7 @@ struct ComponentPosition {
     bool operator==(const ComponentPosition&) const = default;
 };
 
+struct GearSource;
 struct PartOccurrence {
     // Source geometry is hydrated at Open; availability is runtime-only.
     std::string occurrence_id;
@@ -351,6 +352,9 @@ struct PartOccurrence {
     bool placement_valid{true};
     std::vector<ComponentPosition> positions;
     std::string active_position_id;
+    // Exact, part-local native gear datums hydrated with this source generation.
+    // The mate stores only the two persistent face references.
+    std::shared_ptr<const GearSource> gear_source;
 };
 
 inline bool is_skeleton(const PartOccurrence& value) {

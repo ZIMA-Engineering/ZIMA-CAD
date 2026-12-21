@@ -164,6 +164,9 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
     for(const auto& member:authored.components) {
         const auto& component=*document.find_occurrence(member.occurrence_id);
         for(const auto& row:component.placement_references) {
+            // Tooth contact indexes the construction pose only. The transmission
+            // owns motion. Keep checking the bearing and all other mates.
+            if(row.mate_type==MateKind::GearTeeth)continue;
             if(released.contains({member.occurrence_id,row.id})||consumed.contains({member.occurrence_id,row.id}))continue;
             if(row.mate_type!=MateKind::PlaneCoincident||row.lower_limit||row.upper_limit)
                 fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
@@ -176,7 +179,7 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
         }
     }
     for(const auto& outside:document.components)if(!members.contains(outside.occurrence_id)&&!suppressed.contains(outside.occurrence_id))
-        for(const auto& row:outside.placement_references)for(const auto* ref:{&row.component_reference,&row.target_reference}) {
+        for(const auto& row:outside.placement_references)if(row.mate_type!=MateKind::GearTeeth)for(const auto* ref:{&row.component_reference,&row.target_reference}) {
             if(ref->instance_path.occurrence_ids.empty())continue;
             const auto member=members.find(ref->instance_path.occurrence_ids.front());
             if(member!=members.end()&&!definition.bodies[member->second].grounded)

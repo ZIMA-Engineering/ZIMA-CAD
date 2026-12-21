@@ -88,7 +88,7 @@ void verify_parameter_inspection(const fs::path& directory) {
                 {"part","67",true},{"assembly","58",true},
                 {"part","68",true},{"assembly","59",true},
                 {"part","69",true},{"assembly","60",true},
-                {"part","70",false},{"assembly","61",false},{"drawing","60",false},
+                {"part","70",false},{"assembly","61",true},{"assembly","62",false},{"drawing","60",false},
                 {"part","garbage",false},{"part","",false},{"","60",false}}) {
             std::ofstream output(header_path,std::ios::binary);
             output<<"[Document]\nformat_version="<<version<<"\ntype="<<type

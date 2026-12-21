@@ -1,3 +1,4 @@
+#include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/document/metadata.hpp>
@@ -164,6 +165,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                         auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,component.source_path,document::component_source(doc,cache));
                         source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
                         assembly::capture_part_mass(source,doc);
+                        assembly::capture_gear_source(source,doc);
                         parts.emplace(doc.document_id,std::move(source));break;
                     }
                     if(!parts.contains(component.source_document_id))throw std::runtime_error("Open Part family has no requested evaluated member");
@@ -178,6 +180,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                 if(component.source_kind!=assembly::ComponentSourceKind::Part)throw std::runtime_error("Component source type mismatch");
                 const auto& source=found->second;
                 component.calculated_source=source.calculated_source;
+                component.gear_source=source.gear_source;
                 component.body_color=source.body_color;component.face_colors=source.face_colors;
                 component.appearance=source.appearance;component.density_kg_mm3=source.density_kg_mm3;
                 component.mass_volume_mm3=source.mass_volume_mm3;
@@ -215,6 +218,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,value.path,std::move(snapshot));
             source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
             assembly::capture_part_mass(source,doc);
+            assembly::capture_gear_source(source,doc);
             sources->parts.emplace(doc.document_id,std::move(source));
         } else if constexpr(std::is_same_v<T,AssemblyState>) {
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});

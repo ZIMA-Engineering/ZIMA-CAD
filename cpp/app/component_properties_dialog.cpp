@@ -2,6 +2,7 @@
 #include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include "component_properties_dialog.hpp"
+#include <zima/assembly/gear_alignment.hpp>
 #include "resource_icon.hpp"
 #include "tab_close_button.hpp"
 
@@ -59,6 +60,7 @@ const char* mate_type_label(zima::assembly::MateKind kind) {
     case zima::assembly::MateKind::PointCoincident: return QT_TR_NOOP("Bod");
     case zima::assembly::MateKind::PlaneAngle: return QT_TR_NOOP("Úhel ploch");
     case zima::assembly::MateKind::Tangent: return QT_TR_NOOP("Tečná");
+    case zima::assembly::MateKind::GearTeeth: return QT_TR_NOOP("Tooth contact");
     }
     return QT_TR_NOOP("Vzdálenost");
 }
@@ -73,6 +75,7 @@ bool mate_type_accepts(zima::assembly::MateKind type, zima::assembly::MateRefere
 
 void match_reference_type(zima::assembly::ComponentPlacementReference& row) {
     using namespace zima::assembly;
+    if(row.mate_type==MateKind::GearTeeth)return;
     if(!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty() &&
         round_plane_pair(row.component_reference.kind,row.target_reference.kind)) {
         if(row.mate_type!=MateKind::Tangent)row.flip=false;
@@ -721,6 +724,22 @@ bool ComponentPropertiesDialog::set_placement_reference(
     zima::assembly::MateReference reference, const QString& label,
     std::optional<bool> initial_flip) {
     if (index >= 3) return false;
+    const bool tooth=reference.kind==assembly::MateReferenceKind::Face&&assembly::is_tooth_flank_key(reference.semantic_key);
+    const bool gear_row=index<placement_references_.size()&&placement_references_[index].mate_type==assembly::MateKind::GearTeeth;
+    if(tooth&&!gear_row) {
+        if(initial_.grounded||initial_.derived_copy) {
+            error_->setText(tr("Cannot turn this gear. Check grounding, locks and mates."));return false;
+        }
+        if(index!=2||placement_references_.size()!=2||
+            !std::ranges::any_of(placement_references_,[](const auto& r){return r.mate_type==assembly::MateKind::AxisCoincident;})||
+            !std::ranges::any_of(placement_references_,[](const auto& r){return r.mate_type==assembly::MateKind::PlaneCoincident;})||
+            current_value().placement_references.size()!=2) {
+            error_->setText(tr("First place the gear using its axis and seating plane."));return false;
+        }
+    }
+    if(gear_row&&!tooth) {
+        error_->setText(tr("Select an intact involute flank on a cylindrical gear."));return false;
+    }
     const auto previous=placement_references_;
     if (placement_references_.size() <= index) {
         placement_references_.resize(index + 1);
@@ -735,10 +754,16 @@ bool ComponentPropertiesDialog::set_placement_reference(
         if (!row.component_reference.owner_id.empty() && !zima::assembly::compatible_reference_kinds(row.component_reference.kind, row.target_reference.kind))
             row.component_reference = {};
     }
-    match_reference_type(row);
-    if (initial_flip && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
+    if(tooth) {
+        row.mate_type=assembly::MateKind::GearTeeth;
+        row.offset=0.;row.offset_locked=true;row.flip=false;capture_reference_value_[index]=false;
+        row.lower_limit.reset();row.upper_limit.reset();
+    } else {
+        match_reference_type(row);
+        if (initial_flip && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
+    }
     const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
-    if(complete) {
+    if(complete&&!tooth) {
         if(row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || row.mate_type==zima::assembly::MateKind::Tangent) {
             row.offset=0;row.offset_locked=true;capture_reference_value_[index]=false;
         } else if(capture_reference_value_[index] || row.offset_locked) {
@@ -967,7 +992,10 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         target_items_[index] = target_item;
         placement_table_->setItem(static_cast<int>(index), 2, target_item);
 
+        const bool teeth=row.mate_type==assembly::MateKind::GearTeeth;
         auto* mate_type = new QComboBox(placement_table_);
+        if(teeth)mate_type->addItem(tr(mate_type_label(row.mate_type)),static_cast<int>(row.mate_type));
+        else
         for (const auto kind : {zima::assembly::MateKind::PlaneCoincident,
                 zima::assembly::MateKind::AxisCoincident,
                 zima::assembly::MateKind::PointCoincident,
@@ -985,11 +1013,11 @@ void ComponentPropertiesDialog::refresh_placement_table() {
             static_cast<int>(row.mate_type)));
         const auto& direction_source=row.component_reference.owner_id.empty()
             ?row.target_reference:row.component_reference;
-        if(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face) {
+        if(!teeth&&(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face)) {
             mate_type->addItem(tr("Směr"),direction_type);
             if(direction_reference(row))mate_type->setCurrentIndex(mate_type->findData(direction_type));
         }
-        mate_type->setEnabled(populated);
+        mate_type->setEnabled(populated&&!teeth);
         mate_type_combos_[index] = mate_type;
         placement_table_->setCellWidget(static_cast<int>(index), 3, mate_type);
         connect(mate_type, &QComboBox::currentIndexChanged, this,
@@ -1035,9 +1063,9 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         const bool tangent=row.mate_type==zima::assembly::MateKind::Tangent;
         const bool direction=direction_reference(row);
         const bool coincidence=row.mate_type==zima::assembly::MateKind::AxisCoincident || row.mate_type==zima::assembly::MateKind::PointCoincident || tangent;
-        offset->setEnabled(!missing && !direction && (!complete || !coincidence));
+        offset->setEnabled(!teeth && !missing && !direction && (!complete || !coincidence));
         offset->setReadOnly(!complete);
-        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent&&!direction);
+        zima::ui::bind_numeric_value_lock(offset,"placement:reference_offset:"+std::to_string(index),complete?row.offset_locked:capture_reference_value_[index],[this,index,complete](bool locked){if(complete)placement_references_[index].offset_locked=locked;else capture_reference_value_[index]=locked;notify_preview();},complete&&!tangent&&!direction&&!teeth);
         offset_fields_[index] = offset;
         placement_table_->setCellWidget(static_cast<int>(index), 4, offset);
         connect(offset, &QDoubleSpinBox::valueChanged, this,
@@ -1059,7 +1087,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         // coincident or angle -- all of them resolve a direction/normal);
         // PointCoincident carries the field but it is always a no-op there,
         // matching ConstructionReference::flip's semantics.
-        const bool flip_enabled = populated && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
+        const bool flip_enabled = populated && !teeth && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
         auto* flip_button = zima::ui::build_reference_row_flip_button(
             flip_enabled, row.flip,
             [this, index](bool value) {
@@ -1082,7 +1110,12 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         limit_button->setAutoRaise(true);
         limit_button->setProperty("limitsEnabled",
             row.lower_limit.has_value() || row.upper_limit.has_value());
-        limit_button->setEnabled(populated&&!tangent&&!direction);
+        limit_button->setEnabled(populated&&!tangent&&!direction&&!teeth);
+        if(teeth) {
+            offset->setSpecialValueText(QStringLiteral("—"));
+            offset->setMinimum(0.);
+            mate_type->setToolTip(tr("The teeth set the assembly position. Motion releases this mate automatically."));
+        }
         limit_buttons_[index] = limit_button;
         placement_table_->setCellWidget(static_cast<int>(index), 6,
             zima::ui::centered_cell_widget(limit_button));
@@ -1165,6 +1198,12 @@ void ComponentPropertiesDialog::notify_preview() {
 
 bool ComponentPropertiesDialog::submit() {
     auto result = current_value();
+    if(std::ranges::any_of(placement_references_,[](const auto& row){return row.mate_type==assembly::MateKind::GearTeeth;})) {
+        if(result.placement_references.size()!=3) {
+            error_->setText(tr("Select the axis, seating plane and both tooth flanks."));return false;
+        }
+        if(property("gearMateConflict").toBool())return false;
+    }
     try {
         store_active_position(result,positions_&&inserting_);
         commit_(std::move(result));

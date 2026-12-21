@@ -487,7 +487,7 @@ void MechanismDefinitionDialog::refresh() {
     const bool valid_plane=pending.plane_reference&&reference_is_available(*pending.plane_reference);
     plane_field->set_missing(pending.plane_reference&&!valid_plane);
     plane_table_->setCellWidget(0,3,ui::centered_cell_widget(ui::build_reference_inspection_button(valid_plane,inspect_plane_,[this](bool on){inspect_plane_=on;refresh();notify();})));
-    std::vector<PlacementReferenceBinding> bindings;for(const auto& c:pending.components)if(const auto* source=source_.find_occurrence(c.occurrence_id))for(const auto& r:source->placement_references)bindings.push_back({c.occurrence_id,r.id});
+    std::vector<PlacementReferenceBinding> bindings;for(const auto& c:pending.components)if(const auto* source=source_.find_occurrence(c.occurrence_id))for(const auto& r:source->placement_references)if(r.mate_type!=MateKind::GearTeeth)bindings.push_back({c.occurrence_id,r.id});
     const auto retain_binding=[&](const auto& b){if(std::ranges::find(bindings,b)==bindings.end())bindings.push_back(b);};
     for(const auto& j:pending.joints){if(j.placement_reference)retain_binding(*j.placement_reference);if(j.coordinate_reference)retain_binding(*j.coordinate_reference);}
     for(const auto& b:pending.released_placement_references)retain_binding(b);

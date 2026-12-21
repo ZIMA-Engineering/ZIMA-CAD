@@ -1,4 +1,5 @@
 #include <zima/workspace/component_properties.hpp>
+#include <zima/assembly/gear_alignment.hpp>
 #include <zima/assembly/four_bar_closure.hpp>
 #include <zima/assembly/component_positions.hpp>
 #include <zima/document/engineering_metadata.hpp>
@@ -30,6 +31,11 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
         const bool angular=row.mate_type==assembly::MateKind::PlaneAngle;
         const bool planar=angular||row.mate_type==assembly::MateKind::PlaneCoincident;
         const bool tangent=row.mate_type==assembly::MateKind::Tangent;
+        if(row.mate_type==assembly::MateKind::GearTeeth) {
+            if(row.offset!=0||row.lower_limit||row.upper_limit||!row.offset_locked||row.flip)
+                throw Error("invalid_arguments","Select an intact involute flank on a cylindrical gear.");
+            continue;
+        }
         if(!planar&&!tangent&&row.mate_type!=assembly::MateKind::AxisCoincident&&row.mate_type!=assembly::MateKind::PointCoincident)
             throw Error("invalid_arguments","Unknown component mate type.");
         const double limit=1e9;
@@ -51,8 +57,12 @@ void validate_references(const assembly::AssemblyDocument& doc,const ComponentEd
         const auto& target=row.target_reference.instance_path.occurrence_ids;
         if(moving.empty()||moving.front()!=edit.occurrence_id||(!target.empty()&&target.front()==edit.occurrence_id))
             throw Error("invalid_reference","Place only the owning component against an independent target.");
+        if(row.mate_type==MateKind::GearTeeth && value.grounded &&
+                (i>=edit.initial.references.size() || row!=edit.initial.references[i]))
+            throw Error("invalid_reference","Cannot turn this gear. Check grounding, locks and mates.");
         if(!geometry)continue;
         const auto valid=[&](const MateReference& ref){
+            if(row.mate_type==MateKind::GearTeeth)return resolve_tooth_flank(doc,ref).has_value();
             if(row.mate_type==MateKind::Tangent) {
                 if(!round_plane_pair(row.component_reference.kind,row.target_reference.kind))return false;
                 return ref.kind==MateReferenceKind::SphereFace?doc.resolve_sphere(ref).status==MateStatus::Valid:

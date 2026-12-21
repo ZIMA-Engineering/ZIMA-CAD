@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/assembly/gear_alignment.hpp>
 #include "../fem_condition_dialog.hpp"
 #include "../confirmed_face_hit.hpp"
 #include "../work_plane_selection.hpp"
@@ -1807,6 +1808,8 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
     bool tangent_entry=false;
     if(*pending_component_placement_index_<rows.size()) {
         const auto& row=rows[*pending_component_placement_index_];
+        if(row.mate_type==assembly::MateKind::GearTeeth&&
+            (candidate.kind!=CandidateKind::Face||!assembly::is_tooth_flank_key(candidate.semantic_key)))return false;
         const auto& other=pending_component_placement_component_side_?row.target_reference:row.component_reference;
         tangent_entry=row.mate_type==zima::assembly::MateKind::Tangent ||
             (!other.owner_id.empty() && zima::assembly::is_round_surface_reference(other.kind));
@@ -1896,7 +1899,7 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
     // value and can therefore return from the opposite orientation reliably.
     std::optional<bool> initial_flip;
     const auto& existing=component_placement_dialog_->placement_references();
-    if (selected_index<existing.size()) {
+    if (selected_index<existing.size()&&!assembly::is_tooth_flank_key(reference.semantic_key)) {
         const auto other=component_side?existing[selected_index].target_reference:existing[selected_index].component_reference;
         const auto* assembly=workspace_.open_assembly(component_placement_assembly_document_id_);
         if (assembly && !other.owner_id.empty() && zima::assembly::compatible_reference_kinds(other.kind,kind)) {

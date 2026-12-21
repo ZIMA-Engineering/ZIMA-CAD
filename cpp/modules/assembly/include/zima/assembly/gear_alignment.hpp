@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/assembly/pitch_transmission_geometry.hpp>
 namespace zima::assembly {
+void capture_gear_source(PartOccurrence&,const document::PartDocument&);
+[[nodiscard]] bool is_tooth_flank_key(std::string_view);
 struct ToothFlank {
     document::NativePitchCircle gear;
     unsigned copy{};
@@ -18,6 +20,8 @@ struct ToothFit {
 [[nodiscard]] ToothFit align_tooth_flanks(const ToothFlank&,const ToothFlank&);
 [[nodiscard]] std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument&,
     const document::PartDocument&,const kernel::FaceReference&);
+[[nodiscard]] std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument&,const MateReference&);
+[[nodiscard]] const char* tooth_fit_error(const ToothFit&);
 [[nodiscard]] ComponentPlacement rotate_gear(const ComponentPlacement&,
     const document::NativePitchCircle&,double degrees);
 }

@@ -202,6 +202,70 @@ PitchTransmissionGeometry inspect_pitch_transmission(MechanismPitchTransmissionK
     result.issue=PitchTransmissionIssue::None;return result;
 }
 
+bool is_tooth_flank_key(std::string_view key) {
+    return key.ends_with(":right-flank")||key.ends_with(":left-flank");
+}
+
+struct GearSource {
+    struct Wheel {
+        document::NativePitchCircle circle;
+        std::string cut_id,feature_id,sketch_id,pattern_id;
+    };
+    std::string document_id;
+    std::vector<Wheel> wheels;
+};
+
+void capture_gear_source(PartOccurrence& occurrence,const document::PartDocument& part) {
+    occurrence.gear_source.reset();
+    std::shared_ptr<GearSource> source;
+    for(const auto& gear:part.history) {
+        if(gear.feature_kind!=document::FeatureKind::MechGear||gear.suppressed)continue;
+        const auto* cut=part.find_container(gear.id+":cut");
+        if(!cut||cut->suppressed||cut->mech_gear_binding.parent_id!=gear.id||cut->mech_gear_binding.role!="cut")continue;
+        auto native=document::resolve_native_pitch_circle(part,gear.id,std::string(document::gear_pitch_centerline_key));
+        if(!native.circle||!std::holds_alternative<Parameters>(native.circle->parameters))continue;
+        if(!source) {
+            source=std::make_shared<GearSource>();
+            source->document_id=part.document_id;
+        }
+        const auto* pattern=part.find_container(gear.id+":pattern");
+        source->wheels.push_back({std::move(*native.circle),cut->id,cut->feature_id,cut->feature.sketch_id,
+            pattern&&!pattern->suppressed&&pattern->mech_gear_binding.parent_id==gear.id&&
+                pattern->mech_gear_binding.role=="pattern"?pattern->id:std::string{}});
+    }
+    occurrence.gear_source=std::move(source);
+}
+
+static std::optional<ToothFlank> decode_flank(document::NativePitchCircle circle,
+    const std::string& cut_id,const std::string& feature_id,const std::string& sketch_id,
+    bool pattern,std::string_view key) {
+    unsigned copy=0;
+    if(pattern) {
+        constexpr std::string_view prefix="pattern:copy-";
+        if(!key.starts_with(prefix))return {};
+        key.remove_prefix(prefix.size());
+        const auto [end,error]=std::from_chars(key.data(),key.data()+key.size(),copy);
+        if(error!=std::errc{}||copy==0||copy>=std::get<Parameters>(circle.parameters).teeth)return {};
+        key.remove_prefix(end-key.data());
+        const auto source=":mirror:from:"+std::to_string(cut_id.size())+":"+cut_id;
+        if(!key.starts_with(source))return {};
+        key.remove_prefix(source.size());
+    }
+    // Consume only an intact, named cutter flank. Split, filleted, root and
+    // tooth-tip faces are not equivalent, even if a key mentions the cutter.
+    const auto tagged=[](const std::string& id){return std::to_string(id.size())+":"+id;};
+    const auto feature="generated:feature-side:"+tagged(feature_id);
+    if(!key.starts_with(feature))return {};
+    key.remove_prefix(feature.size());
+    const bool positive=key.starts_with(":end:");
+    if(!positive&&!key.starts_with(":start:"))return {};
+    key.remove_prefix(positive?5:7);
+    const auto source=sketch_id+":";
+    const bool right=key==tagged(source+"right-flank");
+    if(!right&&key!=tagged(source+"left-flank"))return {};
+    return ToothFlank{std::move(circle),copy,right,positive};
+}
+
 std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument& doc,
         const document::PartDocument& part,const kernel::FaceReference& face) {
     const auto* child=part.find_container(face.owner_id);
@@ -211,34 +275,51 @@ std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument& doc,
     if(!gear||gear->feature_kind!=document::FeatureKind::MechGear)return {};
     const auto* cut=part.find_container(gear->id+":cut");
     if(!cut||cut->suppressed||cut->mech_gear_binding.parent_id!=gear->id||cut->mech_gear_binding.role!="cut")return {};
-    std::string_view key=face.semantic_key;
-    unsigned copy=0;
-    if(binding.role=="pattern") {
-        constexpr std::string_view prefix="pattern:copy-";
-        if(!key.starts_with(prefix))return {};
-        key.remove_prefix(prefix.size());
-        const auto [end,error]=std::from_chars(key.data(),key.data()+key.size(),copy);
-        if(error!=std::errc{}||copy==0||copy>=gear->mech_gear.teeth)return {};
-        key.remove_prefix(end-key.data());
-        const auto source=":mirror:from:"+std::to_string(cut->id.size())+":"+cut->id;
-        if(!key.starts_with(source))return {};
-        key.remove_prefix(source.size());
-    } else if(child!=cut)return {};
-    // Consume only an intact, named cutter flank. Split, filleted, root and
-    // tooth-tip faces are not equivalent, even if a key mentions the cutter.
-    const auto tagged=[](const std::string& id){return std::to_string(id.size())+":"+id;};
-    const auto feature="generated:feature-side:"+tagged(cut->feature_id);
-    if(!key.starts_with(feature))return {};
-    key.remove_prefix(feature.size());
-    const bool positive=key.starts_with(":end:");
-    if(!positive&&!key.starts_with(":start:"))return {};
-    key.remove_prefix(positive?5:7);
-    const auto source=cut->feature.sketch_id+":";
-    const bool right=key==tagged(source+"right-flank");
-    if(!right&&key!=tagged(source+"left-flank"))return {};
+    if(child!=cut&&binding.role!="pattern")return {};
     auto pitch=resolve_occurrence_pitch_circle(doc,part,{gear->id,std::string(document::gear_pitch_centerline_key),face.instance_path});
     if(!pitch.value)return {};
-    return ToothFlank{std::move(pitch.value->circle),copy,right,positive};
+    return decode_flank(std::move(pitch.value->circle),cut->id,cut->feature_id,cut->feature.sketch_id,
+        binding.role=="pattern",face.semantic_key);
+}
+
+std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument& doc,const MateReference& ref) {
+    if(ref.kind!=MateReferenceKind::Face||ref.instance_path.occurrence_ids.size()!=1||
+        ref.owner_id.empty()||!is_tooth_flank_key(ref.semantic_key))return {};
+    const auto& id=ref.instance_path.occurrence_ids.front();
+    const auto* part=doc.find_occurrence(id);
+    if(!part||!part->gear_source||part->source_missing||part->source_kind!=ComponentSourceKind::Part||
+        part->derived_copy||part->source_document_id!=part->gear_source->document_id||
+        doc.owns_component_result(id)||doc.effectively_suppressed_occurrences().contains(id))return {};
+    for(const auto& wheel:part->gear_source->wheels) {
+        if(ref.owner_id!=wheel.cut_id&&ref.owner_id!=wheel.pattern_id)continue;
+        // Only use the face identity to check survival. All coordinates come
+        // from the native circle and the solved component transform.
+        if(!std::ranges::any_of(part->calculated_source->mesh.triangle_references,[&](const auto& face){
+            return face.owner_id==ref.owner_id&&face.semantic_key==ref.semantic_key&&face.instance_path.empty();
+        }))return {};
+        const auto& p=part->placement;
+        const kernel::RigidTransform frame{kernel::inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};
+        if(!frame.valid())return {};
+        auto circle=wheel.circle;
+        circle.center=frame.point(circle.center);circle.axis=frame.direction(circle.axis);
+        circle.radial_x=frame.direction(circle.radial_x);circle.radial_y=frame.direction(circle.radial_y);
+        return decode_flank(std::move(circle),wheel.cut_id,wheel.feature_id,wheel.sketch_id,
+            ref.owner_id==wheel.pattern_id,ref.semantic_key);
+    }
+    return {};
+}
+
+const char* tooth_fit_error(const ToothFit& fit) {
+    if(fit.pitch.issue==PitchTransmissionIssue::NonparallelAxes)return "The wheel axes must be parallel.";
+    if(fit.issue==ToothFitIssue::OppositeFlanks)return "Select the opposite flank of the mating gear.";
+    if(fit.issue==ToothFitIssue::DifferentWidths||fit.pitch.issue==PitchTransmissionIssue::NoAxialOverlap)
+        return "The selected flanks do not overlap axially.";
+    if(fit.issue==ToothFitIssue::OutsideContact)return "Pick a flank of the mating gear in the contact zone.";
+    if(fit.pitch.issue==PitchTransmissionIssue::GearPitch)
+        return "Check module, pressure angle, helix and center distance.";
+    if(fit.pitch.issue==PitchTransmissionIssue::NegativeBacklash||fit.pitch.issue==PitchTransmissionIssue::RootTipInterference)
+        return "The gears interfere. Check the center distance.";
+    return "Check the gear profiles, center distance and axial overlap.";
 }
 
 ToothFit align_tooth_flanks(const ToothFlank& a,const ToothFlank& b) {

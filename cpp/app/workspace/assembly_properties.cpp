@@ -1,6 +1,9 @@
 #include "../model_tree.hpp"
 #include "workspace_internal.hpp"
 #include <zima/assembly/four_bar_closure.hpp>
+#include <zima/assembly/gear_alignment.hpp>
+#include <zima/ui/unit_spin_box.hpp>
+#include <QLabel>
 #include <zima/workspace/component_properties.hpp>
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -515,11 +518,19 @@ void AssemblyWorkspaceWindow::show_component_properties(
     auto label_scene=std::make_shared<std::function<bool()>>(retain_initial_scene);
     dialog->set_reference_label_resolver(
         [this, replacement, replacement_labels, label_scene, label_geometry=std::move(label_geometry),
-                source=std::optional{assembly->session.document()}, dialog,
+                source=assembly->session.document(), dialog,
                 geometry=std::optional<zima::kernel::ViewerReferenceGeometry>{}](const auto& reference) mutable {
             // Labels enumerate the immutable input's semantic identities, not
             // its preview coordinates. Keep that same prepared input when a
             // placement preview moves; rebuilding material cannot improve it.
+            if(assembly::is_tooth_flank_key(reference.semantic_key)) {
+                const auto& doc=*replacement?replacement->value():source;
+                const auto flank=assembly::resolve_tooth_flank(doc,reference);
+                if(!flank)return std::optional<QString>{};
+                const auto* part=doc.find_occurrence(reference.instance_path.occurrence_ids.front());
+                return std::optional<QString>{QString::fromStdString(part->name)+" / "+
+                    (flank->right?tr("Right flank %1"):tr("Left flank %1")).arg(flank->copy+1)};
+            }
             if(*replacement) {
                 if(!*replacement_labels)*replacement_labels=replacement->value().build_scene().original_references;
                 return reference_display_label(reference,**replacement_labels);
@@ -530,8 +541,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
             // Empty reference rows need no geometric labels. Preserve the
             // same immutable input as before, but materialize it on first use.
             if(!geometry) {
-                geometry=source->build_scene().original_references;
-                source.reset();
+                geometry=source.build_scene().original_references;
                 dialog->setProperty("componentReferenceLabelSceneBuildCount",
                     dialog->property("componentReferenceLabelSceneBuildCount").toUInt()+1);
             }
@@ -568,8 +578,13 @@ void AssemblyWorkspaceWindow::show_component_properties(
             connect(dialog,&QDialog::accepted,this,[insertion]{insertion->accepted=true;});
         }
     }
+    auto* gear_status=new QLabel(dialog);
+    gear_status->setObjectName("gearAlignmentStatus");
+    gear_status->setWordWrap(true);
+    gear_status->hide();
+    dialog->content_layout()->addWidget(gear_status);
     dialog->set_preview_callback(
-        [this, dialog, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
+        [this, dialog, gear_status, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
          replacement,displayed_preview,preview_input,insertion,label_scene,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
@@ -603,6 +618,8 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 previous->calculated_source.shares_with(preview.calculated_source);
             const bool new_mate=preview.placement_references!=found->placement_references;
             *found = preview;
+            gear_status->hide();
+            dialog->setProperty("gearMateConflict",false);
             auto* other=dialog->findChild<QPushButton*>("otherLinkagePosition");
             other->hide();
             try {
@@ -616,6 +633,26 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     placement_context=std::make_shared<assembly::ComponentPlacementContext>(next);
                 placement_context->solve(next,occurrence_id,false);
                 const auto* solved = next.find_occurrence(occurrence_id);
+                const auto teeth=std::ranges::find(solved->placement_references,assembly::MateKind::GearTeeth,
+                    &assembly::ComponentPlacementReference::mate_type);
+                if(teeth!=solved->placement_references.end()) {
+                    const auto moving=assembly::resolve_tooth_flank(next,teeth->component_reference);
+                    const auto fixed=assembly::resolve_tooth_flank(next,teeth->target_reference);
+                    const auto fit=moving&&fixed?assembly::align_tooth_flanks(*fixed,*moving):assembly::ToothFit{};
+                    if(!solved->placement_valid||!moving||!fixed||fit.issue!=assembly::ToothFitIssue::None||
+                       std::abs(fit.turn_degrees)>1.e-8) {
+                        dialog->setProperty("gearMateConflict",true);
+                        dialog->set_placement_error(!moving||!fixed?tr("Select an intact involute flank on a cylindrical gear."):
+                            fit.issue!=assembly::ToothFitIssue::None?tr(assembly::tooth_fit_error(fit)):
+                            tr("Cannot turn this gear. Check grounding, locks and mates."));
+                        return;
+                    }
+                    const auto number=[dialog](double value){return dialog->locale().toString(value,'f',ui::numeric_decimal_places(dialog));};
+                    const double length=std::hypot(fit.end.x-fit.start.x,fit.end.y-fit.start.y,fit.end.z-fit.start.z);
+                    gear_status->setText(tr("Center distance %1 mm · Backlash %2 mm · Nominal contact length %3 mm")
+                        .arg(number(fit.pitch.center_distance),number(std::max(0.,fit.pitch.transverse_backlash)),number(length)));
+                    gear_status->show();
+                }
                 const auto state = next.component_constraint_state(occurrence_id);
                 dialog->set_solved_placement(solved->placement, state);
                 if(!component_drag_document_)set_component_translation_handle(next,*solved,instance_path,component_translation_control(*solved,state,&next));

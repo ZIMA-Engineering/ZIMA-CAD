@@ -1,5 +1,5 @@
 #include "assembly_workspace_window.hpp"
-#include "gear_alignment_dialog.hpp"
+#include <zima/assembly/gear_alignment.hpp>
 #include "../tests/gear_alignment_fixture.hpp"
 #include <zima/document/component_source.hpp>
 #include "resource_icon.hpp"

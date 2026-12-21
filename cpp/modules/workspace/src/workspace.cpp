@@ -1,3 +1,4 @@
+#include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/document/figure_source.hpp>
@@ -645,6 +646,7 @@ void Workspace::refresh_source_geometry() {
                         if(inserted)appearance->second=part_appearance(part->session.document());
                         component.appearance=appearance->second;
                         assembly::capture_part_mass(component,part->session.document());
+                        assembly::capture_gear_source(component,part->session.document());
                         component.source_appearance_generation=part->session.data_generation();
                         changed=true;
                     }
@@ -1434,6 +1436,7 @@ std::string Workspace::insert_open_part(
         part_snapshot(*part));
     occurrence.source_name=part->session.document().name;
     assembly::capture_part_mass(occurrence,part->session.document());
+    assembly::capture_gear_source(occurrence,part->session.document());
     occurrence.body_color = part->session.document().body_color;
     occurrence.appearance = part_appearance(part->session.document());
     occurrence.face_colors = part->session.document().face_colors;
@@ -1696,6 +1699,7 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         occurrence.source_missing=false;
         occurrence.source_name = part->session.document().name;
         assembly::capture_part_mass(occurrence,part->session.document());
+        assembly::capture_gear_source(occurrence,part->session.document());
         occurrence.body_color = part->session.document().body_color;
         occurrence.appearance = part_appearance(part->session.document());
         occurrence.face_colors = part->session.document().face_colors;

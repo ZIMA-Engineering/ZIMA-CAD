@@ -43,10 +43,11 @@ std::vector<assembly::ComponentPlacementReference> references(const Json& values
         else if(value.at("kind")=="plane_angle")row.mate_type=MateKind::PlaneAngle;
         else if(value.at("kind")=="axis_coincident")row.mate_type=MateKind::AxisCoincident;
         else if(value.at("kind")=="point_coincident")row.mate_type=MateKind::PointCoincident;
+        else if(value.at("kind")=="gear_teeth")row.mate_type=MateKind::GearTeeth;
         else if(value.at("kind")=="tangent")row.mate_type=MateKind::Tangent;
         else throw Error("invalid_arguments","Unknown component mate type.");
         const auto kind=row.mate_type==MateKind::AxisCoincident?MateReferenceKind::Axis:row.mate_type==MateKind::PointCoincident?MateReferenceKind::Point:MateReferenceKind::Face;
-        row.offset_locked=kind!=MateReferenceKind::Face || row.mate_type==MateKind::Tangent;
+        row.offset_locked=kind!=MateReferenceKind::Face || row.mate_type==MateKind::Tangent || row.mate_type==MateKind::GearTeeth;
         const auto read=[&](const Json& ref) {
             auto selected=kind;
             if(row.mate_type==MateKind::Tangent) {
