@@ -5672,5 +5672,18 @@
   "Inlet sketch": "Einlassskizze",
   "Extrusion length": "Extrusionslänge",
   "Select one closed rectangle or circle for the tunnel inlet.": "Eine geschlossene Rechteck- oder Kreisskizze für den Tunneleinlass wählen.",
-  "Section – %1 / %2": "Schnitt – %1 / %2"
+  "Section – %1 / %2": "Schnitt – %1 / %2",
+  "Align gear teeth…": "Verzahnung ausrichten…",
+  "Pick a tooth flank on each gear. OK turns only the second gear.": "An jedem Rad eine Zahnflanke wählen. OK dreht nur das zweite Rad.",
+  "The source changed. Reopen this command.": "Die Quelle wurde geändert. Befehl erneut starten.",
+  "Select an intact involute flank on a cylindrical gear.": "Eine unveränderte Evolventenflanke eines Stirnrads wählen.",
+  "Right flank %1": "Rechte Flanke %1",
+  "Left flank %1": "Linke Flanke %1",
+  "Select the opposite flank of the second gear.": "Am zweiten Rad die gegenüberliegende Zahnflanke wählen.",
+  "The selected flanks do not overlap axially.": "Die gewählten Flanken überlappen sich axial nicht.",
+  "Pick a flank of the first gear in the contact zone.": "Am ersten Rad eine Flanke im Eingriffsbereich wählen.",
+  "Check module, pressure angle, helix and center distance.": "Modul, Eingriffswinkel, Schrägungswinkel und Achsabstand prüfen.",
+  "The gears interfere. Check the center distance.": "Die Zähne kollidieren. Achsabstand prüfen.",
+  "Center distance %1 mm · Backlash %2 mm\nNominal contact length %3 mm · Rotation %4°": "Achsabstand %1 mm · Flankenspiel %2 mm\nTheoretische Kontaktlänge %3 mm · Drehung %4°",
+  "Cannot turn the second gear. Check grounding, locks and mates.": "Das zweite Rad lässt sich nicht drehen. Fixierung, Sperren und Verknüpfungen prüfen."
 }

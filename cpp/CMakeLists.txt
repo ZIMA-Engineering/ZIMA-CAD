@@ -899,6 +899,7 @@ add_executable(zima-cad-cpp
     app/mechanism_motion_controller.cpp
     app/motion_program_dialog.cpp
     app/mechanism_definition_dialog.cpp
+    app/gear_alignment_dialog.cpp
     app/flexibility_definition_dialog.cpp
     app/flexibility_definition_command.cpp
     app/flexibility_motion_controller.cpp
@@ -3859,6 +3860,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)
     add_executable(zima_cpp_mech_v_pulley_tests tests/mech_v_pulley_tests.cpp)
+    add_executable(zima_gear_alignment_tests tests/gear_alignment_tests.cpp)
+    target_link_libraries(zima_gear_alignment_tests PRIVATE zima_workspace zima_kernel_occt zima_assembly_mechanisms)
+    add_test(NAME zima_gear_alignment_tests COMMAND zima_gear_alignment_tests)
     add_executable(zima_cpp_native_pitch_circle_tests tests/native_pitch_circle_tests.cpp)
     target_link_libraries(zima_cpp_native_pitch_circle_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_native_pitch_circle_tests COMMAND zima_cpp_native_pitch_circle_tests)
@@ -3987,6 +3991,12 @@ if(ZIMA_BUILD_TESTS)
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 900 LABELS "mechanics;gui")
     endforeach()
     target_link_libraries(zima_cpp_mech_keyway_tests PRIVATE zima_workspace TKTopAlgo)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/gear-alignment-ui-contract")
+    add_test(NAME zima_gear_alignment_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/gear-alignment-ui-contract")
+    set_tests_properties(zima_gear_alignment_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_GEAR_ALIGNMENT=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150 LABELS "assembly;gui")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/assembly-modes-ui-contract")
     add_test(NAME zima_cpp_assembly_modes_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/assembly-modes-ui-contract")

@@ -20,6 +20,7 @@
 #include "../flexibility_motion_controller.hpp"
 #include "../flexibility_definition_dialog.hpp"
 #include "../mechanism_definition_dialog.hpp"
+#include "../gear_alignment_dialog.hpp"
 #include "../component_reference_kind.hpp"
 #include <QScopeGuard>
 
@@ -1356,6 +1357,35 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setEnabled(can_create);
         add_command(create);
         add_command(insert_action_);
+        auto* align=findChild<QAction*>("alignGearTeethAction");
+        if(!align) {
+            align=new QAction(resource_icon("mech"),QString{},this);
+            align->setObjectName("alignGearTeethAction");
+            connect(align,&QAction::triggered,this,[this] {
+                if(properties_dialog_||!active_sketch_id_.empty()||active_application_!=ApplicationMode::Assembly||
+                    !workspace_.open_assembly(workspace_.active_document_id())||
+                    !workspace_.open_assembly(workspace_.displayed_document_id()))return;
+                viewer_->clear_selection();
+                auto* dialog=new GearAlignmentDialog(workspace_,*viewer_,this);
+                properties_dialog_=dialog;properties_dialog_instance_path_=workspace_.active_occurrence_path();
+                tree_->setProperty("commandSelectionActive",true);
+                feature_reference_pick_=[dialog](const auto& c){dialog->pick(c);};
+                feature_reference_end_=[dialog]{dialog->end_input();};
+                connect(dialog,&QDialog::finished,this,[this,dialog] {
+                    properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
+                    feature_reference_pick_={};feature_reference_end_={};
+                    viewer_->set_inspected_faces({});viewer_->set_visible_reference_selection(false,false);
+                    viewer_->set_candidate_filter({});viewer_->set_selection_contract({});viewer_->clear_selection();
+                    tree_->setProperty("commandSelectionActive",false);
+                    if(dialog->moved()){preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();}
+                    else {update_application_actions();rebuild_application_toolbar();}
+                });
+                update_application_actions();rebuild_application_toolbar();dialog->show();
+            });
+        }
+        align->setText(tr("Align gear teeth…"));
+        align->setEnabled(can_create&&workspace_.open_assembly(workspace_.active_document_id())->session.document().components.size()>=2);
+        add_command(align);
         if(!weld_action_) {
             weld_action_=new QAction(resource_icon("fillet"),tr("Weld…"),this);
             weld_action_->setObjectName("assemblyWeldAction");

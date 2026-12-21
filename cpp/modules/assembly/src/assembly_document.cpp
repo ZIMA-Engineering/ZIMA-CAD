@@ -23,6 +23,7 @@
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/gear_alignment.hpp>
 #include <zima/assembly/assembly_format_conversion.hpp>
 #include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
@@ -1255,6 +1256,19 @@ InstancePath InstancePath::child(const std::string& occurrence_id) const {
     auto result = *this;
     result.occurrence_ids.push_back(occurrence_id);
     return result;
+}
+
+ComponentPlacement rotate_gear(const ComponentPlacement& source,
+                               const document::NativePitchCircle& circle,double degrees) {
+    if(degrees==0)return source;
+    const auto start=placement_pose(source);
+    const auto local=unrotate(start.rotation,subtract(circle.center,start.position));
+    const auto n=circle.axis;
+    const auto spin=step_pose(start,{0,0,0,n.x,n.y,n.z},degrees*std::numbers::pi/180.,1.);
+    const auto pivot=subtract(circle.center,multiply(spin.rotation,local));
+    ComponentPlacement value{pivot.x,pivot.y,pivot.z};
+    set_placement_rotation(value,spin.rotation);
+    return value;
 }
 
 std::optional<InstancePath> InstancePath::parent() const {

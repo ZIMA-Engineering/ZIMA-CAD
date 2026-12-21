@@ -1,4 +1,7 @@
-#include <zima/assembly/pitch_transmission_geometry.hpp>
+#include <zima/assembly/gear_alignment.hpp>
+#include <zima/assembly/native_pitch_reference.hpp>
+#include <zima/document/mech_gear.hpp>
+#include <charconv>
 #include <zima/document/internal_gear_geometry.hpp>
 #include <zima/document/sprocket_geometry.hpp>
 #include <zima/kernel/dimension_layout.hpp>
@@ -13,11 +16,11 @@ using kernel::Vec3;
 double dot(Vec3 a,Vec3 b){return kernel::dimension_dot(a,b);}
 double norm(Vec3 v){return std::hypot(v.x,v.y,v.z);}
 bool finite(Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
-struct FlankInterval {double root,tip,base,first,last;};
+struct FlankInterval {double root,tip,base,first,last,half_space;};
 FlankInterval flank_interval(const Parameters& p) {
     if(p.kind==Kind::External) {
         const Profile shape(p);
-        return {shape.rf,shape.ra,shape.rb,shape.rb*shape.flank_start,shape.rb*shape.flank_end};
+        return {shape.rf,shape.ra,shape.rb,shape.rb*shape.flank_start,shape.rb*shape.flank_end,shape.phase+involute(shape.alpha)};
     }
     const InternalProfile shape({p,p.pinion_cutter_teeth,p.pinion_cutter_shift,p.rim_thickness});
     const auto coordinate=[&](double t) {
@@ -25,7 +28,10 @@ FlankInterval flank_interval(const Parameters& p) {
         return std::sqrt(std::max(0.,(radius-shape.rb)*(radius+shape.rb)));
     };
     const double a=coordinate(0),b=coordinate(1);
-    return {shape.rf,shape.ra,shape.rb,std::min(a,b),std::max(a,b)};
+    const double u=(std::sqrt((shape.r-shape.rb)*(shape.r+shape.rb))-
+        shape.center_distance*std::sin(shape.working_alpha))/shape.cutter_rb;
+    const auto p0=shape.point(false,(u-shape.flank_first)/(shape.flank_last-shape.flank_first));
+    return {shape.rf,shape.ra,shape.rb,std::min(a,b),std::max(a,b),std::atan2(p0.x,p0.y)};
 }
 }
 std::optional<GearJointPair> match_gear_joints(const AssemblyDocument& doc,
@@ -194,5 +200,110 @@ PitchTransmissionGeometry inspect_pitch_transmission(MechanismPitchTransmissionK
             result.transverse_backlash,result.transverse_contact_ratio,result.overlap_contact_ratio})
         if(!std::isfinite(number))return fail(PitchTransmissionIssue::InvalidGeometry);
     result.issue=PitchTransmissionIssue::None;return result;
+}
+
+std::optional<ToothFlank> resolve_tooth_flank(const AssemblyDocument& doc,
+        const document::PartDocument& part,const kernel::FaceReference& face) {
+    const auto* child=part.find_container(face.owner_id);
+    if(!child||child->suppressed)return {};
+    const auto& binding=child->mech_gear_binding;
+    const auto* gear=part.find_container(binding.parent_id);
+    if(!gear||gear->feature_kind!=document::FeatureKind::MechGear)return {};
+    const auto* cut=part.find_container(gear->id+":cut");
+    if(!cut||cut->suppressed||cut->mech_gear_binding.parent_id!=gear->id||cut->mech_gear_binding.role!="cut")return {};
+    std::string_view key=face.semantic_key;
+    unsigned copy=0;
+    if(binding.role=="pattern") {
+        constexpr std::string_view prefix="pattern:copy-";
+        if(!key.starts_with(prefix))return {};
+        key.remove_prefix(prefix.size());
+        const auto [end,error]=std::from_chars(key.data(),key.data()+key.size(),copy);
+        if(error!=std::errc{}||copy==0||copy>=gear->mech_gear.teeth)return {};
+        key.remove_prefix(end-key.data());
+        const auto source=":mirror:from:"+std::to_string(cut->id.size())+":"+cut->id;
+        if(!key.starts_with(source))return {};
+        key.remove_prefix(source.size());
+    } else if(child!=cut)return {};
+    // Consume only an intact, named cutter flank. Split, filleted, root and
+    // tooth-tip faces are not equivalent, even if a key mentions the cutter.
+    const auto tagged=[](const std::string& id){return std::to_string(id.size())+":"+id;};
+    const auto feature="generated:feature-side:"+tagged(cut->feature_id);
+    if(!key.starts_with(feature))return {};
+    key.remove_prefix(feature.size());
+    const bool positive=key.starts_with(":end:");
+    if(!positive&&!key.starts_with(":start:"))return {};
+    key.remove_prefix(positive?5:7);
+    const auto source=cut->feature.sketch_id+":";
+    const bool right=key==tagged(source+"right-flank");
+    if(!right&&key!=tagged(source+"left-flank"))return {};
+    auto pitch=resolve_occurrence_pitch_circle(doc,part,{gear->id,std::string(document::gear_pitch_centerline_key),face.instance_path});
+    if(!pitch.value)return {};
+    return ToothFlank{std::move(pitch.value->circle),copy,right,positive};
+}
+
+ToothFit align_tooth_flanks(const ToothFlank& a,const ToothFlank& b) {
+    using namespace kernel;
+    const auto& x=a.gear;const auto& y=b.gear;
+    ToothFit result;
+    result.pitch=inspect_pitch_transmission(MechanismPitchTransmissionKind::ParallelGears,x,y);
+    if(result.pitch.issue!=PitchTransmissionIssue::None)return result;
+    const auto& p=std::get<Parameters>(x.parameters);
+    const auto& q=std::get<Parameters>(y.parameters);
+    if(a.copy>=p.teeth||b.copy>=q.teeth)return result;
+    constexpr double rad=std::numbers::pi/180.,full=2*std::numbers::pi,eps=1.e-8;
+    const double h=dot(x.axis,y.axis)>0?1.:-1.;
+    const double k=p.kind==Kind::Internal?-1.:1.,l=q.kind==Kind::Internal?-1.:1.;
+    const double s=a.right?1.:-1.,t=b.right?1.:-1.;
+    if(s*t!=h*k*l){result.issue=ToothFitIssue::OppositeFlanks;return result;}
+    const auto delta=dimension_sub(y.center,x.center);
+    const auto offset=dot(delta,x.axis);
+    const auto direction=dimension_scale(dimension_sub(delta,dimension_scale(x.axis,offset)),1/result.pitch.center_distance);
+    const auto u=dimension_scale(direction,l),v=dimension_scale(direction,-k);
+    const auto width=[](const ToothFlank& f,double beta) {
+        auto lo=f.gear.axial_min,hi=f.gear.axial_max;
+        // A helical sweep is one surface. Straight gears have independent
+        // extrusion faces on either side of the sketch plane.
+        if(beta==0.){if(f.positive_width)lo=0.;else hi=0.;}
+        return std::pair{lo,hi};
+    };
+    const auto [a0,a1]=width(a,p.helix_degrees);
+    const auto [b0,b1]=width(b,q.helix_degrees);
+    double low=std::max(a0,offset+std::min(h*b0,h*b1)),high=std::min(a1,offset+std::max(h*b0,h*b1));
+    if(high-low<=eps){result.issue=ToothFitIssue::DifferentWidths;return result;}
+    const auto one=flank_interval(p),two=flank_interval(q);
+    const double r=result.pitch.first_working_radius,d=result.pitch.second_working_radius;
+    const auto alpha=std::acos(std::clamp(one.base/r,0.,1.));
+    const auto phase=[&](const ToothFlank& f,Vec3 radial,const FlankInterval& flank,double sign,double kind,double z){
+        const auto& c=f.gear;const auto& g=std::get<Parameters>(c.parameters);
+        const auto ref=std::acos(std::clamp(flank.base/c.radius,0.,1.));
+        const auto az=std::atan2(dot(radial,c.radial_y),dot(radial,c.radial_x));
+        return full*f.copy/g.teeth+(1.-sign)*flank.half_space-az+z*std::tan(rad*g.helix_degrees)/c.radius
+            -kind*sign*(involute(alpha)-involute(ref));
+    };
+    // Signed displacement along the line of action equals base radius
+    // times phase. Wrap only a full turn, never a tooth pitch.
+    const auto mid=std::midpoint(low,high);
+    const double shift=s*one.base*std::remainder(phase(a,u,one,s,k,mid),full);
+    const double rate=s*one.base*std::tan(rad*p.helix_degrees)/x.radius;
+    const auto trim=[&](const FlankInterval& flank,double radius,double sign) {
+        double i=(flank.first-radius*std::sin(alpha))*sign,j=(flank.last-radius*std::sin(alpha))*sign;
+        if(i>j)std::swap(i,j);
+        if(std::abs(rate)<1.e-14)return shift>=i-eps&&shift<=j+eps;
+        const double z0=mid+(i-shift)/rate,z1=mid+(j-shift)/rate;
+        low=std::max(low,std::min(z0,z1));high=std::min(high,std::max(z0,z1));
+        return high-low>eps;
+    };
+    if(!trim(one,r,k)||!trim(two,d,-l)){result.issue=ToothFitIssue::OutsideContact;return result;}
+    const auto line=dimension_add(dimension_scale(u,k*std::sin(alpha)),
+        dimension_scale(dimension_cross(x.axis,u),s*std::cos(alpha)));
+    const auto pitch=dimension_add(x.center,dimension_scale(u,r));
+    const auto contact=[&](double z){return dimension_add(pitch,dimension_add(
+        dimension_scale(x.axis,z),dimension_scale(line,shift+rate*(z-mid))));};
+    result.start=contact(low);result.end=contact(high);
+    result.turn_degrees=std::remainder(-t*shift/two.base-phase(b,v,two,t,l,h*(mid-offset)),full)/rad;
+    if(!finite(result.start)||!finite(result.end)||!std::isfinite(result.turn_degrees))return result;
+    if(std::abs(result.turn_degrees)<1.e-10)result.turn_degrees=0.;
+    result.issue=ToothFitIssue::None;
+    return result;
 }
 }

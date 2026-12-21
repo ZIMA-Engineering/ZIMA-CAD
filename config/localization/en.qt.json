@@ -5672,5 +5672,18 @@
   "Inlet sketch": "Inlet sketch",
   "Extrusion length": "Extrusion length",
   "Select one closed rectangle or circle for the tunnel inlet.": "Select one closed rectangle or circle for the tunnel inlet.",
-  "Section – %1 / %2": "Section – %1 / %2"
+  "Section – %1 / %2": "Section – %1 / %2",
+  "Align gear teeth…": "Align gear teeth…",
+  "Pick a tooth flank on each gear. OK turns only the second gear.": "Pick a tooth flank on each gear. OK turns only the second gear.",
+  "The source changed. Reopen this command.": "The source changed. Reopen this command.",
+  "Select an intact involute flank on a cylindrical gear.": "Select an intact involute flank on a cylindrical gear.",
+  "Right flank %1": "Right flank %1",
+  "Left flank %1": "Left flank %1",
+  "Select the opposite flank of the second gear.": "Select the opposite flank of the second gear.",
+  "The selected flanks do not overlap axially.": "The selected flanks do not overlap axially.",
+  "Pick a flank of the first gear in the contact zone.": "Pick a flank of the first gear in the contact zone.",
+  "Check module, pressure angle, helix and center distance.": "Check module, pressure angle, helix and center distance.",
+  "The gears interfere. Check the center distance.": "The gears interfere. Check the center distance.",
+  "Center distance %1 mm · Backlash %2 mm\nNominal contact length %3 mm · Rotation %4°": "Center distance %1 mm · Backlash %2 mm\nNominal contact length %3 mm · Rotation %4°",
+  "Cannot turn the second gear. Check grounding, locks and mates.": "Cannot turn the second gear. Check grounding, locks and mates."
 }

@@ -5672,5 +5672,18 @@
   "Inlet sketch": "Esquisse d’entrée",
   "Extrusion length": "Longueur d’extrusion",
   "Select one closed rectangle or circle for the tunnel inlet.": "Choisissez un rectangle fermé ou un cercle pour l’entrée de la soufflerie.",
-  "Section – %1 / %2": "Coupe – %1 / %2"
+  "Section – %1 / %2": "Coupe – %1 / %2",
+  "Align gear teeth…": "Aligner les dentures…",
+  "Pick a tooth flank on each gear. OK turns only the second gear.": "Sélectionnez un flanc de dent sur chaque roue. OK fait tourner uniquement la deuxième roue.",
+  "The source changed. Reopen this command.": "La source a changé. Relancez la commande.",
+  "Select an intact involute flank on a cylindrical gear.": "Sélectionnez un flanc intact en développante sur une roue cylindrique.",
+  "Right flank %1": "Flanc droit %1",
+  "Left flank %1": "Flanc gauche %1",
+  "Select the opposite flank of the second gear.": "Sélectionnez le flanc opposé sur la deuxième roue.",
+  "The selected flanks do not overlap axially.": "Les flancs sélectionnés ne se recouvrent pas axialement.",
+  "Pick a flank of the first gear in the contact zone.": "Sur la première roue, choisissez un flanc dans la zone de contact.",
+  "Check module, pressure angle, helix and center distance.": "Vérifiez le module, l’angle de pression, l’hélice et l’entraxe.",
+  "The gears interfere. Check the center distance.": "Les dents interfèrent. Vérifiez l’entraxe.",
+  "Center distance %1 mm · Backlash %2 mm\nNominal contact length %3 mm · Rotation %4°": "Entraxe %1 mm · Jeu %2 mm\nLongueur théorique de contact %3 mm · Rotation %4°",
+  "Cannot turn the second gear. Check grounding, locks and mates.": "Impossible de faire tourner la deuxième roue. Vérifiez la fixation, les verrouillages et les contraintes."
 }

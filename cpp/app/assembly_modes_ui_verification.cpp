@@ -1,4 +1,7 @@
 #include "assembly_workspace_window.hpp"
+#include "gear_alignment_dialog.hpp"
+#include "../tests/gear_alignment_fixture.hpp"
+#include <zima/document/component_source.hpp>
 #include "resource_icon.hpp"
 #include "console_ui_verification.hpp"
 #include "application_settings.hpp"
@@ -60,6 +63,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_ALIGNMENT")) {
+#include "gear_alignment_ui_verification.inc"
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_POSITIONS_ONLY")) {
             std::filesystem::create_directories(directory);
             window.resize(1500,1000);window.show();flush();

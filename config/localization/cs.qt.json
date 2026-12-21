@@ -5672,5 +5672,18 @@
   "Inlet sketch": "Skica vstupu",
   "Extrusion length": "Délka vytažení",
   "Select one closed rectangle or circle for the tunnel inlet.": "Pro vstup tunelu vyber jednu uzavřenou obdélníkovou nebo kruhovou skicu.",
-  "Section – %1 / %2": "Řez – %1 / %2"
+  "Section – %1 / %2": "Řez – %1 / %2",
+  "Align gear teeth…": "Ustavit ozubení…",
+  "Pick a tooth flank on each gear. OK turns only the second gear.": "Vyber na každém kole bok zubu. Po potvrzení se natočí jen druhé kolo.",
+  "The source changed. Reopen this command.": "Zdroj se změnil. Spusť příkaz znovu.",
+  "Select an intact involute flank on a cylindrical gear.": "Vyber neporušený evolventní bok zubu čelního kola.",
+  "Right flank %1": "Pravý bok %1",
+  "Left flank %1": "Levý bok %1",
+  "Select the opposite flank of the second gear.": "Na druhém kole vyber opačný bok zubu.",
+  "The selected flanks do not overlap axially.": "Vybrané boky se ve směru osy nepřekrývají.",
+  "Pick a flank of the first gear in the contact zone.": "Na prvním kole vyber bok zubu v oblasti záběru.",
+  "Check module, pressure angle, helix and center distance.": "Zkontroluj modul, úhel záběru, sklon zubů a osovou vzdálenost.",
+  "The gears interfere. Check the center distance.": "Zuby se překrývají. Zkontroluj osovou vzdálenost.",
+  "Center distance %1 mm · Backlash %2 mm\nNominal contact length %3 mm · Rotation %4°": "Osová vzdálenost %1 mm · Boční vůle %2 mm\nTeoretická délka styku %3 mm · Natočení %4°",
+  "Cannot turn the second gear. Check grounding, locks and mates.": "Druhé kolo nelze natočit. Zkontroluj ukotvení, zámky a vazby."
 }
