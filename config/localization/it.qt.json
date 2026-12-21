@@ -240,6 +240,8 @@
   "Linear interpolation. Outside the range the end values are held. Player session only.": "Interpolazione lineare. Fuori intervallo si mantengono i valori agli estremi. Solo per la sessione di riproduzione corrente.",
   "Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.": "Inserisci coppie x=valore in ordine crescente di x, separate da punti e virgola. Per un ciclo i valori iniziale e finale devono coincidere.",
   "Too many cycles to plot. Increase the period.": "Troppi cicli da tracciare. Aumenta il periodo.",
+  "Open page in default browser": "Apri pagina nel browser predefinito",
+  "Cannot open the default browser.": "Impossibile aprire il browser predefinito.",
   "Graphs": "Grafici",
   "Cannot plot the full motion. Check the drive limits and program.": "Impossibile tracciare il movimento completo. Verificare i limiti dell’azionamento e il programma.",
   "Origin · %1": "Origine · %1",

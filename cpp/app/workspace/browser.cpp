@@ -14,6 +14,13 @@ void AssemblyWorkspaceWindow::ensure_browser_runtime() {
         },this);
         browser_runtime_->configure(application_settings_.browser);
         connect(browser_runtime_,&browser::Runtime::status,this,[this](const QString& text){state_->setText(text);});
+        browser_runtime_->open_pdf=[this](const QString& path,QWebEnginePage* source) -> QWidget* {
+            QString origin;
+            for(const auto& [id,tab]:browser_tabs_)if(tab->page()==source){origin=id;break;}
+            if(origin.isEmpty()||!open_model_preview(path))return nullptr;
+            active_preview_->setProperty("pdfBrowserOrigin",origin);
+            return active_preview_.data();
+        };
         browser_runtime_->new_page=[this]() -> QWebEnginePage* {
             const auto tab=open_browser(QUrl("about:blank"));return tab?tab->page():nullptr;
         };
@@ -46,7 +53,8 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
         show_global_settings();if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_browser();
     });
     refresh_tabs();browser_stack_->setCurrentWidget(page);update_document_area_visibility();
-    page->navigate(requested.isEmpty()?browser::home_url(application_settings_.browser):requested);
+    // A popup is populated by QWebEngineNewWindowRequest::openIn.
+    if(requested!=QUrl("about:blank"))page->navigate(requested.isEmpty()?browser::home_url(application_settings_.browser):requested);
     return page;
 }
 void AssemblyWorkspaceWindow::select_browser(const QString& id) {

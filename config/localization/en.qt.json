@@ -240,6 +240,8 @@
   "Linear interpolation. Outside the range the end values are held. Player session only.": "Linear interpolation. Outside the range the end values are held. Player session only.",
   "Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.": "Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.",
   "Too many cycles to plot. Increase the period.": "Too many cycles to plot. Increase the period.",
+  "Open page in default browser": "Open page in default browser",
+  "Cannot open the default browser.": "Cannot open the default browser.",
   "Graphs": "Graphs",
   "Cannot plot the full motion. Check the drive limits and program.": "Cannot plot the full motion. Check the drive limits and program.",
   "Origin · %1": "Origin · %1",

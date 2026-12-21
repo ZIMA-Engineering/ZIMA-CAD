@@ -34,6 +34,8 @@ public:
     void clear_cookies();
     void clear_cache();
     std::function<QWebEnginePage*()> new_page;
+    // The returned native tab owns the temporary file until its PDF is closed.
+    std::function<QWidget*(const QString&,QWebEnginePage*)> open_pdf;
 signals:
     void status(const QString& message);
     void preferences_changed();

@@ -494,7 +494,9 @@ bool AssemblyWorkspaceWindow::close_model_preview(int index){
     if(index<0||index>=tabs_->count())return false;const QString id=tabs_->tabData(index).toString();const auto found=preview_tabs_.find(id);if(found==preview_tabs_.end())return false;
     if(auto* dxf=dynamic_cast<DxfEditor*>(found->second);dxf&&!dxf->confirmClose())return true;
     if(auto* figure=dynamic_cast<FigureTab*>(found->second);figure&&!figure->confirmClose())return true;
+    const auto origin=found->second->property("pdfBrowserOrigin").toString();
     const bool active=active_preview_==found->second;auto* page=found->second;preview_tabs_.erase(found);preview_stack_->removeWidget(page);delete page;
+    if(active&&browser_tabs_.contains(origin)){select_browser(origin);refresh_tabs();return true;}
     if(active){active_preview_=nullptr;if(!preview_tabs_.empty()){active_preview_=preview_tabs_.begin()->second;preview_stack_->setCurrentWidget(active_preview_);}}
     refresh_tabs();if(active&&!active_preview_){preserve_view_on_refresh_=true;refresh_scene();}else update_document_area_visibility();return true;
 }

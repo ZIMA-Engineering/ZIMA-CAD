@@ -7,6 +7,11 @@
 #include <QAction>
 #include <QComboBox>
 #include <QDir>
+#include <QDesktopServices>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QUrlQuery>
+#include <QWebEngineNewWindowRequest>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -56,9 +61,70 @@ public:
 private:
     QString root_;
 };
+// Storage sends its inline preview to a new window. Use a separate page
+// in the same profile to identify this download, without exporting cookies
+// or turning an ordinary attachment into a preview.
+class StoragePdf final : public QWebEnginePage {
+public:
+    StoragePdf(Runtime& runtime,QWebEnginePage* origin,const QUrl& target,QString name)
+        :QWebEnginePage(runtime.profile(),&runtime),runtime_(runtime),origin_(origin),target_(target),name_(std::move(name)) {
+        timeout_.setSingleShot(true);
+        connect(&timeout_,&QTimer::timeout,this,[this]{fail();});
+        timeout_.start(30000);
+        download(target_);
+    }
+    void receive(QWebEngineDownloadRequest* request) {
+        timeout_.stop();
+        if(request->url()!=target_ || request->mimeType()!="application/pdf" || !directory_.isValid()) {
+            request->cancel();fail();return;
+        }
+        request->setDownloadDirectory(directory_.path());
+        request->setDownloadFileName(name_);
+        connect(request,&QWebEngineDownloadRequest::isFinishedChanged,this,[this,request]{
+            if(!request->isFinished())return;
+            if(request->state()!=QWebEngineDownloadRequest::DownloadCompleted){fail();return;}
+            // Finish outside WebEngine's download callback.
+            QTimer::singleShot(0,this,[this]{
+                QFile file(directory_.filePath(name_));
+                if(!file.open(QIODevice::ReadOnly)||file.read(5)!="%PDF-"){fail();return;}
+                file.close();
+                if(auto* tab=origin_&&runtime_.open_pdf?runtime_.open_pdf(file.fileName(),origin_):nullptr) {
+                    // Destroy after the native PDF document releases its file.
+                    auto* cleanup=new QObject(tab);
+                    connect(cleanup,&QObject::destroyed,[dir=std::move(directory_)]{});
+                }
+                deleteLater();
+            });
+        });
+        request->accept();
+    }
+private:
+    void fail(){emit runtime_.status(tr("PDF nelze otevřít: %1").arg(name_));deleteLater();}
+    Runtime& runtime_;
+    QPointer<QWebEnginePage> origin_;
+    QUrl target_;
+    QString name_;
+    QTemporaryDir directory_;
+    QTimer timeout_;
+};
+
 class Page final : public QWebEnginePage {
 public:
     Page(Runtime& runtime, QObject* parent, const QString& local_root) : QWebEnginePage(runtime.profile(), parent), runtime_(runtime),local_root_(QFileInfo(local_root).canonicalFilePath()) {
+        connect(this,&QWebEnginePage::newWindowRequested,this,[this](QWebEngineNewWindowRequest& request){
+            const auto target=request.requestedUrl();
+            const auto origin=[](const QUrl& u){return u.adjusted(QUrl::RemovePath|QUrl::RemoveQuery|QUrl::RemoveFragment);};
+            if(request.isUserInitiated() && runtime_.open_pdf && local_root_.isEmpty() && Bookmarks::allowed_url(target)
+               && target.path()=="/pdf" && origin(target)==origin(url())) {
+                const auto name=QFileInfo(QUrlQuery(target).queryItemValue("p",QUrl::FullyDecoded)).fileName();
+                if(name.endsWith(".pdf",Qt::CaseInsensitive) && !name.contains(QChar::Null)
+                   && !name.contains(':') && !name.contains('\\')) {
+                    new StoragePdf(runtime_,this,target,name);
+                    return;
+                }
+            }
+            if(runtime_.new_page)if(auto* page=runtime_.new_page())request.openIn(page);
+        });
         if(local_root.isEmpty())local_root_.clear();
         if(local_root_.isEmpty())runtime.credentials()->attach(this);
         else {
@@ -73,9 +139,6 @@ public:
         return true;
     }
 protected:
-    QWebEnginePage* createWindow(WebWindowType) override {
-        return runtime_.new_page ? runtime_.new_page() : nullptr;
-    }
     bool acceptNavigationRequest(const QUrl& url, NavigationType type, bool main) override {
         if(!local_root_.isEmpty()) {
             if(main && open_external(url))return false;
@@ -241,7 +304,11 @@ protected:
 Runtime::Runtime(QString directory,std::function<QString()> workingDirectory,QWidget* owner)
     :QObject(owner),bookmarks(directory,this),directory_(std::move(directory)),
     working_directory_(std::move(workingDirectory)),owner_(owner) {}
-Runtime::~Runtime() { delete credentials_;delete profile_; }
+Runtime::~Runtime() {
+    // Outstanding preview pages must release their profile first.
+    for(auto* child:children())if(auto* pdf=dynamic_cast<StoragePdf*>(child))delete pdf;
+    delete credentials_;delete profile_;
+}
 Credentials* Runtime::credentials(){
     if(!credentials_)credentials_=new Credentials(directory_,preferences,owner_);
     return credentials_;
@@ -267,6 +334,7 @@ QWebEngineProfile* Runtime::profile() {
         return !block_third_party_.load() || !request.thirdParty;
     });
     connect(profile_,&QWebEngineProfile::downloadRequested,this,[this](QWebEngineDownloadRequest* request) {
+        if(auto* pdf=dynamic_cast<StoragePdf*>(request->page())){pdf->receive(request);return;}
         QString target=QDir(working_directory_()).filePath(QFileInfo(request->suggestedFileName()).fileName());
         // Never overwrite a file without the ordinary save chooser.
         if(preferences.ask_download_path||QFileInfo::exists(target)) {
@@ -314,10 +382,17 @@ Tab::Tab(Runtime& runtime,QWidget* parent,const QString& local_root):QWidget(par
     address_->setAccessibleName(tr("Address"));address_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
     toolbar->addWidget(address_);
     pin_=toolbar->addAction(app::resource_icon("web-pin"),tr("Save bookmark"));pin_->setObjectName("browserPin");pin_->setCheckable(true);
+    auto* external=toolbar->addAction(app::resource_icon("export"),tr("Open page in default browser"));
+    external->setObjectName("browserExternal");external->setEnabled(false);
     rightLayout->addWidget(toolbar);
     view_=new QWebEngineView(right);view_->setObjectName("browserView");view_->setPage(new Page(runtime_,view_,local_root));rightLayout->addWidget(view_,1);
     if(local_root.isEmpty())runtime_.credentials()->watch_address(view_->page(),address_);
     splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({280,920});
+    connect(view_,&QWebEngineView::urlChanged,this,[external](const QUrl& url){external->setEnabled(Bookmarks::allowed_url(url));});
+    connect(external,&QAction::triggered,this,[this]{
+        const auto url=view_->url();
+        if(Bookmarks::allowed_url(url)&&!QDesktopServices::openUrl(url))report(tr("Cannot open the default browser."));
+    });
     connect(home,&QAction::triggered,this,[this]{navigate(home_url(runtime_.preferences));});
     connect(back,&QAction::triggered,view_,&QWebEngineView::back);
     connect(forward,&QAction::triggered,view_,&QWebEngineView::forward);

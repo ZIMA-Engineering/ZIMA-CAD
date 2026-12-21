@@ -4,6 +4,12 @@
 #include "../app/application_settings.hpp"
 #include <qtkeychain/keychain.h>
 #include <QAction>
+#include "../app/pdf_preview_tab.hpp"
+#include <QPdfDocument>
+#include <QPdfWriter>
+#include <QBuffer>
+#include <QDesktopServices>
+#include <QPainter>
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -40,6 +46,15 @@
 #include <iostream>
 #include <stdexcept>
 
+class ExternalPageProbe final : public QObject {
+    Q_OBJECT
+public:
+    QUrl address;
+public slots:
+    void opened(const QUrl& url){address=url;}
+};
+#include "browser_ui_tests.moc"
+
 namespace {
 void check(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
@@ -73,11 +88,16 @@ int main(int argc,char** argv) {
         QMainWindow owner;owner.resize(1200,800);
         auto* cad_context=new QOpenGLWidget(&owner);cad_context->resize(100,100);owner.show();cad_context->show();
         wait([&]{return cad_context->isValid();},"CAD OpenGL context did not initialize");cad_context->hide();
+        QByteArray pdf;
+        {
+            QBuffer buffer(&pdf);buffer.open(QIODevice::WriteOnly);
+            QPdfWriter writer(&buffer);QPainter painter(&writer);painter.drawText(100,300,"Storage preview");
+        }
         QTcpServer server;check(server.listen(QHostAddress::LocalHost),"Cannot start HTTP fixture");
         QObject::connect(&server,&QTcpServer::newConnection,&server,[&] {
             while(auto* socket=server.nextPendingConnection()) {
                 QObject::connect(socket,&QTcpSocket::disconnected,socket,&QObject::deleteLater);
-                QObject::connect(socket,&QTcpSocket::readyRead,socket,[socket] {
+                QObject::connect(socket,&QTcpSocket::readyRead,socket,[socket,&pdf] {
                     auto bytes=socket->property("request").toByteArray()+socket->readAll();
                     socket->setProperty("request",bytes);
                     if(!bytes.contains("\r\n\r\n"))return;
@@ -91,6 +111,11 @@ int main(int argc,char** argv) {
                             body.replace("Login fixture","Account fixture");
                             extra+="Content-Security-Policy: default-src 'self'\r\n";
                         }
+                    }
+                    if(path=="/home")extra+="Set-Cookie: storage=fixture; Path=/; HttpOnly; SameSite=Strict\r\n";
+                    if(path.startsWith("/pdf?p=")&&bytes.contains("storage=fixture")) {
+                        extra="Content-Type: application/pdf\r\nContent-Disposition: inline; filename=sample.pdf\r\n";
+                        body=path.contains("bad")?QByteArray("not a PDF"):pdf;
                     }
                     if(path=="/download") {
                         body="zima-browser-download";
@@ -167,6 +192,62 @@ int main(int argc,char** argv) {
         check(!QFile::exists(directory.filePath("first/fixture.txt")),"Download used previous Working Directory");
         std::unique_ptr<zima::browser::Tab> additional_tab;
         runtime.new_page=[&]() -> QWebEnginePage* {additional_tab=std::make_unique<zima::browser::Tab>(runtime);return additional_tab->page();};
+        QString codecs;
+        tab->page()->runJavaScript(R"JS((()=>{
+            const video=document.createElement('video');
+            return ['video/mp4; codecs="avc1.42E01E"','audio/mp4; codecs="mp4a.40.2"','video/webm; codecs="vp9,opus"']
+                .map(type=>type+' '+(video.canPlayType(type)||'unsupported')+' MSE='+MediaSource.isTypeSupported(type)).join('\n');
+        })())JS",[&](const QVariant& v){codecs=v.toString();});
+        wait([&]{return !codecs.isEmpty();},"Missing browser codec report");
+        std::cout<<codecs.toStdString()<<std::endl;
+        check(tab->findChild<QAction*>("browserExternal")->isEnabled(),"No external browser action for HTTP");
+        {
+            ExternalPageProbe probe;
+            QDesktopServices::setUrlHandler("http",&probe,"opened");
+            const auto restore=qScopeGuard([]{QDesktopServices::unsetUrlHandler("http");});
+            tab->findChild<QAction*>("browserExternal")->trigger();
+            check(probe.address==QUrl(base+"/home"),"Default browser received the wrong page");
+        }
+        QString preview_path;
+        std::unique_ptr<zima::app::PdfPreviewTab> preview;
+        runtime.open_pdf=[&](const QString& path,QWebEnginePage* source)->QWidget*{
+            if(source!=tab->page())return nullptr;
+            preview_path=path;
+            preview=std::make_unique<zima::app::PdfPreviewTab>(path);
+            return preview.get();
+        };
+        auto click_pdf=[&](const QString& path) {
+            bool painted=false;
+            tab->page()->runJavaScript("var link=document.createElement('a');link.href='/pdf?p="+path+"';"
+                "link.target='_blank';link.rel='noopener noreferrer';link.textContent='PDF';"
+                "link.style='position:fixed;inset:0;z-index:10';document.body.replaceChildren(link);link.offsetHeight;",
+                [&](const QVariant& v){painted=v.toInt()>0;});
+            wait([&]{return painted;},"Storage link not displayed");
+            auto* target=rendered_view->focusProxy();
+            check(target,"No web content widget");
+            const QPointF pos(50,50);
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,pos,target->mapToGlobal(pos),Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(target,&event);
+            }
+        };
+        click_pdf("folder%2Fsample%20A.PDF");
+        wait([&]{return preview!=nullptr;},"Storage PDF did not reach the native viewer");
+        check(preview->document()->pageCount()==1&&!additional_tab&&tab->url()==QUrl(base+"/home")
+              &&QFileInfo(preview_path).fileName()=="sample A.PDF"&&QDir(downloads).entryList(QDir::Files).size()==1,
+              "Storage preview changed the original tab, download directory or filename");
+        preview.reset();
+        check(!QFileInfo::exists(preview_path),"Temporary PDF survived closing the viewer");
+        bool invalid_rejected=false;
+        const auto failure=QObject::connect(&runtime,&zima::browser::Runtime::status,&owner,[&](const QString& msg){
+            if(msg.contains("bad.pdf"))invalid_rejected=true;
+        });
+        click_pdf("bad.pdf");
+        wait([&]{return invalid_rejected;},"Invalid PDF did not report failure");
+        QObject::disconnect(failure);
+        check(!preview&&!additional_tab,"Invalid PDF created a tab");
+        runtime.open_pdf={};
         tab->page()->runJavaScript("window.open('/second','_blank');");
         wait([&]{return additional_tab&&additional_tab->title()=="Second fixture";},"Website popup did not create another web tab");
         check(additional_tab->page()->profile()==tab->page()->profile(),"Web tabs do not share the browser profile");
@@ -195,6 +276,7 @@ int main(int argc,char** argv) {
             QObject::disconnect(rejected);
             check(local.title()!="Outside","Outside file was displayed by guide");
             runtime.new_page=[&]() -> QWebEnginePage* {additional_tab=std::make_unique<zima::browser::Tab>(runtime);return additional_tab->page();};
+            check(!local.findChild<QAction*>("browserExternal")->isEnabled(),"External browser exposed a local file");
             local.navigate(QUrl(base+"/second"));
             wait([&]{return additional_tab&&additional_tab->title()=="Second fixture";},"Guide external link did not open an ordinary web tab");
             check(!additional_tab->page()->settings()->testAttribute(QWebEngineSettings::LocalContentCanAccessFileUrls),"External link inherited local guide access");

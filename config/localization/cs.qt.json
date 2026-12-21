@@ -240,6 +240,8 @@
   "Linear interpolation. Outside the range the end values are held. Player session only.": "Mezi body se hodnoty mění lineárně. Mimo rozsah platí nejbližší krajní hodnota. Zadání platí jen do zavření přehrávače nebo změny zdroje pohybu.",
   "Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.": "Zadej dvojice x=hodnota oddělené středníkem. Souřadnice x musí růst. Při opakování musí být první a poslední hodnota stejná.",
   "Too many cycles to plot. Increase the period.": "Pro vykreslení je cyklů příliš mnoho. Prodluž periodu.",
+  "Open page in default browser": "Otevřít stránku ve výchozím prohlížeči",
+  "Cannot open the default browser.": "Výchozí prohlížeč nelze otevřít.",
   "Graphs": "Grafy",
   "Cannot plot the full motion. Check the drive limits and program.": "Nelze vykreslit celý pohyb. Zkontrolujte meze pohonu a program.",
   "Origin · %1": "Počátek · %1",

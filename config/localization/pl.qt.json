@@ -240,6 +240,8 @@
   "Linear interpolation. Outside the range the end values are held. Player session only.": "Interpolacja liniowa. Poza zakresem obowiązują wartości krańcowe. Tylko w bieżącej sesji odtwarzacza.",
   "Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.": "Wprowadź pary x=wartość w kolejności rosnących x, oddzielone średnikami. Przy powtarzaniu pierwsza i ostatnia wartość muszą być równe.",
   "Too many cycles to plot. Increase the period.": "Zbyt wiele cykli do wyświetlenia. Wydłuż okres.",
+  "Open page in default browser": "Otwórz stronę w domyślnej przeglądarce",
+  "Cannot open the default browser.": "Nie można otworzyć domyślnej przeglądarki.",
   "Graphs": "Wykresy",
   "Cannot plot the full motion. Check the drive limits and program.": "Nie można wykreślić całego ruchu. Sprawdź ograniczenia napędu i program.",
   "Origin · %1": "Początek układu · %1",

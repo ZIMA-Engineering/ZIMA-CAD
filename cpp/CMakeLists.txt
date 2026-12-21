@@ -715,7 +715,7 @@ if(ZIMA_BUILD_TESTS)
         browser/browser.cpp browser/browser.hpp browser/credentials.cpp browser/credentials.hpp
         app/file_dialog.cpp app/resource_icon.cpp app/application_settings.cpp app/zima_resources.qrc)
     set_target_properties(zima_browser_ui_tests PROPERTIES AUTOMOC ON AUTORCC ON)
-    target_link_libraries(zima_browser_ui_tests PRIVATE zima_browser_store zima_ui
+    target_link_libraries(zima_browser_ui_tests PRIVATE zima_browser_store zima_ui zima_pdf_preview
         qt6keychain Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Svg Qt6::Quick Qt6::OpenGLWidgets)
     target_compile_options(zima_browser_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_browser_ui COMMAND zima_browser_ui_tests)
