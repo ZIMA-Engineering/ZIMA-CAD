@@ -7,7 +7,7 @@
 #include "fem_deformation_player.hpp"
 #include "wire_fem_results.hpp"
 #include "wire_load_player.hpp"
-#include "wire_mode_player.hpp"
+#include "wire_harmonic_player.hpp"
 #include <zima/viewer/result_palette.hpp>
 #include "component_file_dialog.hpp"
 #include <zima/document/member_profile.hpp>
@@ -800,6 +800,13 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     std::optional<wire::ModeSet> modes;
     QPointer<WireModePlayer> mode_player;
     WireModeSettings mode_settings;
+    std::optional<wire::HarmonicBasis> harmonics;
+    QPointer<WireHarmonicPlayer> harmonic_player;
+    WireHarmonicSettings harmonic_settings;
+    WireVibrationPlayer* vibration()const{
+        if(harmonic_player)return harmonic_player.data();
+        return mode_player.data();
+    }
     const wire::FrameResult& response()const{
         return load_player?*load_player->response():*solved;
     }
@@ -820,7 +827,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     double scale{1},suggested{1},speed{1},fraction{1};
     QPointer<FemDeformationSettingsDialog> player;
     bool results()const{return solved&&(!load_player||load_player->response())&&!value&&!sources&&!profiles&&!measurement;}
-    double factor()const{return !mode_player&&results()&&deformed?(load_player?load_player->magnification():scale*fraction):0.;}
+    double factor()const{return !vibration()&&results()&&deformed?(load_player?load_player->magnification():scale*fraction):0.;}
     V displayed(int i)const{
         auto p=point(i);
         if(const auto f=factor();f!=0)
@@ -828,7 +835,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         return p;
     }
     void invalidate(){
-        modes.reset();mode_settings={};
+        modes.reset();mode_settings={};harmonics.reset();harmonic_settings={};
         solved.reset();load_settings={};stress_ink.clear();peak_axial_MPa=0;deformed=false;fraction=1;
     }
     int node{-1},member{-1};
@@ -1153,7 +1160,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     }
     void draw(bool fit=false,const wire::Definition* preview=nullptr){
         kernel::ViewerMesh out;
-        const bool comparison=mode_player?mode_player->original():results()&&deformed&&original;
+        const bool comparison=vibration()?vibration()->original():results()&&deformed&&original;
         const bool labels=!load_player||load_player->labels();
         out.edges.reserve(mesh.members.size()*(comparison?2:1));
         if(comparison)for(const auto& m:mesh.members){
@@ -1164,15 +1171,15 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
                 e.points.push_back(kernel::dimension_scale(wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,double(j)/n),1./unit));
             e.overlay=true;
         }
-        if(mode_player){
-            mode_player->append(out,unit);
+        if(auto* active=vibration()){
+            active->append(out,unit);
             conditions(data,[&](Tool t,int n,const auto& j){
                 if(t==Tool::Support&&j.visible)symbol(out,t,n,j);
             });
             w.viewer_->set_transient_context_mesh(std::move(out));
             w.viewer_->set_result_markers({});
-            w.viewer_->set_triangle_scalar_field({},mode_player->legend(),0.,100.);
-            w.viewer_->set_result_caption(mode_player->caption());
+            w.viewer_->set_triangle_scalar_field({},active->legend(),0.,active->legend_max());
+            w.viewer_->set_result_caption(active->caption());
             return;
         }
         for(int i=0;i<int(mesh.members.size());++i){
@@ -1466,10 +1473,29 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             return tr("Video saved: %1").arg(path);
         };
     }
-    void play_modes(){
+    void play_modes(bool forced=false){
         if(w.properties_dialog_)return;
-        if(!modes)try{
-            modes=ui::run_background_task([this]{return wire::natural_modes(mesh,data,mode_settings.density);});
+        try{
+            if(forced){
+                if(!harmonics)harmonics=ui::run_background_task([this]{return wire::harmonic_basis(mesh,data,mode_settings.density);});
+                auto initial=harmonic_settings;
+                if(initial.frequency<0.)initial.density=mode_settings.density;
+                harmonic_player=new WireHarmonicPlayer(&w,*harmonics,mesh,data,initial);
+                harmonic_player->commit=[this](const WireHarmonicSettings& settings){harmonic_settings=settings;};
+            }else{
+                if(!modes){
+                    if(harmonics){
+                        modes.emplace();
+                        modes->mesh=harmonics->mesh;
+                        modes->density_kg_m3=harmonics->density_kg_m3;
+                        modes->mass_kg=harmonics->mass_kg;
+                        const auto& all=harmonics->modes;
+                        modes->modes.assign(all.begin(),all.begin()+std::min<std::size_t>(6,all.size()));
+                    }else modes=ui::run_background_task([this]{return wire::natural_modes(mesh,data,mode_settings.density);});
+                }
+                mode_player=new WireModePlayer(&w,*modes,mode_settings);
+                mode_player->commit=[this](const WireModeSettings& settings){mode_settings=settings;};
+            }
         }catch(const std::domain_error&){
             w.state_->setText(tr("Check the supports. The structure must be stable and able to vibrate."));
             return;
@@ -1478,25 +1504,23 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             return;
         }
         const auto camera=w.viewer_->camera_state();
-        mode_player=new WireModePlayer(&w,*modes,mode_settings);
+        auto* active=vibration();
         member=node=-1;
         playing=true;
         highlight();w.viewer_->set_mesh({},false);
-        mode_player->preview=[this]{draw();};
-        mode_player->commit=[this](const WireModeSettings& settings){mode_settings=settings;};
-        connect_video(mode_player.data());
-        QObject::connect(mode_player,&QDialog::finished,&w,[self=shared_from_this(),camera](int result){
-            self->playing=false;self->mode_player=nullptr;
+        active->preview=[this]{draw();};
+        connect_video(active);
+        QObject::connect(active,&QDialog::finished,&w,[self=shared_from_this(),camera](int result){
+            self->playing=false;self->mode_player=nullptr;self->harmonic_player=nullptr;
             self->w.viewer_->set_transient_context_mesh({});
             if(result==QDialog::Rejected)self->w.viewer_->set_camera_state(camera);
         });
-        attach(mode_player);
+        attach(active);
         auto* view=w.viewer_;
-        // Keep the phase caption below the panel and the amplitude legend to its right.
-        const int offset=std::max(0,view->height()-mode_player->height()-48);
-        mode_player->move(12,view->mapTo(&w,QPoint(0,offset)).y());
-        w.state_->setText(tr("Natural frequencies"));
-        mode_player->preview();
+        const int offset=std::max(0,view->height()-active->height()-48);
+        active->move(12,view->mapTo(&w,QPoint(0,offset)).y());
+        w.state_->setText(forced?tr("Forced vibration"):tr("Natural frequencies"));
+        active->preview();
     }
     void play_loads(){
         if(!solved||w.properties_dialog_||!wire_results::ForceGroups::make(mesh,data,-1))return;
@@ -1667,7 +1691,7 @@ void WireFemWorkspace::start(AssemblyWorkspaceWindow& w,unsigned study_id){
 void WireFemWorkspace::leave(AssemblyWorkspaceWindow& w,bool restore){
     if(!w.wire_fem_)return;
     auto s=w.wire_fem_->state_;w.wire_fem_.reset();
-    if(s->sources||s->value||s->player||s->load_player||s->mode_player||s->profiles||s->measurement)if(w.properties_dialog_)w.properties_dialog_->reject();
+    if(s->sources||s->value||s->player||s->load_player||s->vibration()||s->profiles||s->measurement)if(w.properties_dialog_)w.properties_dialog_->reject();
     auto& view=*w.viewer_;
     view.set_transient_edges({});view.set_transient_points({});view.set_transient_context_mesh({});view.set_result_caption({});view.set_triangle_scalar_field({});view.set_result_markers({});
     view.set_selection_contract({});view.set_candidate_filter({});view.clear_selection();
@@ -1886,23 +1910,25 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
     });
     action("wireFemSolve",tr("Calculate"),"fem",[](State& s){s.calculate();});
     action("wireFemModes",tr("Natural frequencies"),"media-play",[](State& s){s.play_modes();});
+    const bool forces=std::ranges::any_of(state.data.joints,[](const auto& j){return j.force_N!=XYZ{};});
+    if(forces)action("wireFemHarmonic",tr("Forced vibration"),"media-play",[](State& s){s.play_modes(true);});
     if(state.solved){
         auto* stress=action("wireFemStress",tr("Axial stress |N/A| [MPa]"),"fem",[](State& s){
             s.stress_colors=!s.stress_colors;
             if(s.stress_colors&&s.stress_ink.empty())s.prepare_stress_colors();
             s.draw();
         });
-        stress->setCheckable(true);stress->setChecked(!state.mode_player&&state.stress_colors);
+        stress->setCheckable(true);stress->setChecked(!state.vibration()&&state.stress_colors);
         auto* show=action("wireFemDeformation",tr("Show deformation"),"display-shaded",[](State& s){
             s.deformed=!s.deformed;s.draw();s.rebuild();
         });
-        show->setCheckable(true);show->setChecked(state.mode_player||state.deformed);
+        show->setCheckable(true);show->setChecked(state.vibration()||state.deformed);
         auto* base=action("wireFemOriginal",tr("Original shape"),"display-hidden",[](State& s){
             s.original=!s.original;s.draw();
         });
-        base->setCheckable(true);base->setChecked(state.mode_player?state.mode_player->original():state.original);
+        base->setCheckable(true);base->setChecked(state.vibration()?state.vibration()->original():state.original);
         base->setEnabled(state.deformed&&!w.properties_dialog_);
-        if(std::ranges::any_of(state.data.joints,[](const auto& j){return j.force_N!=XYZ{};}))
+        if(forces)
             action("wireFemLoadHistory",tr("Load history"),"media-play",[](State& s){s.play_loads();});
         action("wireFemPlayer",tr("Deformation player"),"media-play",[](State& s){s.play();});
     }

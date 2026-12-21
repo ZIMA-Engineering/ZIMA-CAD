@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Ampiezza visiva (% della campata)",
   "Playback cycle": "Durata del ciclo di riproduzione",
   "Check the supports. The structure must be stable and able to vibrate.": "Controlla i vincoli. La struttura deve essere stabile e mantenere dei gradi di libertà.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Impossibile verificare le frequenze proprie. Controlla le sezioni e i vincoli."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Impossibile verificare le frequenze proprie. Controlla le sezioni e i vincoli.",
+  "Forced vibration": "Vibrazioni forzate",
+  "Max. joint amplitude": "Ampiezza nodale max.",
+  "Peak": "Picco",
+  "Amplitude [mm]": "Ampiezza [mm]",
+  "In phase": "In fase",
+  "Opposite phase along %1": "Controfase lungo %1",
+  "Excitation": "Eccitazione",
+  "Nodal force amplitude": "Ampiezza delle forze nodali",
+  "Modal damping": "Smorzamento modale",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Risposta armonica a regime a una frazione delle forze nodali. Senza momenti, riscaldamento o masse aggiunte. Riproduzione rallentata o accelerata."
 }

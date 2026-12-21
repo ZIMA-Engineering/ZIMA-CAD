@@ -136,7 +136,8 @@ Columns ritz_vectors(Columns a){
 // Block inverse iteration with reorthogonalization in the mass metric.
 // A block preserves independent directions at repeated eigenfrequencies.
 struct Eigenpair {double omega2,residual;Column shape;};
-std::vector<Eigenpair> lowest_modes(SymmetricRows k,const SymmetricRows& m,unsigned requested){
+std::vector<Eigenpair> lowest_modes(SymmetricRows k,const SymmetricRows& m,unsigned requested,
+                                    std::optional<SparseOperator>& storage){
     const auto n=k.size(),count=std::min(n,std::size_t(requested)),width=std::min(n,2*count+8);
     if(!n)throw std::domain_error("No free degrees of freedom");
     std::vector<std::size_t> order(n);std::iota(order.begin(),order.end(),0);
@@ -146,7 +147,8 @@ std::vector<Eigenpair> lowest_modes(SymmetricRows k,const SymmetricRows& m,unsig
     // Preserve K to check each mode against the assembled physical equations.
     auto factors=k;
     solve_equations(factors,zero,order,[&](std::size_t i)->double&{return zero[i];});
-    const SparseOperator stiffness(k),factor(factors);
+    const SparseOperator stiffness(k);
+    const auto& factor=storage.emplace(factors);
     factors.clear();k.clear();
     std::mt19937 gen(7319);
     Columns basis(width,Column(n));
@@ -196,17 +198,15 @@ std::vector<Eigenpair> lowest_modes(SymmetricRows k,const SymmetricRows& m,unsig
     }
     throw std::runtime_error("Mode residual exceeds tolerance");
 }
-} // namespace
 
-ModeSet natural_modes(const Mesh& mesh,const Definition& d,double density,unsigned requested,
-                      unsigned divisions,double max_angle){
+void assemble_modes(ModeSet& result,const Mesh& mesh,const Definition& d,double density,unsigned requested,
+                    unsigned divisions,double max_angle,HarmonicBasis* harmonic){
     document::validate_truss(d,true);
     require(d.joints.size()==mesh.nodes.size()&&d.sections.size()==mesh.members.size());
     require(std::isfinite(density)&&density>0.&&requested>0&&requested<=24);
     require(divisions>0&&divisions<=64&&max_angle>=.1&&max_angle<=30.);
     for(std::size_t i=0;i<mesh.members.size();++i)
         require(mesh.members[i].a==d.sections[i].first&&mesh.members[i].b==d.sections[i].second);
-    ModeSet result;
     result.density_kg_m3=density;
     auto& fine=result.mesh;
     Definition input;
@@ -270,7 +270,8 @@ ModeSet natural_modes(const Mesh& mesh,const Definition& d,double density,unsign
                 rows[std::min(id[i],id[j])][std::max(id[i],id[j])]+=v*((id[i]==id[j]&&i!=j)?2.:1.);
         return rows;
     };
-    for(const auto& pair:lowest_modes(reduce(stiffness.matrix),reduce(mass),requested)){
+    std::optional<SparseOperator> factor;
+    for(const auto& pair:lowest_modes(reduce(stiffness.matrix),reduce(mass),requested,factor)){
         auto& mode=result.modes.emplace_back();
         mode.frequency_Hz=std::sqrt(pair.omega2)/(2.*std::numbers::pi);
         mode.relative_residual=pair.residual;
@@ -281,5 +282,42 @@ ModeSet natural_modes(const Mesh& mesh,const Definition& d,double density,unsign
             values[i/stride][i%3]=pair.shape[id[i]];
         }
     }
+    if(!harmonic)return;
+    const auto joints=mesh.nodes.size(),stations=fine.nodes.size();
+    harmonic->joints=joints;
+    // Keep a margin below the truncation boundary. With a complete
+    // eigensystem it is safe to show the final resonance and its tail.
+    harmonic->limit_Hz=result.modes.back().frequency_Hz*(result.modes.size()==n?1.5:.55);
+    harmonic->flexibility=[joints,stations,stride,n,id=std::move(id),factor=std::move(*factor)](std::span<const Vector> forces){
+        require(forces.size()==joints);
+        Column rhs(n);
+        for(std::size_t j=0;j<joints;++j)for(int k=0;k<3;++k){
+            const auto i=id[stride*j+k];
+            require(std::isfinite(forces[j][k]));
+            if(i<n)rhs[i]+=forces[j][k];
+        }
+        const auto u=factor.inverse(std::move(rhs));
+        FrameResult field;
+        field.displacement_mm.resize(stations);
+        if(stride==6)field.rotation_rad.resize(stations);
+        for(std::size_t i=0;i<id.size();++i)if(id[i]<n){
+            auto& v=i%stride<3?field.displacement_mm:field.rotation_rad;
+            v[i/stride][i%3]=u[id[i]];
+        }
+        return field;
+    };
+}
+} // namespace
+
+ModeSet natural_modes(const Mesh& mesh,const Definition& d,double density,unsigned requested,
+                      unsigned divisions,double max_angle){
+    ModeSet result;
+    assemble_modes(result,mesh,d,density,requested,divisions,max_angle,nullptr);
     return result;
+}
+
+HarmonicBasis harmonic_basis(const Mesh& mesh,const Definition& d,double density){
+    HarmonicBasis basis;
+    assemble_modes(basis,mesh,d,density,24,6,2.5,&basis);
+    return basis;
 }

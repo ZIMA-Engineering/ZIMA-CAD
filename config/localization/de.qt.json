@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Anzeigeamplitude (% der Spannweite)",
   "Playback cycle": "Wiedergabezyklus",
   "Check the supports. The structure must be stable and able to vibrate.": "Lager prüfen. Die Konstruktion muss stabil sein und freie Freiheitsgrade haben.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Eigenfrequenzen konnten nicht bestätigt werden. Querschnitte und Lager prüfen."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Eigenfrequenzen konnten nicht bestätigt werden. Querschnitte und Lager prüfen.",
+  "Forced vibration": "Erzwungene Schwingung",
+  "Max. joint amplitude": "Max. Knotenamplitude",
+  "Peak": "Maximum",
+  "Amplitude [mm]": "Amplitude [mm]",
+  "In phase": "Gleichphasig",
+  "Opposite phase along %1": "Gegenphasig entlang %1",
+  "Excitation": "Anregung",
+  "Nodal force amplitude": "Kraftamplitude am Knoten",
+  "Modal damping": "Modale Dämpfung",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Stationäre harmonische Antwort auf einen Anteil der Knotenkräfte. Ohne Momente, Erwärmung oder Zusatzmassen. Wiedergabe mit angepasster Geschwindigkeit."
 }

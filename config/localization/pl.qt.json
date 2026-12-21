@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Amplituda obrazu (% rozpiętości)",
   "Playback cycle": "Czas cyklu odtwarzania",
   "Check the supports. The structure must be stable and able to vibrate.": "Sprawdź podpory. Konstrukcja musi być stabilna i mieć co najmniej jeden stopień swobody.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Nie udało się potwierdzić częstotliwości własnych. Sprawdź przekroje i podpory."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Nie udało się potwierdzić częstotliwości własnych. Sprawdź przekroje i podpory.",
+  "Forced vibration": "Drgania wymuszone",
+  "Max. joint amplitude": "Maks. amplituda w węzłach",
+  "Peak": "Szczyt",
+  "Amplitude [mm]": "Amplituda [mm]",
+  "In phase": "W fazie",
+  "Opposite phase along %1": "Przeciwfaza wzdłuż %1",
+  "Excitation": "Wymuszenie",
+  "Nodal force amplitude": "Amplituda sił węzłowych",
+  "Modal damping": "Tłumienie modalne",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Ustalona odpowiedź harmoniczna na część sił węzłowych. Bez momentów, nagrzewania i dodatkowych mas. Odtwarzanie zwolnione lub przyspieszone."
 }

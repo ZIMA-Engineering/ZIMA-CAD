@@ -64,6 +64,26 @@ void check_natural_modes(){
     const auto expected=std::sqrt(3.*E/(rho*1.e-12*L*L))/(2*pi);
     check(axial.modes.size()==1&&std::abs(axial.mass_kg-.785)<1.e-10&&
           std::abs(axial.modes.front().frequency_Hz/expected-1.)<1.e-10,"Axial bar consistent mass");
+    const auto basis=harmonic_basis(mesh,d,rho);
+    std::vector<Vector> forces(2);
+    forces[1][0]=42.;
+    const HarmonicLoad load(basis,forces);
+    const auto u=42.*L/(E*A);
+    check(std::abs(load.at(0.,.02).peak_mm-u)<1.e-12,"Static flexibility");
+    for(double z:{.001,.02,.1}){
+        const auto resonant=load.at(expected,z);
+        const auto peak=load.sweep(z).maximum;
+        check(std::abs(resonant.cosine.displacement_mm[1][0])<1.e-10&&
+              std::abs(resonant.sine.displacement_mm[1][0]-u/(2*z))<1.e-10,"Quadrature at resonance");
+        check(std::abs(peak.Hz/expected-std::sqrt(1.-2*z*z))<1.e-7&&
+              std::abs(peak.mm-u/(2*z*std::sqrt(1-z*z)))<1.e-9,"Damped peak");
+    }
+    check(harmonic_amplitude({3,0,0},{0,4,0})==4.&&harmonic_amplitude({3,0,0},{4,0,0})==5.,"Orbit");
+    rejected([&]{load.at(-1.,.02);});
+    rejected([&]{load.at(2*expected,.02);});
+    rejected([&]{load.sweep(0.);});
+    forces[1][0]=0.;forces[0][0]=10.;
+    check(HarmonicLoad(basis,forces).sweep(.02).maximum.mm==0.,"Constrained force");
     rejected([&]{natural_modes(mesh,d,0.);});
     rejected([&]{natural_modes(mesh,d,std::numeric_limits<double>::quiet_NaN());});
     d.joints[0].fixed[0]=false;

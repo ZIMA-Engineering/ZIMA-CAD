@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Display amplitude (% of span)",
   "Playback cycle": "Playback cycle",
   "Check the supports. The structure must be stable and able to vibrate.": "Check the supports. The structure must be stable and able to vibrate.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Could not verify the natural frequencies. Check the sections and supports."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Could not verify the natural frequencies. Check the sections and supports.",
+  "Forced vibration": "Forced vibration",
+  "Max. joint amplitude": "Max. joint amplitude",
+  "Peak": "Peak",
+  "Amplitude [mm]": "Amplitude [mm]",
+  "In phase": "In phase",
+  "Opposite phase along %1": "Opposite phase along %1",
+  "Excitation": "Excitation",
+  "Nodal force amplitude": "Nodal force amplitude",
+  "Modal damping": "Modal damping",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated."
 }

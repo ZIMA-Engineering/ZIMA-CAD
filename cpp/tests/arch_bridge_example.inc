@@ -198,6 +198,22 @@ void arch_bridge(const fs::path& file,bool create){
         if(id==1){distributed=std::move(a);uniform=d;}
         else check_bridge_history(mesh,uniform,distributed,a);
     }
+    const auto basis=harmonic_basis(mesh,uniform,7850.);
+    for(const bool opposite:{false,true}){
+        std::vector<Vector> forces;
+        for(std::size_t j=0;j<mesh.nodes.size();++j)
+            forces.push_back({0.,uniform.joints[j].force_N[1]*(opposite&&mesh.nodes[j].z>0?-.01:.01),0.});
+        const HarmonicLoad load(basis,forces);
+        const auto peak=load.sweep(.02).maximum;
+        std::cout<<"Bridge harmonic "<<opposite<<" peak "<<peak.Hz<<" Hz, "<<peak.mm<<" mm\n";
+        // Full SI eigensystem (1742 DOFs), independently assembled with
+        // four-point Gauss mass integration. Compare physical amplitudes.
+        check(std::abs(load.at(0.,.02).peak_mm-(opposite?.01512786:.01346544))<1.e-7&&
+              std::abs(peak.Hz-(opposite?9.295679:24.095738))<.001&&
+              std::abs(peak.mm/(opposite?.30167634:.34117991)-1.)<.0001,"Bridge resonance");
+        check(std::abs(load.at(29.57245411,.02).peak_mm/(opposite?.24170157:.05165324)-1.)<.002,
+              "Bridge upper band");
+    }
     const auto modes=natural_modes(mesh,uniform,7850.);
     const auto fine=natural_modes(mesh,uniform,7850.,6,12,1.25);
     std::cout<<"Modal bridge "<<modes.mass_kg<<" kg, "<<modes.mesh.nodes.size()<<" stations\n";

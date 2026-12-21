@@ -24,6 +24,7 @@ public:
     std::function<void(double)> seek;
     std::vector<Line> lines;
     QString unit, error;
+    QString axis_label{"t [s]"};
     std::vector<double> load_times;
     std::optional<double> load_value;
     double duration{},time{};
@@ -90,7 +91,7 @@ protected:
             if(t==0)return QStringLiteral("0");
             return duration>=.1&&duration<1.e4?locale().toString(t,'f',2):locale().toString(t,'g',4);
         };
-        int left=std::max(fm.horizontalAdvance(unit)+12,fm.horizontalAdvance("t [s]")+fm.horizontalAdvance(seconds(0.))/2+13);
+        int left=std::max(fm.horizontalAdvance(unit)+12,fm.horizontalAdvance(axis_label)+fm.horizontalAdvance(seconds(0.))/2+13);
         for(int i=0;i<=intervals_;++i)
             left=std::max(left,fm.horizontalAdvance(number(bottom_+i*step_))+13);
         const auto right=std::max(22,fm.horizontalAdvance(seconds(duration))/2+7);
@@ -111,7 +112,7 @@ protected:
             p.setPen(grid);p.drawLine(QPointF(pos,plot.top()),QPointF(pos,plot.bottom()));
             p.setPen(ink);p.drawText(QRectF(pos-52,plot.bottom()+3,104,row),Qt::AlignCenter,seconds(phase*duration));
         }
-        p.drawText(QRectF(2,plot.bottom()+3,left-7,row),Qt::AlignLeft|Qt::AlignVCenter,"t [s]");
+        p.drawText(QRectF(2,plot.bottom()+3,left-7,row),Qt::AlignLeft|Qt::AlignVCenter,axis_label);
         const double cursor=x(std::clamp(time/duration,0.,1.));
         p.setPen(QPen(ink,1.,Qt::DashLine));
         p.drawLine(QPointF(cursor,plot.top()),QPointF(cursor,plot.bottom()));

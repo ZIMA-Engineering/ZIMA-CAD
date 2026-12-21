@@ -733,6 +733,106 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                     const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
                     if(!prefix.isEmpty())check(QFile::copy(file,prefix+name),"Copy bridge MP4");
                 };
+                {
+                    QElapsedTimer elapsed;elapsed.start();
+                    action("wireFemHarmonic");
+                    auto* forced=s->harmonic_player.data();
+                    check(forced&&s->harmonics&&s->playing,"No forced response");
+                    const auto* basis=s->harmonics->modes.data();
+                    auto* pattern=forced->findChild<QComboBox*>("wireHarmonicPattern");
+                    auto* f=forced->findChild<QDoubleSpinBox*>("wireHarmonicFrequency");
+                    auto* force=forced->findChild<QDoubleSpinBox*>("wireHarmonicForce");
+                    auto* rho=forced->findChild<QDoubleSpinBox*>("wireHarmonicDensity");
+                    auto* damping=forced->findChild<QDoubleSpinBox*>("wireHarmonicDamping");
+                    auto* peak=forced->findChild<QPushButton*>("wireHarmonicPeak");
+                    auto* slider=forced->findChild<QSlider*>("wireHarmonicTimeline");
+                    auto* chart=dynamic_cast<TimeSeriesChart*>(forced->findChild<QWidget*>("wireHarmonicChart"));
+                    check(pattern&&f&&force&&damping&&rho&&peak&&slider&&chart&&chart->plot.width()>80&&
+                          pattern->currentText()==tr("In phase")&&forced->legend()==tr("Amplitude [mm]")&&
+                          chart->lines.front().name==tr("Max. joint amplitude"),"Harmonic controls");
+                    const auto calls=kernel::body_calculation_count.load();
+                    const double f0=f->value(),u0=forced->response();
+                    std::cout<<"Harmonic bridge open "<<elapsed.elapsed()<<" ms, "<<f0<<" Hz, "<<u0<<" mm\n";
+                    check(std::abs(f0-24.0959)<.001&&std::abs(u0-.341165)<1.e-5,"In-phase resonance");
+                    rho->setValue(31400.);
+                    check(std::abs(f->value()*2-f0)<2.e-6&&std::abs(forced->response()-u0)<1.e-7,"Harmonic mass scaling");
+                    rho->setValue(7850.);
+                    force->setValue(2.);
+                    check(std::abs(forced->response()-2*u0)<1.e-7,"Harmonic force scaling");
+                    force->setValue(1.);
+                    damping->setValue(4.);
+                    check(f->value()==f0&&forced->response()<.52*u0,"Modal damping");
+                    damping->setValue(2.);
+                    const auto p=chart->plot.center();
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                        QMouseEvent event(type,p,QPointF(chart->mapToGlobal(p.toPoint())),Qt::LeftButton,
+                            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(chart,&event);
+                    }
+                    check(std::abs(f->value()-.5*chart->duration)<.00001,"Frequency cursor");
+                    f->setValue(0.);
+                    check(!slider->isEnabled()&&std::abs(forced->response()-.01346544)<1.e-7,"DC response");
+                    peak->click();flush();
+                    const auto pose=[&]{
+                        std::vector<V> points;
+                        for(const auto& edge:view->transient_context_mesh().edges)
+                            if(edge.reference.owner_id=="wire:harmonic")points.push_back(edge.points.back());
+                        return points;
+                    };
+                    const auto initial=pose();
+                    for(const auto* theme:{"light","dark","light","dark"}){
+                        settings.theme=QString::fromLatin1(theme);apply_application_appearance(app,settings);flush();
+                        check((forced->palette().color(QPalette::Window).lightness()>=128)==(settings.theme=="light")&&
+                              initial==pose()&&f0==f->value(),"Harmonic appearance");
+                        if(settings.theme=="light")capture("harmonic-light");
+                    }
+                    elapsed.restart();
+                    for(int i=1;i<=30;++i){slider->setValue(i*30);flush();}
+                    std::cout<<"Harmonic bridge 30 seeks "<<elapsed.elapsed()<<" ms\n";
+                    slider->setValue(250);flush();
+                    const auto positive=pose();
+                    slider->setValue(750);flush();
+                    check(positive.size()>52&&pose()!=positive&&positive!=initial,"Stationary harmonic pose");
+                    forced->findChild<QToolButton*>("wireHarmonicStopButton")->click();
+                    forced->findChild<QToolButton*>("wireHarmonicPlayButton")->click();
+                    elapsed.restart();while(elapsed.elapsed()<600&&!slider->value())flush();
+                    forced->findChild<QToolButton*>("wireHarmonicPauseButton")->click();
+                    check(slider->value()>0&&pose()!=initial,"Harmonic play");
+                    forced->findChild<QDoubleSpinBox*>("wireHarmonicAmplitude")->setValue(2100.);
+                    for(int i=0;i<4;++i){
+                        if(i==0)f->setValue(5.);
+                        if(i==1)peak->click();
+                        if(i==2)pattern->setCurrentIndex(pattern->findData(2));
+                        if(i==3)f->setValue(29.549305);
+                        if(i==2)check(std::abs(f->value()-9.29568)<.001&&std::abs(forced->response()-.301676)<1.e-5,
+                            "Opposite phase resonance");
+                        slider->setValue(250);flush();
+                        capture(QString("harmonic-%1").arg(i));
+                        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HARMONIC_VIDEO")){
+                            const auto name=QString("harmonic-%1.mp4").arg(i),file=tmp.filePath(name);
+                            const auto camera=view->camera_state();
+                            QTimer::singleShot(100,forced,[&]{
+                                if(auto* chooser=w.findChild<QFileDialog*>()){
+                                    chooser->findChild<QLineEdit*>("fileNameEdit")->setText(file);
+                                    QMetaObject::invokeMethod(chooser,"accept",Qt::DirectConnection);
+                                }
+                            });
+                            forced->findChild<QPushButton*>("wireHarmonicVideo")->click();flush();
+                            check(camera==view->camera_state()&&slider->value()==250,"Lost pose after export");
+                            verifyClip(file,2000,name);
+                        }
+                    }
+                    check(kernel::body_calculation_count.load()==calls,"Harmonics regenerated the solid");
+                    forced->reject();flush();
+                    check(!s->playing&&!s->harmonic_player&&s->harmonic_settings.frequency<0.&&
+                          before==s->data&&s->solved->displacement_mm==reference&&s->stress_ink==staticColors,"Harmonic Cancel");
+                    action("wireFemHarmonic");
+                    s->harmonic_player->findChild<QDoubleSpinBox*>("wireHarmonicFrequency")->setValue(12.);
+                    ok();action("wireFemHarmonic");
+                    check(s->harmonics->modes.data()==basis&&s->harmonic_player->frequency()==12.&&
+                          generation==wire::prepare(w.workspace_,s->root,study).generation,"Unnecessary solve or study change");
+                    s->harmonic_player->reject();flush();verifyStress();
+                }
                 // The modal preview owns a separate transient scene. Opening,
                 // switching and closing it must not replace the static solution.
                 QElapsedTimer timer;timer.start();
@@ -976,7 +1076,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(!s->solved&&std::ranges::all_of(s->data.sections,[](const auto& m){
             return m.temperature.delta_K==40&&std::abs(m.temperature.expansion_per_K-12.e-6)<1.e-16;
         }),"Bulk heating");
-        check(!s->modes,"Changed study retained modal solution");
+        check(!s->modes&&!s->harmonics,"Changed study retained modal solution");
         action("wireFemSolve");check(bool(s->solved),"Heated arch bridge");verifyStress();capture("heated");
         s->select(true,1);action("wireFemTemperature");
         s->profiles->findChild<QLineEdit*>("wireDeltaT")->setText("-10");ok();

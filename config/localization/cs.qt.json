@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Amplituda zobrazení (% rozpětí)",
   "Playback cycle": "Doba cyklu přehrávání",
   "Check the supports. The structure must be stable and able to vibrate.": "Zkontroluj podpory. Konstrukce musí být stabilní a mít alespoň jeden volný stupeň volnosti.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Vlastní frekvence se nepodařilo ověřit. Zkontroluj průřezy a podpory."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Vlastní frekvence se nepodařilo ověřit. Zkontroluj průřezy a podpory.",
+  "Forced vibration": "Vynucené kmitání",
+  "Max. joint amplitude": "Max. amplituda v uzlech",
+  "Peak": "Maximum",
+  "Amplitude [mm]": "Amplituda [mm]",
+  "In phase": "Ve fázi",
+  "Opposite phase along %1": "Protifáze podle osy %1",
+  "Excitation": "Buzení",
+  "Nodal force amplitude": "Amplituda uzlových sil",
+  "Modal damping": "Poměrný modální útlum",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Ustálená odezva na harmonické buzení zadaným podílem uzlových sil. Bez momentů, ohřevu a přídavných hmot. Rychlost přehrávání je názorná."
 }

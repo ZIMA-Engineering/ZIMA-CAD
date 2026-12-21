@@ -5458,5 +5458,15 @@
   "Display amplitude (% of span)": "Амплитуда показа (% пролёта)",
   "Playback cycle": "Длительность цикла показа",
   "Check the supports. The structure must be stable and able to vibrate.": "Проверьте опоры. Конструкция должна быть устойчивой и иметь хотя бы одну степень свободы.",
-  "Could not verify the natural frequencies. Check the sections and supports.": "Не удалось проверить собственные частоты. Проверьте сечения и опоры."
+  "Could not verify the natural frequencies. Check the sections and supports.": "Не удалось проверить собственные частоты. Проверьте сечения и опоры.",
+  "Forced vibration": "Вынужденные колебания",
+  "Max. joint amplitude": "Макс. амплитуда в узлах",
+  "Peak": "Пик",
+  "Amplitude [mm]": "Амплитуда [mm]",
+  "In phase": "В фазе",
+  "Opposite phase along %1": "Противофаза вдоль %1",
+  "Excitation": "Возбуждение",
+  "Nodal force amplitude": "Амплитуда узловых сил",
+  "Modal damping": "Модальное демпфирование",
+  "Steady harmonic response to a percentage of the nodal forces. No moments, heating or added mass. Playback is slowed or accelerated.": "Установившийся гармонический отклик на долю узловых сил. Без моментов, нагрева и добавочных масс. Воспроизведение замедлено или ускорено."
 }

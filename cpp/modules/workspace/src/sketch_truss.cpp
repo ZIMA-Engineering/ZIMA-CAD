@@ -1,4 +1,5 @@
 #include <zima/workspace/truss_modes.hpp>
+#include <optional>
 #include <random>
 #include <algorithm>
 #include <cmath>
@@ -550,6 +551,7 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
 }
 
 #include "truss_modes.inc"
+#include "truss_harmonics.inc"
 
 Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,const Definition* previous) {
     using namespace document;

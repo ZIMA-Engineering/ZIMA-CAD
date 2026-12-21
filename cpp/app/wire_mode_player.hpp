@@ -96,24 +96,91 @@ public:
     }
 };
 
-class WireModePlayer final : public ui::PropertiesSubWindow, private PlaybackControls {
-    const workspace::truss::ModeSet& modes_;
-    QTableWidget* table_;
-    QLabel* mass_;
-    QDoubleSpinBox *density_,*cycle_,*amplitude_;
-    QCheckBox* original_;
+class WireVibrationPlayer : public ui::PropertiesSubWindow, protected PlaybackControls {
+protected:
+    QDoubleSpinBox *cycle_{},*amplitude_{};
+    QCheckBox* original_{};
     QElapsedTimer clock_;
     QTimer tick_;
     double start_{},phase_{};
-    int row_{};
-    WireModeDrawing drawing_;
-
+    WireVibrationPlayer(const QString& title,QWidget* owner):PropertiesSubWindow(title,owner){
+        setAttribute(Qt::WA_DeleteOnClose);
+    }
     void pause(){tick_.stop();play_->setEnabled(true);pause_->setEnabled(false);}
     void show_at(double t){
         phase_=t;
         show_playback(tick_.isActive(),t,cycle_->value());
+        if(!timeline_->isEnabled())play_->setEnabled(false);
         if(preview)preview();
     }
+    QDoubleSpinBox* spin(const QString& id,double low,double high,double initial,const QString& unit){
+        auto* field=new ui::DecimalDoubleSpinBox(this);
+        field->setObjectName(id);field->setDecimals(3);field->setRange(low,high);
+        field->setValue(initial);field->setSuffix(unit);field->setKeyboardTracking(false);return field;
+    }
+
+    void add_transport(const QString& prefix,double cycle,double amplitude,bool original,bool forced=false){
+        auto* body=content_layout();
+        // Long localized transport labels must leave the entire phase range usable.
+        add_playback(this,body,prefix,true);
+        auto* controls=new QFormLayout;
+        amplitude_=forced?spin(prefix+"Amplitude",0.,1.e9,amplitude," ×"):spin(prefix+"Amplitude",0.,50.,amplitude," %");
+        cycle_=spin(prefix+"Duration",.3,30.,cycle," s");
+        controls->addRow(forced?tr("Display scale"):tr("Display amplitude (% of span)"),amplitude_);
+        controls->addRow(tr("Playback cycle"),cycle_);
+        body->addLayout(controls);
+        auto* actions=new QHBoxLayout;
+        original_=new QCheckBox(tr("Original shape"),this);
+        original_->setChecked(original);original_->setObjectName(prefix+"Original");
+        auto* save=new QPushButton(resource_icon("export"),tr("Save video"),this);
+        save->setObjectName(prefix+"Video");
+        actions->addWidget(original_);actions->addStretch();actions->addWidget(save);body->addLayout(actions);
+        auto* status=new QLabel(this);status->setObjectName(prefix+"Status");
+        status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        status->setFixedHeight(fontMetrics().height()+4);body->addWidget(status);
+        connect(amplitude_,&QDoubleSpinBox::valueChanged,this,[this]{show_at(phase_);});
+        connect(original_,&QCheckBox::toggled,this,[this]{show_at(phase_);});
+        connect(cycle_,&QDoubleSpinBox::valueChanged,this,[this]{
+            start_=phase_;clock_.start();show_at(phase_);
+        });
+        connect(play_,&QAction::triggered,this,[this]{
+            start_=phase_;clock_.start();tick_.start(16);show_at(phase_);
+        });
+        connect(&tick_,&QTimer::timeout,this,[this]{
+            show_at(std::fmod(start_+clock_.elapsed()*.001/cycle_->value(),1.));
+        });
+        connect(pause_,&QAction::triggered,this,[this]{pause();});
+        connect(stop_,&QAction::triggered,this,[this]{pause();show_at(0.);});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pause();show_at(v/1000.);});
+        connect(save,&QPushButton::clicked,this,[this,status]{
+            pause();
+            const auto time=phase_;
+            try{
+                status->setText(export_video(cycle_->value(),[this](double phase){show_at(phase);},
+                    [this,status](int frame,int count){status->setText(tr("Saving video: %1 / %2 frames").arg(frame).arg(count));}));
+            }catch(const std::exception& e){status->setText(tr(e.what()));}
+            show_at(time);status->setToolTip(status->text());
+        });
+        connect(this,&QDialog::finished,this,[this]{tick_.stop();preview={};});
+    }
+public:
+    std::function<void()> preview;
+    std::function<QString(double,const std::function<void(double)>&,const std::function<void(int,int)>&)> export_video;
+    bool original()const{return original_->isChecked();}
+    virtual QString caption()const=0;
+    virtual QString legend()const=0;
+    virtual double legend_max()const{return 100.;}
+    virtual void append(kernel::ViewerMesh&,double)const=0;
+};
+
+class WireModePlayer final : public WireVibrationPlayer {
+    const workspace::truss::ModeSet& modes_;
+    QTableWidget* table_;
+    QLabel* mass_;
+    QDoubleSpinBox* density_;
+    int row_{};
+    WireModeDrawing drawing_;
+
     double frequency(int i)const{
         // For uniform density the entire matrix M scales by one scalar.
         return modes_.modes[i].frequency_Hz*std::sqrt(modes_.density_kg_m3/density_->value());
@@ -129,29 +196,21 @@ class WireModePlayer final : public ui::PropertiesSubWindow, private PlaybackCon
         if(preview)preview();
     }
 public:
-    std::function<void()> preview;
     std::function<void(const WireModeSettings&)> commit;
-    std::function<QString(double,const std::function<void(double)>&,const std::function<void(int,int)>&)> export_video;
-    bool original()const{return original_->isChecked();}
     int row()const{return row_;}
     double frequency()const{return frequency(row_);}
-    QString caption()const{
+    QString caption()const override{
         return tr("Mode %1").arg(row_+1)+"    "+locale().toString(frequency(),'g',6)+" Hz    "+
             tr("Phase")+" "+locale().toString(360.*phase_,'f',0)+"°";
     }
-    QString legend()const{return drawing_.twist()?tr("Relative twist [%]"):tr("Relative amplitude [%]");}
-    void append(kernel::ViewerMesh& out,double unit)const{
+    QString legend()const override{return drawing_.twist()?tr("Relative twist [%]"):tr("Relative amplitude [%]");}
+    void append(kernel::ViewerMesh& out,double unit)const override{
         drawing_.append(out,unit,amplitude_->value()*std::cos(2*std::numbers::pi*phase_));
     }
     WireModePlayer(QWidget* owner,const workspace::truss::ModeSet& modes,const WireModeSettings& initial)
-        :PropertiesSubWindow(tr("Natural frequencies"),owner),modes_(modes){
-        setObjectName("wireModePlayer");setAttribute(Qt::WA_DeleteOnClose);
+        :WireVibrationPlayer(tr("Natural frequencies"),owner),modes_(modes){
+        setObjectName("wireModePlayer");
         auto* body=content_layout();
-        const auto spin=[this](const char* id,double low,double high,double initial,const QString& unit){
-            auto* field=new ui::DecimalDoubleSpinBox(this);
-            field->setObjectName(id);field->setDecimals(3);field->setRange(low,high);
-            field->setValue(initial);field->setSuffix(unit);field->setKeyboardTracking(false);return field;
-        };
         auto* form=new QFormLayout;
         density_=spin("wireModeDensity",.001,1.e6,initial.density," kg/m³");
         mass_=new QLabel(this);mass_->setObjectName("wireModeMass");
@@ -177,53 +236,13 @@ public:
         refresh_values();drawing_.prepare(modes_,row_);
         auto* note=new QLabel(tr("Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative."),this);
         note->setWordWrap(true);body->addWidget(note);
-        // Long localized transport labels must leave the entire phase range usable.
-        add_playback(this,body,"wireMode",true);
-        auto* controls=new QFormLayout;
-        amplitude_=spin("wireModeAmplitude",0.,50.,initial.amplitude," %");
-        cycle_=spin("wireModeDuration",.3,30.,initial.cycle," s");
-        controls->addRow(tr("Display amplitude (% of span)"),amplitude_);
-        controls->addRow(tr("Playback cycle"),cycle_);
-        body->addLayout(controls);
-        auto* actions=new QHBoxLayout;
-        original_=new QCheckBox(tr("Original shape"),this);
-        original_->setChecked(initial.original);original_->setObjectName("wireModeOriginal");
-        auto* save=new QPushButton(resource_icon("export"),tr("Save video"),this);
-        save->setObjectName("wireModeVideo");
-        actions->addWidget(original_);actions->addStretch();actions->addWidget(save);body->addLayout(actions);
-        auto* status=new QLabel(this);status->setObjectName("wireModeStatus");
-        status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
-        status->setFixedHeight(fontMetrics().height()+4);body->addWidget(status);
+        add_transport("wireMode",initial.cycle,initial.amplitude,initial.original);
         connect(table_,&QTableWidget::currentCellChanged,this,[this](int i){
             if(i<0||row_==i)return;
             row_=i;drawing_.prepare(modes_,i);
             if(!tick_.isActive())show_at(0.);else show_at(phase_);
         });
         connect(density_,&QDoubleSpinBox::valueChanged,this,[this]{refresh_values();});
-        connect(amplitude_,&QDoubleSpinBox::valueChanged,this,[this]{show_at(phase_);});
-        connect(original_,&QCheckBox::toggled,this,[this]{show_at(phase_);});
-        connect(cycle_,&QDoubleSpinBox::valueChanged,this,[this]{
-            start_=phase_;clock_.start();show_at(phase_);
-        });
-        connect(play_,&QAction::triggered,this,[this]{
-            start_=phase_;clock_.start();tick_.start(16);show_at(phase_);
-        });
-        connect(&tick_,&QTimer::timeout,this,[this]{
-            show_at(std::fmod(start_+clock_.elapsed()*.001/cycle_->value(),1.));
-        });
-        connect(pause_,&QAction::triggered,this,[this]{pause();});
-        connect(stop_,&QAction::triggered,this,[this]{pause();show_at(0.);});
-        connect(timeline_,&QSlider::valueChanged,this,[this](int v){pause();show_at(v/1000.);});
-        connect(save,&QPushButton::clicked,this,[this,status]{
-            pause();
-            const auto time=phase_;
-            try{
-                status->setText(export_video(cycle_->value(),[this](double phase){show_at(phase);},
-                    [this,status](int frame,int count){status->setText(tr("Saving video: %1 / %2 frames").arg(frame).arg(count));}));
-            }catch(const std::exception& e){status->setText(tr(e.what()));}
-            show_at(time);status->setToolTip(status->text());
-        });
-        connect(this,&QDialog::finished,this,[this]{tick_.stop();preview={};});
         show_at(0.);set_initial_size({380,0});
     }
 protected:
