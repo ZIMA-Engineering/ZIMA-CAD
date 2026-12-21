@@ -434,6 +434,9 @@ add_library(zima_measurement modules/measurement/src/measurement.cpp)
 target_include_directories(zima_measurement PUBLIC modules/measurement/include)
 target_link_libraries(zima_measurement PUBLIC zima_kernel_api)
 
+add_library(zima_flow STATIC modules/flow/src/venturi.cpp)
+target_include_directories(zima_flow PUBLIC modules/flow/include)
+
 add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sheet_transition_operations.cpp
     modules/workspace/src/boundary_surface_operations.cpp
@@ -861,6 +864,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_pdf_preview PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
 endif()
 
+add_library(zima_flow_ui STATIC app/venturi_dialog.cpp)
+target_link_libraries(zima_flow_ui PRIVATE zima_flow zima_viewer zima_ui zima_sketcher Qt6::Widgets)
+target_compile_options(zima_flow_ui PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 add_executable(zima-cad-cpp
     app/figures/verification.cpp
     app/figures/part_figure.cpp
@@ -993,7 +1000,7 @@ target_link_libraries(zima_desktop_integration PUBLIC zima_ui Qt6::Widgets Qt6::
 if(WIN32)
     target_link_libraries(zima_desktop_integration PRIVATE shell32 ole32 propsys)
 endif()
-target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_symbols zima_desktop_integration)
+target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_symbols zima_desktop_integration zima_flow_ui)
 install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
@@ -1853,6 +1860,10 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sketch_truss_tests tests/sketch_truss_tests.cpp)
     target_link_libraries(zima_cpp_sketch_truss_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_sketch_truss_tests COMMAND zima_cpp_sketch_truss_tests)
+    add_executable(zima_flow_tests tests/venturi_tests.cpp)
+    target_link_libraries(zima_flow_tests PRIVATE zima_flow)
+    add_test(NAME zima_flow_tests COMMAND zima_flow_tests)
+
     add_executable(zima_cpp_truss_storage_tests tests/truss_storage_tests.cpp)
     target_include_directories(zima_cpp_truss_storage_tests PRIVATE app)
     target_link_libraries(zima_cpp_truss_storage_tests PRIVATE zima_workspace zima_ui Qt6::Widgets)
@@ -3324,6 +3335,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_venturi_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_venturi_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_VENTURI=1"
+        TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_wire_fem_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_wire_fem_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_WIRE_FEM=1"

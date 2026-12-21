@@ -1,4 +1,5 @@
 #include "workspace/trail.hpp"
+#include "venturi_dialog.hpp"
 #include "documentation.hpp"
 #include "dxf/verification.hpp"
 #include "figures/verification.hpp"
@@ -13827,6 +13828,8 @@ int verify_startup_contract(
         return zima::app::verify_body_scale(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_CAM_BODY_ONLY"))
         return zima::app::verify_cam_body(application,window,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_VENTURI"))
+        return zima::app::verify_venturi(application,window);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_FEM_BODY_ONLY"))
         return zima::app::verify_fem_body(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_BODY_LINK_ONLY"))

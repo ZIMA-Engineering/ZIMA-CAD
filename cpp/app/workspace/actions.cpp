@@ -14,6 +14,7 @@
 #include "toolbar_style.hpp"
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
+#include "../venturi_dialog.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -421,6 +422,20 @@ void AssemblyWorkspaceWindow::create_actions() {
             ApplicationMode::Drawing,ApplicationMode::Fem,ApplicationMode::Render,ApplicationMode::Cam})
         applications->addAction(application_actions_[static_cast<std::size_t>(mode)]);
     application_actions_[0]->setChecked(true);
+
+    applications->addSeparator();
+    auto* flow = applications->addAction(tr("CFD – Venturi tube…"));
+    flow->setObjectName("venturiFlowAction");
+    connect(flow, &QAction::triggered, this, [this] {
+        if (properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty()) return;
+        auto* dialog = create_venturi_dialog(this, application_settings_.translations,
+            application_settings_.resolved_paths.value("SketchEquations"));
+        properties_dialog_ = dialog;
+        connect(dialog, &QDialog::finished, this, [this,dialog] {
+            if (properties_dialog_ == dialog) properties_dialog_ = nullptr;
+        });
+        dialog->show();
+    });
 
     auto* tools = menuBar()->addMenu(t("menu.tools", "Nástroje"));
     material_action_ = tools->addAction(t("menu.tools.material", "Materiál..."));
