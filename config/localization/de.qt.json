@@ -5543,5 +5543,6 @@
   "Total mass": "Gesamtmasse",
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "Holz hat Achse 1 in Faserrichtung, 2 radial und 3 tangential. Bei Platten ist 1 die Hauptachse, 2 die Nebenachse und 3 die Dickenrichtung.",
   "Enter finite directional values. E and G must be positive.": "Endliche Richtungswerte eingeben. E und G müssen positiv sein.",
-  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Aktive Wärmelasten behalten ihren Ausdehnungskoeffizienten. Prüfen Sie ihn unter Wärmeausdehnung."
+  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Aktive Wärmelasten behalten ihren Ausdehnungskoeffizienten. Prüfen Sie ihn unter Wärmeausdehnung.",
+  "Segment profile must contain closed non-branching loops": "Jede Kontur muss geschlossen und unverzweigt sein. An jeder Ecke müssen zwei Strecken denselben Punkt nutzen."
 }

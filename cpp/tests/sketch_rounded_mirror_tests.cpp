@@ -1,4 +1,5 @@
 #include <zima/document/part_document.hpp>
+#include <zima/document/member_profile.hpp>
 #include <zima/document/document_session.hpp>
 #include <algorithm>
 #include <cmath>
@@ -231,6 +232,119 @@ void matrix() {
     }
     std::cout<<count<<" rounded mirror R/D and segment dimension cases; four axis kinds, both selection orders, fixed/free and source/copy drags passed\n";
 }
+void mirror_junction_matrix() {
+    unsigned cases{};
+    for (bool vertical : {false,true}) for (bool reverse : {false,true})
+    for (double side : {-1.,1.}) for (bool constrained : {false,true}) {
+        auto s = Sketch::create_default();
+        const std::string axis = vertical ? "sketch_axis:y" : "sketch_axis:x";
+        const auto line = [&](double x, double y, double u, double v) {
+            return vertical ? s.add_segment(y*side,x,v*side,u) : s.add_segment(x,y*side,u,v*side);
+        };
+        std::vector<std::string> half{line(2,0,4,8),line(4,8,18,8),line(18,8,20,0)};
+        const auto first = s.segments.front().first_point_id;
+        const auto last = s.segments.back().second_point_id;
+        if (constrained) for (const auto& id : {first,last})
+            static_cast<void>(s.add_point_on_line_constraint(id,axis));
+        if (reverse) std::ranges::reverse(half);
+        const auto copy = s.mirror_geometry(half,axis);
+        check(copy.point_ids.size()==2 && s.points.size()==6,"Mirror duplicated a seam");
+        const auto verify = [&](const Sketch& value) {
+            equations(value,axis);
+            for (const auto& id : {first,last}) {
+                const auto* p = value.find_point(id);
+                check(p && std::abs(vertical?p->x:p->y)<1.e-8,"Mirror end escaped its axis");
+                check(std::ranges::count_if(value.segments,[&](const auto& edge) {
+                    return edge.first_point_id==id || edge.second_point_id==id;
+                })==2,"Mirror lost shared endpoint");
+                check(std::ranges::count_if(value.constraints,[&](const auto& c) {
+                    return c.kind==ConstraintKind::PointOnLine && c.first_point_id==id &&
+                        c.geometry_id==axis;
+                })==1,"Missing or redundant seam incidence");
+            }
+            const auto request = document::section_boundaries(value);
+            check(request.outer_edge_source_ids.size()==6 && request.additional_profile_regions.empty(),
+                "Mirror halves did not produce one profile");
+        };
+        verify(s);
+        for (auto kind : {DimensionKind::Distance,DimensionKind::DistanceX,DimensionKind::DistanceY})
+        for (bool reflected : {false,true}) for (bool driving : {false,true}) for (bool locked : {false,true}) {
+            auto edited=s;
+            const auto id=reflected ? copy.geometry_ids[reverse?2:0] : s.segments.front().id;
+            auto d=edited.create_segment_dimension(id,kind);
+            d.driving=driving;
+            if (!driving && locked) continue;
+            d.locked=locked;
+            edited.apply_dimension(d);
+            for (double factor : {1.03,.96,1.02}) {
+                const auto before=edited.serialized();
+                check(edited.set_dimension_value(d.id,dimension_display_value(d,edited.plane)*factor),
+                    "Mirror junction rejected a dimension edit");
+                if (!driving) check(before==edited.serialized(),"Reference edit changed the mirror");
+                verify(edited);
+                edited=Sketch::from_serialized(edited.serialized());
+                const auto p=*edited.find_point(last);
+                check(edited.move_point(last,p.x+(vertical?.15:.4),p.y+(vertical?.4:.15)),
+                    "Movable junction drag failed");
+                const auto* moved=edited.find_point(last);
+                check(std::hypot(moved->x-p.x,moved->y-p.y)>.1,"Junction did not slide on the axis");
+                verify(edited);
+            }
+            ++cases;
+        }
+        auto fixed=s;
+        for (const auto& p:s.points) fixed.set_point_fixed(p.id,true);
+        const auto frozen=fixed.serialized();
+        check(!fixed.move_point(first,42,42) && fixed.serialized()==frozen,
+            "Fully fixed endpoint escaped");
+        verify(fixed);
+
+        // Model the former representation with two points at each junction.
+        auto old=s;
+        for (const auto& id : {first,last}) {
+            const auto p=*old.find_point(id);
+            const auto twin=Sketch::create_point(p.x,p.y);
+            old.points.push_back(twin);
+            for (std::size_t n=3;n<6;++n) {
+                auto& edge=old.segments[n];
+                if (edge.first_point_id==id) edge.first_point_id=twin.id;
+                if (edge.second_point_id==id) edge.second_point_id=twin.id;
+            }
+            auto symmetry=old.constraints.back();
+            symmetry.id=Sketch::create_point(0,0).id;
+            symmetry.kind=ConstraintKind::Symmetric;
+            symmetry.geometry_id=axis;
+            symmetry.first_point_id=reverse?twin.id:id;
+            symmetry.second_point_id=reverse?id:twin.id;
+            old.constraints.push_back(symmetry);
+        }
+        old=Sketch::from_serialized(old.serialized());
+        const auto before=old.serialized();
+        const auto result=document::section_boundaries(old);
+        check(result.outer_edge_source_ids.size()==6 && old.serialized()==before,
+            "Stored mirror was not resolved read-only");
+        const auto reject=[&](const Sketch& invalid) {
+            bool failed=false;
+            try {static_cast<void>(document::section_boundaries(invalid));}
+            catch (const std::exception&) {failed=true;}
+            check(failed,"An unsupported junction was silently joined");
+        };
+        auto broken=old;
+        broken.constraints.back().suppressed=true;
+        reject(broken);
+        broken=old;
+        broken.points.back().x+=1.e-5;
+        reject(broken);
+        broken=old;
+        std::erase_if(broken.constraints,[](const auto& c){return c.kind==ConstraintKind::PointOnLine;});
+        reject(broken);
+        auto gap=Sketch::create_default();
+        const auto short_edge=gap.add_segment(2,1.e-5,8,6);
+        check(gap.mirror_geometry({short_edge},"sketch_axis:x",.1).point_ids.size()==2,
+            "Mirror welded a real gap within picking tolerance");
+    }
+    std::cout<<cases<<" mirror junction dimension and drag cases passed\n";
+}
 void rectangle_equations(const Sketch& s) {
     check(s.points.size()==4,"Symmetric rectangle lost its native vertices");
     const double x=std::abs(s.points.front().x),y=std::abs(s.points.front().y);
@@ -321,6 +435,6 @@ int main(int argc,char** argv) {try{
     if(argc>3&&std::string_view(argv[2])=="--delete-rounded") {actual_delete(argv[1],argv[3]);return 0;}
     if(argc>2&&std::string_view(argv[2])=="--symmetric-rectangle"){actual_rectangle(argv[1]);return 0;}
     if(argc>1)actual(argv[1],argc>2);
-    if(argc<=2){matrix();deletion_matrix();rectangle_matrix(centered_rectangle_fixture());}
+    if(argc<=2){mirror_junction_matrix();matrix();deletion_matrix();rectangle_matrix(centered_rectangle_fixture());}
     return 0;
 }catch(const std::exception& e){std::cerr<<context<<": "<<e.what()<<'\n';return 1;}}

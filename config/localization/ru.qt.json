@@ -5543,5 +5543,6 @@
   "Total mass": "Общая масса",
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "У древесины ось 1 вдоль волокон, 2 радиальная, 3 тангенциальная. У плит 1 — главная ось, 2 — второстепенная, 3 — по толщине.",
   "Enter finite directional values. E and G must be positive.": "Введите конечные значения для направлений. E и G должны быть положительными.",
-  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Для действующих тепловых нагрузок сохраняется коэффициент расширения. Проверьте его в разделе «Тепловое расширение»."
+  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Для действующих тепловых нагрузок сохраняется коэффициент расширения. Проверьте его в разделе «Тепловое расширение».",
+  "Segment profile must contain closed non-branching loops": "Контур должен быть замкнутым и без разветвлений. В каждой вершине два отрезка должны иметь общую точку."
 }

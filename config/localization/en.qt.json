@@ -5543,5 +5543,6 @@
   "Total mass": "Total mass",
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.",
   "Enter finite directional values. E and G must be positive.": "Enter finite directional values. E and G must be positive.",
-  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion."
+  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.",
+  "Segment profile must contain closed non-branching loops": "Segment profile must contain closed non-branching loops"
 }

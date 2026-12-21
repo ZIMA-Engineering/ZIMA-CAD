@@ -5543,5 +5543,6 @@
   "Total mass": "Celková hmotnost",
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "Dřevo má osu 1 podél vláken, 2 radiální a 3 tangenciální. U desek je 1 hlavní osa, 2 vedlejší a 3 směr tloušťky.",
   "Enter finite directional values. E and G must be positive.": "Zadejte konečné hodnoty směrových vlastností. E a G musí být kladné.",
-  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "U aktivních tepelných zatížení zůstává původní součinitel roztažnosti. Zkontrolujte ho v příkazu Teplotní roztažnost."
+  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "U aktivních tepelných zatížení zůstává původní součinitel roztažnosti. Zkontrolujte ho v příkazu Teplotní roztažnost.",
+  "Segment profile must contain closed non-branching loops": "Obrys musí být uzavřený a bez větvení. V každém vrcholu musí dvě úsečky sdílet stejný bod."
 }

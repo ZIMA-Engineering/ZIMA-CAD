@@ -1760,6 +1760,56 @@ void assign_regions(zima::kernel::ExtrusionRequest& request,
         std::make_move_iterator(regions.end()));
 }
 
+// Earlier mirrors gave an endpoint constrained to the mirror axis a second
+// point ID. Recognize only the authored, active symmetry + axis incidence at
+// two single-ended vertices. Do not repair arbitrary geometric coincidences.
+std::unordered_map<std::string, std::string> mirrored_profile_junctions(
+        const sketcher::Sketch& sketch,
+        const std::map<std::string, std::set<std::string>>& ends) {
+    using Kind = sketcher::ConstraintKind;
+    std::unordered_map<std::string, std::string> joins;
+    if (std::ranges::none_of(sketch.constraints, [](const auto& c) {
+            return !c.suppressed && c.kind == Kind::Symmetric;
+        })) return joins;
+
+    std::unordered_map<std::string, unsigned> degree;
+    for (const auto& [edge, points] : ends)
+        for (const auto& p : points) degree[p] += points.size() == 1 ? 2 : 1;
+    constexpr double tolerance = 1.0e-9;
+    for (const auto& c : sketch.constraints) {
+        if (c.suppressed || c.kind != Kind::Symmetric) continue;
+        const auto& a = c.first_point_id;
+        const auto& b = c.second_point_id;
+        if (a == b || degree[a] != 1 || degree[b] != 1) continue;
+        const auto* p = sketch.find_point(a);
+        const auto* q = sketch.find_point(b);
+        if (!p || !q || std::hypot(p->x - q->x, p->y - q->y) > tolerance) continue;
+        if (!std::ranges::any_of(sketch.constraints, [&](const auto& contact) {
+                return !contact.suppressed && contact.kind == Kind::PointOnLine &&
+                    contact.geometry_id == c.geometry_id &&
+                    (contact.first_point_id == a || contact.first_point_id == b);
+            })) continue;
+        const auto on_axis = [&](const auto& point) {
+            if (c.geometry_id == "sketch_axis:x") return std::abs(point.y) <= tolerance;
+            if (c.geometry_id == "sketch_axis:y") return std::abs(point.x) <= tolerance;
+            const auto line = std::ranges::find(sketch.segments, c.geometry_id,
+                &sketcher::SketchSegment::id);
+            if (line == sketch.segments.end()) return false;
+            const auto* start = sketch.find_point(line->first_point_id);
+            const auto* end = sketch.find_point(line->second_point_id);
+            if (!start || !end) return false;
+            const double dx = end->x - start->x, dy = end->y - start->y;
+            const double length = std::hypot(dx, dy);
+            return length > 1.e-12 && std::abs(dx * (point.y - start->y) -
+                dy * (point.x - start->x)) <= tolerance * length;
+        };
+        if (!on_axis(*p) || !on_axis(*q)) continue;
+        joins.emplace(b, a);
+        degree[a] = degree[b] = 2;
+    }
+    return joins;
+}
+
 zima::kernel::ExtrusionRequest extrusion_request(
     const zima::sketcher::Sketch& sketch, double height,
     ExtrusionDirection direction_mode,
@@ -2011,6 +2061,32 @@ zima::kernel::ExtrusionRequest extrusion_request(
         for(const auto* c:profile_elliptical_arcs)ends[c->id]={c->start_point_id,c->end_point_id};
         for(const auto* c:profile_splines)if(!c->control_point_ids.empty())ends[c->id]={c->control_point_ids.front(),c->control_point_ids.back()};
         for(const auto* c:profile_circles)ends[c->id]={};
+        // Resolve before splitting into components. Only the temporary profile
+        // changes, never the saved sketch, dimensions or external references.
+        if (const auto joins = mirrored_profile_junctions(sketch, ends); !joins.empty()) {
+            auto joined = sketch;
+            const auto remap = [&](std::string& id) {
+                if (const auto it = joins.find(id); it != joins.end()) id = it->second;
+            };
+            for (auto& line : joined.segments) if (!line.construction) {
+                remap(line.first_point_id);
+                remap(line.second_point_id);
+            }
+            const auto remap_arcs = [&](auto& arcs) {
+                for (auto& arc : arcs) if (!arc.construction) {
+                    remap(arc.start_point_id);
+                    remap(arc.end_point_id);
+                }
+            };
+            remap_arcs(joined.arcs);
+            remap_arcs(joined.elliptical_arcs);
+            for (auto& spline : joined.bsplines)
+                if (!spline.construction && !spline.control_point_ids.empty()) {
+                    remap(spline.control_point_ids.front());
+                    remap(spline.control_point_ids.back());
+                }
+            return extrusion_request(joined, height, direction_mode, separate_linear_and_circular_profiles);
+        }
         while(!ends.empty()) {
             std::set<std::string> group{ends.begin()->first},points=ends.begin()->second;ends.erase(ends.begin());
             bool changed=true;while(changed){changed=false;for(auto it=ends.begin();it!=ends.end();) {

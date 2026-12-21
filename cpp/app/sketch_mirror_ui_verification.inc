@@ -218,13 +218,16 @@ int verify_sketch_mirror_ui(QApplication& application,const std::filesystem::pat
         const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         verify_mirror_trim_hole_dimension_ui(application,directory);
-        for(int case_id=0;case_id<8;++case_id) {
-            const int axis_kind=case_id%4;const bool rounded=case_id>=4;
+        for(int case_id=0;case_id<9;++case_id) {
+            const bool junction=case_id==8;
+            const int axis_kind=case_id%4;const bool rounded=case_id>=4&&!junction;
             QSettings preferences(QString::fromStdString((directory/"config.ini").string()),QSettings::IniFormat);
             preferences.setValue("Application/Theme",axis_kind%2?"dark":"light");preferences.sync();
             auto part=document::PartDocument::create_default();auto feature=document::PartDocument::create_sketch_container();
             auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;
-            const auto first=sketch.add_segment(12,10,28,10),second=sketch.add_segment(28,10,28,24);
+            const auto first=sketch.add_segment(12,10,28,10),second=sketch.add_segment(28,10,28,junction?0:24);
+            const auto seam=sketch.segments.back().second_point_id;
+            if(junction)static_cast<void>(sketch.add_point_on_line_constraint(seam,"sketch_axis:x"));
             const auto source_circle=sketch.add_circle(18,18,2);
             if(rounded){static_cast<void>(sketch.add_corner_fillet(first,second,2));sketch.corner_radii.front().dimension_visible=true;sketch.corner_radii.front().dimension_placement=std::array{20.,6.};}
             const auto source_point=sketch.segments.front().first_point_id;
@@ -272,7 +275,7 @@ int verify_sketch_mirror_ui(QApplication& application,const std::filesystem::pat
             mirror->trigger();flush();QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
             check(mirror->isEnabled(),"Cancelled Mirror did not restore command availability");
             // Use the ordinary selection rectangle for a connected pair.
-            const auto p=screen(9,27),q=screen(31,7);
+            const auto p=screen(9,27),q=screen(31,junction?-3:7);
             mouse(p,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(q,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);mouse(q,QEvent::MouseButtonRelease,Qt::LeftButton);
             check(view->sketch_selection().size()>=2,"Mirror box selection did not collect a connected pair");
             check(std::ranges::any_of(view->sketch_selection(),[&](const auto& candidate){return candidate.semantic_key.find(reference_id)!=std::string::npos;}),
@@ -402,7 +405,13 @@ int verify_sketch_mirror_ui(QApplication& application,const std::filesystem::pat
                 const auto dot=((source->x-origin[0])*direction[0]+(source->y-origin[1])*direction[1])/(direction[0]*direction[0]+direction[1]*direction[1]);
                 check(std::hypot(copy->x-(2*(origin[0]+dot*direction[0])-source->x),copy->y-(2*(origin[1]+dot*direction[1])-source->y))<1e-6,"Saved Mirror point does not satisfy independent reflection equation");++relations;
             }
-            check(relations==4&&result.dimensions.size()==2&&
+            if(junction) {
+                check(std::ranges::count_if(result.segments,[&](const auto& line){
+                    return line.first_point_id==seam||line.second_point_id==seam;
+                })==2&&std::abs(result.find_point(seam)->y)<1.e-9,
+                    "Mirror lost shared axis endpoint after Undo/Redo, drag and reopen");
+            }
+            check(relations==(junction?3:4)&&result.dimensions.size()==2&&
                 std::ranges::any_of(result.dimensions,[&](const auto& value){return value.id==dimension.id;})&&
                 std::ranges::any_of(result.dimensions,[&](const auto& value){return value.id==circle_dimension.id;}),
                 "Mirror lost shared topology or duplicated source dimensions");

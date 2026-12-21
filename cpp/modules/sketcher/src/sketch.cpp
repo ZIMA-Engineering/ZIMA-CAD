@@ -8186,6 +8186,30 @@ MirroredGeometryResult Sketch::mirror_geometry(
     MirroredGeometryResult result;
     std::unordered_map<std::string, std::string> point_map;
     std::unordered_map<std::string, std::string> geometry_map;
+    // Only an open end of a selected profile can become a shared vertex.
+    // A centre, an isolated point or two touching closed contours must retain
+    // independent identities. Never search for unrelated nearby points.
+    std::unordered_map<std::string, unsigned> degree;
+    std::unordered_set<std::string> open_ends;
+    const auto count_ends = [&](const auto& curve, const auto& a, const auto& b) {
+        if (curve.construction) return;
+        ++degree[a];
+        ++degree[b];
+        if (source_set.contains(curve.id)) {
+            open_ends.insert(a);
+            open_ends.insert(b);
+        }
+    };
+    for (const auto& line : segments)
+        count_ends(line, line.first_point_id, line.second_point_id);
+    for (const auto& arc : arcs)
+        count_ends(arc, arc.start_point_id, arc.end_point_id);
+    for (const auto& arc : elliptical_arcs)
+        count_ends(arc, arc.start_point_id, arc.end_point_id);
+    for (const auto& spline : bsplines)
+        if (!spline.closed && !spline.control_point_ids.empty())
+            count_ends(spline, spline.control_point_ids.front(), spline.control_point_ids.back());
+
     std::vector<std::string> source_point_order;
     const auto map_point = [&](const std::string& source_id) {
         if (const auto existing = point_map.find(source_id);
@@ -8198,6 +8222,31 @@ MirroredGeometryResult Sketch::mirror_geometry(
         }
         const auto coordinate = reflected_position(
             {source->x, source->y}, axis->first, axis->second);
+        // The displacement under reflection is twice the distance to the
+        // infinite axis. A wide picking tolerance must never close a real gap.
+        if (open_ends.contains(source_id) && degree.at(source_id) == 1 &&
+            std::hypot(coordinate[0] - source->x, coordinate[1] - source->y)
+                <= 2.0 * std::min(snap_tolerance, 1.0e-9)) {
+            const bool attached = geometry_owns_point(*this, axis_id, source_id) ||
+                std::ranges::any_of(constraints, [&](const auto& c) {
+                    return !c.suppressed && c.kind == ConstraintKind::PointOnLine &&
+                        c.first_point_id == source_id && c.geometry_id == axis_id;
+                });
+            const auto target = point_on_line_target(*this, axis_id, source->x, source->y);
+            if (attached || (target && std::hypot((*target)[0] - source->x,
+                    (*target)[1] - source->y) <= 1.0e-9)) {
+                if (!attached && !(source->fixed && is_base_sketch_axis(axis_id))) {
+                    SketchConstraint contact;
+                    contact.id = make_id();
+                    contact.kind = ConstraintKind::PointOnLine;
+                    contact.first_point_id = source_id;
+                    contact.geometry_id = axis_id;
+                    next.constraints.push_back(std::move(contact));
+                }
+                point_map.emplace(source_id, source_id);
+                return source_id;
+            }
+        }
         auto mirrored = create_point(coordinate[0], coordinate[1]);
         mirrored.construction = source->construction;
         mirrored.fixed = false;

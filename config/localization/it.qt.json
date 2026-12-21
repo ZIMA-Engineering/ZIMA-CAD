@@ -5543,5 +5543,6 @@
   "Total mass": "Massa totale",
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "Nel legno 1 segue la fibra, 2 è radiale e 3 tangenziale. Nei pannelli 1 è l’asse principale, 2 il secondario e 3 lo spessore.",
   "Enter finite directional values. E and G must be positive.": "Inserire valori direzionali finiti. E e G devono essere positivi.",
-  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "I carichi termici attivi conservano il coefficiente di dilatazione. Verificarlo in Dilatazione termica."
+  "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "I carichi termici attivi conservano il coefficiente di dilatazione. Verificarlo in Dilatazione termica.",
+  "Segment profile must contain closed non-branching loops": "Ogni contorno deve essere chiuso e senza diramazioni. In ogni vertice due segmenti devono condividere lo stesso punto."
 }
