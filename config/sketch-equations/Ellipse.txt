@@ -1,0 +1,7 @@
+x(t) = major*cos(t)
+y(t) = minor*sin(t)
+t0 = 0
+t1 = 2*pi
+[parameters]
+major = 60
+minor = 35

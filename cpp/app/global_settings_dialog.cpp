@@ -260,6 +260,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         {"Materials", settings_.text("global.path.materials", tr("Knihovna materiálů"))},
         {"Templates", settings_.text("global.path.templates", tr("Šablony"))},
         {"Formats", settings_.text("global.path.formats", tr("Formáty výkresů"))},
+        {"SketchEquations", settings_.text("file_manager.source.sketch_equations", QStringLiteral("Sketch equations"))},
         {"Symbols", settings_.text("global.path.symbols", tr("Symboly"))},
         {"Forms", settings_.text("global.path.forms", tr("Knihovna FORM"))},
         {"Bending", tr("Bending tool library")},
@@ -554,7 +555,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
             name->setFlags(name->flags()&~Qt::ItemIsEditable);
         }
         auto* path=new QTableWidgetItem(QDir::toNativeSeparators(source.path));
-        if(source.factory && source.id=="directory_prototypes")
+        if(source.factory && (source.id=="directory_prototypes"||source.id=="sketch_equations"))
             path->setFlags(path->flags()&~Qt::ItemIsEditable);
         auto* read_only=new QTableWidgetItem;read_only->setCheckState(source.read_only?Qt::Checked:Qt::Unchecked);
         read_only->setFlags(read_only->flags()&~Qt::ItemIsEditable);
@@ -624,8 +625,18 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         if(source_row(row)&&!file_manager_sources_->item(row,0)->data(Qt::UserRole+1).toBool())
             file_manager_sources_->removeRow(row);
     });
+    connect(path_fields_.value("SketchEquations"),&QLineEdit::textChanged,this,[this](const QString& path){
+        for(int row=0;row<file_manager_sources_->rowCount();++row){
+            const auto* id=file_manager_sources_->item(row,0);
+            if(id&&id->data(Qt::UserRole).toString()=="sketch_equations")
+                file_manager_sources_->item(row,2)->setText(QDir::toNativeSeparators(path.trimmed()));
+        }
+    });
     auto* browse_source=source_button(tr("Procházet…"),"fileManagerBrowseSource",[this,source_row]{
         const int row=file_manager_sources_->currentRow();if(!source_row(row))return;
+        if(file_manager_sources_->item(row,0)->data(Qt::UserRole).toString()=="sketch_equations"){
+            browse_path("SketchEquations");return;
+        }
         if(file_manager_sources_->item(row,0)->data(Qt::UserRole).toString()=="directory_prototypes"){
             browse_path("DirectoryPrototypes");return;
         }

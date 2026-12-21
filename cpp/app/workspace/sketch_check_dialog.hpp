@@ -27,8 +27,6 @@ class SketchCheckDialog final : public ui::PropertiesSubWindow {
     std::set<std::string> involved_;
     std::vector<QToolButton*> eyes_;
     std::vector<std::set<std::string>> supports_;
-    std::vector<Kind> old_contract_;
-    std::function<bool(const viewer::ViewerCandidate&)> old_filter_;
 
     void inspect(int index) {
         for (int i = 0; i < table_->rowCount(); ++i) {
@@ -166,7 +164,7 @@ public:
                       std::function<QString(sketcher::ConstraintKind)> label,
                       std::function<bool(const sketcher::Sketch&)> commit)
         : PropertiesSubWindow(tr("Sketch check"), parent), check_(std::move(check)), view_(view),
-          commit_(std::move(commit)), old_contract_(view->selection_contract()), old_filter_(view->candidate_filter()) {
+          commit_(std::move(commit)) {
         setObjectName("sketchCheckDialog");
         setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable", true);
@@ -249,8 +247,6 @@ public:
             qApp->removeEventFilter(this);
             view_->clear_selection();
             view_->set_sketch_relation_highlights({});
-            view_->set_selection_contract(old_contract_);
-            view_->set_candidate_filter(old_filter_);
         });
     }
 };

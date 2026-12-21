@@ -1,0 +1,8 @@
+x(t) = a*cos(t)/(abs(cos(t))^n+abs(sin(t))^n)^(1/n)
+y(t) = b*sin(t)/(abs(cos(t))^n+abs(sin(t))^n)^(1/n)
+t0 = 0
+t1 = 2*pi
+[parameters]
+a = 55
+b = 32
+n = 4

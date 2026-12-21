@@ -3,6 +3,7 @@
 #include "../app/import_options_dialog.hpp"
 #include "../app/export_options_dialog.hpp"
 #include <QTemporaryDir>
+#include <QFileDialog>
 #include <QFile>
 #include <QLabel>
 #include <QDir>
@@ -78,9 +79,20 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  auto equationSketch=zima::sketcher::Sketch::create_default();
  std::string equationId;
  const auto commitEquation=[&](const auto& e){equationId=zima::sketcher::set_equation(equationSketch,equationId,e);};
- auto* create=new zima::app::EquationCurveDialog(&owner,formula,commitEquation);
- create->show();app.processEvents();
  QTemporaryDir libraryDir;
+ auto* create=new zima::app::EquationCurveDialog(&owner,formula,commitEquation,false,{},libraryDir.path());
+ create->show();app.processEvents();
+ for(const char* key:{"equationLoad","equationSave"}){
+    bool correct=false;
+    QTimer::singleShot(100,create,[&]{
+        if(auto* chooser=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){
+            correct=chooser->directory().canonicalPath()==QDir(libraryDir.path()).canonicalPath();
+            chooser->reject();
+        }
+    });
+    create->findChild<QPushButton*>(key)->click();
+    if(!correct||!equationId.empty())throw std::runtime_error("Wrong equation directory or Cancel changed sketch");
+ }
  const auto path=libraryDir.filePath("curve.txt");
  auto* library=create->findChild<QComboBox*>("equationLibrary");
  if(!library||library->count()<13)throw std::runtime_error("No equation library");
@@ -91,6 +103,10 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
     QFile saved(path);
     if(!saved.open(QIODevice::ReadOnly))throw std::runtime_error("Missing equation file");
     const auto bytes=saved.readAll();saved.close();
+    QFile starter(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath(
+       "../../config/sketch-equations/"+library->itemText(i)+".txt"));
+    if(!starter.open(QIODevice::ReadOnly)||starter.readAll().replace("\r\n","\n")!=bytes)
+        throw std::runtime_error("Starter file differs from built-in example");
     if(!examples.insert(bytes).second)throw std::runtime_error("Duplicate or unusable library example "+std::to_string(i));
     auto crlf=bytes;crlf.replace("\n","\r\n");
     const auto parsed=zima::app::parse_curve_equation(crlf);

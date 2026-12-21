@@ -133,7 +133,8 @@ public:
         }
         error_->clear();return true;
     }
-    EquationCurveDialog(QWidget* owner,const Equation& e,Commit commit,bool dxf=false,const QMap<QString,QString>& translations={})
+    EquationCurveDialog(QWidget* owner,const Equation& e,Commit commit,bool dxf=false,const QMap<QString,QString>& translations={},
+                        const QString& directory={})
         :PropertiesSubWindow(tr("Curve by equation"),owner),commit_(std::move(commit)) {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("equationCurveDialog");
@@ -175,14 +176,15 @@ public:
         });
         auto* load=new QPushButton(tr("Load equation…"),this);
         auto* save=new QPushButton(tr("Save equation…"),this);
+        load->setObjectName("equationLoad");save->setObjectName("equationSave");
         tools->addWidget(library,1);tools->addWidget(load);tools->addWidget(save);
         content_layout()->addLayout(tools);
-        connect(load,&QPushButton::clicked,this,[this,translations]{
-            const auto path=open_file(this,tr("Load equation…"),{},tr("Curve equation (*.txt)"),translations);
+        connect(load,&QPushButton::clicked,this,[this,translations,directory]{
+            const auto path=open_file(this,tr("Load equation…"),directory,tr("Curve equation (*.txt)"),translations);
             if(!path.isEmpty())load_equation(path);
         });
-        connect(save,&QPushButton::clicked,this,[this,translations]{
-            const auto path=save_file(this,tr("Save equation…"),{},tr("Curve equation (*.txt)"),"txt",translations);
+        connect(save,&QPushButton::clicked,this,[this,translations,directory]{
+            const auto path=save_file(this,tr("Save equation…"),directory,tr("Curve equation (*.txt)"),"txt",translations);
             if(!path.isEmpty())save_equation(path);
         });
         auto* form=new QFormLayout;

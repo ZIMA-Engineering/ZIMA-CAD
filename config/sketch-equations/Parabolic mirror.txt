@@ -1,0 +1,7 @@
+x(t) = t^2/(4*focal)
+y(t) = t
+t0 = -diameter/2
+t1 = diameter/2
+[parameters]
+diameter = 100
+focal = 45

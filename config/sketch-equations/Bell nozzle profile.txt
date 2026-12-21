@@ -1,0 +1,9 @@
+x(t) = length*t/4
+y(t) = r0+(rin-r0)*(1-cos(pi*min(t,0)))/2+(rout-r0)*ln(1+max(t,0)^2)/ln(10)
+t0 = -1
+t1 = 3
+[parameters]
+length = 100
+rin = 25
+r0 = 10
+rout = 45

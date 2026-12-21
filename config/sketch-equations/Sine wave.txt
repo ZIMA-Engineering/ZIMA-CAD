@@ -1,0 +1,7 @@
+x(t) = t
+y(t) = amplitude*sin(2*pi*t/period)
+t0 = 0
+t1 = 3*period
+[parameters]
+amplitude = 8
+period = 40

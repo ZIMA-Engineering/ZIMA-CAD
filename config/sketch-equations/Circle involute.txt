@@ -1,0 +1,6 @@
+x(t) = base*(cos(t)+t*sin(t))
+y(t) = base*(sin(t)-t*cos(t))
+t0 = 0
+t1 = 1.2
+[parameters]
+base = 32

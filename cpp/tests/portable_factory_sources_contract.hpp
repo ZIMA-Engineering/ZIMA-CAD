@@ -36,6 +36,7 @@ inline void verify_portable_factory_sources() {
         for(const auto& item:settings.file_manager.sources)if(item.id==id)return item;
         throw std::runtime_error("Missing required factory source: "+id.toStdString());
     };
+    write(newer+"/config/sketch-equations/example.txt","starter");
     const auto fresh=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     for(const auto& item:defaults) {
         const auto row=item.toObject();const auto actual=source(fresh,row["id"].toString());
@@ -59,6 +60,10 @@ inline void verify_portable_factory_sources() {
         shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(legacy).toJson(QJsonDocument::Compact)));
         shared.sync();
     }
+    const auto equations=source(fresh,"sketch_equations");
+    require(equations.resolved_path==root+"/config/sketch-equations"&&!equations.read_only&&
+            read(equations.resolved_path+"/example.txt")=="starter","Missing editable sketch equations");
+    write(equations.resolved_path+"/example.txt","user");
     const auto remapped=zima::app::ApplicationSettings::load(root+"/Projects",newer+executable);
     for(const auto& item:legacy){
         const auto id=item.toObject()["id"].toString();
@@ -128,5 +133,12 @@ inline void verify_portable_factory_sources() {
     require(source(switched,"documentation").resolved_path==next+"/www/0300-documentation","Saved guides pinned an old runtime");
     require(!source(switched,"formats").enabled,"Version switch reset a disabled factory source");
     require(QSettings(root+"/config/config.ini",QSettings::IniFormat).value("UserData/Keep")=="unchanged","Settings save lost custom data");
+    require(read(equations.resolved_path+"/example.txt")=="user","Equation overwritten by upgrade");
+    auto configured=switched;
+    configured.configured_paths["SketchEquations"]="custom-equations";
+    require(configured.save(&error),"Cannot save equations directory");
+    const auto equation_settings=zima::app::ApplicationSettings::load(root+"/Projects",next+executable);
+    require(source(equation_settings,"sketch_equations").resolved_path==equation_settings.resolved_paths.value("SketchEquations")&&
+            equation_settings.resolved_paths.value("SketchEquations").endsWith("/custom-equations"),"Equation source mismatch");
     std::cout<<"Portable factory sources: missing old directories, defaults, saved preferences, custom libraries and version switching passed\n";
 }

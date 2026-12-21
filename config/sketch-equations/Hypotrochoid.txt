@@ -1,0 +1,8 @@
+x(t) = (outer-inner)*cos(t)+offset*cos((outer-inner)*t/inner)
+y(t) = (outer-inner)*sin(t)-offset*sin((outer-inner)*t/inner)
+t0 = 0
+t1 = 2*pi
+[parameters]
+outer = 60
+inner = 10
+offset = 7

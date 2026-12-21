@@ -1133,7 +1133,7 @@ void AssemblyWorkspaceWindow::show_sketch_equation(const std::string& id) {
         if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
             sketcher::set_equation(pending,id,value);
         }))throw std::runtime_error("Sketch no longer exists");
-    },false,application_settings_.translations);
+    },false,application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"));
     properties_dialog_=dialog;
     connect(dialog,&QObject::destroyed,this,[this] {
         properties_dialog_=nullptr;

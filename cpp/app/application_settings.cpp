@@ -1,4 +1,5 @@
 #include "application_settings.hpp"
+#include "directory_prototypes.hpp"
 #include "document_kind_button_style.hpp"
 #include <zima/document/precision.hpp>
 #include "../common/factory_template.hpp"
@@ -55,7 +56,7 @@ private:
 const QStringList path_keys{
     QStringLiteral("Bending"),
     QStringLiteral("Materials"), QStringLiteral("Templates"),
-    QStringLiteral("Formats"), QStringLiteral("Symbols"), QStringLiteral("Forms"), QStringLiteral("Localization"),
+    QStringLiteral("SketchEquations"), QStringLiteral("Formats"), QStringLiteral("Symbols"), QStringLiteral("Forms"), QStringLiteral("Localization"),
     QStringLiteral("WorkingDirectory"), QStringLiteral("CamMachines"), QStringLiteral("CamTools"), QStringLiteral("CamFixtures"),
     QStringLiteral("DirectoryPrototypes"),QStringLiteral("MetadataPrototypes")};
 
@@ -72,6 +73,7 @@ const QMap<QString, QString> path_defaults{
     {QStringLiteral("Materials"), QStringLiteral("materials")},
     {QStringLiteral("Templates"), QStringLiteral("templates")},
     {QStringLiteral("Formats"), QStringLiteral("formats")},
+    {QStringLiteral("SketchEquations"), QStringLiteral("sketch-equations")},
     {QStringLiteral("Symbols"), QStringLiteral("symbols")},
     {QStringLiteral("Forms"), QStringLiteral("lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM")},
     {QStringLiteral("Localization"), QStringLiteral("localization")},
@@ -222,11 +224,13 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
         const auto fallback = installed && key == "WorkingDirectory" ? qpath(installed->root / "Projects") : path_defaults.value(key);
         auto configured = value(path_setting_key(key), fallback, &origin);
         auto resolved = resolved_path(origin, configured);
-        if(installed && key=="DirectoryPrototypes" && factory_path(configured,resolved,fallback)
+        if(installed && (key=="DirectoryPrototypes"||key=="SketchEquations") && factory_path(configured,resolved,fallback)
            && (origin==result.base_config_path || QDir::cleanPath(QDir::fromNativeSeparators(configured))!=fallback)) {
             // Editable starters live with the shared settings, outside the versioned runtime.
             resolved=resolved_path(qpath(installed->config),fallback);
         }
+        if(installed&&key=="SketchEquations")
+            prepare_directory_prototypes(qpath(installed->root),result.base_config_path,resolved,fallback);
         QStringList retired;
         if(key=="Forms"||key=="Bending")retired<<"lib/01-SHEETMETAL/";
         if(key.startsWith("Cam"))retired<<"lib/04-CAM/"<<"lib/05-CAM/";
@@ -318,12 +322,14 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
                                         const QString& configured, const QString& resolved) {
         factory_sources.push_back({
             id, source_label(id, fallback), configured, resolved, true,
-            id!="manufacturers" && id!="directory_prototypes", true});
+            id!="manufacturers" && id!="directory_prototypes" && id!="sketch_equations", true});
     };
     add_factory_source("formats", QStringLiteral("Formáty ZIMA-CAD"),
         QStringLiteral("formats"), result.resolved_paths.value("Formats"));
     add_factory_source("materials", QStringLiteral("Materiály ZIMA-CAD"),
         QStringLiteral("materials"), result.resolved_paths.value("Materials"));
+    add_factory_source("sketch_equations", QStringLiteral("Sketch equations"),
+        result.configured_paths.value("SketchEquations"), result.resolved_paths.value("SketchEquations"));
     add_factory_source("symbols", QStringLiteral("Symboly ZIMA-CAD"),
         QStringLiteral("symbols"), result.resolved_paths.value("Symbols"));
     add_factory_source("templates", QStringLiteral("Šablony ZIMA-CAD"),
@@ -384,7 +390,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
                     factory_path(source.path,source.resolved_path,"lib/04-MANUFACTURERS");
                 const auto old=old_roots.value(source.id);
                 const bool moved=!old.isEmpty()&&factory_path(source.path,source.resolved_path,old);
-                if(source.id=="directory_prototypes"||legacy_catalog||moved||
+                if(source.id=="directory_prototypes"||source.id=="sketch_equations"||legacy_catalog||moved||
                    (source.id=="manufacturers"&&factory_path(source.path,source.resolved_path,"lib/03-MANUFACTURERS"))||
                    factory_path(source.path,source.resolved_path,factory->path)){
                     source.path=factory->path;

@@ -1,0 +1,8 @@
+x(t) = (inner+pitch*t/(2*pi))*cos(t)
+y(t) = (inner+pitch*t/(2*pi))*sin(t)
+t0 = 0
+t1 = turns*2*pi
+[parameters]
+inner = 8
+pitch = 12
+turns = 3

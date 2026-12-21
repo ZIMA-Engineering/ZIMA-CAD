@@ -63,9 +63,8 @@ inline void create_directory_from_prototype(const QString& parent,const QString&
 }
 
 inline void prepare_directory_prototypes(const QString& installation,const QString& factoryConfig,
-                                         const QString& directory) {
+                                         const QString& directory,const QString& relative="file-manager/directory-prototypes") {
     if(installation.isEmpty())return;
-    const QString relative="file-manager/directory-prototypes";
     const auto target=QDir(installation).filePath("config/"+relative);
     if(directory!=target || QFileInfo::exists(target))return;
     const auto starter=QFileInfo(factoryConfig).dir().filePath(relative);

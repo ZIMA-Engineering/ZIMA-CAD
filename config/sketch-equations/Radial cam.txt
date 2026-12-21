@@ -1,0 +1,8 @@
+x(t) = (base+lift*(1-cos(lobes*t))/2)*cos(t)
+y(t) = (base+lift*(1-cos(lobes*t))/2)*sin(t)
+t0 = 0
+t1 = 2*pi
+[parameters]
+base = 35
+lift = 8
+lobes = 3

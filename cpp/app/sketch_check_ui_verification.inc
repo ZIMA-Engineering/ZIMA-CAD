@@ -129,8 +129,49 @@ static int verify_sketch_check_ui(QApplication& application,const std::filesyste
         check(view->confirmed_candidate() && view->confirmed_candidate()->semantic_key==candidate.semantic_key,"Check to view selection failed");
         controls->button(QDialogButtonBox::Ok)->click();flush();
         check(window.active_sketch_for_test()->serialized()==before && run("documents")==status,"Unchanged check modified sketch");
+        // The first drag after closing inspection must work without rearming Select.
+        const auto drag_after_check=[&](int end) {
+            const auto prior=*window.active_sketch_for_test();
+            const auto& p=prior.points.at(end);
+            const auto from=screen(p.x,p.y),to=screen(p.x+(end?2.:-2.),p.y);
+            const auto send=[&](QEvent::Type type,QPointF pos,Qt::MouseButton button,Qt::MouseButtons held){
+                QMouseEvent event(type,pos,QPointF(view->mapToGlobal(pos.toPoint())),button,held,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);flush();
+            };
+            send(QEvent::MouseMove,from,Qt::NoButton,Qt::NoButton);
+            check(std::ranges::any_of(view->selection_candidates_at(from),[&](const auto& candidate){
+                return candidate.kind==viewer::CandidateKind::SketchPoint&&candidate.semantic_key=="point:"+p.id;
+            }),"Point picking not restored after Sketch check");
+            send(QEvent::MouseButtonPress,from,Qt::LeftButton,Qt::LeftButton);
+            send(QEvent::MouseMove,to,Qt::NoButton,Qt::LeftButton);
+            send(QEvent::MouseButtonRelease,to,Qt::LeftButton,Qt::NoButton);
+            const auto& moved=*window.active_sketch_for_test();
+            const auto dy=moved.points[1].y-moved.points[0].y;
+            const auto& dimension=moved.dimensions.front();
+            std::cout.precision(12);
+            std::cout<<"After check, end "<<end<<" x "<<p.x<<" -> "<<moved.points.at(end).x
+                     <<" dy "<<dy<<" driver "<<dimension.value<<"\n";
+            check(moved.points.at(end).id==p.id&&std::abs(moved.points.at(end).x-p.x)>1.,"Point drag after check");
+            check(dimension.id==driver.id&&dimension.driving,"Lost driver after check");
+            check(std::abs(dy-8.)<.001&&std::abs(std::abs(dy)-std::abs(dimension.value))<1.e-6,"Driving distance after check");
+        };
+        for(bool cancel:{false,true}){
+            if(cancel){
+                command->trigger();flush();
+                auto* again=window.findChild<QDialog*>("sketchCheckDialog");
+                check(again&&again->isVisible(),"Manual check cannot reopen");
+                again->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+            }
+            drag_after_check(cancel?1:0);
+            drag_after_check(cancel?0:1);
+            const auto moved=window.active_sketch_for_test()->serialized();
+            const auto history=[&](const char* key){window.findChild<QAction*>(key)->trigger();flush();};
+            history("undoAction");history("redoAction");
+            check(window.active_sketch_for_test()->serialized()==moved,"Drag Redo after inspection");
+            history("undoAction");history("undoAction");
+            check(window.active_sketch_for_test()->serialized()==before,"Drag Undo after inspection");
+        }
         // Place a duplicate driving Y dimension through the regular mouse tool.
-        window.findChild<QAction*>("viewSelectionAction")->trigger();flush();
         click(view,screen(6,2));
         auto* dimension_action=window.findChild<QAction*>("sketchDimensionYAction");
         check(dimension_action && dimension_action->isEnabled(),"No Y dimension command");

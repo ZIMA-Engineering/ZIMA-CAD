@@ -1,0 +1,7 @@
+x(t) = t
+y(t) = scale*(exp(t/scale)+exp(-t/scale)-2)/2
+t0 = -span/2
+t1 = span/2
+[parameters]
+span = 120
+scale = 55

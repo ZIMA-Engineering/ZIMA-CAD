@@ -1,0 +1,9 @@
+x(t) = t^2/(radius+sqrt(radius^2-(1+k)*t^2))+a4*t^4
+y(t) = t
+t0 = -diameter/2
+t1 = diameter/2
+[parameters]
+diameter = 80
+radius = 55
+k = -0.5
+a4 = 0.000001

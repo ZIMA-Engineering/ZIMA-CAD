@@ -1,0 +1,7 @@
+x(t) = radius*cos(t)+ecc*cos(3*t)
+y(t) = radius*sin(t)+ecc*sin(3*t)
+t0 = 0
+t1 = 2*pi
+[parameters]
+radius = 105
+ecc = 15

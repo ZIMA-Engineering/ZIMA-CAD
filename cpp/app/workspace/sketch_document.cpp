@@ -881,7 +881,6 @@ bool AssemblyWorkspaceWindow::show_sketch_check(SketchRelationEdit edit, const s
         const auto id = active_sketch_id_;
         const auto layout = universal_dimension_layout_;
         cancel_sketch_segment();
-        viewer_->set_selection_contract({});
         auto* dialog = new SketchCheckDialog(this, viewer_, std::move(check),
             [this](auto kind) { return sketch_constraint_label(sketch_view_constraint_kind(kind)); },
             [this, owner, id, initial, layout, dimension_id](const auto& result) {
@@ -893,11 +892,17 @@ bool AssemblyWorkspaceWindow::show_sketch_check(SketchRelationEdit edit, const s
                     if (!dimension_id.empty()) kernel::store_dimension_layout(
                         target.dimension_layouts, {id, "dimension:" + dimension_id, {}}, layout);
                 })) return false;
-                preserve_view_on_refresh_ = true;
                 refresh_tabs();
-                refresh_scene();
                 return true;
             });
+        // The previous tool has ended. Restore ordinary picking, drag priority
+        // and box selection after the inspector removes its private filter,
+        // including Cancel and unchanged OK (neither commits a sketch).
+        connect(dialog,&QDialog::finished,this,[this,owner,id] {
+            if (workspace_.active_document_id()!=owner || active_sketch_id_!=id) return;
+            preserve_view_on_refresh_=true;
+            refresh_scene();
+        });
         dialog->show();
         dialog->raise();
         return true;

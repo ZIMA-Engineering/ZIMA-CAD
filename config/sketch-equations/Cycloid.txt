@@ -1,0 +1,6 @@
+x(t) = radius*(t-sin(t))
+y(t) = radius*(1-cos(t))
+t0 = 0
+t1 = 2*pi
+[parameters]
+radius = 10
