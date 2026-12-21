@@ -5444,5 +5444,19 @@
   "Use the copied force history from Mechanisms": "Usa l’andamento della forza copiato da Meccanismi",
   "Each group retains the relative magnitudes and directions of its nodal forces.": "Ogni gruppo mantiene le proporzioni e le direzioni delle forze nodali.",
   "OK keeps the history only while this study remains active and unchanged.": "OK mantiene la curva finché lo studio resta attivo e invariato.",
-  "Node numbers and force signs": "Numeri dei nodi e segni delle forze"
+  "Node numbers and force signs": "Numeri dei nodi e segni delle forze",
+  "Natural frequencies": "Frequenze proprie",
+  "Mode %1": "Modo %1",
+  "Phase": "Fase",
+  "Relative twist [%]": "Torsione relativa [%]",
+  "Relative amplitude [%]": "Ampiezza relativa [%]",
+  "Member mass": "Massa delle aste",
+  "Mode shape": "Modo proprio",
+  "Frequency [Hz]": "Frequenza [Hz]",
+  "Period [ms]": "Periodo [ms]",
+  "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.": "Vibrazioni libere delle aste senza masse aggiunte né pretensione. L’ampiezza e la velocità di riproduzione sono illustrative.",
+  "Display amplitude (% of span)": "Ampiezza visiva (% della campata)",
+  "Playback cycle": "Durata del ciclo di riproduzione",
+  "Check the supports. The structure must be stable and able to vibrate.": "Controlla i vincoli. La struttura deve essere stabile e mantenere dei gradi di libertà.",
+  "Could not verify the natural frequencies. Check the sections and supports.": "Impossibile verificare le frequenze proprie. Controlla le sezioni e i vincoli."
 }

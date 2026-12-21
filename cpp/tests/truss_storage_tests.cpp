@@ -1,5 +1,6 @@
 #include "wire_fem_results.hpp"
 #include "wire_load_cycle.hpp"
+#include <zima/workspace/truss_modes.hpp>
 #include <zima/document/member_profile.hpp>
 #include <zima/mechanisms/load_history.hpp>
 #include <zima/workspace/workspace.hpp>
@@ -52,6 +53,65 @@ void profile_properties(){
           std::abs(std::max(ipe.iy_mm4,ipe.iz_mm4)-3178000)<8000&&
           std::abs(std::min(ipe.iy_mm4,ipe.iz_mm4)-276700)<1500,"IPE 120 section");
 }
+void check_natural_modes(){
+    const std::array lines{Line{{"","","bar","line"},{0,0,0},{1000,0,0},"a","b"}};
+    const auto mesh=split(lines);
+    auto d=bindings(lines,mesh,true);
+    d.joints[0].fixed={true,true,true};
+    d.joints[1].fixed={false,true,true};
+    const double rho=7850.,E=210000.,A=100.,I=1000.,L=1000.,pi=std::numbers::pi;
+    const auto axial=natural_modes(mesh,d,rho);
+    const auto expected=std::sqrt(3.*E/(rho*1.e-12*L*L))/(2*pi);
+    check(axial.modes.size()==1&&std::abs(axial.mass_kg-.785)<1.e-10&&
+          std::abs(axial.modes.front().frequency_Hz/expected-1.)<1.e-10,"Axial bar consistent mass");
+    rejected([&]{natural_modes(mesh,d,0.);});
+    rejected([&]{natural_modes(mesh,d,std::numeric_limits<double>::quiet_NaN());});
+    d.joints[0].fixed[0]=false;
+    rejected([&]{natural_modes(mesh,d,rho);});
+    d.joints[0].fixed[0]=true;
+    d.joints[1].fixed[0]=true;
+    rejected([&]{natural_modes(mesh,d,rho);});
+    d.frame=true;
+    d.joints[1].fixed={};
+    d.joints[0].rotation.fixed_rotation={true,true,true};
+    d.sections[0].bending={80000.,I,I,1500.,25.};
+    const auto modes=natural_modes(mesh,d,rho,6,12);
+    const double beta[]{1.875104068711961,4.694091132974175,7.854757438237612};
+    check(modes.modes.size()==6,"Missing cantilever modes");
+    for(int k=0;k<6;++k){
+        const auto& m=modes.modes[k];
+        const double f=std::pow(beta[k/2]/L,2)*std::sqrt(E*I/(rho*1.e-12*A))/(2*pi);
+        std::cout<<"Cantilever "<<k+1<<": "<<m.frequency_Hz<<" Hz, analytical "<<f<<" Hz\n";
+        check(std::abs(m.frequency_Hz/f-1.)<.0002&&m.translation[0]==Vector{}&&
+              m.rotation[0]==Vector{}&&m.relative_residual<=1.e-7,"Cantilever frequency or support");
+        if(k%2){
+            const auto& a=modes.modes[k-1].translation[1];const auto& b=m.translation[1];
+            check(std::abs(a[1]*b[1]+a[2]*b[2])<1.e-6*std::hypot(a[1],a[2])*std::hypot(b[1],b[2]),
+                  "Repeated bending eigenspace lost");
+        }
+    }
+    const auto saved=d;
+    d.joints.back().force_N={123,456,789};d.sections[0].temperature={20.,1.e-5};
+    d.joints[1].rotation.moment_Nmm={1000,0,0};
+    const auto heavier=natural_modes(mesh,d,4*rho,6,12);
+    for(int i=0;i<6;++i)check(std::abs(heavier.modes[i].frequency_Hz*2/modes.modes[i].frequency_Hz-1)<1.e-7,
+        "Density law or static-load leakage");
+    d=saved;
+    d.joints[1].fixed={true,true,true};d.joints[1].rotation.hinged=true;
+    const auto prop=natural_modes(mesh,d,rho,2,12);
+    auto unlocked=d;
+    unlocked.joints[0].rotation={};
+    unlocked.joints[0].rotation.hinged=true;
+    rejected([&]{natural_modes(mesh,unlocked,rho);}); // unrestrained axial spin
+    const double propHz=std::pow(3.926602312047919/L,2)*std::sqrt(E*I/(rho*1.e-12*A))/(2*pi);
+    check(std::abs(prop.modes[0].frequency_Hz/propHz-1)<.0001,"Released beam end");
+    d=saved;
+    d.joints[1].fixed={true,true,true};d.joints[1].rotation.fixed_rotation={false,true,true};
+    const auto twist=natural_modes(mesh,d,rho,1,1);
+    check(std::abs(twist.modes[0].frequency_Hz/
+        (std::sqrt(3.*80000.*1500./(rho*1.e-12*2*I*L*L))/(2*pi))-1)<1.e-9,"Polar inertia in torsion");
+}
+
 void check_force_groups(){
     using namespace app::wire_results;
     Mesh mesh{{{0,0,0},{500,0,0},{1000,0,0}},{{{},0,1,0.,1.},{{},1,2,0.,1.}}};
@@ -380,6 +440,7 @@ int main(int argc,char** argv){
         run(fs::path(tmp.path().toStdWString()),argc==2?fs::u8path(argv[1]):fs::path{});
         check_centerline();
         check_force_groups();
+        check_natural_modes();
         profile_properties();
         check_example();
         check(count==kernel::body_calculation_count.load(),"Unexpected Body calculation");

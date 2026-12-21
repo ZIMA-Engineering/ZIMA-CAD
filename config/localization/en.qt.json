@@ -5444,5 +5444,19 @@
   "Use the copied force history from Mechanisms": "Use the copied force history from Mechanisms",
   "Each group retains the relative magnitudes and directions of its nodal forces.": "Each group retains the relative magnitudes and directions of its nodal forces.",
   "OK keeps the history only while this study remains active and unchanged.": "OK keeps the history only while this study remains active and unchanged.",
-  "Node numbers and force signs": "Node numbers and force signs"
+  "Node numbers and force signs": "Node numbers and force signs",
+  "Natural frequencies": "Natural frequencies",
+  "Mode %1": "Mode %1",
+  "Phase": "Phase",
+  "Relative twist [%]": "Relative twist [%]",
+  "Relative amplitude [%]": "Relative amplitude [%]",
+  "Member mass": "Member mass",
+  "Mode shape": "Mode shape",
+  "Frequency [Hz]": "Frequency [Hz]",
+  "Period [ms]": "Period [ms]",
+  "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.": "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.",
+  "Display amplitude (% of span)": "Display amplitude (% of span)",
+  "Playback cycle": "Playback cycle",
+  "Check the supports. The structure must be stable and able to vibrate.": "Check the supports. The structure must be stable and able to vibrate.",
+  "Could not verify the natural frequencies. Check the sections and supports.": "Could not verify the natural frequencies. Check the sections and supports."
 }

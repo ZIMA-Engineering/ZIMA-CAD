@@ -5444,5 +5444,19 @@
   "Use the copied force history from Mechanisms": "Użyj przebiegu siły skopiowanego z Mechanizmów",
   "Each group retains the relative magnitudes and directions of its nodal forces.": "Każda grupa zachowuje proporcje i kierunki sił węzłowych.",
   "OK keeps the history only while this study remains active and unchanged.": "Po zatwierdzeniu przebieg pozostanie dostępny do zmiany lub zamknięcia badania.",
-  "Node numbers and force signs": "Numery węzłów i znaki sił"
+  "Node numbers and force signs": "Numery węzłów i znaki sił",
+  "Natural frequencies": "Częstotliwości własne",
+  "Mode %1": "Postać %1",
+  "Phase": "Faza",
+  "Relative twist [%]": "Względne skręcenie [%]",
+  "Relative amplitude [%]": "Amplituda względna [%]",
+  "Member mass": "Masa prętów",
+  "Mode shape": "Postać drgań",
+  "Frequency [Hz]": "Częstotliwość [Hz]",
+  "Period [ms]": "Okres [ms]",
+  "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.": "Drgania swobodne prętów bez dodatkowej masy i naprężenia wstępnego. Amplituda i prędkość odtwarzania służą tylko do wizualizacji.",
+  "Display amplitude (% of span)": "Amplituda obrazu (% rozpiętości)",
+  "Playback cycle": "Czas cyklu odtwarzania",
+  "Check the supports. The structure must be stable and able to vibrate.": "Sprawdź podpory. Konstrukcja musi być stabilna i mieć co najmniej jeden stopień swobody.",
+  "Could not verify the natural frequencies. Check the sections and supports.": "Nie udało się potwierdzić częstotliwości własnych. Sprawdź przekroje i podpory."
 }

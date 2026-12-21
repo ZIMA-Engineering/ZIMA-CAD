@@ -5444,5 +5444,19 @@
   "Use the copied force history from Mechanisms": "Использовать график силы, скопированный из раздела «Механизмы»",
   "Each group retains the relative magnitudes and directions of its nodal forces.": "В каждой группе сохраняются пропорции и направления узловых сил.",
   "OK keeps the history only while this study remains active and unchanged.": "После нажатия «ОК» график доступен до изменения или закрытия исследования.",
-  "Node numbers and force signs": "Номера узлов и знаки сил"
+  "Node numbers and force signs": "Номера узлов и знаки сил",
+  "Natural frequencies": "Собственные частоты",
+  "Mode %1": "Форма %1",
+  "Phase": "Фаза",
+  "Relative twist [%]": "Относительное закручивание [%]",
+  "Relative amplitude [%]": "Относительная амплитуда [%]",
+  "Member mass": "Масса стержней",
+  "Mode shape": "Форма колебаний",
+  "Frequency [Hz]": "Частота [Hz]",
+  "Period [ms]": "Период [ms]",
+  "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.": "Свободные колебания стержней без добавочных масс и предварительного напряжения. Амплитуда и скорость воспроизведения условны.",
+  "Display amplitude (% of span)": "Амплитуда показа (% пролёта)",
+  "Playback cycle": "Длительность цикла показа",
+  "Check the supports. The structure must be stable and able to vibrate.": "Проверьте опоры. Конструкция должна быть устойчивой и иметь хотя бы одну степень свободы.",
+  "Could not verify the natural frequencies. Check the sections and supports.": "Не удалось проверить собственные частоты. Проверьте сечения и опоры."
 }

@@ -5444,5 +5444,19 @@
   "Use the copied force history from Mechanisms": "Použít zkopírovaný průběh síly z Mechanismů",
   "Each group retains the relative magnitudes and directions of its nodal forces.": "Každá skupina zachová poměr velikostí a směry uzlových sil.",
   "OK keeps the history only while this study remains active and unchanged.": "Po potvrzení zůstane průběh k dispozici do změny nebo zavření studie.",
-  "Node numbers and force signs": "Čísla uzlů a znaménka sil"
+  "Node numbers and force signs": "Čísla uzlů a znaménka sil",
+  "Natural frequencies": "Vlastní frekvence",
+  "Mode %1": "Tvar %1",
+  "Phase": "Fáze",
+  "Relative twist [%]": "Relativní zkroucení [%]",
+  "Relative amplitude [%]": "Relativní amplituda [%]",
+  "Member mass": "Hmotnost prutů",
+  "Mode shape": "Vlastní tvar",
+  "Frequency [Hz]": "Frekvence [Hz]",
+  "Period [ms]": "Perioda [ms]",
+  "Free vibration of the members only. No added mass or prestress. Amplitude and playback speed are illustrative.": "Volné kmitání prutů bez přídavné hmotnosti a předpětí. Amplituda a rychlost přehrávání slouží jen pro názornost.",
+  "Display amplitude (% of span)": "Amplituda zobrazení (% rozpětí)",
+  "Playback cycle": "Doba cyklu přehrávání",
+  "Check the supports. The structure must be stable and able to vibrate.": "Zkontroluj podpory. Konstrukce musí být stabilní a mít alespoň jeden volný stupeň volnosti.",
+  "Could not verify the natural frequencies. Check the sections and supports.": "Vlastní frekvence se nepodařilo ověřit. Zkontroluj průřezy a podpory."
 }

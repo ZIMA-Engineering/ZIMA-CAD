@@ -1,4 +1,5 @@
-#include <zima/workspace/sketch_truss.hpp>
+#include <zima/workspace/truss_modes.hpp>
+#include <random>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -196,6 +197,11 @@ Mesh split(std::span<const Line> lines,bool join) {
 }
 
 namespace {
+using SymmetricRows=std::vector<std::map<std::size_t,double>>;
+struct Stiffness {
+    SymmetricRows matrix;
+    std::vector<std::size_t> free;
+};
 template<class Displacement>
 void solve_equations(std::vector<std::map<std::size_t,double>>& matrix,std::vector<double>& rhs,
                      const std::vector<std::size_t>& free,Displacement u) {
@@ -225,7 +231,7 @@ void solve_equations(std::vector<std::map<std::size_t,double>>& matrix,std::vect
 
 // Pin-jointed members in N and mm. Eliminate fixed DOFs exactly. Sparse
 // symmetric elimination checks every pivot, including unloaded mechanisms.
-Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const Condition> conditions) {
+static Result pin_truss(const Mesh& mesh,std::span<const Section> sections,std::span<const Condition> conditions,Stiffness* assembled) {
     const auto count=mesh.nodes.size();
     require(count>0 && !mesh.members.empty() && sections.size()==mesh.members.size() && conditions.size()==count);
     for(const auto& m:mesh.members)require(!m.arc.sweep);
@@ -272,6 +278,7 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
                 if(entry!=0.)matrix[3*a+i][3*b+j]+=entry;
             }
     });
+    if(assembled){*assembled={std::move(matrix),std::move(free)};return {};}
     const auto u=[&](std::size_t i)->double& {return result.displacement_mm[i/3][i%3];};
     solve_equations(matrix,rhs,free,u);
     elements([&](const Member& m,Vector axis,double k,double free_extension){
@@ -289,6 +296,10 @@ Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const 
     return result;
 }
 
+Result solve(const Mesh& mesh,std::span<const Section> sections,std::span<const Condition> conditions) {
+    return pin_truss(mesh,sections,conditions,nullptr);
+}
+
 namespace {
 Point transverse_axis(Point x){
     const auto h=cross(Point{0,0,1},x);
@@ -299,7 +310,7 @@ Point transverse_axis(Point x){
 // Rigid joints, small deflections. Each Euler-Bernoulli member has six
 // independent strain modes. Assemble the energy k*(B u)^2/2 of each mode
 // in world coordinates, then reuse B to recover work-conjugate end actions.
-static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
+static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness* assembled=nullptr) {
     const auto n=mesh.nodes.size();
     require(d.frame&&n==d.joints.size()&&mesh.members.size()==d.sections.size());
     FrameResult out;
@@ -424,6 +435,7 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d) {
             out.end_moment_Nmm.push_back({moment(3),moment(9)});
         }
         if(!recover){
+            if(assembled){*assembled={std::move(matrix),std::move(free)};return {};}
             solve_equations(matrix,load,free,[&](std::size_t i)->double&{return u[i];});
         }else if(std::ranges::all_of(free,[&](auto i){return std::abs(residual[i])<=1.e-7*std::max(1.,magnitude[i]);}))break;
     }
@@ -445,26 +457,21 @@ Point on_path(Point a,Point b,const CircularPath& arc,double t){
 // Internal facets have rigid joints and no user-authored IDs. The midpoint
 // defines zero roll. Parallel transport about the plane normal avoids a
 // reference switch at vertical tangents.
-FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
-    document::validate_truss(d,true);
-    require(d.frame&&mesh.nodes.size()==d.joints.size()&&mesh.members.size()==d.sections.size());
-    if(std::ranges::none_of(mesh.members,[](const auto& m){return m.arc.sweep!=0.;}))
-        return straight_frame(mesh,d);
-    require(std::isfinite(max_angle)&&max_angle>=.1&&max_angle<=30.);
-    Mesh fine;fine.nodes=mesh.nodes;
-    Definition input;input.frame=true;input.joints=d.joints;
-    std::vector<std::size_t> first;
+static void refine_frame(const Mesh& mesh,const Definition& d,double max_angle,unsigned minimum,
+                         Mesh& fine,Definition& input,std::vector<std::size_t>& first){
+    fine.nodes=mesh.nodes;
+    input.frame=true;input.joints=d.joints;
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto& m=mesh.members[i];
         const auto& section=d.sections[i];
         require(section.first==m.a&&section.second==m.b);
         first.push_back(fine.members.size());
         const auto& arc=m.arc;
-        if(!arc.sweep){
+        if(!arc.sweep&&minimum==1){
             fine.members.push_back(m);input.sections.push_back(section);continue;
         }
         const int half=std::max(1,int(std::ceil(std::abs(arc.sweep)*90/(max_angle*std::numbers::pi))));
-        const int n=2*half;
+        const int n=arc.sweep?std::max(int(minimum),2*half):int(minimum);
         const auto a=mesh.nodes.at(m.a),b=mesh.nodes.at(m.b);
         const auto y=transverse_axis(unit(sub(b,a)));
         auto left=m.a;
@@ -480,13 +487,25 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
             const auto target=rotate(y,arc.normal,arc.sweep*((j+.5)/n-.5));
             auto seg=section;
             seg.first=unsigned(left);seg.second=unsigned(right);
-            seg.bending.roll_deg+=std::atan2(dot(target,cross(tangent,base)),dot(target,base))*180/std::numbers::pi;
+            if(arc.sweep)seg.bending.roll_deg+=std::atan2(dot(target,cross(tangent,base)),dot(target,base))*180/std::numbers::pi;
             fine.members.push_back({m.source,left,right,0.,1.});
             input.sections.push_back(seg);
             left=right;
         }
     }
     first.push_back(fine.members.size());
+}
+
+FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
+    document::validate_truss(d,true);
+    require(d.frame&&mesh.nodes.size()==d.joints.size()&&mesh.members.size()==d.sections.size());
+    if(std::ranges::none_of(mesh.members,[](const auto& m){return m.arc.sweep!=0.;}))
+        return straight_frame(mesh,d);
+    require(std::isfinite(max_angle)&&max_angle>=.1&&max_angle<=30.);
+    Mesh fine;
+    Definition input;
+    std::vector<std::size_t> first;
+    refine_frame(mesh,d,max_angle,1,fine,input,first);
     auto r=straight_frame(fine,input);
     FrameResult out;
     out.hinged.assign(r.hinged.begin(),r.hinged.begin()+mesh.nodes.size());
@@ -529,6 +548,8 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
     out.reaction_N=take(r.reaction_N);out.reaction_Nmm=take(r.reaction_Nmm);
     return out;
 }
+
+#include "truss_modes.inc"
 
 Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,const Definition* previous) {
     using namespace document;

@@ -198,4 +198,43 @@ void arch_bridge(const fs::path& file,bool create){
         if(id==1){distributed=std::move(a);uniform=d;}
         else check_bridge_history(mesh,uniform,distributed,a);
     }
+    const auto modes=natural_modes(mesh,uniform,7850.);
+    const auto fine=natural_modes(mesh,uniform,7850.,6,12,1.25);
+    std::cout<<"Modal bridge "<<modes.mass_kg<<" kg, "<<modes.mesh.nodes.size()<<" stations\n";
+    // Twelve 2 m deck chords, two circular ribs, ten posts, twelve
+    // transverse ties and six diagonal braces. Independent length sum.
+    double posts=0.;
+    for(int x=-4000;x<=4000;x+=2000)posts+=2.*(std::sqrt(8450.*8450.-double(x)*x)-5950.);
+    const double rib=4.*8450.*std::asin(6000./8450.);
+    const double expected=7850.e-9*std::numbers::pi*((24000.+rib)*(109.5*109.5-101.5*101.5)+
+        (posts+36000.+6.*std::hypot(2000.,3000.))*(57.*57.-51.*51.));
+    check(std::abs(modes.mass_kg-expected)<1.e-6&&std::abs(fine.mass_kg-expected)<1.e-6,"Bridge mass");
+    check(modes.modes.size()==6&&fine.modes.size()==6,"Bridge mode count");
+    // Independent SI model with four-point Gauss mass integration and
+    // shift-invert Lanczos, using the same four corner supports and mesh.
+    constexpr double reference[]{9.29907746,14.49840528,15.85734261,21.19935599,24.10130915,29.57245411};
+    // Physical shape checks are sign-independent. The crown sways in
+    // mode one. The two sides move together in mode five and twist in six.
+    const auto at=[&](unsigned mode,double y,double z){
+        for(std::size_t n=0;n<mesh.nodes.size();++n){
+            const auto& p=mesh.nodes[n];
+            if(std::hypot(p.x-6000.,p.y-y,p.z-z)<1.e-6)return modes.modes[mode].translation[n];
+        }
+        throw std::runtime_error("Missing bridge midpoint");
+    };
+    const auto crown=at(0,2500.,1500.);
+    check(std::abs(crown[2])>10.*std::hypot(crown[0],crown[1])&&
+          crown[2]*at(0,2500.,-1500.)[2]>0.,"First shape must sway laterally");
+    check(at(4,0.,1500.)[1]*at(4,0.,-1500.)[1]>0.&&at(5,0.,1500.)[1]*at(5,0.,-1500.)[1]<0.,
+          "Bridge bending and twist have different phase relationships");
+    for(unsigned i=0;i<6;++i){
+        const auto& m=modes.modes[i];
+        const auto f=fine.modes[i].frequency_Hz;
+        std::cout<<"Bridge mode "<<i+1<<" = "<<m.frequency_Hz<<" Hz, refined "<<f<<" Hz, residual "<<m.relative_residual<<"\n";
+        check(std::abs(m.frequency_Hz/reference[i]-1.)<1.e-6,"Frequency disagrees with independent bridge model");
+        check(m.frequency_Hz>0.&&(!i||m.frequency_Hz>=modes.modes[i-1].frequency_Hz)&&
+              std::abs(m.frequency_Hz/f-1.)<.005&&m.relative_residual<=1.e-7,"Bridge mode convergence");
+        for(unsigned j=0;j<mesh.nodes.size();++j)for(int k=0;k<3;++k)
+            if(uniform.joints[j].fixed[k])check(m.translation[j][k]==0.,"Moving support in bridge mode");
+    }
 }

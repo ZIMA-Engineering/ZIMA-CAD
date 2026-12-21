@@ -13,7 +13,8 @@ namespace zima::app {
 // its time source and maps the normalized slider to its own physical state.
 class PlaybackControls {
 protected:
-    void add_playback(QWidget* parent,QVBoxLayout* layout,const QString& prefix) {
+    void add_playback(QWidget* parent,QVBoxLayout* layout,const QString& prefix,
+                      bool full_width_slider=false) {
         auto* playback=new QHBoxLayout;
         const auto action=[&](const char* icon,const QString& text,const QString& name) {
             auto* value=new QAction(resource_icon(icon),text,parent);
@@ -28,11 +29,14 @@ protected:
         pause_=action("media-pause",QObject::tr("Pause playback"),"Pause");
         stop_=action("media-stop",QObject::tr("Stop playback"),"Stop");
         timeline_=new QSlider(Qt::Horizontal,parent);timeline_->setObjectName(prefix+"Timeline");timeline_->setRange(0,1000);
-        timeline_->setAccessibleName(QObject::tr("Animation time"));playback->addWidget(timeline_,1);
+        timeline_->setAccessibleName(QObject::tr("Animation time"));
+        if(full_width_slider)playback->addStretch();
+        else playback->addWidget(timeline_,1);
         time_=new QLabel(parent);time_->setObjectName(prefix+"Time");
         time_->setFixedWidth(time_->fontMetrics().horizontalAdvance(QObject::tr("%1 / %2 s").arg(parent->locale().toString(30.,'f',2),parent->locale().toString(30.,'f',2)))+12);
         playback->addWidget(time_);
         layout->addLayout(playback);
+        if(full_width_slider)layout->addWidget(timeline_);
     }
     void show_playback(bool running,double fraction,double duration) {
         play_->setEnabled(!running);pause_->setEnabled(running);

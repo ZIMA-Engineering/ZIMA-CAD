@@ -407,6 +407,11 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         reopen();action("wireFemSolve");
         s=w.wire_fem_->state_;
         check(s->solved&&std::abs(s->solved->reaction_N[0][1]-25000.)<1e-4,"Warren bridge equilibrium");
+        action("wireFemModes");
+        check(s->mode_player&&s->modes&&!s->data.frame&&s->modes->modes.size()==6&&
+              s->modes->modes.front().rotation.empty(),"Warren bridge modes");
+        capture("truss-mode");
+        s->mode_player->reject();flush();
         const auto& edges=view->mesh().edges;
         check(std::ranges::count_if(edges,[](const auto& e){
             return e.reference.semantic_key=="fem:region:wire:solved"&&e.color.empty();})==23,"Member colours");
@@ -690,6 +695,12 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         for(unsigned study:{1u,2u}){
             activateFromMenu(study);
             s=w.wire_fem_->state_;
+            if(study==2){
+                action("wireFemModes");
+                check(s->mode_player&&!s->solved&&std::abs(s->mode_player->frequency()-9.29907746)<.00001,
+                      "Mode analysis without static solve");
+                s->mode_player->reject();flush();
+            }
             action("wireFemSolve");
             check(s->solved&&s->data.sections.size()==52,"Arch bridge results");
             action("wireFemStress");verifyStress();
@@ -702,6 +713,134 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 const auto reference=s->solved->displacement_mm;
                 const auto staticColors=s->stress_ink;
                 const auto staticScale=s->scale;
+                const auto verifyClip=[&](const QString& file,int duration,const QString& name){
+                    QMediaPlayer decoded;QVideoSink sink;QEventLoop playback;QTimer deadline;deadline.setSingleShot(true);
+                    decoded.setVideoSink(&sink);int frames=0;QImage first,loaded;
+                    QObject::connect(&sink,&QVideoSink::videoFrameChanged,&playback,[&](const QVideoFrame& frame){
+                        if(!frame.isValid())return;
+                        ++frames;
+                        if(first.isNull())first=frame.toImage();
+                        if(std::abs(frame.startTime()-duration*500)<100000)loaded=frame.toImage();
+                    });
+                    QObject::connect(&decoded,&QMediaPlayer::mediaStatusChanged,&playback,[&](auto status){
+                        if(status==QMediaPlayer::EndOfMedia)playback.quit();
+                    });
+                    QObject::connect(&deadline,&QTimer::timeout,&playback,&QEventLoop::quit);
+                    deadline.start(15000);decoded.setSource(QUrl::fromLocalFile(file));decoded.play();playback.exec();decoded.stop();
+                    std::cout<<name.toStdString()<<" "<<frames<<" frames, "<<decoded.duration()<<" ms\n";
+                    check(frames>=duration*30/1000-5&&std::abs(decoded.duration()-duration)<100&&!first.isNull()&&!loaded.isNull()&&
+                          loaded!=first,"Bridge MP4 playback");
+                    const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
+                    if(!prefix.isEmpty())check(QFile::copy(file,prefix+name),"Copy bridge MP4");
+                };
+                // The modal preview owns a separate transient scene. Opening,
+                // switching and closing it must not replace the static solution.
+                QElapsedTimer timer;timer.start();
+                action("wireFemModes");
+                auto* modal=s->mode_player.data();
+                check(modal&&s->playing&&s->modes&&s->modes->modes.size()==6,"Missing mode shapes");
+                const auto openedModes=timer.elapsed();
+                const auto* cached=s->modes->modes.data();
+                auto* shapeTable=modal->findChild<QTableWidget*>("wireModeTable");
+                auto* density=modal->findChild<QDoubleSpinBox*>("wireModeDensity");
+                auto* phase=modal->findChild<QSlider*>("wireModeTimeline");
+                auto* amplitude=modal->findChild<QDoubleSpinBox*>("wireModeAmplitude");
+                auto* base=modal->findChild<QCheckBox*>("wireModeOriginal");
+                check(shapeTable&&density&&phase&&phase->width()>=240&&amplitude&&base&&shapeTable->rowCount()==6&&
+                      shapeTable->horizontalHeaderItem(1)->text()==tr("Frequency [Hz]")&&
+                      modal->legend()==tr("Relative amplitude [%]")&&
+                      std::abs(modal->frequency()-9.29907746)<.00001,"Mode controls or first frequency");
+                const auto f1=modal->frequency();
+                density->setValue(31400.);
+                check(std::abs(modal->frequency()*2.-f1)<1.e-10&&
+                      shapeTable->item(0,2)->text()==modal->locale().toString(2000./f1,'g',6),"Density and period");
+                density->setValue(7850.);
+                const auto points=[&]{
+                    std::vector<V> result;
+                    for(const auto& edge:view->transient_context_mesh().edges)
+                        if(edge.reference.owner_id=="wire:mode")result.push_back(edge.points.back());
+                    return result;
+                };
+                const auto initialMode=points();
+                check(initialMode.size()>52,"No mode strokes");
+                const auto initialCalls=kernel::body_calculation_count.load();
+                for(const auto* theme:{"light","dark","light","dark"}){
+                    settings.theme=QString::fromLatin1(theme);
+                    apply_application_appearance(app,settings);flush();
+                    const auto light=settings.theme=="light";
+                    check((view->palette().color(QPalette::Window).lightness()>=128)==light&&
+                          (modal->palette().color(QPalette::Window).lightness()>=128)==light&&
+                          modal->frequency()==f1&&s->modes->modes.data()==cached&&points()==initialMode&&
+                          kernel::body_calculation_count.load()==initialCalls,"Mode scene after appearance change");
+                    if(light)capture("mode-light");
+                }
+                phase->setValue(250);const auto equilibrium=points();
+                phase->setValue(500);const auto opposite=points();
+                check(initialMode!=equilibrium&&initialMode.size()==opposite.size()&&
+                      opposite.size()==equilibrium.size(),"Mode does not move");
+                for(std::size_t k=0;k<opposite.size();++k){
+                    auto v=kernel::dimension_sub(kernel::dimension_add(initialMode[k],opposite[k]),
+                        kernel::dimension_scale(equilibrium[k],2.));
+                    check(std::hypot(v.x,v.y,v.z)<1.e-7,"Mode phase symmetry");
+                }
+                amplitude->setValue(0.);
+                const auto zero=points();
+                for(std::size_t k=0;k<zero.size();++k){
+                    auto v=kernel::dimension_sub(zero[k],equilibrium[k]);
+                    check(std::hypot(v.x,v.y,v.z)<1.e-7,"Zero amplitude");
+                }
+                amplitude->setValue(6.);phase->setValue(0);
+                base->click();
+                check(std::ranges::none_of(view->transient_context_mesh().edges,[](const auto& e){
+                    return e.reference.owner_id=="wire:original";
+                }),"Undeformed overlay");
+                base->click();
+                timer.restart();
+                for(int i=1;i<=30;++i){phase->setValue(i*30);flush();}
+                std::cout<<"Modal bridge open "<<openedModes<<" ms, 30 seeks "<<timer.elapsed()<<" ms\n";
+                phase->setValue(0);
+                modal->findChild<QToolButton*>("wireModePlayButton")->click();
+                timer.restart();
+                while(timer.elapsed()<600&&!phase->value())app.processEvents();
+                modal->findChild<QToolButton*>("wireModePauseButton")->click();
+                check(phase->value()>0,"Mode playback");
+                modal->findChild<QToolButton*>("wireModeStopButton")->click();
+                check(!phase->value(),"Stop mode playback");
+                for(int row=0;row<6;++row){
+                    shapeTable->setCurrentCell(row,0);flush();
+                    check(modal->row()==row&&modal->frequency()==cached[row].frequency_Hz&&
+                          (row==0||points()!=initialMode),"Mode selection");
+                    capture(QString("mode-%1").arg(row+1));
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MODE_VIDEO")){
+                        const auto file=tmp.filePath(QString("mode-%1.mp4").arg(row+1));
+                        const auto camera=view->camera_state();
+                        QTimer::singleShot(100,modal,[&]{
+                            if(auto* chooser=w.findChild<QFileDialog*>()){
+                                chooser->findChild<QLineEdit*>("fileNameEdit")->setText(file);
+                                QMetaObject::invokeMethod(chooser,"accept",Qt::DirectConnection);
+                            }
+                        });
+                        modal->findChild<QPushButton*>("wireModeVideo")->click();flush();
+                        check(QFileInfo(file).size()>1000&&camera==view->camera_state()&&!phase->value()&&
+                              modal->row()==row,"Modal export and pose");
+                        verifyClip(file,2000,QString("mode-%1.mp4").arg(row+1));
+                    }
+                }
+                modal->reject();flush();
+                check(!s->playing&&!s->mode_player&&s->mode_settings.row==0&&s->solved->displacement_mm==reference&&
+                      staticColors==s->stress_ink&&s->scale==staticScale,"Mode Cancel");
+                verifyStress();
+                action("wireFemModes");
+                s->mode_player->findChild<QTableWidget*>("wireModeTable")->setCurrentCell(3,0);
+                s->mode_player->findChild<QDoubleSpinBox*>("wireModeDensity")->setValue(8200.);
+                ok();action("wireFemModes");
+                check(s->modes->modes.data()==cached&&s->mode_player->row()==3&&
+                      std::abs(s->mode_player->frequency()-cached[3].frequency_Hz*std::sqrt(7850./8200.))<1.e-8,
+                      "Modal settings or repeated solve");
+                s->mode_player->reject();flush();
+                check(before==s->data&&generation==wire::prepare(w.workspace_,s->root,study).generation,
+                      "Mode player modified study");
+                verifyStress();
                 const auto history=analysis::LoadHistory::create(analysis::LoadAxis::Seconds,analysis::LoadQuantity::ForceN,
                     {{0,0},{.5,-25000},{1,0}});
                 FemLoadSnapshot{*history,0.}.publish(&w);
@@ -795,24 +934,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                     check(QFileInfo(file).size()>1000&&slider->value()==500&&camera==view->camera_state()&&
                           player->geometry()==geometry,"Bridge video export or state restoration");
                     compare(100000,0);
-                    QMediaPlayer decoded;QVideoSink sink;QEventLoop playback;QTimer deadline;deadline.setSingleShot(true);
-                    decoded.setVideoSink(&sink);int frames=0;QImage first,loaded;
-                    QObject::connect(&sink,&QVideoSink::videoFrameChanged,&playback,[&](const QVideoFrame& frame){
-                        if(!frame.isValid())return;
-                        ++frames;
-                        if(first.isNull())first=frame.toImage();
-                        if(frame.startTime()>=1900000&&frame.startTime()<=2100000)loaded=frame.toImage();
-                    });
-                    QObject::connect(&decoded,&QMediaPlayer::mediaStatusChanged,&playback,[&](auto status){
-                        if(status==QMediaPlayer::EndOfMedia)playback.quit();
-                    });
-                    QObject::connect(&deadline,&QTimer::timeout,&playback,&QEventLoop::quit);
-                    deadline.start(15000);decoded.setSource(QUrl::fromLocalFile(file));decoded.play();playback.exec();decoded.stop();
-                    std::cout<<"Bridge MP4 "<<frames<<" frames, "<<decoded.duration()<<" ms\n";
-                    check(frames>=115&&std::abs(decoded.duration()-4000)<100&&!first.isNull()&&!loaded.isNull()&&
-                          loaded!=first,"Bridge MP4 playback");
-                    const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
-                    if(!prefix.isEmpty())check(QFile::copy(file,prefix+"bridge.mp4"),"Copy bridge MP4");
+                    verifyClip(file,4000,"bridge.mp4");
                 }
                 watch.restart();
                 for(int i=1;i<=30;++i){slider->setValue(500+i*8);flush();}
@@ -854,6 +976,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(!s->solved&&std::ranges::all_of(s->data.sections,[](const auto& m){
             return m.temperature.delta_K==40&&std::abs(m.temperature.expansion_per_K-12.e-6)<1.e-16;
         }),"Bulk heating");
+        check(!s->modes,"Changed study retained modal solution");
         action("wireFemSolve");check(bool(s->solved),"Heated arch bridge");verifyStress();capture("heated");
         s->select(true,1);action("wireFemTemperature");
         s->profiles->findChild<QLineEdit*>("wireDeltaT")->setText("-10");ok();
