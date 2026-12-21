@@ -1,4 +1,9 @@
 #include "../app/tunnel_air_mesh.hpp"
+#include "../app/airfoil_mesh.hpp"
+#include <zima/kernel/planar_profile.hpp>
+#include <zima/workspace/sketch_reference_operations.hpp>
+#include <set>
+#include <zima/flow/sketch_airfoil.hpp>
 #include <zima/document/part_document.hpp>
 #include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepTools.hxx>
@@ -48,10 +53,61 @@ int main(int argc,char** argv) try {
     kernel::BodyResult source;
     if(argc>1) {
         std::vector<kernel::BodyResult> boundaries;
-        (void)document::PartDocument::load(std::filesystem::u8path(argv[1]),&boundaries);
+        auto part=document::PartDocument::load(std::filesystem::u8path(argv[1]),&boundaries);
         check(!boundaries.empty(),"Missing calculated wing");
         const auto& packet=boundaries.back();
         source=packet.body_outputs.at(packet.kernel_compound_bodies.front()).get();
+        if(argc>5&&std::string_view(argv[4])=="--inlet") {
+            const auto& sketch=part.sketches.at(std::stoul(argv[5]));
+            const auto* owner=part.body_owner_for_object(sketch.id);
+            check(owner,"Missing inlet Body");
+            s.inlet=flow::tunnel_inlet(document::cam_sketch_request(sketch,owner->scope.placement,{},true),1.);
+            s.length_mm=7000.;
+        }
+        if(argc>2&&std::string_view(argv[2])=="--contour") {
+            kernel::OcctKernel engine;
+            workspace::Workspace live;
+            live.add_part(part,boundaries);live.activate(part.document_id);
+            const auto body=packet.kernel_compound_bodies.front();
+            for(double offset:{0.,50.,-50.}) {
+                auto sketch=sketcher::Sketch::create_default();
+                sketch.owner_container_id="pending-sketch";
+                sketch.plane_offset=offset;sketch.refresh_default_frame();
+                std::set<std::string> seen;
+                for(const auto& face:packet.mesh.original_references.triangle_references) {
+                    if(!face.valid()||!seen.insert(face.semantic_key).second)continue;
+                    if(face.surface&&face.surface->kind==kernel::SurfaceGeometry::Kind::Plane)continue;
+                    const auto refs=workspace::prepare_sketch_intersection_branches(live,engine,part.document_id,sketch,face,face,body);
+                    std::cout<<offset<<" face "<<face.semantic_key<<" branches "<<refs.size()<<std::endl;
+                    for(const auto& branch:refs) {
+                        if(sketcher::is_external_point_kind(branch.kind))continue;
+                        if(!sketch.bsplines.empty()&&offset==0.)continue;
+                        sketch.add_external_reference(branch);
+                        (void)sketch.add_external_profile_geometry(branch.id);
+                    }
+                }
+                check(!sketch.bsplines.empty(),"No wing intersection");
+                std::cout<<"Curves "<<sketch.bsplines.size()<<std::endl;
+                const auto foil=flow::sketch_airfoil(sketch,1.);
+                check(std::abs(foil.chord_m-1.)<1.e-6,"Contour length");
+            }
+            return 0;
+        }
+        if(argc>2&&std::string_view(argv[2])=="--quadratic") {
+            document::FemDefinition def;
+            def.mesh.maximum_size_mm=55.;def.mesh.minimum_size_mm=1.;
+            def.mesh.order=document::FemElementOrder::Quadratic;
+            const document::SectionFrame frame{{},{1,0,0},{0,1,0},{0,0,1}};
+            const auto foil=flow::section_airfoil(kernel::planar_profile(source,frame.origin,frame.horizontal,frame.vertical,frame.normal),1.);
+            const auto result=flow::PanelFlow(foil).solve(5.);
+            for(int i=0;i<5;++i) {
+                const auto mesh=app::generate_fem_volume_mesh(source,def);
+                const auto load=app::map_airfoil_pressure(mesh,frame,result,1.225,20.);
+                check(load.force_N.y>0.&&load.forces_N.size()==mesh.surface.vertices.size(),"Curved wing mesh");
+                std::cout<<mesh.tetrahedra.size()<<" T10 tetrahedra, lift "<<load.force_N.y<<std::endl;
+            }
+            return 0;
+        }
     } else {
         std::ostringstream bytes;
         BRepTools::Write(BRepPrimAPI_MakeSphere(100.).Shape(),bytes);
@@ -59,6 +115,30 @@ int main(int argc,char** argv) try {
         source.physical_properties_current=false;
         source.solid_present=true;
         s={0.,0.,false,650.,650.,650.,650.};
+    }
+    std::optional<flow::WingWake> wake;
+    if(argc>3) {
+        s.azimuth_deg=std::stod(argv[3]);
+        wake=flow::wing_wake(source,1.,s);
+        double integral=0.;
+        for(auto g:wake->gamma_mm)integral+=g*wake->span_mm/wake->gamma_mm.size();
+        check(std::abs(2.e-6*integral/wake->area_m2-wake->cl)<1.e-12,"Shed circulation lost lift");
+    } else if(argc==1) {
+        bool rejected=false;
+        try{(void)flow::wing_wake(source,1.,s);}catch(const std::invalid_argument&){rejected=true;}
+        check(rejected,"Sphere accepted as a lifting wing");
+    }
+    if(argc==1) {
+        flow::TunnelSettings pipe;
+        pipe.inlet=flow::TunnelInlet{"inlet",{-450,0,0},{1,0,0},{0,1,0},600.,600.,true};
+        pipe.length_mm=950.;
+        const auto fluid=flow::calculate_tunnel(source,1.,pipe);
+        check(fluid.box.circular&&std::abs(fluid.air_mm3+fluid.material_mm3-950.*90000.*std::acos(-1.))<.01,"Circular domain");
+        const auto grid=app::mesh_tunnel(fluid,pipe,18.,60.);
+        const auto field=flow::solve_air(grid,fluid.box);
+        check(std::abs(field.material_mm3/fluid.material_mm3-1.)<.03&&
+              std::abs(field.inlet_m2-.09*std::acos(-1.))<.003&&
+              std::abs(field.inlet_m2-field.outlet_m2)<1.e-6,"Circular wall and obstacle separation");
     }
     const auto domain=flow::calculate_tunnel(source,1.,s);
     const auto start=std::chrono::steady_clock::now();
@@ -69,8 +149,15 @@ int main(int argc,char** argv) try {
              <<elapsed()<<" s mesh"<<std::endl;
     const auto result=flow::solve_air(mesh,domain.box,[&](unsigned i,double residual){
         if(i%256==0)std::cout<<i<<" iterations, residual "<<residual<<" at "<<elapsed()<<std::endl;
-    });
-    const auto ratio=(domain.box.volume_mm3()-result.air_mm3)/domain.material_mm3;
+    },wake?&*wake:nullptr);
+    check(bool(result.lift)==bool(wake),"Incorrect lift mode");
+    if(wake) {
+        const auto lift=*result.lift;
+        std::cout<<"angle "<<s.azimuth_deg<<" area "<<lift.area_m2<<" CL "<<lift.circulation_cl
+                 <<" pressure CL "<<lift.pressure_cl<<" force "<<245.*lift.area_m2*lift.circulation_cl<<" N"<<std::endl;
+        check(std::abs(lift.circulation_cl-lift.pressure_cl)<.15,"Check integral of skin pressures");
+    }
+    const auto ratio=result.material_mm3/domain.material_mm3;
     std::cout<<"total "<<elapsed()<<" s, residual "<<result.residual<<", iterations "<<result.iterations
              <<", flux "<<result.inlet_m2*20.<<" / "<<result.outlet_m2*20.<<" m3/s, worst local flux error "
              <<result.max_flux_error_mm2<<", displaced volume ratio "<<ratio<<", skin "<<result.skin.size()<<std::endl;

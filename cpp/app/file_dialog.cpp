@@ -168,6 +168,7 @@ int exec_with_places(QFileDialog& dialog) {
     };
     add(QDir::homePath(),QDir::home().dirName(),resource_icon("web-home"));
     add(working,QObject::tr("Pracovní adresář"),resource_icon("working-directory"));
+    add(qApp->property("zimaCadRoot").toString(),QStringLiteral("ZIMA-CAD"),application_icon());
     add(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),QObject::tr("Downloads"),resource_icon("storage-download"));
     add(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation),QObject::tr("Desktop"),dialog.style()->standardIcon(QStyle::SP_DesktopIcon));
     add(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),QObject::tr("Documents"),resource_icon("web-folder"));

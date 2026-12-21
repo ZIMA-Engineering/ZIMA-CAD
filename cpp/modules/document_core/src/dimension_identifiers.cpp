@@ -9,12 +9,26 @@
 #include <stdexcept>
 
 namespace zima::document {
+namespace {
+// Keep the original d-number allocation across profile upgrades, including
+// the Undo state in which the old editor keys are still the active keys.
+auto profile_allocation(const std::map<DimensionIdentifiers::Key,std::uint64_t>& numbers,
+                        const std::string& owner,const std::string& key) {
+    if(key=="parameter:side0_length")return numbers.find({owner,"parameter:length_forward"});
+    if(key=="parameter:side0_angle"&&numbers.contains({owner,"parameter:length_reverse"}))
+        return numbers.find({owner,"parameter:angle"});
+    if((key=="parameter:side1_length"&&numbers.contains({owner,"parameter:length_forward"}))||
+       (key=="parameter:side1_angle"&&numbers.contains({owner,"parameter:angle"})))
+        return numbers.find({owner,"parameter:length_reverse"});
+    return numbers.end();
+}
+}
 void DimensionIdentifiers::synchronize(const std::vector<DimensionParameter>& parameters) {
     for (const auto& parameter : parameters) {
         if (parameter.owner_id.empty() || parameter.semantic_key.empty())
             throw std::runtime_error("Dimension parameter has no ZIMA identity");
         const Key key{parameter.owner_id, parameter.semantic_key};
-        if (!numbers_.contains(key)) {
+        if (!numbers_.contains(key) && profile_allocation(numbers_,key.first,key.second)==numbers_.end()) {
             if (next_ == std::numeric_limits<std::uint64_t>::max())
                 throw std::runtime_error("Dimension identifier sequence exhausted");
             numbers_.emplace(key, next_++);
@@ -36,6 +50,7 @@ void DimensionIdentifiers::retain(const DimensionIdentifiers& previous) {
 std::string DimensionIdentifiers::identifier(const std::string& owner,
                                              const std::string& key) const {
     auto found = numbers_.find({owner, key});
+    if(found==numbers_.end())found=profile_allocation(numbers_,owner,key);
     // Point and generic placement editors expose the same persisted slot with
     // their existing semantic prefixes. Never allocate a second number for it.
     if (found == numbers_.end() && key.starts_with("parameter:placement:"))

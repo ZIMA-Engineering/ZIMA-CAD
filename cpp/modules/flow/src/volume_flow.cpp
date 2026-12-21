@@ -5,6 +5,7 @@
 #include <limits>
 #include <locale>
 #include <numeric>
+#include <numbers>
 #include <ostream>
 #include <stdexcept>
 #include <unordered_map>
@@ -118,7 +119,49 @@ Field solve(const std::vector<Row>& rows,const Field& b,VolumeFlow& out,const It
 }
 }
 
-VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& report) {
+namespace {
+// Unit-speed horseshoes, positive circulation points towards -Z.
+// The bound line lies inside the wing. Shed only the difference between
+// neighbouring strips, first to the trailing edge, then downstream.
+struct Vortex {
+    Vec3 a,d;
+    double strength,length2,core2;
+    Vec3 at(Vec3 p) const {
+        const auto r=p-a,c=cross(d,r);
+        const auto scale=std::max(dot(c,c),core2*length2);
+        // Rankine core, including the endpoints of each finite segment.
+        if(length2==0.)return {}; // zero-length segment
+        const auto direction=[&](Vec3 v){return dot(d,v)/std::max(norm(v),1.e-12);};
+        const auto factor=direction(r)-(semi_infinite?-1.:direction(r-d));
+        return c*(strength*factor/scale);
+    }
+    bool semi_infinite;
+};
+std::vector<Vortex> filaments(const WingWake& wing,Vec3 wind) {
+    std::vector<Vortex> lines;
+    const auto n=wing.gamma_mm.size();
+    require(n>0&&wing.span_mm>0.&&wing.area_m2>0.&&std::isfinite(wing.cl));
+    const auto core=.02*(wing.tail_mm.x-wing.quarter_mm.x)/.75;
+    require(core>0.&&std::abs(wind.z)<1.e-10&&wind.x>0.);
+    const auto add=[&](Vec3 a,Vec3 d,double gamma,double radius,bool infinite=false) {
+        require(std::isfinite(gamma));
+        if(gamma!=0.)lines.push_back({a,d,gamma/(4.*std::numbers::pi),dot(d,d),radius*radius,infinite});
+    };
+    double previous=0.;
+    for(std::size_t i=0;i<=n;++i) {
+        const auto gamma=i<n?wing.gamma_mm[i]:0.;
+        const Vec3 offset{0.,0.,wing.span_mm*(double(i)/n-.5)};
+        const auto q=wing.quarter_mm+offset,t=wing.tail_mm+offset;
+        if(i<n)add(q+Vec3{0.,0.,wing.span_mm/n},{0.,0.,-wing.span_mm/n},gamma,core*.25);
+        add(q,t-q,gamma-previous,core);
+        add(t,wind,gamma-previous,core,true);
+        previous=gamma;
+    }
+    return lines;
+}
+}
+
+VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& report,const WingWake* wake) {
     VolumeFlow out;
     require(!mesh.cells.empty()&&mesh.cells.size()<=700000&&box.volume_mm3()>0.);
     std::vector<Vec3> local;
@@ -161,7 +204,16 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
             }
         }
     }
-    const double section=(h.y-l.y)*(h.z-l.z);
+    const double section=(h.y-l.y)*(h.z-l.z)*(box.circular?std::numbers::pi/4.:1.);
+    const auto centre=(l+h)*.5;
+    const auto on_wall=[&](const Face& f) {
+        if(!box.circular)return false;
+        for(auto i:f.nodes) {
+            const auto v=local[i]-centre;
+            if(std::abs(std::hypot(v.y,v.z)-.5*(h.y-l.y))>tol)return false;
+        }
+        return true;
+    };
     double inlet=0.,outlet=0.,walls=0.;
     for(auto& f:faces)if(!f.shared) {
         const auto on=[&](double Vec3::*axis,double value) {
@@ -170,14 +222,23 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         };
         if(on(&Vec3::x,l.x)){f.patch=Patch::Inlet;inlet-=dot(f.area,box.x);}
         else if(on(&Vec3::x,h.x)){f.patch=Patch::Outlet;outlet+=dot(f.area,box.x);}
-        else if(on(&Vec3::y,l.y)||on(&Vec3::y,h.y)||on(&Vec3::z,l.z)||on(&Vec3::z,h.z)) {
+        else if(box.circular?on_wall(f):
+                (on(&Vec3::y,l.y)||on(&Vec3::y,h.y)||on(&Vec3::z,l.z)||on(&Vec3::z,h.z))) {
             f.patch=Patch::Wall;walls+=norm(f.area);
         } else {
             f.patch=Patch::Body;out.skin.push_back({f.nodes,f.cell});
+            // Integrate the obstacle independently of the polygonal cylinder wall.
+            out.material_mm3-=dot(mesh.nodes_mm[f.nodes[0]]-box.world(centre),f.area)/3.;
         }
     }
-    require(std::abs(inlet-section)<1.e-7*section&&std::abs(outlet-section)<1.e-7*section&&
-            std::abs(walls-2.*(h.x-l.x)*(h.y-l.y+h.z-l.z))<1.e-7*walls);
+    if(box.circular) {
+        // The linear mesh inscribes both circular caps. Reject a coarse or
+        // incomplete boundary before solving. Flux is checked on the actual mesh.
+        const auto side=std::numbers::pi*(h.y-l.y)*(h.x-l.x);
+        require(std::abs(inlet-section)<.01*section&&std::abs(outlet-section)<.01*section&&
+                std::abs(walls-side)<.01*side);
+    } else require(std::abs(inlet-section)<1.e-7*section&&std::abs(outlet-section)<1.e-7*section&&
+                   std::abs(walls-2.*(h.x-l.x)*(h.y-l.y+h.z-l.z))<1.e-7*walls);
     // Crouzeix-Raviart P1 unknowns are face mean perturbation potentials.
     // grad(1-3 lambda_i) = outward area vector / V. Interior rows enforce
     // normal flux continuity. Zero perturbation potential on the outlet.
@@ -197,17 +258,41 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
             if(b<a&&faces[b].patch!=Patch::Outlet)rows[a].add(b,dot(t.area[i],t.area[j])/t.volume);
         }
     }
+    if(wake) {
+        require(!out.skin.empty());
+        const auto vortices=filaments(*wake,box.x);
+        out.lift=WingLift{wake->area_m2,wake->cl,0.};
+        out.velocity.resize(cells.size());
+        for(Index c=0;c<cells.size();++c) {
+            if(report&&c%8192==0)report(0,1.);
+            Vec3 centre{};
+            for(auto i:mesh.cells[c])centre=centre+mesh.nodes_mm[i]*.25;
+            auto& induced=out.velocity[c];
+            for(const auto& vortex:vortices)induced=induced+vortex.at(centre);
+            // Project the combined field onto the original conservative
+            // flux constraints, including every interior velocity jump.
+            const auto& t=cells[c];
+            for(int i=0;i<4;++i)if(faces[t.faces[i]].patch!=Patch::Outlet)
+                rhs[t.faces[i]]-=dot(t.area[i],induced);
+        }
+    }
     auto phi=solve(rows,rhs,out,report);
-    out.velocity.reserve(cells.size());
-    for(const auto& t:cells) {
+    out.velocity.resize(cells.size());
+    for(Index c=0;c<cells.size();++c) {
+        const auto& t=cells[c];
         Vec3 v{};
         for(int i=0;i<4;++i)v=v+t.area[i]*phi[t.faces[i]];
-        v=box.x+v*(1./t.volume);
+        v=box.x+out.velocity[c]+v*(1./t.volume);
         require(std::isfinite(dot(v,v)));
-        out.velocity.push_back(v);
+        out.velocity[c]=v;
     }
     for(Index c=0;c<cells.size();++c)for(int i=0;i<4;++i) {
         const auto& f=faces[cells[c].faces[i]];
+        if(f.patch==Patch::Body&&out.lift) {
+            // Outward normals of the fluid point into the solid.
+            const auto v=out.velocity[c];
+            out.lift->pressure_cl+=(1.-dot(v,v))*dot(f.area,Vec3{-box.x.y,box.x.x,0.})*1.e-6/out.lift->area_m2;
+        }
         double error=dot(f.area,out.velocity[c]);
         if(f.shared)error-=dot(f.area,out.velocity[f.cell]);
         else if(f.patch==Patch::Outlet){out.outlet_m2+=error*1.e-6;continue;}

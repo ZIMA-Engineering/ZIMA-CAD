@@ -34,9 +34,9 @@ void valve_train(const std::filesystem::path& folder,const std::filesystem::path
             document::BodyHistoryGraph graph;
             (void)graph.create_body(part.name);
             auto add=[&](const std::string& name,sketcher::Sketch profile,double length,double y,double z,bool axial){
-                auto feature=document::PartDocument::create_extrusion_container(profile.id);
+                auto feature=document::PartDocument::create_feature_container(profile.id);
                 feature.name=name;
-                feature.extrusion.length_forward=length;
+                feature.feature.sides[0].length=length;
                 feature.placement.y=y;
                 feature.placement.z=z;
                 if(axial)feature.placement.rotation_x=feature.placement.absolute_rotation_x=-90.;

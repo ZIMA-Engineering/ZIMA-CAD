@@ -1,3 +1,4 @@
+#include <zima/document/unified_profile.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/profile_reference_operations.hpp>
@@ -422,7 +423,7 @@ void Host::register_profile_commands() {
                             value.name=tr(kind==Kind::Extrusion?"Řez plechem":"Rotace plechu");
                             value.name=state->session.document().next_numbered_name(
                                 value.name,value.id);
-                            if(kind==Kind::Extrusion){value.extrusion.sheet_cut=true;value.combine_mode=document::CombineMode::Subtract;value.extrusion.result_type=document::ProfileResultType::Solid;}
+                            if(kind==Kind::Extrusion)document::initialize_sheet_cut(value);
                             else {value.revolution.sheet_metal=true;value.combine_mode=document::CombineMode::Add;value.revolution.result_type=document::ProfileResultType::Thin;}
                         }
                         properties(value,args,workspace_,id);const auto container=value.id;

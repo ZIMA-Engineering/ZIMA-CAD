@@ -24,6 +24,7 @@
 #include "playback_controls.hpp"
 #include "time_series_chart.hpp"
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/body_origin_attachment.hpp>
 #include <zima/kernel/planar_profile.hpp>
 #include <zima/flow/sketch_airfoil.hpp>
 #include <zima/ui/decimal_spin_box.hpp>
@@ -362,7 +363,7 @@ protected:
                 }
             }
             visit_sections(part->session,[&](const auto& body,const auto& section,const auto&,const auto&) {
-                source_->addItem(QString::fromStdString(body.name+" / "+section.name),QString::fromStdString(section.id));
+                source_->addItem(QObject::tr("Section – %1 / %2").arg(QString::fromStdString(body.name),QString::fromStdString(section.name)),QString::fromStdString(section.id));
                 const int item=source_->count()-1;
                 source_->setItemData(item,QString::fromStdString(body.scope.id),Qt::UserRole+1);
                 if(selection.toStdString()==section.id&&!source_->currentIndex())source_->setCurrentIndex(item);
@@ -699,6 +700,14 @@ public:
             return s;
         };
         field(0,0,tr("Profile"),source_,3);
+        // Prefer a selected source, then the active model section. The built-in
+        // NACA example stays explicitly selectable when studying a real Part.
+        if(!source_->currentIndex()) {
+            for(int i=1;i<source_->count();++i)if(source_->itemData(i,Qt::UserRole+1).isValid()) {
+                source_->setCurrentIndex(i);
+                break;
+            }
+        }
         save_=new QPushButton(tr("Save equation…"),this);
         save_->setObjectName("airfoilSave");
         export_=new QPushButton(tr("Export loads…"),this);
@@ -877,9 +886,9 @@ void display_tunnel_result(QDialog* dialog,viewer::MeshView& view) {
     if(auto* tunnel=dynamic_cast<WindTunnelDialog*>(dialog))tunnel->publish(view);
 }
 
-QDialog* create_wind_tunnel_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
+QDialog* create_wind_tunnel_dialog(QWidget* parent,viewer::MeshView& view,const workspace::Workspace& live,const QString& selection,
                                   const QString& path,const QMap<QString,QString>& translations) {
-    return new WindTunnelDialog(parent,live,selection,path,translations);
+    return new WindTunnelDialog(parent,view,live,selection,path,translations);
 }
 
 QDialog* create_finite_wing_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,

@@ -3,6 +3,7 @@
 #include <zima/document/component_source.hpp>
 #include <algorithm>
 #include <charconv>
+#include <type_traits>
 #include <cmath>
 #include <exception>
 #include <numbers>
@@ -28,6 +29,15 @@ template<class Doc> document::RelationInputs inputs(const Doc& doc,const std::ma
         if(found!=physical.end())value.data=found->second;
         value.units=std::string(name)=="model.mass"?std::array<int,3>{0,0,1}:std::string(name)=="model.area"?std::array<int,3>{2,0,0}:std::string(name)=="model.volume"?std::array<int,3>{3,0,0}:std::array<int,3>{-3,0,1};
         result[name]={value,false,true};
+    }
+    if constexpr(std::is_same_v<Doc,document::PartDocument>) {
+        const auto text=[&](const char* key) {
+            const auto it=doc.physical_parameters.find(key);
+            return it==doc.physical_parameters.end()?std::string{}:it->second;
+        };
+        // Keep even numeric designations (e.g. 8.8) as authored text.
+        result["material.name"]={{text("MATERIAL_NAME")},false,true};
+        result["material.condition"]={{text("CONDITION")},false,true};
     }
     for(const auto& [name,dimension]:relation_dimensions(doc))result[name]=dimension.input;
     if constexpr(requires{doc.body_color;})result["color"]={{doc.body_color},true};

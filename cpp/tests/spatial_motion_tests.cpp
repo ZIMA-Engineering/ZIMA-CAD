@@ -279,9 +279,9 @@ void cam_example(const std::filesystem::path& folder,bool shaped=false,bool arcs
             for(const auto& edge:std::array<std::array<double,4>,5>{{{0,0,3,6},{3,6,3,26},{3,26,-3,26},{-3,26,-3,6},{-3,6,0,0}}})
                 (void)profile.add_segment(edge[0],edge[1],edge[2],edge[3]);
         }
-        auto feature=document::PartDocument::create_extrusion_container(profile.id);
-        feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
-        feature.extrusion.length_forward=disk?4:2;
+        auto feature=document::PartDocument::create_feature_container(profile.id);
+        feature.feature.symmetric=true;
+        feature.feature.sides[0].length=disk?4:2;
         profile.owner_container_id=feature.id;
         graph.insert({document::PartHistoryKind::Feature,feature.id});
         part.sketches.push_back(profile);part.history.push_back(feature);

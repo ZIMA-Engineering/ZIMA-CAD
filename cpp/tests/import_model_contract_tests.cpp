@@ -221,7 +221,8 @@ static void freecad_contract(const std::filesystem::path& temp) {
     part.document.save(native,part.calculated);
     std::filesystem::remove(file);
     auto editable=document::PartDocument::load(native);
-    require(editable.history.size()==1 && editable.history.front().feature_kind==document::FeatureKind::Extrusion &&
+    require(editable.history.size()==1 && editable.history.front().feature_kind==document::FeatureKind::Feature &&
+            editable.history.front().feature.sides[0].operation==document::FeatureSideOperation::Extrusion &&
             editable.sketches.size()==1,"FreeCAD history persistence");
     auto& s=editable.sketches.front();
     require(s.owner_container_id==editable.history.front().id && s.points.size()==4 && s.dimensions.size()==2 &&
@@ -286,7 +287,7 @@ static void neutral_plate_contract(const std::filesystem::path& file) {
         require(!s.set_dimension_value(dims[8].id,0.) && std::abs(s.circles.front().radius-d/2)<1e-7,
             "Zero bore diameter must be rejected");
         const auto depth=10.+delta;
-        part.history.at(0).extrusion.length_forward=depth;
+        part.history.at(0).feature.sides[0].length=depth;
         part.resolve_constructions();
         auto calc=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
         constexpr double pi=std::numbers::pi;
@@ -333,7 +334,7 @@ int main(int argc,char** argv) {
             require(rectangle.set_dimension_value(width,length),"NEU width");
             require(circle.set_dimension_value(diameter,d),"NEU diameter");
             require(std::abs(circle.circles.front().radius-d/2)<1e-8,"NEU circle");
-            part.history[0].extrusion.length_forward=depth;
+            part.history[0].feature.sides[0].length=depth;
             part.history[2].edge_treatment.primary_size=radius;
             part.resolve_constructions();
             auto calc=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());

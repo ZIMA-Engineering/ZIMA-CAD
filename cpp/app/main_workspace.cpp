@@ -13329,7 +13329,7 @@ int verify_startup_contract(
                 const auto doc=zima::document::PartDocument::load(path);
                 if(!verify(!doc.body_history.bodies().empty()&&doc.body_history.active_body_id()==doc.body_history.bodies().front().scope.id,
                     "Start Part did not activate its first editable Body"))return 1;
-                if(!verify(doc.relations=="mass = model.mass\n","Part template did not retain plain relation source"))return 1;
+                if(!verify(doc.relations=="material = material.name\nmass = model.mass\n","Part template did not retain plain relation source"))return 1;
             } else if(!verify(zima::assembly::AssemblyDocument::load(path).relations=="mass = model.mass\n","Assembly template did not retain plain relation source"))return 1;
         }
         for(int picker_case=0;picker_case<4;++picker_case) {

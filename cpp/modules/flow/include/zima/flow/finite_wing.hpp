@@ -27,6 +27,8 @@ public:
     // Signed distance from the centreline. The tip angle is the limiting
     // value of the truncated series. Lift is zero at both tips.
     [[nodiscard]] WingStation at(double span_coordinate_m,double density,double speed) const;
+    // Mean circulation / free stream speed (m) over a span interval.
+    [[nodiscard]] double mean_circulation(double z0_m,double z1_m) const;
     [[nodiscard]] std::vector<WingSlice> slices(const PanelFlow& section,unsigned intervals) const;
 private:
     double span_,incidence_deg_,area_,cl_{},cdi_{};

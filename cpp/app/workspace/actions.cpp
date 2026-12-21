@@ -452,10 +452,10 @@ void AssemblyWorkspaceWindow::create_actions() {
             connect(dialog,&QDialog::finished,this,[this,dialog](int code) {
                 if(properties_dialog_==dialog)properties_dialog_=nullptr;
                 if(code!=QDialog::Accepted||!viewer_||dialog->objectName()!="windTunnelDialog")return;
-                if(tunnel_result_requested(dialog)) {
-                    if(active_application_!=ApplicationMode::Cfd)set_active_application(ApplicationMode::Cfd);
-                    if(active_application_==ApplicationMode::Cfd)display_tunnel_result(dialog,*viewer_);
-                } else if(viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
+                if(active_application_!=ApplicationMode::Cfd)set_active_application(ApplicationMode::Cfd);
+                if(active_application_!=ApplicationMode::Cfd)return;
+                if(!tunnel_result_requested(dialog)&&viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
+                display_tunnel_result(dialog,*viewer_);
             });
             dialog->show();
         });
@@ -465,7 +465,7 @@ void AssemblyWorkspaceWindow::create_actions() {
             application_settings_.translations);
     });
     add_cfd_dialog(tr("Wind tunnel…"),"windTunnelAction",[this](const QTreeWidgetItem* item) {
-        return create_wind_tunnel_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+        return create_wind_tunnel_dialog(this,*viewer_,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             item?item->data(0,Qt::UserRole+1).toString():QString{},application_settings_.translations);
     });
 
@@ -979,9 +979,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(construction_plane_action_, &QAction::triggered, this, [this] {
         show_construction_properties(zima::document::ConstructionKind::Plane); });
     connect(extrusion_action_, &QAction::triggered, this, [this] {
-        show_primitive_properties(zima::document::FeatureKind::Extrusion); });
+        show_primitive_properties(document::FeatureKind::Feature,{},false,document::FeatureType::Modeling); });
     connect(revolution_action_, &QAction::triggered, this, [this] {
-        show_primitive_properties(zima::document::FeatureKind::Revolution); });
+        show_primitive_properties(document::FeatureKind::Feature,{},false,document::FeatureType::Modeling,true); });
     connect(fillet_action_, &QAction::triggered, this, [this] {
         start_edge_treatment(zima::document::FeatureKind::Fillet); });
     connect(chamfer_action_, &QAction::triggered, this, [this] {

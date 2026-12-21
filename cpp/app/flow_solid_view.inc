@@ -58,10 +58,10 @@ protected:
         }
     };
     void mousePressEvent(QMouseEvent* e) override {
-        if(e->button()==Qt::LeftButton)last_=e->position();
+        if(e->button()==Qt::MiddleButton||e->button()==Qt::LeftButton)last_=e->position();
     }
     void mouseMoveEvent(QMouseEvent* e) override {
-        if(e->buttons()&Qt::LeftButton) {
+        if(e->buttons()&(Qt::MiddleButton|Qt::LeftButton)) {
             auto delta=e->position()-last_;last_=e->position();
             yaw_+=delta.x()*.008;pitch_=std::clamp(pitch_+delta.y()*.008,-1.57,1.57);
             invalidate();

@@ -42,6 +42,14 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
                 application_settings_ = ApplicationSettings::load(remembered);
         }
     }
+    // The global config belongs to the source checkout in development.
+    const auto& settings=application_settings_;
+    auto root=settings.installation_root;
+    if(root.isEmpty()&&QFileInfo(settings.base_config_path).isFile()) {
+        auto config=QFileInfo(settings.base_config_path).absoluteDir();
+        if(config.cdUp())root=config.absolutePath();
+    }
+    qApp->setProperty("zimaCadRoot",root);
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(working_directory_)));
     workspace_.file_reservation=[this](const auto& path) {
         instance_.reserve_file(QString::fromStdString(document::path_to_utf8(path)));

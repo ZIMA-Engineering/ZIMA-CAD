@@ -874,7 +874,7 @@ add_library(zima_airfoil_mesh STATIC app/airfoil_mesh.cpp)
 target_link_libraries(zima_airfoil_mesh PUBLIC zima_flow zima_fem_statics)
 add_library(zima_wind_tunnel STATIC modules/flow/src/wind_tunnel.cpp modules/flow/src/volume_flow.cpp)
 target_include_directories(zima_wind_tunnel PUBLIC modules/flow/include)
-target_link_libraries(zima_wind_tunnel PUBLIC zima_kernel_api PRIVATE zima_kernel_occt
+target_link_libraries(zima_wind_tunnel PUBLIC zima_kernel_api PRIVATE zima_flow zima_kernel_occt
     TKernel TKMath TKG3d TKBRep TKTopAlgo TKPrim TKBO TKDESTEP TKXSBase)
 add_library(zima_flow_ui STATIC app/venturi_dialog.cpp app/airfoil_dialog.cpp app/airfoil_fem.cpp)
 target_link_libraries(zima_flow_ui PRIVATE zima_wind_tunnel zima_airfoil_mesh zima_kernel_occt zima_workspace zima_viewer zima_ui zima_sketcher Qt6::Widgets)
@@ -2352,7 +2352,7 @@ if(ZIMA_BUILD_TESTS)
         add_executable(zima_tunnel_flow_tests tests/tunnel_flow_tests.cpp
             app/tunnel_air_mesh.cpp app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp)
         target_include_directories(zima_tunnel_flow_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
-        target_link_libraries(zima_tunnel_flow_tests PRIVATE zima_wind_tunnel zima_workspace
+        target_link_libraries(zima_tunnel_flow_tests PRIVATE zima_wind_tunnel zima_workspace zima_airfoil_mesh
             "${ZIMA_GMSH_LIBRARY}" TKTopAlgo TKPrim TKBRep TKernel TKMath)
         add_test(NAME zima_tunnel_flow_tests COMMAND zima_tunnel_flow_tests)
         add_executable(zima_cpp_fem_shaft_tests tests/fem_shaft_tests.cpp
@@ -2521,6 +2521,10 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_sketch_spline_intersection_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_sketch_spline_intersection_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FACE_PLANE_ONLY=1;ZIMA_VERIFY_FACE_PLANE_SINGLE=1;ZIMA_VERIFY_FACE_PLANE_SPLINE=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
+    add_test(NAME zima_cpp_sketch_wing_intersection_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_sketch_wing_intersection_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FACE_PLANE_ONLY=1;ZIMA_VERIFY_FACE_PLANE_SINGLE=1;ZIMA_VERIFY_FACE_PLANE_WING=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 120)
     add_test(NAME zima_cpp_sketch_trimmed_intersection_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_sketch_trimmed_intersection_ui_contract PROPERTIES
@@ -4517,6 +4521,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_feature_ordered_up_to_native_tests tests/feature_ordered_up_to_native_tests.cpp)
     target_link_libraries(zima_cpp_feature_ordered_up_to_native_tests PRIVATE zima_workspace zima_kernel_occt Qt6::Core TKTopAlgo)
     add_test(NAME zima_cpp_feature_ordered_up_to_native_tests COMMAND zima_cpp_feature_ordered_up_to_native_tests)
+    add_executable(zima_unified_profile_tests tests/unified_profile_tests.cpp)
+    target_link_libraries(zima_unified_profile_tests PRIVATE zima_workspace zima_kernel_occt)
+    add_test(NAME zima_unified_profile_tests COMMAND zima_unified_profile_tests)
     add_executable(zima_cpp_feature_side_reversal_tests tests/feature_side_reversal_tests.cpp)
     add_executable(zima_cpp_feature_direction_command_tests tests/feature_direction_command_tests.cpp)
     target_link_libraries(zima_cpp_feature_direction_command_tests PRIVATE zima_command_host)

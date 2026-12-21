@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Troppe celle d’aria. Ingrandire le celle o accorciare la galleria.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "La mesh dell’aria non risolve il corpo. Ridurre le celle vicino al corpo.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Mesh dell’aria o calcolo 3D non riuscito. Verificare il corpo e le dimensioni delle celle.",
-  "Cannot save the 3D flow field.": "Impossibile salvare il campo di flusso 3D."
+  "Cannot save the 3D flow field.": "Impossibile salvare il campo di flusso 3D.",
+  "Wing circulation and wake": "Circolazione e scia dell’ala",
+  "Downwash section": "Velocità discendente in sezione",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Solo ala diritta. Stima con linea portante e scia imposta senza viscosità, stallo o resistenza. Solo per questa sessione.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Portanza dalla circolazione %1 N  ·  CL %2  ·  Integrale della pressione sulla superficie %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Usare un’ala diritta a profilo costante con corda lungo +X, apertura lungo Z e allungamento ≥ 2. Nessuna inclinazione o inversione, incidenza entro ±15°.",
+  "Automatic around the body": "Automatico attorno al corpo",
+  "Missing sketch": "Schizzo mancante",
+  "Inlet sketch": "Schizzo di ingresso",
+  "Extrusion length": "Lunghezza di estrusione",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Seleziona un rettangolo chiuso o un cerchio per l’ingresso della galleria.",
+  "Section – %1 / %2": "Sezione – %1 / %2"
 }

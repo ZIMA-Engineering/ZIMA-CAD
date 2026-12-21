@@ -1370,7 +1370,9 @@ static SourcePresentation source_presentation(const FileManagerSource& source,co
         presentation=QFileInfo(settings.base_config_path).dir().filePath("file-manager/directory-prototypes");
     const auto branding=available?directory_branding(presentation):DirectoryBranding{};
     const auto label=localized_directory_label(presentation,settings.language,source.name);
-    const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?resource_icon("web-folder"):
+    const bool equations=source.factory&&source.id=="sketch_equations";
+    const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?
+        resource_icon(equations?"sketch-equations":"web-folder"):
         QIcon(branding_pixmap(branding.path,{160,30},palette,0,branding.mode==DirectoryBrandingMode::LogoWithText));
     const auto tooltip=available?label+QLatin1Char('\n')+QDir::toNativeSeparators(path):QObject::tr("Zdroj není dostupný: %1").arg(path);
     return {label,branding,icon,tooltip};

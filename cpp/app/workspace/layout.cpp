@@ -2230,6 +2230,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="mechanism-motor"||
                item->data(0,Qt::UserRole+3)=="mechanism-anchor"||
                item->data(0,Qt::UserRole+3)=="document-renders"||
+               item->data(0,Qt::UserRole+3)=="document-cfd"||
                item->data(0,Qt::UserRole+3)=="part-fem-group"||
                item->data(0,Qt::UserRole+3)=="part-cam-group"||
                item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
@@ -2863,7 +2864,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint);action->setProperty("mechanismMember",role=="mechanism-anchor"?item->data(0,Qt::UserRole):QVariant{});action->trigger();}return;
             }
-            if(role=="assembly-model-group"||role=="assembly-mechanisms-group") {
+            if(role=="document-cfd"||role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
             }
             if(active_application_==ApplicationMode::Mechanisms&&role.endsWith("-occurrence")) {inspect_mechanism_selection(path);return;}
@@ -3012,6 +3013,31 @@ void AssemblyWorkspaceWindow::create_layout() {
                         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                     }
                 }
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="document-cfd") {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
+                const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+                const auto current=[&] {
+                    return owner==workspace_.active_document_id()&&path==workspace_.active_occurrence_path()&&
+                           active_application_==ApplicationMode::Cfd;
+                };
+                QMenu menu(this);
+                auto* activate=add_activation_action(menu,item->icon(0),current());
+                // Activate the exact branch before dispatching its existing command.
+                QMap<QAction*,QAction*> commands;
+                for(const auto* name:{"airfoilFlowAction","finiteWingAction","windTunnelAction"})
+                    if(auto* action=findChild<QAction*>(name)) {
+                        auto* entry=menu.addAction(action->icon(),action->text());
+                        entry->setObjectName(action->objectName());
+                        entry->setEnabled(action->isEnabled());
+                        commands.insert(entry,action);
+                    }
+                auto* selected=exec_tree_menu(menu,item,position);
+                if(!selected)return;
+                if(!current())activate_assembly_group(item);
+                if(selected!=activate&&current())if(auto* action=commands.value(selected))action->trigger();
                 return;
             }
             if(item&&((item->parent()&&item->data(0,Qt::UserRole+3)=="assembly-model-group")||

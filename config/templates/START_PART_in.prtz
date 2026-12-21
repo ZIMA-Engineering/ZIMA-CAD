@@ -144,7 +144,7 @@ THERM_EXPANSION_REF_TEMPERATURE=C
 YOUNG_MODULUS=MPa
 
 [Relations]
-Data="mass = ((model.mass / 2.2046226218487757)) * 2.2046226218487757\n"
+Data="material = material.name\nmass = ((model.mass / 2.2046226218487757)) * 2.2046226218487757\n"
 
 [Sketches]
 items=

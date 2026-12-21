@@ -56,6 +56,7 @@
 #include <zima/document/appearance.hpp>
 #include <zima/document/document_copy_json.hpp>
 #include <zima/document/part_document.hpp>
+#include <zima/document/unified_profile.hpp>
 #include <zima/document/part_format_conversion.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/feature_up_to.hpp>
@@ -9675,12 +9676,12 @@ HistoryContainer PartDocument::create_solid_state_container(bool restore) {
 }
 
 HistoryContainer PartDocument::create_feature_container(std::string sketch_id) {
-    auto container=create_extrusion_container(sketch_id);
+    if(sketch_id.empty())throw std::invalid_argument("Extrusion Sketch ID is required");
+    auto container=create_sketch_container();
     container.feature_kind=FeatureKind::Feature;
     container.name="Tažení";
     container.feature.automatic_name=container.name;
     container.feature.sketch_id=std::move(sketch_id);
-    container.extrusion={};
     return container;
 }
 
@@ -12338,7 +12339,8 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
     for (const auto* ordered_container : ordered_history) {
         if(!operations.empty()&&operations.back().sheet_material)
             sheet_carriers.emplace(operations.back().owner_id,operations.size()-1);
-        const auto& container = *ordered_container;
+        const auto original=original_profile_operand(*ordered_container,dimension_identifiers);
+        const auto& container = original?*original:*ordered_container;
         if (container.feature_kind == FeatureKind::Sketch ||
             container.feature_kind == FeatureKind::SheetProfile ||
             is_mechanics_compound(container.feature_kind)) continue;

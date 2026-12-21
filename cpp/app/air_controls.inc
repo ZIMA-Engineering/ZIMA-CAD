@@ -16,7 +16,7 @@ class AirControls final:public QWidget {
         pressure_->setValue(manual()?manual_p_:air.pressure_Pa*.001);
     }
 public:
-    AirControls(QWidget* parent,const std::function<void()>& modified):QWidget(parent) {
+    AirControls(QWidget* parent,const std::function<void()>& modified,bool compact=false):QWidget(parent) {
         auto* layout=new QVBoxLayout(this);
         layout->setContentsMargins(0,0,0,0);
         auto* row=new QHBoxLayout;
@@ -38,6 +38,7 @@ public:
         height_=add(tr("Altitude"),"airAltitude",0.,20000.,0," m");
         height_->setSingleStep(500.);
         height_->setToolTip(tr("Geopotential altitude above sea level"));
+        if(compact){row=new QHBoxLayout;layout->addLayout(row);}
         temperature_=add(tr("Air temperature"),"airTemperature",-100.,100.,2," °C");
         pressure_=add(tr("Absolute pressure"),"airPressure",1.,200.,3," kPa");
         report_=new QLabel(this);

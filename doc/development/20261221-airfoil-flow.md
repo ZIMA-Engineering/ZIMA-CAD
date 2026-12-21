@@ -1,6 +1,6 @@
 # Airfoil and finite-wing studies
 
-The CFD workspace is next to FEM in a standalone Part or Assembly. **Create 2D study** opens a temporary analysis. It accepts the built-in NACA 0012 example, an available document Sketch or a straight section through a calculated material Body in a Part. Select a Sketch in the Tree to preselect it. **Save equation** writes the example for the Sketch equation editor. **Export loads** writes a CSV for the current case. Closing the study leaves the model and its history unchanged. There is no new persisted study format.
+Double-click **CFD** below **FEM** in the Part or Assembly tree. The context menu also opens individual studies directly. The active Body toolbar stays dedicated to modeling. **Create 2D study** opens a temporary analysis. It accepts the built-in NACA 0012 example, an available document Sketch or a straight section through a calculated material Body in a Part. Select a Sketch in the Tree to preselect it. With no explicit selection the dialog prefers an available model section. **Save equation** writes the example for the Sketch equation editor. **Export loads** writes a CSV for the current case. Closing the study leaves the model and its history unchanged. There is no new persisted study format.
 
 ## Source and calculation
 
@@ -228,19 +228,31 @@ No independent volume CFD, wind-tunnel, Linux or macOS validation was run.
 ## Wind tunnel geometry
 
 Open a calculated Part or Assembly and use **CFD → Wind tunnel**.
+The [8 m NACA 0012 example](../../www/0300-documentation/work-examples/10-CFD/NACA-0012-8m.prtz)
+is available in **Work examples → CFD**. Its Wing is a symmetric Feature
+with a 1 m chord and 4 m on each side. The Part includes section A–A and
+two independent inlet Sketches. Choose either inlet with a length of
+7,000 mm. The inlet normal sets the positive flow direction. Reverse it
+to extrude upstream from the same Sketch. The exact rectangular prism or
+cylinder must contain the selected Body with positive clearance.
+For a 2D study select the Wing section. A Sketch intersection at the
+symmetric join can be obtained from either adjacent side face. Insert
+the contour once to avoid overlapping boundaries.
+
 Select one resulting solid Body. In an Assembly the selected occurrence
 uses its published placement. Regenerate explicitly to update the Assembly
 after a source edit. Other occurrences remain outside this study.
 
-The two angles specify the incoming air velocity in document coordinates.
+For automatic bounds the two angles specify the incoming air velocity in document coordinates.
 For XY angle a and elevation b the downstream unit vector is
 (cos a cos b, sin a cos b, sin b). Local up is (−sin a, cos a, 0)
 and the remaining axis is their cross product. Reversal flips the flow
 and lateral axes. Upstream and downstream clearances follow the flow.
 Side and vertical clearances apply to each of the two opposite walls.
 
-The shaded Body and the approximate box reuse the display mesh. Rotate
-with a left drag, zoom with the wheel and reset with a left double click.
+The model View shows the tunnel outline, inlet arrows and outlet around
+the selected solid. Drag with the middle button to orbit and scroll to zoom.
+Cancel restores the previous camera and transient geometry.
 **OK** prepares one air solid for this open document. **Export air volume**
 also prepares it if necessary and writes the result in world coordinates
 to STEP in millimetres. Cancel discards the dialog draft. Reopen to inspect
@@ -250,7 +262,7 @@ Undo/Redo and the native file layout remain independent of the study.
 Calculation uses a private copy of the exact placed B-Rep. Compute bounds
 in tunnel coordinates without triangulation, include modelling tolerances,
 apply clearances, then subtract the Body. Require one valid connected air
-solid and verify the material plus air volume against the box. Span-aware
+solid and verify the material plus air volume against the enclosing prism or cylinder. Span-aware
 Gauss–Kronrod integration resolves the curved leading edge. A solid with
 trapped air pockets is rejected. Camera, air speed, temperature and altitude
 changes do not require a new Boolean operation.
@@ -295,7 +307,8 @@ outer region. The interior cut follows the local streamwise and up axes.
 Position is a percentage of the full tunnel width, from local −Z to +Z.
 Use **OK** to show the selected result on the normal model viewer. Reopen
 the tunnel to change the section or switch to surface pressure. **Geometry
-only** or leaving CFD restores the ordinary scene. The result belongs to
+only** shows the tunnel outline and clears the result field. Leaving
+CFD restores the ordinary scene. The result belongs to
 the open document session. Export the entire air mesh and fields to VTU
 before closing the document. VTU point coordinates are world millimetres.
 Cell arrays contain velocity and speed in m/s, relative pressure in Pa and
@@ -332,12 +345,44 @@ each Body triangle. These are transient results without CAD references.
 Camera, slice, speed and air state changes reuse the calculated field.
 Changes to the solid, direction, clearance or mesh sizes invalidate it.
 
-This model is steady, incompressible, inviscid and irrotational with zero
-circulation. It has no wake sheet, Kutta condition, boundary layer,
-turbulence, separation, compressibility correction or heat transfer.
-Sharp edges can produce mesh-dependent peaks. Keep this exploratory
-pressure field separate from lift, drag and structural design loads.
-The finite-wing study and 2D pressure transfer retain their own models.
+The default model is steady, incompressible, inviscid and irrotational
+with zero circulation. It gives no lift estimate. Both modes omit a
+viscous boundary layer, turbulence, separation, compressibility corrections
+and heat transfer. Sharp edges can produce mesh-dependent pressure peaks.
+The separate 2D pressure transfer to FEM retains its existing assumptions.
+
+### Optional circulation and prescribed wake
+
+Enable **Wing circulation and wake** for a straight constant-section wing
+with its chord along +X, span along Z, aspect ratio at least two and
+in-plane flow within 15 degrees of +X. The section comes from the exact
+midspan intersection of one solid. The 2D panel and lifting-line solution
+prescribes the circulation averaged over each of 48 strips. Quarter-chord
+bound segments connect to the trailing edge and continue downstream as
+straight wake legs. See the [MIT finite wing lecture](https://ocw.mit.edu/courses/16-100-aerodynamics-fall-2005/a305e52b95b387b2cbd98e633faa5a29_16100lectre32_cj.pdf)
+for the horseshoe vortex formulation. A potential correction enforces the
+volume mesh flux conditions. The wake does not roll up or iterate with the
+wall correction. Rescaling the speed reuses the unit-speed field.
+
+The dialog reports circulation lift and the independently summed surface
+pressure forces. The prescribed circulation model cannot predict stall
+or profile drag. The two lift estimates differ substantially. Treat these
+results as exploratory and keep them separate from design loads.
+
+The Windows native test on the distributed example used 20 m/s,
+1.225 kg/m³, +5 degrees and target sizes of 55 and 480 mm. The two
+inlets share the same prescribed CL of 0.45541 and lift of 892.60 N.
+
+| Inlet | Integrated pressure lift | Difference from circulation | Solve including mesh |
+| --- | ---: | ---: | ---: |
+| 2,400 × 10,000 mm rectangle | 746.59 N | −16.4% | 6.43 s |
+| 10,000 mm diameter circle | 738.60 N | −17.3% | 7.46 s |
+
+The native checks used the bundled sample as input to zima_tunnel_flow_tests
+with arguments 55 5 --inlet 1 and 55 5 --inlet 2. A separate --contour
+run checked an individual closed contour at Z = 0 and ±50 mm. The GUI
+test exercised face selection, Undo/Redo and reopening a saved intersection.
+These checks do not establish mesh independence or experimental accuracy.
 
 ### Volume flow checks on Windows
 

@@ -362,26 +362,29 @@ HistoryContainer profile(const Object& o,const Object& src,Sketch& s) {
     const bool symmetric=side=="2" || o.value("Midplane")=="true";
     const bool pocket=o.type=="PartDesign::Pocket";
     if(pocket || o.type=="PartDesign::Pad") {
-        auto c=PartDocument::create_extrusion_container(s.id);
-        auto& e=c.extrusion;
+        auto c=PartDocument::create_feature_container(s.id);
+        c.feature.automatic_name.clear();
+        auto& e=c.feature.sides[0];
         if(pocket)c.combine_mode=CombineMode::Subtract;
-        if(reversed!=pocket)e.direction=ExtrusionDirection::Reverse;
-        if(symmetric)e.extent_mode=ProfileExtentMode::Symmetric;
+        c.feature.reversed_sides=reversed!=pocket;
+        c.feature.symmetric=symmetric;
         if(pocket && o.value("Type")=="1") {
             require(!symmetric);
-            e.extent=ExtrusionExtent::ThroughAll;
-            e.end_condition_forward=EndCondition::ThroughAll;
+            e.extrusion_extent=EndCondition::ThroughAll;
         } else {
             require(o.value("Type")=="0" || o.value("Type").isEmpty());
-            e.height=e.length_forward=number(o.properties.value("Length"),"value")/(symmetric?2.:1.);
-            require(e.length_forward>0);
+            e.length=number(o.properties.value("Length"),"value")/(symmetric?2.:1.);
+            require(e.length>0);
         }
         return c;
     }
     require(o.type=="PartDesign::Revolution" || o.type=="PartDesign::Groove");
-    auto c=PartDocument::create_revolution_container(s.id);
+    auto c=PartDocument::create_feature_container(s.id);
+    c.feature.automatic_name.clear();
     if(o.type=="PartDesign::Groove")c.combine_mode=CombineMode::Subtract;
-    auto& r=c.revolution;
+    auto& r=c.feature;
+    auto& end=r.sides[0];
+    end.operation=FeatureSideOperation::Revolution;
     auto reference=o.value("ReferenceAxis");
     auto local=o.links.value("ReferenceAxis").value(0);
     const auto rot=src.properties.value("Placement");
@@ -404,10 +407,10 @@ HistoryContainer profile(const Object& o,const Object& src,Sketch& s) {
     auto line=s.segments.back();
     s.set_point_fixed(line.first_point_id,true);
     s.set_point_fixed(line.second_point_id,true);
-    r.angle_degrees=number(o.properties.value("Angle"),"value")/(symmetric?2.:1.);
-    require(r.angle_degrees>0 && r.angle_degrees<=360);
-    if(symmetric)r.extent_mode=ProfileExtentMode::Symmetric;
-    if(reversed)r.direction=ExtrusionDirection::Reverse;
+    end.angle_degrees=number(o.properties.value("Angle"),"value")/(symmetric?2.:1.);
+    require(end.angle_degrees>0 && end.angle_degrees<=360);
+    r.symmetric=symmetric;
+    r.reversed_sides=reversed;
     return c;
 }
 

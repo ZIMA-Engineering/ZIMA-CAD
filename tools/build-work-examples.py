@@ -19,6 +19,7 @@ VALVE = json.loads((ROOT / "doc/guides/valve-train.json").read_text(encoding="ut
 BRIDGE = json.loads((ROOT / "doc/guides/arch-bridge.json").read_text(encoding="utf-8"))
 WANKEL = json.loads((ROOT / "doc/guides/wankel.json").read_text(encoding="utf-8"))
 WANKEL_GEARED = json.loads((ROOT / "doc/guides/wankel-geared.json").read_text(encoding="utf-8"))
+CFD = json.loads((ROOT / "doc/guides/cfd-wing.json").read_text(encoding="utf-8"))
 NATIVE_EXAMPLES = (
     (SPHERICAL_DIR, "3fa79413-ae79-47e1-a983-11c904df9d3c", SPHERICAL, SPHERICAL_FILES),
     ("06-VALVE-TRAIN", "aef7aef7-a171-4f66-897e-fd8f958fc4c1", VALVE,
@@ -28,6 +29,7 @@ NATIVE_EXAMPLES = (
      ("Wankel.asmz", "Housing.prtz", "Eccentric.prtz", "Rotor.prtz")),
     ("09-WANKEL-GEARED", "f7ef0887-1c71-4d05-b4bc-09d3ff53bcdd", WANKEL_GEARED,
      ("Wankel-Geared.asmz", "Housing.prtz", "Eccentric.prtz", "Rotor.prtz", "Pinion.prtz")),
+    ("10-CFD", "f7faec21-b54e-47ce-81ec-2f376e26bbaf", CFD, ("NACA-0012-8m.prtz",)),
 )
 for folder, identity, translations, native_files in NATIVE_EXAMPLES:
     assert set(translations) == set(CONTENT)

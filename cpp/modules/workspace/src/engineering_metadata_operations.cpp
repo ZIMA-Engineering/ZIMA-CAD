@@ -52,6 +52,11 @@ bool set_material_data(Workspace& live,const std::string& id,document::MaterialD
     next.physical_parameters=std::move(values.properties);next.physical_parameter_units=std::move(values.units);
     next.material_parameter_descriptions=std::move(values.descriptions);
     if(material(next)==material(part->session.document()))return false;
+    // Publish the template's derived metadata in this same Undo step.
+    // Parts without material relations keep manual parameter ownership.
+    if(next.relations.find("material.name")!=std::string::npos ||
+       next.relations.find("material.condition")!=std::string::npos)
+        apply_physical_relation_parameters(next,document::physical_values(next,part->session.calculated_boundaries()));
     commit_part_document(live,id,std::move(next),part->session.calculated_boundaries());
     return true;
 }

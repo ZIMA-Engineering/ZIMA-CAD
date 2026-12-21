@@ -5,16 +5,17 @@ struct TunnelSolution {
     flow::VolumeFlow field;
     double near_mm{},far_mm{},peak{};
 };
-enum class AirDisplay { None, Speed, Pressure, Grid, Surface };
+enum class AirDisplay { None, Speed, Pressure, Grid, Surface, Downwash };
 struct TunnelDisplay {
     AirDisplay field=AirDisplay::Speed;
     double across=50.;
 };
 
 void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flow::TunnelBox& box,
-                 const flow::TunnelSettings& gaps,
+                 const flow::TunnelDomain& domain,
                  const kernel::ViewerMesh& body,double mm,TunnelDisplay choice,double speed,double density,bool new_solution) {
     const bool surface=choice.field==AirDisplay::Surface;
+    const bool downwash=choice.field==AirDisplay::Downwash;
     const bool grid=choice.field==AirDisplay::Grid;
     const bool pressure=choice.field==AirDisplay::Pressure||surface;
     const auto& mesh=solution.mesh;
@@ -36,7 +37,8 @@ void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flo
     values.reserve(cut.owners.size());
     for(const auto cell:cut.owners) {
         const auto v=field.velocity[cell];
-        values.push_back(pressure?flow::relative_pressure(v,speed,density):speed*std::hypot(v.x,v.y,v.z));
+        values.push_back(downwash?-speed*(-v.x*box.x.y+v.y*box.x.x):
+                         pressure?flow::relative_pressure(v,speed,density):speed*std::hypot(v.x,v.y,v.z));
     }
     const auto [low,high]=std::minmax_element(values.begin(),values.end());
     const double vmin=*low,vmax=*high;
@@ -55,8 +57,8 @@ void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flo
     view.set_analysis_mesh_edges(grid);
     view.set_mesh(std::move(packet),orient);
     view.set_result_mesh_range(range);
-    view.set_triangle_scalar_field(std::move(values),pressure?QStringLiteral("Δp   [Pa]"):QStringLiteral("|v|   [m/s]"),vmin,vmax);
-    const auto label=surface?QObject::tr("Surface pressure"):grid?QObject::tr("Mesh section"):
+    view.set_triangle_scalar_field(std::move(values),downwash?QStringLiteral("−vᵧ   [m/s]"):pressure?QStringLiteral("Δp   [Pa]"):QStringLiteral("|v|   [m/s]"),vmin,vmax);
+    const auto label=downwash?QObject::tr("Downwash section"):surface?QObject::tr("Surface pressure"):grid?QObject::tr("Mesh section"):
         pressure?QObject::tr("Pressure section"):QObject::tr("Speed section");
     view.set_result_caption(QStringLiteral("CFD   ·   %1   ·   %2 m/s   ·   %3 T4")
         .arg(label,view.locale().toString(speed),view.locale().toString(qulonglong(mesh.cells.size()))));
@@ -69,11 +71,9 @@ void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flo
         const auto rotation=surface?QQuaternion::fromAxisAndAngle(0,0,1,-63.f)*
             QQuaternion::fromAxisAndAngle(1,0,0,-58.f)*local:local;
         if(!surface) {
-            const auto lo=box.low,hi=box.high;
-            const double x=hi.x-lo.x-gaps.inlet_mm-gaps.outlet_mm;
-            const double y=hi.y-lo.y-2.*gaps.vertical_mm;
-            const double z=hi.z-lo.z-2.*gaps.side_mm;
-            const auto centre=box.world({(lo.x+gaps.inlet_mm+hi.x-gaps.outlet_mm)/2.,(lo.y+hi.y)/2.,position});
+            const auto lo=domain.obstacle_low,hi=domain.obstacle_high;
+            const double x=hi.x-lo.x,y=hi.y-lo.y,z=hi.z-lo.z;
+            const auto centre=box.world({(lo.x+hi.x)/2.,(lo.y+hi.y)/2.,position});
             const double half=std::max({1.15*x,y,.14*z});
             view.fit_points({{(centre.x-half)/mm,centre.y/mm,centre.z/mm},
                              {(centre.x+half)/mm,centre.y/mm,centre.z/mm}},true);

@@ -14,6 +14,8 @@ config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz -text
 config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/*.prtz -text -diff -whitespace
 examples/fasteners/*.prtz -text -diff -whitespace
 examples/fem/*.prtz -text -diff -whitespace
+examples/mechanisms/eccentric-cam/*.prtz -text -diff -whitespace
+examples/mechanisms/shaped-cam/**/*.prtz -text -diff -whitespace
 examples/mechanisms/spherical-four-bar/*.prtz -text -diff -whitespace
 examples/mechanisms/spherical-four-bar/*.asmz -text -diff -whitespace
 

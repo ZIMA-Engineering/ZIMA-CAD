@@ -333,6 +333,16 @@ void verify_source_branding(QApplication& application) {
     }
     zima::app::ApplicationSettings settings;settings.language="cs";settings.file_manager.default_view="files";
     settings.local_config_path=root+"/config.ini";
+    {
+        auto factory=settings;
+        factory.file_manager.sources={{"sketch_equations","Sketch equations",plain,plain,true,true,true}};
+        zima::app::FileManagerTab manager(factory,root);
+        manager.resize(1000,700);manager.show();application.processEvents();
+        const auto* group=open_source_group(manager,true)->topLevelItem(0);
+        const auto icon=zima::app::resource_icon("sketch-equations").pixmap(24,24).toImage();
+        check(group&&group->childCount()==1&&!icon.isNull()&&group->child(0)->icon(0).pixmap(24,24).toImage()==icon,
+              "Sketch equations source lost its dedicated icon");
+    }
     settings.file_manager.sources={{"custom-logo","Configured logo",logo,logo,true,false,false},
         {"custom-text","Configured text",text,text,true,false,false},{"plain","Configured plain",plain,plain,true,false,false},
         {"missing","Configured missing",missing,missing,true,false,false},{"unavailable","Unavailable",root+"/absent",root+"/absent",true,false,false}};

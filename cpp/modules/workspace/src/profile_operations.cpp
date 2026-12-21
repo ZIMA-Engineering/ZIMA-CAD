@@ -1,4 +1,5 @@
 #include <zima/document/feature_rotation_axis.hpp>
+#include <zima/document/unified_profile.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/feature_serialization.hpp>
 #include <zima/document/feature_up_to.hpp>
@@ -237,13 +238,17 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     validate_profile_definition(value);
     const auto& before = state->session.document();
     const auto* existing = before.find_container(value.id);
+    const bool upgrading=mode==ProfileEditMode::Replace && existing && document::ordinary_profile(*existing) &&
+        value.feature_kind==document::FeatureKind::Feature &&
+        value.feature.sketch_id==(existing->feature_kind==document::FeatureKind::Extrusion?
+            existing->extrusion.sketch_id:existing->revolution.sketch_id);
     if (mode == ProfileEditMode::Create) {
         if (existing || value.id.empty() || value.feature_id.empty())
             throw ProfileOperationError("identity_changed", "A new container must have a new nonempty identity.");
     } else {
         if (!existing) throw ProfileOperationError("container_not_found", "The requested container does not exist.");
         const bool transform = mode == ProfileEditMode::TransformSketch;
-        if (transform ? existing->feature_kind != document::FeatureKind::Sketch : existing->feature_kind != value.feature_kind)
+        if (transform ? existing->feature_kind != document::FeatureKind::Sketch : !upgrading && existing->feature_kind != value.feature_kind)
             throw ProfileOperationError("wrong_feature", "The requested profile type does not match the container.");
         if (existing->container_origin != value.container_origin || value.feature_parent_id != existing->id ||
             (!transform && value.feature_id != existing->feature_id) || (transform && (value.feature_id.empty() || value.feature_id == existing->feature_id)))
@@ -256,6 +261,7 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     const auto sketch_id = feature ? value.feature.sketch_id : extrusion ? value.extrusion.sketch_id : value.revolution.sketch_id;
     normalize_owned_profile_front_references(value);
     auto next = before;
+    if(upgrading)document::unify_profile_metadata(next,*existing);
     if (owned_sketch) {
         if (owned_sketch->id != sketch_id) throw ProfileOperationError("identity_changed", "The profile Sketch identity does not match its feature.");
         const auto found = std::ranges::find(next.sketches, sketch_id, &sketcher::Sketch::id);
@@ -302,7 +308,7 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     }
     // Confirming an unchanged definition must keep its current calculation and
     // Undo boundary. The owned Sketch is part of the edit, not just its owner.
-    if (mode == ProfileEditMode::Replace && existing) {
+    if (mode == ProfileEditMode::Replace && existing && !upgrading) {
         const auto original_profile = std::ranges::find(before.sketches, sketch_id, &sketcher::Sketch::id);
         if (original_profile != before.sketches.end() &&
             original_profile->serialized() == profile->serialized() &&

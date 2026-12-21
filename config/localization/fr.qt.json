@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Trop de cellules d’air. Augmenter leur taille ou raccourcir la soufflerie.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "Maillage de l’air trop grossier. Réduire la taille des cellules près du solide.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Échec du maillage de l’air ou du calcul 3D. Vérifier le solide et les tailles de maille.",
-  "Cannot save the 3D flow field.": "Impossible d’enregistrer le champ d’écoulement 3D."
+  "Cannot save the 3D flow field.": "Impossible d’enregistrer le champ d’écoulement 3D.",
+  "Wing circulation and wake": "Circulation et sillage de l’aile",
+  "Downwash section": "Vitesse descendante en coupe",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Aile droite uniquement. Estimation par ligne portante avec sillage imposé, sans viscosité, décrochage ni traînée. Pour cette session uniquement.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Portance par circulation %1 N  ·  CL %2  ·  Intégrale de pression de surface %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Utilisez une aile droite à profil constant, corde vers +X, envergure selon Z et allongement ≥ 2. Sans inclinaison ni inversion, incidence entre −15° et +15°.",
+  "Automatic around the body": "Automatique autour du corps",
+  "Missing sketch": "Esquisse manquante",
+  "Inlet sketch": "Esquisse d’entrée",
+  "Extrusion length": "Longueur d’extrusion",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Choisissez un rectangle fermé ou un cercle pour l’entrée de la soufflerie.",
+  "Section – %1 / %2": "Coupe – %1 / %2"
 }

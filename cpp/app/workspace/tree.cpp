@@ -1178,6 +1178,7 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         row->setExpanded(active);
     }
     fem->setExpanded(true);
+    group("document-cfd",tr("CFD"),"cfd");
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
     mechanisms->setToolTip(0,tr("Manual mechanism control"));
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& mechanism:owner->session.document().mechanisms) {

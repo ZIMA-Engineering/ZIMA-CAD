@@ -65,33 +65,20 @@ void AssemblyWorkspaceWindow::transform_sketch_container(
         });
     if (sketch == part->session.document().sketches.end()) return;
 
-    auto draft = zima::workspace::profile_from_sketch(part->session.document(), sketch->id, target_kind);
-    if (target_kind == FeatureKind::Feature) {
-        draft.name = source->name;
-        draft.feature.type = document::FeatureType::Modeling;
-        draft.feature.sides[0].operation = document::FeatureSideOperation::Twist;
-        draft.feature.sides[1].operation = document::FeatureSideOperation::None;
-        draft.feature.symmetric = false;
-        draft.feature.result_type = document::ProfileResultType::Solid;
-    } else if (target_kind == FeatureKind::Extrusion) {
-        draft.extrusion.profile_plane_offset = sketch->plane_offset;
-    } else {
-        draft.revolution.profile_plane_offset = sketch->plane_offset;
-        const auto axis_count = std::count_if(sketch->segments.begin(),
-            sketch->segments.end(), [](const auto& segment) {
-                return segment.construction && segment.centerline;
-            });
-        // A missing axis is intentionally allowed at this point:
-        // Properties opens first and its SKETCH action is how the user fixes
-        // the profile before OK performs strict Revolution validation.
-        if (axis_count > 0) {
-            draft.revolution.axis_segment_id = revolution_axis_segment_id(
-                *sketch, draft.revolution.axis_segment_id);
-        }
+    auto draft = zima::workspace::profile_from_sketch(part->session.document(), sketch->id, FeatureKind::Feature);
+    draft.name=source->name;
+    draft.feature.automatic_name.clear();
+    auto& end=draft.feature.sides[0];
+    if(target_kind==FeatureKind::Feature) {
+        end.operation=document::FeatureSideOperation::Twist;
+    } else if(target_kind==FeatureKind::Revolution) {
+        end.operation=document::FeatureSideOperation::Revolution;
+        if(std::ranges::any_of(sketch->segments,[](const auto& s){return s.construction&&s.centerline;}))
+            draft.feature.axis_segment_id=revolution_axis_segment_id(*sketch,{});
     }
     pending_profile_transform_original_ = *source;
     pending_profile_feature_ = std::move(draft);
-    show_primitive_properties(target_kind, container_id);
+    show_primitive_properties(FeatureKind::Feature, container_id);
     // A failed dialog launch must not leave a hidden armed transform.
     if (properties_dialog_ == nullptr) {
         pending_profile_feature_.reset();

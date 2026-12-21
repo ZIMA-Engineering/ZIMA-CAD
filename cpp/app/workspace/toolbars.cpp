@@ -200,7 +200,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             modeling_mode_button_->setVisible(body_modes||(part_context&&!fem&&!render&&!cam));
         const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
         if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||body_modes||fem);
-        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||standalone);
+        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||body_modes);
         if(render_mode_button_)render_mode_button_->setVisible(assembly_context||body_modes||render);
         if(cam_mode_button_)cam_mode_button_->setVisible(body_modes||cam);
         if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
@@ -278,7 +278,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
 void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
     if(!item||properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
     const auto role=item->data(0,Qt::UserRole+3).toString();
-    if(role!="assembly-model-group"&&role!="assembly-mechanisms-group")return;
+    if(role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="document-cfd")return;
     // Activation can rebuild the Tree, so retain values rather than its item.
     const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
     const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
@@ -287,7 +287,8 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
         else if(!activate_occurrence_for_test(path))return;
     }
     if(workspace_.active_document_id()!=owner||workspace_.active_occurrence_path()!=path)return;
-    set_active_application(role=="assembly-mechanisms-group"?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
+    set_active_application(role=="document-cfd"?ApplicationMode::Cfd:
+        role=="assembly-mechanisms-group"?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
 }
 
 void AssemblyWorkspaceWindow::update_assembly_group_states() {
@@ -307,6 +308,7 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
             if(role=="part-result-body")highlight(item,active_application_==ApplicationMode::Modeling&&
                 part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
             else if(role=="part-fem-group")highlight(item,active_application_==ApplicationMode::Fem);
+            else if(role=="document-cfd")highlight(item,active_application_==ApplicationMode::Cfd);
             else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam);
             else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render);
         }
@@ -319,6 +321,7 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
         ApplicationMode mode;
         if(role=="assembly-model-group")mode=ApplicationMode::Assembly;
         else if(role=="assembly-mechanisms-group"||role=="mechanism-definition")mode=ApplicationMode::Mechanisms;
+        else if(role=="document-cfd")mode=ApplicationMode::Cfd;
         else if(role=="assembly-fem-group")mode=ApplicationMode::Fem;
         else if(role=="document-renders"&&item->data(0,Qt::UserRole+2).isValid())mode=ApplicationMode::Render;
         else continue;

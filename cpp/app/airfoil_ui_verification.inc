@@ -72,11 +72,12 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         part.physical_parameter_units["YOUNG_MODULUS"]="GPa";
         part.physical_parameters["POISSON_RATIO"]="0.32";
         document::BodyHistoryGraph graph;
-        const auto stock=graph.create_body("Wing");
-        auto feature=document::PartDocument::create_extrusion_container(sk.id);
+        const auto stock=document::create_origin_bound_body(graph,part.document_id,"Wing");
+        auto feature=document::PartDocument::create_feature_container(sk.id);
+        feature.placement=document::body_origin_attachment(stock);
         feature.name="Wing";
-        feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
-        feature.extrusion.length_forward=half_span;
+        feature.feature.symmetric=true;
+        feature.feature.sides[0].length=half_span;
         if(half_span==4000.) {
             part.physical_parameters["THERMAL_EXPANSION_COEFFICIENT"]="0.000023";
             part.physical_parameter_units["THERMAL_EXPANSION_COEFFICIENT"]="1/K";
@@ -87,6 +88,24 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         graph.insert({document::PartHistoryKind::Feature,feature.id});
         part.sketches.push_back(sk);
         part.history.push_back(feature);
+        if(name=="NACA-0012-CFD") {
+            for(bool pipe:{false,true}) {
+                auto inlet=sketcher::Sketch::create_default();
+                auto container=document::PartDocument::create_sketch_container();
+                inlet.name=container.name=pipe?"Inlet Ø 10000":"Inlet 2400 × 10000";
+                inlet.plane=sketcher::SketchPlane::YZ;inlet.plane_auto=false;
+                inlet.owner_container_id=container.id;
+                container.feature.sketch_id=inlet.id;
+                container.placement.x=-2000.;
+                container.placement.rotation_z=container.placement.absolute_rotation_z=5.;
+                part.surface_wire_visibility[container.id]=false;
+                if(pipe)(void)inlet.add_circle(0.,0.,5000.);
+                else (void)inlet.add_rectangle(-1200.,-5000.,1200.,5000.);
+                graph.insert({document::PartHistoryKind::Feature,container.id});
+                part.sketches.push_back(inlet);
+                part.history.push_back(container);
+            }
+        }
         part.set_body_history(graph);
         part.resolve_constructions();
         auto section=document::create_section();
@@ -125,6 +144,15 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         }
         const auto file=tmp.filePath(name+".prtz");
         part.save(std::filesystem::u8path(file.toStdString()),calculated);
+        const auto reopened=document::PartDocument::load(std::filesystem::u8path(file.toStdString()));
+        const auto* saved=reopened.find_container(feature.id);
+        require(saved&&saved->feature_kind==document::FeatureKind::Feature&&saved->feature.sketch_id==sk.id&&
+                saved->feature.symmetric&&saved->feature.sides[0].length==half_span&&
+                saved->placement.references==feature.placement.references,"Native Wing feature round trip");
+        const auto& vertices=calculated.back().body_outputs.at(stock).get().mesh.vertices;
+        const auto [lo,hi]=std::ranges::minmax_element(vertices,{},&kernel::Vec3::z);
+        require(lo!=vertices.end()&&std::abs(lo->z+half_span)<1.e-5&&std::abs(hi->z-half_span)<1.e-5,
+                "Symmetric Wing span");
         if(!capture.isEmpty())QFile::copy(file,capture+"/"+name+".prtz");
         return file;
     };
@@ -138,8 +166,20 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         txt.write(curve_equation_text(flow::naca0012()));
     }
     auto* button=owner.findChild<QToolButton*>("cfdModeButton");
-    require(button&&button->isVisible()&&button->isEnabled(),"CFD mode");
-    button->click();flush();
+    require(button&&!button->isVisible()&&button->defaultAction()->isEnabled(),"CFD belongs in the Tree during Body editing");
+    const auto enter_cfd=[&] {
+        auto* tree=owner.findChild<QTreeWidget*>("documentTree");
+        const auto group=[&]()->QTreeWidgetItem* {
+            for(int i=0;tree&&i<tree->topLevelItemCount();++i)
+                if(auto* row=tree->topLevelItem(i);row->data(0,Qt::UserRole+3)=="document-cfd")return row;
+            return nullptr;
+        };
+        auto* row=group();
+        require(row&&!row->icon(0).isNull(),"Missing CFD group");
+        tree->setCurrentItem(row);tree->itemDoubleClicked(row,0);flush();
+        require(group()&&group()->background(0).color()==QColor("#4DD811")&&button->isChecked(),"Activate CFD from Tree");
+    };
+    enter_cfd();
     require(button->isChecked(),"Switch to CFD");
     for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
         QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
@@ -153,6 +193,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(dialog&&dialog->isVisible(),"Reopen");
         auto* source=dialog->findChild<QComboBox*>("airfoilSource");
         require(source&&source->count()>=2,"Native profile");
+        require(source->currentIndex()==2&&source->currentData(Qt::UserRole+1).isValid(),"Default to actual section");
         require(source->itemText(0)==settings.qt_translations.value("NACA 0012 – example sketch"),"Translated example");
         source->setCurrentIndex(1);
         chart=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("airfoilChart"));
@@ -262,7 +303,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     require(owner.findChild<QAction*>("sketchAction")->isEnabled()&&
             owner.findChild<QAction*>("extrusionAction")->isEnabled(),"Restore Part commands");
     require(open(wing_file(sk,"NACA-0012-8m",{},4000.)),"Open 8 m wing");flush();
-    button->click();flush();
+    enter_cfd();
     auto* tunnel_action=owner.findChild<QAction*>("windTunnelAction");
     require(tunnel_action&&tunnel_action->isEnabled(),"Tunnel command");
     const auto tunnel=[&] {
@@ -291,20 +332,23 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             auto* elevation=panel->findChild<QDoubleSpinBox*>("tunnelElevation");
             auto* inlet=panel->findChild<QDoubleSpinBox*>("tunnelInlet");
             auto* reverse=panel->findChild<QCheckBox*>("tunnelReverse");
-            auto* scene=panel->findChild<QWidget*>("tunnelView");
-            require(scene&&scene->isVisible()&&azimuth&&elevation&&inlet&&reverse&&
+            auto* scene=dynamic_cast<viewer::MeshView*>(owner.findChild<QWidget*>("modelWorkspace"));
+            require(scene&&scene->isVisible()&&!scene->transient_edges().empty()&&azimuth&&elevation&&inlet&&reverse&&
                     reverse->text()==settings.qt_translations.value("Reverse direction"),"Tunnel controls");
             std::cout<<lang<<" tunnel open "<<timer.elapsed()<<" ms"<<std::endl;
             if(QString(lang)=="en") {
                 require(!panel->domain(),"Preview calculated an air solid");
-                const auto before=scene->grab().toImage();
+                const auto before=scene->camera_state();
                 for(QPointF p:{QPointF(90,80),QPointF(130,100)}) {
                     const bool first=p.x()==90;
                     QMouseEvent ev(first?QEvent::MouseButtonPress:QEvent::MouseMove,p,scene->mapToGlobal(p),
-                                   first?Qt::LeftButton:Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+                                   first?Qt::MiddleButton:Qt::NoButton,Qt::MiddleButton,Qt::NoModifier);
                     QApplication::sendEvent(scene,&ev);flush();
                 }
-                require(scene->grab().toImage()!=before&&!panel->domain(),"Tunnel camera");
+                const QPointF end(130,100);
+                QMouseEvent release(QEvent::MouseButtonRelease,end,scene->mapToGlobal(end),Qt::MiddleButton,Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(scene,&release);flush();
+                require(dialog&&scene->camera_state()!=before&&!panel->domain(),"Tunnel middle drag must only rotate");
                 azimuth->setValue(0.);
                 inlet->setValue(1500.);
                 reverse->click();
@@ -359,7 +403,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
                 settings.theme="dark";apply_application_appearance(app,settings);flush();
                 require(scene->grab().toImage()!=light&&panel->domain()->shape==shape,"Tunnel palette without rebuild");
             }
-            if(!capture.isEmpty())require(panel->grab().save(capture+"/"+lang+"-tunnel.png"),"Tunnel capture");
+            if(!capture.isEmpty())require(owner.grab().save(capture+"/"+lang+"-tunnel.png"),"Tunnel capture");
             panel->reject();flush();
             require(!dialog,"Close tunnel");
         }
@@ -530,8 +574,41 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         confirm();
         require(std::abs(viewport->mesh().vertices.back().z-2000.)<.01,"Moved section");
         const auto initial=viewport->camera_state();
+        panel=tunnel();
+        panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(AirDisplay::None));
+        panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        require(viewport->camera_state()!=initial&&viewport->display_mode()==cad_mode,
+                "Show tunnel bounds in the CAD display mode");
+        panel=tunnel();
+        panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(AirDisplay::Pressure));
+        confirm();
+        require(viewport->camera_state()==initial,"Refit section after viewing the whole tunnel");
         viewport->fit_all();flush();
         require(viewport->camera_state()!=initial&&viewport->triangle_scalar_field().size()>100,"Navigate 3D result");
+        panel=tunnel();
+        panel->findChild<QCheckBox*>("tunnelWake")->click();
+        require(!panel->solution(),"Wake invalidates non-lifting field");
+        panel->findChild<QDoubleSpinBox*>("tunnelAcross")->setValue(50.);
+        panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->setValue(20.);
+        panel->findChild<QPushButton*>("tunnelSolve")->click();flush();
+        const auto lifting=panel->solution();
+        require(lifting&&lifting->field.lift&&std::abs(lifting->field.lift->circulation_cl-.4554)<.002&&
+            lifting->field.lift->pressure_cl>.3&&lifting->field.lift->pressure_cl<.55,"Positive lift on 8 m wing");
+        const auto* balance=panel->findChild<QLabel*>("tunnelBalance");
+        const auto original=balance->text();
+        panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->setValue(30.);
+        require(lifting==panel->solution()&&original!=balance->text(),"Rescale lift");
+        panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->setValue(20.);
+        panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(AirDisplay::Downwash));
+        if(!capture.isEmpty())require(panel->write_vtu(capture+"/NACA-0012-lifting.vtu")&&
+            panel->grab().save(capture+"/cs-lift.png"),"Export lifting result");
+        confirm();
+        if(!capture.isEmpty())require(viewport->grab().save(capture+"/NACA-0012-lifting.png"),"Downwash");
+        panel=tunnel();
+        require(panel->solution()==lifting,"Reopen lifting result");
+        panel->findChild<QCheckBox*>("tunnelWake")->click();
+        require(!panel->solution(),"Wake off invalidates lifting field");
+        panel->reject();flush();
     }
 #endif
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
@@ -554,7 +631,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
     cfg.setValue("Application/Language","cs");cfg.sync();
     apply_application_translations(app,ApplicationSettings::load(tmp.path()));
-    button->click();flush();action->trigger();flush();
+    enter_cfd();action->trigger();flush();
     dialog=owner.findChild<QDialog*>("airfoilDialog");
     require(dialog,"Cambered wing study");
     auto* profile=dialog->findChild<QComboBox*>("airfoilSource");
@@ -578,7 +655,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     dialog->reject();flush();
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     require(open(wing_file(curved,"Wing-camber-2pct-8m",{},4000.)),"Open 8 m cambered sketch");flush();
-    button->click();flush();
+    enter_cfd();
     {
         auto* panel=tunnel();
         require(!panel->domain(),"New Part inherited previous tunnel");
@@ -686,7 +763,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(dialog,"Reopen transfer");
         dialog->reject();flush();
         require(clear->isVisible()&&result->isChecked(),"Cancel keeps load and solution");
-        button->click();flush();action->trigger();flush();
+        enter_cfd();action->trigger();flush();
         dialog=owner.findChild<QDialog*>("airfoilDialog");
         require(dialog,"Open CFD on generated mesh");
         dialog->findChild<QPushButton*>("airfoilFem")->click();
@@ -718,6 +795,45 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(!dialog&&result->isChecked()&&clear->isVisible(),"Solve T10 wing");
         if(!capture.isEmpty())require(owner.grab().save(capture+"/quadratic.png"),"T10 capture");
     }
+    {
+        require(open(wing_file(sk,"NACA-0012-CFD",{},4000.)),"Open tunnel example");flush();
+        enter_cfd();
+        auto* panel=tunnel();
+        auto* profile=panel->findChild<QComboBox*>("tunnelInletSketch");
+        require(profile&&profile->count()==3,"Offer two inlet sketches");
+        auto* length=panel->findChild<QDoubleSpinBox*>("tunnelLength");
+        auto* direction=panel->findChild<QCheckBox*>("tunnelReverse");
+        auto* view=dynamic_cast<viewer::MeshView*>(owner.findChild<QWidget*>("modelWorkspace"));
+        for(int i:{1,2}) {
+            profile->setCurrentIndex(i);flush();
+            require(length->isEnabled()&&!panel->findChild<QDoubleSpinBox*>("tunnelAzimuth")->isEnabled()&&
+                    !view->transient_edges().empty(),"Sketch controls and wire");
+            const auto key=capture.isEmpty()?tmp.path():capture;
+            require(panel->write_step(key+"/inlet-"+QString::number(i)+".step"),"Sketch tunnel domain");
+            const auto* air=panel->domain();
+            require(air&&air->box.circular==(i==2)&&std::abs(air->box.x.x-std::cos(5.*std::numbers::pi/180.))<1.e-9&&
+                    std::abs(air->box.high.x-air->box.low.x-7000.)<.001,"Sketch normal and length");
+            length->setValue(1000.);
+            require(!panel->domain()&&!panel->write_step(key+"/short.step"),"Reject a tunnel missing the wing");
+            length->setValue(7000.);
+            direction->click();
+            require(!panel->domain()&&!panel->write_step(key+"/back.step"),"Reverse away from the wing");
+            direction->click();flush();
+            require(panel->domain(),"Return to matching geometry");
+            if(!capture.isEmpty())require(owner.grab().save(capture+"/inlet-"+QString::number(i)+".png"),"Sketch tunnel capture");
+        }
+        panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        require(!dialog&&!view->transient_edges().empty(),"Confirmed geometry stays visible");
+        if(!capture.isEmpty())require(view->grabFramebuffer().save(capture+"/wing-tunnel.png"),"Wing example image");
+        const auto camera=view->camera_state();
+        panel=tunnel();
+        require(panel->domain()&&panel->domain()->box.circular,"Restore accepted sketch");
+        panel->findChild<QComboBox*>("tunnelInletSketch")->setCurrentIndex(0);
+        panel->reject();flush();
+        require(view->camera_state()==camera&&!view->transient_edges().empty(),"Restore tunnel after Cancel");
+        owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
+        require(view->transient_edges().empty(),"Leave CFD geometry");
+    }
     auto assembly=assembly::AssemblyDocument::create_default();
     sk.owner_container_id.clear();
     assembly.insert_sketch(sk);
@@ -727,7 +843,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     const auto top_file=tmp.filePath("Layout.asmz");
     assembly.save(std::filesystem::u8path(top_file.toStdString()));
     require(open(top_file),"Open layout");flush();
-    button->click();flush();
+    enter_cfd();
     require(button->isChecked(),"Assembly CFD");
     action->trigger();flush();
     dialog=owner.findChild<QDialog*>("airfoilDialog");

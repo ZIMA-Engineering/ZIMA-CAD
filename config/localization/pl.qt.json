@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Za dużo komórek powietrza. Zwiększ ich rozmiar lub skróć tunel.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "Siatka powietrza nie odwzorowuje bryły. Zmniejsz komórki przy bryle.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Błąd siatki powietrza lub obliczeń 3D. Sprawdź bryłę i rozmiary komórek.",
-  "Cannot save the 3D flow field.": "Nie można zapisać pola przepływu 3D."
+  "Cannot save the 3D flow field.": "Nie można zapisać pola przepływu 3D.",
+  "Wing circulation and wake": "Cyrkulacja i ślad za skrzydłem",
+  "Downwash section": "Prędkość opadania strugi w przekroju",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Tylko proste skrzydło. Oszacowanie metodą linii nośnej z zadanym śladem bez lepkości, przeciągnięcia i oporu. Tylko w tej sesji.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Siła nośna z cyrkulacji %1 N  ·  CL %2  ·  Całka ciśnienia na powierzchni %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Użyj prostego skrzydła o stałym profilu, cięciwie w kierunku +X, rozpiętości wzdłuż Z i wydłużeniu ≥ 2. Bez pochylenia i odwrócenia, kąt natarcia w zakresie ±15°.",
+  "Automatic around the body": "Automatycznie wokół bryły",
+  "Missing sketch": "Brakujący szkic",
+  "Inlet sketch": "Szkic wlotu",
+  "Extrusion length": "Długość wyciągnięcia",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Wybierz jeden zamknięty prostokąt lub okrąg jako wlot tunelu.",
+  "Section – %1 / %2": "Przekrój – %1 / %2"
 }

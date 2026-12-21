@@ -5,7 +5,8 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
     const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
-        const bool spline_case=qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_SPLINE");
+        const bool wing=qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_WING");
+        const bool spline_case=wing||qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_SPLINE");
         const bool trimmed_case=qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_TRIMMED");
         const bool axial_conic=qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_AXIAL_CONIC");
         for(bool assembly_mode:{false,true})for(bool multiple:{false,true})for(bool contour:{false,true}) {
@@ -13,23 +14,30 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FACE_PLANE_SINGLE")&&(assembly_mode||multiple||!contour))continue;
             std::cout<<"Face-plane GUI "<<assembly_mode<<multiple<<contour<<std::endl;
             auto part=document::PartDocument::create_default();auto source=sketcher::Sketch::create_default();
-            if(spline_case) {
+            if(wing) {
+                const auto sample=document::PartDocument::load("www/0300-documentation/work-examples/10-CFD/NACA-0012-8m.prtz");
+                source=sample.sketches.at(0);
+            }
+            else if(spline_case) {
                 static_cast<void>(source.add_bspline({{-5,0},{-3,5},{3,5},{5,0}}));static_cast<void>(source.add_segment(5,0,-5,0));
             } else if(!multiple||axial_conic)static_cast<void>(source.add_circle(0,0,5));
             else {
                 const std::array<std::array<double,2>,8> points{{{0,0},{100,0},{100,20},{20,20},{20,60},{100,60},{100,80},{0,80}}};
                 for(std::size_t i=0;i<points.size();++i)static_cast<void>(source.add_segment(points[i][0],points[i][1],points[(i+1)%points.size()][0],points[(i+1)%points.size()][1]));
             }
-            auto feature=document::PartDocument::create_extrusion_container(source.id);feature.extrusion.length_forward=10;source.owner_container_id=feature.id;
+            auto feature=document::PartDocument::create_feature_container(source.id);
+            feature.feature.symmetric=wing;
+            feature.feature.sides[0].length=wing?250.:10.;
+            source.owner_container_id=feature.id;
             auto target=sketcher::Sketch::create_default();auto owner=document::PartDocument::create_sketch_container();target.owner_container_id=owner.id;owner.feature.sketch_id=target.id;
             if(axial_conic){target.plane=sketcher::SketchPlane::XZ;target.plane_auto=false;owner.placement.y=1.37;}
-            else if(multiple){target.plane=sketcher::SketchPlane::YZ;target.plane_auto=false;owner.placement.x=50;}else owner.placement.z=5;
+            else if(multiple){target.plane=sketcher::SketchPlane::YZ;target.plane_auto=false;owner.placement.x=50;}else owner.placement.z=wing?0.:5.;
             part.history={feature,owner};part.sketches={source,target};
             document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Source"));graph.insert({document::PartHistoryKind::Feature,feature.id});
             const auto body=graph.create_body("Target");graph.insert({document::PartHistoryKind::Feature,owner.id});part.set_body_history(graph);part.resolve_constructions();
             if(trimmed_case) {
                 auto tool=sketcher::Sketch::create_default();static_cast<void>(tool.add_rectangle(0,-10,10,10));
-                auto cut=document::PartDocument::create_extrusion_container(tool.id);cut.feature.sides[0].length=10;cut.combine_mode=document::CombineMode::Subtract;tool.owner_container_id=cut.id;
+                auto cut=document::PartDocument::create_feature_container(tool.id);cut.feature.sides[0].length=10;cut.combine_mode=document::CombineMode::Subtract;tool.owner_container_id=cut.id;
                 part.history.insert(part.history.end()-1,cut);part.sketches.insert(part.sketches.end()-1,tool);
                 auto history=part.body_history;history.activate(history.bodies().front().scope.id);history.insert({document::PartHistoryKind::Feature,cut.id});history.activate(body);part.set_body_history(history);part.resolve_constructions();
             }
@@ -43,7 +51,7 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
                 else {bool cap=true;for(unsigned j=0;j<3;++j)cap&=std::abs(mesh.vertices.at(mesh.triangles.at(i*3+j)).z-10)<1e-8;if(cap){face=ref;break;}}
             }
             check(face.valid(),"Face-plane GUI source face missing");
-            const auto stem=std::string(spline_case?"face-plane-spline-":trimmed_case?"face-plane-trimmed-":"face-plane-")+(assembly_mode?"assembly-":"")+char('0'+multiple)+char('0'+contour);
+            const auto stem=std::string(wing?"face-plane-wing-":spline_case?"face-plane-spline-":trimmed_case?"face-plane-trimmed-":"face-plane-")+(assembly_mode?"assembly-":"")+char('0'+multiple)+char('0'+contour);
             const auto file=directory/(stem+(assembly_mode?".asmz":".prtz"));std::filesystem::path source_file;
             if(!assembly_mode)part.save(file,calculated);
             else {
@@ -117,7 +125,12 @@ int verify_sketch_face_plane_ui(QApplication& application,const std::filesystem:
                 for(unsigned i=0;i<2;++i){std::cerr<<"Face-plane branch begin"<<std::endl;click(find_hit(true));std::cerr<<"Face-plane branch end"<<std::endl;}
             }
             const auto stored=snapshot();const auto& result=read(stored);
-            check(spline_case?result.bsplines.size()==1&&result.bsplines.front().degree==3&&result.bsplines.front().control_point_ids.size()==4:result.bsplines.empty(),"Face-plane contour lost its exact source type/basis");
+            if(wing) {
+                check(result.bsplines.size()==1&&result.external_references.size()==1&&
+                      result.external_references.front().exact_spline.has_value()&&
+                      result.evaluated_profile_sketch().bsplines.size()==1,
+                      "Wing intersection lost its exact profile");
+            } else check(spline_case?result.bsplines.size()==1&&result.bsplines.front().degree==3&&result.bsplines.front().control_point_ids.size()==4:result.bsplines.empty(),"Face-plane contour lost its exact source type/basis");
             // Each selected finite contour branch owns its source reference,
             // both endpoint contacts and one exact midpoint contact.  The
             // midpoint remains hidden during ordinary branch hover/selection

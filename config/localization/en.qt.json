@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Too many air cells. Increase the mesh sizes or shorten the tunnel.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "The air mesh does not resolve the solid. Reduce the near-body size.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Air mesh or 3D solve failed. Check the body and mesh sizes.",
-  "Cannot save the 3D flow field.": "Cannot save the 3D flow field."
+  "Cannot save the 3D flow field.": "Cannot save the 3D flow field.",
+  "Wing circulation and wake": "Wing circulation and wake",
+  "Downwash section": "Downwash section",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.",
+  "Automatic around the body": "Automatic around the body",
+  "Missing sketch": "Missing sketch",
+  "Inlet sketch": "Inlet sketch",
+  "Extrusion length": "Extrusion length",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Select one closed rectangle or circle for the tunnel inlet.",
+  "Section – %1 / %2": "Section – %1 / %2"
 }

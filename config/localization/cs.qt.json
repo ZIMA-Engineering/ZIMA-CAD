@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Příliš mnoho buněk vzduchu. Zvětši buňky nebo zkrať tunel.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "Síť vzduchu nevystihuje tvar tělesa. Zmenši buňky u tělesa.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Síť vzduchu nebo výpočet 3D proudění selhal. Ověř těleso a velikosti buněk.",
-  "Cannot save the 3D flow field.": "Pole 3D proudění nelze uložit."
+  "Cannot save the 3D flow field.": "Pole 3D proudění nelze uložit.",
+  "Wing circulation and wake": "Cirkulace a úplav křídla",
+  "Downwash section": "Sestupná rychlost v řezu",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Pouze přímé křídlo. Odhad podle nosné čáry s předepsaným úplavem bez viskozity, odtržení a odporu. Jen pro tuto relaci.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Vztlak z cirkulace %1 N  ·  CL %2  ·  Vztlak z tlaku na povrchu %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Použij přímé křídlo se stálým profilem, tětivou ve směru +X, rozpětím podél Z a štíhlostí ≥ 2. Nastav nulový sklon a úhel náběhu v rozmezí ±15° bez obrácení směru.",
+  "Automatic around the body": "Automaticky kolem tělesa",
+  "Missing sketch": "Chybějící skica",
+  "Inlet sketch": "Skica vstupu",
+  "Extrusion length": "Délka vytažení",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Pro vstup tunelu vyber jednu uzavřenou obdélníkovou nebo kruhovou skicu.",
+  "Section – %1 / %2": "Řez – %1 / %2"
 }

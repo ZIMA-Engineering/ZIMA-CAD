@@ -38,6 +38,9 @@ int main(int argc,char** argv) {
         QWidget parent;parent.resize(600,400);parent.show();
         QWidget child(&parent);
         const auto working=QUrl::fromLocalFile(library);
+        const auto root=directory.filePath("ZC root");
+        check(QDir().mkpath(root),"Missing ZC root");
+        application.setProperty("zimaCadRoot",root);
         for(const QString name:{"wing-a.stp","wing-b.STP","wing-c.step","wing-d.STEP","wing-e.StEp"})
             std::ofstream(directory.filePath(name).toStdString())<<"";
         for(int mode=0;mode<3;++mode) {
@@ -50,7 +53,8 @@ int main(int argc,char** argv) {
                 const auto urls=dialog->sidebarUrls();
                 const auto current=mode==1?QUrl::fromLocalFile(directory.path()):working;
                 const auto home=QUrl::fromLocalFile(QDir::homePath());
-                places=sidebar&&urls.size()>=3&&urls[1]==home&&urls[2]==current&&urls.count(home)==1&&urls.count(current)==1&&
+                places=sidebar&&urls.size()>=4&&urls[3]==QUrl::fromLocalFile(root)&&urls.count(urls[3])==1&&
+                    urls[1]==home&&urls[2]==current&&urls.count(home)==1&&urls.count(current)==1&&
                     (mode!=1||!urls.contains(working))&&dialog->directory().absolutePath()==directory.path();
                 for(const auto place:{QStandardPaths::DownloadLocation,QStandardPaths::DesktopLocation,QStandardPaths::DocumentsLocation}) {
                     const auto path=QStandardPaths::writableLocation(place);
@@ -76,14 +80,14 @@ int main(int argc,char** argv) {
                             Q_ARG(QModelIndex,index)) &&
                             QFileInfo(dialog->directory().absolutePath())==QFileInfo(urls[row].toLocalFile());
                     };
-                    places=click(1)&&click(2);
+                    places=click(1)&&click(2)&&click(3);
                 }
                 dialog->reject();
             });
             if(!mode)(void)zima::app::open_file(&child,"Import",directory.path(),"STEP (*.step *.stp)");
             if(mode==1)(void)zima::app::save_file(&child,"Save",directory.filePath("wing.prtz"),"Part (*.prtz)","prtz");
             if(mode==2)(void)zima::app::choose_directory(&child,"Directory",directory.path());
-            check(places,"Home or current per-instance working directory missing from file dialog");
+            check(places,"Home, working directory or ZIMA-CAD shortcut failed");
             check(filters,"STEP extension case filtered out");
         }
         for(const auto& name:QStringList{"part-23.prtz","Frame.02.asmz","Příruba.01.drwz","tool.7.toolz"}) {

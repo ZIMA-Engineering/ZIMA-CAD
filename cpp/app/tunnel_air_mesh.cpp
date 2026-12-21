@@ -4,11 +4,11 @@
 #include <cmath>
 
 namespace zima::app {
-flow::AirMesh mesh_tunnel(const flow::TunnelDomain& domain,const flow::TunnelSettings& s,
+flow::AirMesh mesh_tunnel(const flow::TunnelDomain& domain,const flow::TunnelSettings&,
                           double fine,double coarse,const FemProgressCallback& progress) {
     const auto box=domain.box;
-    const kernel::Vec3 lo{box.low.x+s.inlet_mm,box.low.y+s.vertical_mm,box.low.z+s.side_mm};
-    const kernel::Vec3 hi{box.high.x-s.outlet_mm,box.high.y-s.vertical_mm,box.high.z-s.side_mm};
+    const auto lo=domain.obstacle_low,hi=domain.obstacle_high;
+    if(box.circular)coarse=std::min(coarse,(box.high.y-box.low.y)/10.);
     if(!(fine>0.&&coarse>=fine&&std::isfinite(coarse)))throw std::invalid_argument("Invalid air mesh sizes");
     // Bound the requested work before entering Gmsh. Outside the near-body
     // envelope the target length grows with Euclidean distance.

@@ -1,0 +1,51 @@
+{
+  "cs": {
+    "title": "CFD",
+    "intro": "Křídlo NACA 0012 o rozpětí 8 m má tětivu 1 m. Díl obsahuje příčný řez a dvě skici vstupu do tunelu.",
+    "run": "Otevřete díl a ve stromu poklepejte na CFD. Ve 2D studii vyberte řez tělesem Wing. V aerodynamickém tunelu vyberte obdélníkovou nebo kruhovou skicu vstupu a délku 7 000 mm. Pro odhad vztlaku zapněte cirkulaci a úplav, spočítejte 3D proudění a potvrďte OK. Výpočet nezahrnuje viskozitu ani odtržení proudu.",
+    "name": "Příklad",
+    "parts": {}
+  },
+  "en": {
+    "title": "CFD",
+    "intro": "This NACA 0012 wing has an 8 m span and a 1 m chord. The Part includes a cross section and two tunnel inlet sketches.",
+    "run": "Open the Part and double-click CFD in the tree. Choose the Wing section for the 2D study. For the wind tunnel, select the rectangular or circular inlet sketch and set a length of 7,000 mm. To estimate lift, enable circulation and wake, solve the 3D flow and press OK. The model omits viscosity and flow separation.",
+    "name": "Example",
+    "parts": {}
+  },
+  "de": {
+    "title": "CFD",
+    "intro": "Der NACA-0012-Flügel hat 8 m Spannweite und 1 m Profiltiefe. Das Teil enthält einen Querschnitt und zwei Einlassskizzen.",
+    "run": "Öffnen Sie das Teil und doppelklicken Sie im Baum auf CFD. Wählen Sie für die 2D-Studie den Schnitt durch Wing. Wählen Sie im Windkanal die rechteckige oder runde Einlassskizze und eine Länge von 7.000 mm. Aktivieren Sie für die Auftriebsschätzung Zirkulation und Nachlauf, berechnen Sie die 3D-Strömung und bestätigen Sie mit OK. Das Modell berücksichtigt weder Viskosität noch Strömungsablösung.",
+    "name": "Beispiel",
+    "parts": {}
+  },
+  "fr": {
+    "title": "CFD",
+    "intro": "Cette aile NACA 0012 a une envergure de 8 m et une corde de 1 m. La pièce contient une coupe transversale et deux esquisses d’entrée.",
+    "run": "Ouvrez la pièce et double-cliquez sur CFD dans l’arbre. Sélectionnez la coupe de Wing pour l’étude 2D. Dans la soufflerie, choisissez l’esquisse rectangulaire ou circulaire et une longueur de 7 000 mm. Pour estimer la portance, activez la circulation et le sillage, calculez l’écoulement 3D et validez par OK. Le modèle néglige la viscosité et le décollement de l’écoulement.",
+    "name": "Exemple",
+    "parts": {}
+  },
+  "ru": {
+    "title": "CFD",
+    "intro": "Крыло NACA 0012 имеет размах 8 м и хорду 1 м. В детали есть поперечное сечение и два эскиза входа в трубу.",
+    "run": "Откройте деталь и дважды щёлкните CFD в дереве. Для двумерного расчёта выберите сечение тела Wing. В аэродинамической трубе выберите прямоугольный или круглый эскиз входа и длину 7 000 мм. Для оценки подъёмной силы включите циркуляцию и след, рассчитайте трёхмерное течение и нажмите OK. Модель не учитывает вязкость и отрыв потока.",
+    "name": "Пример",
+    "parts": {}
+  },
+  "it": {
+    "title": "CFD",
+    "intro": "L’ala NACA 0012 ha un’apertura di 8 m e una corda di 1 m. La parte include una sezione trasversale e due schizzi di ingresso.",
+    "run": "Apri la parte e fai doppio clic su CFD nell’albero. Per lo studio 2D seleziona la sezione del corpo Wing. Nella galleria del vento scegli lo schizzo rettangolare o circolare e una lunghezza di 7.000 mm. Per stimare la portanza, attiva circolazione e scia, calcola il flusso 3D e conferma con OK. Il modello trascura la viscosità e il distacco del flusso.",
+    "name": "Esempio",
+    "parts": {}
+  },
+  "pl": {
+    "title": "CFD",
+    "intro": "Skrzydło NACA 0012 ma rozpiętość 8 m i cięciwę 1 m. Część zawiera przekrój poprzeczny i dwa szkice wlotu.",
+    "run": "Otwórz część i kliknij dwukrotnie CFD w drzewie. W analizie 2D wybierz przekrój bryły Wing. W tunelu aerodynamicznym wybierz prostokątny lub kołowy szkic wlotu i długość 7 000 mm. Aby oszacować siłę nośną, włącz cyrkulację i ślad, oblicz przepływ 3D i zatwierdź przyciskiem OK. Model pomija lepkość i oderwanie przepływu.",
+    "name": "Przykład",
+    "parts": {}
+  }
+}

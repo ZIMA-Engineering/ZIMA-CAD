@@ -212,6 +212,20 @@ FiniteWing::FiniteWing(const PanelFlow& section,double span,Planform plan,double
     require(std::isfinite(cl_)&&std::isfinite(cdi_));
 }
 
+double FiniteWing::mean_circulation(double z0,double z1) const {
+    require(z0>=-.5*span_&&z0<z1&&z1<=.5*span_);
+    const auto a=std::acos(2.*z1/span_),b=std::acos(2.*z0/span_);
+    // z = b_span cos(theta)/2. Integrate each Fourier mode against
+    // sin(theta) so that the strip sum preserves the analytic lift.
+    const auto integral=[&](unsigned k) {
+        return k?(std::sin(k*b)-std::sin(k*a))/k:b-a;
+    };
+    double sum=0.;
+    for(unsigned j=0;j<odd_.size();++j)
+        sum+=odd_[j]*(integral(2*j)-integral(2*j+2));
+    return .5*span_*span_*sum/(z1-z0);
+}
+
 WingStation FiniteWing::at(double position,double density,double speed) const {
     const double eta=std::abs(position)/(.5*span_);
     require(eta<=1.&&density>0.&&speed>0.&&std::isfinite(density*speed*speed));

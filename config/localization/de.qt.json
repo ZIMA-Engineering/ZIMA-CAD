@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Zu viele Luftzellen. Zellen vergrößern oder Tunnel verkürzen.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "Das Luftnetz bildet den Körper unzureichend ab. Zellen am Körper verkleinern.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Luftvernetzung oder 3D-Berechnung fehlgeschlagen. Körper und Zellgrößen prüfen.",
-  "Cannot save the 3D flow field.": "3D-Strömungsfeld kann nicht gespeichert werden."
+  "Cannot save the 3D flow field.": "3D-Strömungsfeld kann nicht gespeichert werden.",
+  "Wing circulation and wake": "Zirkulation und Nachlauf des Flügels",
+  "Downwash section": "Abwind im Schnitt",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Nur gerade Flügel. Traglinientheorie mit vorgegebenem Nachlauf ohne Viskosität, Strömungsabriss oder Widerstand. Nur für diese Sitzung.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Auftrieb aus Zirkulation %1 N  ·  CL %2  ·  Oberflächendruckintegral %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Geraden Flügel mit konstantem Profil, Profiltiefe in +X, Spannweite entlang Z und Streckung ≥ 2 verwenden. Keine Neigung oder Umkehr, Anstellwinkel innerhalb ±15°.",
+  "Automatic around the body": "Automatisch um den Körper",
+  "Missing sketch": "Fehlende Skizze",
+  "Inlet sketch": "Einlassskizze",
+  "Extrusion length": "Extrusionslänge",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Eine geschlossene Rechteck- oder Kreisskizze für den Tunneleinlass wählen.",
+  "Section – %1 / %2": "Schnitt – %1 / %2"
 }

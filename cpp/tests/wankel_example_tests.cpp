@@ -167,11 +167,11 @@ void write(const fs::path& dir,bool geared) {
             auto s=sketcher::Sketch::create_default();
             s.name=name;
             draw(s);
-            auto feature=PartDocument::create_extrusion_container(s.id);
+            auto feature=PartDocument::create_feature_container(s.id);
             feature.name=name;
             if(subtract)feature.combine_mode=CombineMode::Subtract;
-            feature.extrusion.extent_mode=ProfileExtentMode::Symmetric;
-            feature.extrusion.length_forward=depth*.5;
+            feature.feature.symmetric=true;
+            feature.feature.sides[0].length=depth*.5;
             s.owner_container_id=feature.id;
             graph.insert({PartHistoryKind::Feature,feature.id});
             part.sketches.push_back(std::move(s));

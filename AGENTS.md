@@ -617,6 +617,17 @@ anchored. The shared properties-window implementation owns this layout policy.
   equivalent modeling intent. This is a binding user requirement reaffirmed
   on 2026-09-19, not an optional implementation preference.
 
+## Ordinary profile commands and library assets
+
+- Author ordinary Part extrusions and revolutions with the unified Feature
+  command and its shared Properties editor. This applies to programmatic
+  creation, imports, library generators, examples and new GUI fixtures.
+  Use the dedicated Sheet Cut and revolved sheet paths for sheet operations.
+  Keep compatibility code for historical data and its regression tests.
+- Run `python tools/verify-standard-profiles.py` after changing factory
+  models, example Parts or their generators to check for legacy profiles.
+- The user requested this rule on 2026-12-21.
+
 ## Independent sheet-metal branches (mandatory, permanent modeling contract)
 
 - Sheet-metal branches remain independent when separated, touching at a point,

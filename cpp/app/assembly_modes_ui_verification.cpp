@@ -954,10 +954,11 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
                     "Top Assembly activation changed camera/datum scale or calculated geometry");
             };
-            check(root&&root->childCount()==4&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
+            check(root&&root->childCount()==5&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
                 root->child(1)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+                root->child(2)->data(0,Qt::UserRole+3)=="document-cfd"&&
+                root->child(3)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
+                root->child(4)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
             for(const auto& path:{std::string{},outer_path,repeated_path}) {
                 const auto* model=row("assembly-model-group",path);
                 check(model&&model->childCount()>=2&&model->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
@@ -976,9 +977,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             const auto baseline=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();const auto* triangles=window.viewer_->mesh().triangles.data();
             const auto check_modes=[&] {
-                for(const auto* role:{"assembly-model-group","assembly-mechanisms-group","assembly-fem-group","document-renders"}) {
+                for(const auto* role:{"assembly-model-group","assembly-mechanisms-group","assembly-fem-group","document-cfd","document-renders"}) {
                     const auto* button=QString(role)=="assembly-model-group"?window.assembly_mode_button_:
                         QString(role)=="assembly-mechanisms-group"?window.mechanisms_mode_button_:
+                        QString(role)=="document-cfd"?window.cfd_mode_button_:
                         QString(role)=="assembly-fem-group"?window.fem_mode_button_:window.render_mode_button_;
                     for(const auto& path:{std::string{},outer_path,repeated_path}) {
                         const auto* folder=row(role,path);

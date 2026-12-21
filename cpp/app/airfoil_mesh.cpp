@@ -151,9 +151,9 @@ AirfoilMeshLoad map_airfoil_pressure(const FemVolumeMesh& mesh,const document::S
         const auto& tet=mesh.tetrahedra[owner.tet];
         std::array<Index,6> nodes{face[0],face[1],face[2]};
         const unsigned n=quadratic?6:3;
+        constexpr unsigned mid[4][4]={{0,4,6,7},{4,0,5,9},{6,5,0,8},{7,9,8,0}};
+        const auto corner=[&](Index id){return std::ranges::find(tet,id)-tet.begin();};
         if(quadratic) {
-            constexpr unsigned mid[4][4]={{0,4,6,7},{4,0,5,9},{6,5,0,8},{7,9,8,0}};
-            const auto corner=[&](Index id){return std::ranges::find(tet,id)-tet.begin();};
             for(unsigned k=0;k<3;++k)nodes[3+k]=tet[mid[corner(face[k])][corner(face[(k+1)%3])]];
         }
         const auto cap=[&](double end) {
@@ -162,58 +162,74 @@ AirfoilMeshLoad map_airfoil_pressure(const FemVolumeMesh& mesh,const document::S
         };
         if(cap(lo)){root=true;continue;}
         if(cap(hi)){tip=true;continue;}
-        Polygon tri(3);
+        // A projected chord across the leading edge can reverse a curved
+        // face. Develop the four quadratic subfacets using the actual
+        // midside stations. Carry the original parent shape coordinates.
+        std::array<Point,6> surface{};
         for(unsigned j=0;j<n;++j) {
-            const double s=locate(nodes[j]);
-            if(j<3)tri[j]={s,points[nodes[j]].z,{}};
-        }
-        for(unsigned j=0;j<3;++j)tri[j].l[j]=1.;
-        auto [start,end]=std::ranges::minmax(tri,{},&Point::s);
-        if(end.s-start.s>perimeter*.5) {
-            for(auto& p:tri)if(p.s<perimeter*.5)p.s+=perimeter;
-            const auto range=std::ranges::minmax(tri,{},&Point::s);
-            start=range.min;end=range.max;
+            surface[j]={locate(nodes[j]),points[nodes[j]].z,{}};
+            if(j<3)surface[j].l[j]=1.;
+            else surface[j].l[j-3]=surface[j].l[(j-2)%3]=.5;
         }
         const V p=points[face[0]],a=points[face[1]]-p,b=points[face[2]]-p;
-        const double det=determinant(tri[0],tri[1],tri[2]);
-        require(det*dot(cross(a,b),points[tet[owner.opposite]]-p)<0.);
+        const auto tangent=[&](Index other) {
+            const V chord_vector=points[other]-p;
+            if(!quadratic)return chord_vector;
+            const auto middle=tet[mid[corner(face[0])][corner(other)]];
+            return (points[middle]-p)*4.-chord_vector;
+        };
+        const double orientation=dot(cross(tangent(face[1]),tangent(face[2])),tangent(tet[owner.opposite]));
         V torque{};
-        for(const auto offset:{0.,perimeter}) {
-            if(end.s<=offset||start.s>=offset+perimeter)continue;
-            auto it=std::ranges::upper_bound(panels,start.s-offset,{},&Panel::start);
-            if(it!=panels.begin())--it;
-            for(;it!=panels.end()&&it->start+offset<end.s;++it) {
-                auto& panel=*it;
-                const double left=panel.start+offset;
-                const auto poly=clip(clip(tri,left,true),left+panel.length,false);
-                for(std::size_t j=2;j<poly.size();++j) {
-                    const std::array<Point,3> sub{poly[0],poly[j-1],poly[j]};
-                    const double area=.5*std::abs(determinant(sub[0],sub[1],sub[2]));
-                    panel.covered+=area;
-                    const V force=panel.traction*(area/3.);
-                    // Three-point quadrature integrates quadratic shape
-                    // functions exactly on each piece of constant pressure.
-                    for(unsigned k=0;k<3;++k) {
-                        Bary l{};
-                        double s=0.,height=0.;
-                        for(unsigned u=0;u<3;++u) {
-                            const double w=u==k?2./3.:1./6.;
-                            for(unsigned v=0;v<3;++v)l[v]+=w*sub[u].l[v];
-                            s+=w*sub[u].s;height+=w*sub[u].z;
+        const auto integrate=[&](Polygon tri) {
+            auto [start,end]=std::ranges::minmax(tri,{},&Point::s);
+            if(end.s-start.s>perimeter*.5) {
+                for(auto& p:tri)if(p.s<perimeter*.5)p.s+=perimeter;
+                const auto range=std::ranges::minmax(tri,{},&Point::s);
+                start=range.min;end=range.max;
+            }
+            const double det=determinant(tri[0],tri[1],tri[2]);
+            require(det*orientation<0.);
+            for(const auto offset:{0.,perimeter}) {
+                if(end.s<=offset||start.s>=offset+perimeter)continue;
+                auto it=std::ranges::upper_bound(panels,start.s-offset,{},&Panel::start);
+                if(it!=panels.begin())--it;
+                for(;it!=panels.end()&&it->start+offset<end.s;++it) {
+                    auto& panel=*it;
+                    const double left=panel.start+offset;
+                    const auto poly=clip(clip(tri,left,true),left+panel.length,false);
+                    for(std::size_t j=2;j<poly.size();++j) {
+                        const std::array<Point,3> sub{poly[0],poly[j-1],poly[j]};
+                        const double area=.5*std::abs(determinant(sub[0],sub[1],sub[2]));
+                        panel.covered+=area;
+                        const V force=panel.traction*(area/3.);
+                        // Three-point quadrature integrates quadratic shape
+                        // functions exactly on each piece of constant pressure.
+                        for(unsigned k=0;k<3;++k) {
+                            Bary l{};
+                            double s=0.,height=0.;
+                            for(unsigned u=0;u<3;++u) {
+                                const double w=u==k?2./3.:1./6.;
+                                for(unsigned v=0;v<3;++v)l[v]+=w*sub[u].l[v];
+                                s+=w*sub[u].s;height+=w*sub[u].z;
+                            }
+                            V delta=panel.a+(panel.b-panel.a)*((s-left)/panel.length);
+                            delta.z=height;
+                            for(unsigned v=0;v<n;++v) {
+                                const double w=!quadratic?l[v]:v<3?l[v]*(2*l[v]-1):4*l[v-3]*l[(v-2)%3];
+                                const Index id=nodes[v];
+                                out.forces_N[id]=out.forces_N[id]+force*w;
+                                delta=delta-points[id]*w;
+                            }
+                            torque=torque+cross(delta,force);
                         }
-                        V delta=panel.a+(panel.b-panel.a)*((s-left)/panel.length);
-                        delta.z=height;
-                        for(unsigned v=0;v<n;++v) {
-                            const double w=!quadratic?l[v]:v<3?l[v]*(2*l[v]-1):4*l[v-3]*l[(v-2)%3];
-                            const Index id=nodes[v];
-                            out.forces_N[id]=out.forces_N[id]+force*w;
-                            delta=delta-points[id]*w;
-                        }
-                        torque=torque+cross(delta,force);
                     }
                 }
             }
-        }
+        };
+        if(quadratic) {
+            for(unsigned j=0;j<3;++j)integrate({surface[j],surface[3+j],surface[3+(j+2)%3]});
+            integrate({surface[3],surface[4],surface[5]});
+        } else integrate({surface[0],surface[1],surface[2]});
         correct_moment(a,b,torque,face,out.forces_N);
     }
     require(root&&tip);

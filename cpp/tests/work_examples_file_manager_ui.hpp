@@ -45,6 +45,7 @@ inline void verify_work_examples(QApplication& application) {
                                 "Pin-A.prtz","Pin-B.prtz","Pin-C.prtz","Pin-D.prtz"}},
             {"06-VALVE-TRAIN",{"Valve-Train.asmz","ArcCam.prtz","Roller.prtz","Valve.prtz","Guide.prtz","Spring.prtz"}},
             {"07-ARCH-BRIDGE",{"Arch-Bridge.prtz"}},
+            {"10-CFD",{"NACA-0012-8m.prtz"}},
             {"08-WANKEL",{"Wankel.asmz","Housing.prtz","Eccentric.prtz","Rotor.prtz"}},
             {"09-WANKEL-GEARED",{"Wankel-Geared.asmz","Housing.prtz","Eccentric.prtz","Rotor.prtz","Pinion.prtz"}},
             {"01-FAN",{"01-blade.prtz","02-fan.prtz"}},
@@ -71,7 +72,7 @@ inline void verify_work_examples(QApplication& application) {
             auto* item=files->topLevelItem(i);const auto name=item->text(0);
             if(!group.second.contains(name))continue;
             if(group.first=="05-SPHERICAL-4R"||group.first=="06-VALVE-TRAIN"||group.first=="07-ARCH-BRIDGE"||
-               group.first=="08-WANKEL"||group.first=="09-WANKEL-GEARED") {
+               group.first=="08-WANKEL"||group.first=="09-WANKEL-GEARED"||group.first=="10-CFD") {
                 const auto label=zima::app::localized_directory_label(leaf,language);
                 check(!label.isEmpty()&&label!=group.first,"Missing native example directory label");
                 const auto preview=item->data(0,Qt::UserRole+4).toString();

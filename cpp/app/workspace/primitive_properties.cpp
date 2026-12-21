@@ -1,6 +1,7 @@
 #include "../parameter_value_labels.hpp"
 #include <zima/document/sprocket_geometry.hpp>
 #include "../feature_axis_input.hpp"
+#include <zima/document/unified_profile.hpp>
 #include "../profile_sketch_binding.hpp"
 #include "../retire_reference_geometry.hpp"
 #include <zima/document/placement_reference_geometry.hpp>
@@ -191,6 +192,16 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         }
         return;
     }
+    // A resumed sheet draft already owns its flags. Never offer the legacy
+    // profile editor as another way to create a normal material feature.
+    if(part&&container_id.empty()&&!sheet_metal&&
+       (feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution)&&
+       !(pending_profile_feature_&&pending_profile_feature_->feature_kind==feature_kind&&
+         !document::ordinary_profile(*pending_profile_feature_))) {
+        rotation_preset=feature_kind==document::FeatureKind::Revolution;
+        feature_kind=document::FeatureKind::Feature;
+        feature_preset=document::FeatureType::Modeling;
+    }
     const bool assembly_cut = assembly != nullptr;
     std::function<bool()> retain_creation_scene;
     const bool complete_input=assembly
@@ -281,6 +292,16 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         ? (edited_cut == nullptr ? nullptr : &edited_cut->definition)
         : container_id.empty() ? nullptr
                                : part->session.document().find_container(container_id);
+    // Only the private Properties draft is upgraded on entry. Comparing
+    // against this same draft keeps unchanged OK and Cancel transaction-free.
+    std::optional<document::HistoryContainer> unified;
+    if(!assembly_cut&&edited&&document::ordinary_profile(*edited)&&
+       (feature_kind==edited->feature_kind||feature_kind==document::FeatureKind::Feature)) {
+        unified=*edited;
+        document::unify_profile(*unified);
+        edited=&*unified;
+        feature_kind=document::FeatureKind::Feature;
+    }
     const bool transforming_profile =
         edited != nullptr && edited->feature_kind ==
             zima::document::FeatureKind::Sketch &&
@@ -565,8 +586,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         initial.name=tr("Rotační plech").toStdString();property_owned_sketch_draft_->name=initial.name;
     }
     if(sheet_metal&&feature_kind==zima::document::FeatureKind::Extrusion&&!edit_mode&&!resuming_profile) {
-        initial.extrusion.sheet_cut=true;initial.combine_mode=zima::document::CombineMode::Subtract;
-        initial.extrusion.result_type=zima::document::ProfileResultType::Solid;
+        document::initialize_sheet_cut(initial);
         initial.name=tr("Řez plechem").toStdString();
         if(property_owned_sketch_draft_)property_owned_sketch_draft_->name=initial.name;
     }

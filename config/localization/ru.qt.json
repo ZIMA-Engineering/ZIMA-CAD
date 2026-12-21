@@ -5661,5 +5661,16 @@
   "Too many air cells. Increase the mesh sizes or shorten the tunnel.": "Слишком много ячеек воздуха. Увеличьте размер ячеек или укоротите трубу.",
   "The air mesh does not resolve the solid. Reduce the near-body size.": "Сетка воздуха не передаёт форму тела. Уменьшите ячейки у тела.",
   "Air mesh or 3D solve failed. Check the body and mesh sizes.": "Сбой построения сетки воздуха или расчёта 3D. Проверьте тело и размеры ячеек.",
-  "Cannot save the 3D flow field.": "Не удалось сохранить трёхмерное поле потока."
+  "Cannot save the 3D flow field.": "Не удалось сохранить трёхмерное поле потока.",
+  "Wing circulation and wake": "Циркуляция и след за крылом",
+  "Downwash section": "Скос потока вниз в сечении",
+  "Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.": "Только прямое крыло. Оценка по теории несущей линии с заданным следом без учёта вязкости, срыва и сопротивления. Только для этого сеанса.",
+  "Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N": "Подъёмная сила по циркуляции %1 N  ·  CL %2  ·  Интеграл давления по поверхности %3 N",
+  "Use a straight, constant-section wing with chord along +X, span along Z, aspect ratio ≥ 2, no tilt or reversal and incidence within ±15°.": "Выберите прямое крыло постоянного профиля с хордой вдоль +X, размахом вдоль Z и удлинением ≥ 2. Без наклона и реверса, угол атаки в пределах ±15°.",
+  "Automatic around the body": "Автоматически вокруг тела",
+  "Missing sketch": "Эскиз не найден",
+  "Inlet sketch": "Эскиз входа",
+  "Extrusion length": "Длина выдавливания",
+  "Select one closed rectangle or circle for the tunnel inlet.": "Выберите один замкнутый прямоугольник или круг для входа в трубу.",
+  "Section – %1 / %2": "Сечение – %1 / %2"
 }

@@ -1,6 +1,7 @@
 #include "profile_command_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/metadata_operations.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/profile_operations.hpp>
@@ -276,7 +277,31 @@ void verify_relation_conversion(const kernel::OcctKernel& kernel,fs::path dir) {
     workspace::Workspace live;command_host::Options options;options.settings=[] {return command_host::Settings{{fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"},{}};};
     command_host::Host host(live,kernel,dir,options);run(host,"new",{{"type","part"},{"name","unit-relations"}});
     const auto id=live.active_document_id();test::rectangular_commands([&](const char* n,Json a){return run(host,n,std::move(a));},{{"length_mm",10},{"width_mm",20},{"height_mm",30}});
-    auto* part=live.open_part(id);auto authored=part->session.document();std::string dimension;
+    auto* part=live.open_part(id);
+    for(const auto* unit:{"mm","in"}) {
+        auto start=document::PartDocument::load(fs::path("config/templates")/("START_PART_"+std::string(unit)+".prtz"));
+        start.physical_parameters["MATERIAL_NAME"]="08.80";
+        workspace::apply_physical_relation_parameters(start,{{"model.mass",2}});
+        require(start.user_parameters.at("material")=="08.80","Start Part lost exact material text");
+    }
+    auto material=workspace::material_data(live,id);
+    material.properties["MATERIAL_NAME"]="EN AW-6082";
+    material.properties["CONDITION"]="T6";
+    static_cast<void>(workspace::set_model_relations(live,id,part->session.document().relations+"condition = material.condition\n"));
+    require(workspace::set_material_data(live,id,material)&&
+        part->session.document().user_parameters.at("material")=="EN AW-6082"&&
+        part->session.document().user_parameter_values.at("condition").at("")=="T6"&&
+        !workspace::set_material_data(live,id,material),"Material parameters did not follow assignment");
+    run(host,"undo");require(part->session.document().user_parameters.at("material")=="S235JR","Material Undo");
+    run(host,"redo");require(part->session.document().user_parameters.at("material")=="EN AW-6082","Material Redo");
+    material.properties.erase("CONDITION");material.descriptions.erase("CONDITION");
+    static_cast<void>(workspace::set_material_data(live,id,material));
+    require(part->session.document().user_parameters.at("condition").empty(),"Stale material condition");
+    static_cast<void>(workspace::set_model_relations(live,id,"mass = model.mass\n"));
+    material.properties["MATERIAL_NAME"]="S235JR";
+    static_cast<void>(workspace::set_material_data(live,id,material));
+    require(part->session.document().user_parameters.at("material")=="EN AW-6082","Removed relation changed material text");
+    auto authored=part->session.document();std::string dimension;
     for(const auto& [name,d]:workspace::relation_dimensions(authored))if(d.binding.owner_id==authored.history.back().id&&
         (d.binding.semantic_key=="parameter:side0_length"||d.binding.semantic_key=="parameter:length_forward"))dimension=name;
     require(!dimension.empty(),"Unit conversion fixture has no extrusion dimension");

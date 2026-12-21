@@ -315,6 +315,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         };
         auto* render_group=add_group(tr("Renders"),"document-renders","render");
         auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem");
+        add_group(tr("CFD"),"document-cfd","cfd");
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
         std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {

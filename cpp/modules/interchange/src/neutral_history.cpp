@@ -253,14 +253,14 @@ void reconstructNeutral(Candidate& next,const proe_neutral::Part& part,double sc
             dimensions({2*radius,pos.X(),pos.Y()});
             bore(sketch,pos,radius);
         }
-        auto c=PartDocument::create_extrusion_container(sketch.id);
+        auto c=PartDocument::create_feature_container(sketch.id);
+        c.feature.automatic_name.clear();
         c.name=label;
         c.placement=frame->placement;
-        c.extrusion.length_forward=c.extrusion.height=frame->depth;
+        c.feature.sides[0].length=frame->depth;
         if(feature.label=="Cut") {
             c.combine_mode=CombineMode::Subtract;
-            c.extrusion.end_condition_forward=EndCondition::ThroughAll;
-            c.extrusion.extent=ExtrusionExtent::ThroughAll;
+            c.feature.sides[0].extrusion_extent=EndCondition::ThroughAll;
         }
         next.report.relations+=sketch.constraints.size()+sketch.dimensions.size();
         next.append(std::move(c),std::move(sketch));
