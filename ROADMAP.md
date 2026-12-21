@@ -1,5 +1,24 @@
 # ZIMA-CAD Roadmap
 
+## FEM parallelism — planned
+
+Measure a serial baseline on representative Parts and Assemblies, then try
+these stages in order. Record elapsed time and peak memory for each stage
+and for the complete user operation at each thread count.
+
+1. Compute the local contributions of individual elements.
+2. Apply the stiffness operator to a vector.
+3. Parallelize PCG dot products and vector updates.
+4. Recover stress and strain per element.
+5. Evaluate parallel mesh generation in Gmsh.
+
+Prevent concurrent writes to shared nodal entries during assembly and
+operator application. Compare element coloring with thread-local accumulation
+followed by a deterministic reduction. Check repeatability, residual norms,
+iteration counts, displacements, reactions, stresses and strains against the
+serial baseline. Check mesh quality, boundary assignments and stable load
+references before adopting parallel meshing.
+
 ## File Manager version history — implemented
 
 - Browse dated snapshots under `0000-index/backup` from the selected folder.
