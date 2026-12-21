@@ -1,3 +1,4 @@
+#include <zima/document/sheet_revolution_direction.hpp>
 #include "../parameter_value_labels.hpp"
 #include <zima/document/sprocket_geometry.hpp>
 #include "../feature_axis_input.hpp"
@@ -3090,7 +3091,12 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                         next->dialog->ensurePolished();
                     });
                 }
-                embedded_sketch_finished_ = [this, sketch_id,controls](zima::sketcher::Sketch sketch) {
+                const int start_side=document::attached_revolution_side(*property_owned_feature_draft_,*property_owned_sketch_draft_);
+                embedded_sketch_finished_ = [this, sketch_id,controls,start_side](zima::sketcher::Sketch sketch) {
+                    if(property_owned_feature_draft_&&document::preserve_attached_revolution_direction(
+                            *property_owned_feature_draft_,start_side,sketch)&&pending_profile_feature_&&
+                            pending_profile_feature_->id==property_owned_feature_draft_->id)
+                        pending_profile_feature_->revolution.direction=property_owned_feature_draft_->revolution.direction;
                     property_owned_sketch_draft_ = std::move(sketch);
                     if(controls)tree_->setProperty("returningProfileControls",QVariant::fromValue(controls));
                     const auto reset=qScopeGuard([&] {

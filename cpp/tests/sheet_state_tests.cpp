@@ -1,6 +1,7 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/document/bend.hpp>
 #include <zima/document/sheet_state.hpp>
+#include <zima/document/sheet_revolution_direction.hpp>
 #include <zima/document/flat.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -234,8 +235,67 @@ int main(){try {
             sketch.find_point(axis->second_point_id)->y=20;
         }
         document.history={feature};document.sketches={sketch};document.resolve_constructions();
+        {
+            auto display=document;
+            const auto& id=feature.revolution.axis_segment_id;
+            auto& profile=display.sketches.front();
+            profile.set_geometry_visible_in_3d(id,true);
+            const auto guide=profile.add_segment(4,8,7,9,1e-6,true);
+            profile.set_segment_centerline(guide,true);
+            profile.set_geometry_visible_in_3d(guide,true);
+            const auto original=profile.serialized();
+            const auto inspect=[&](bool axis,const std::set<std::string>& excluded={}) {
+                const auto mesh=display.construction_viewer_mesh({},0,false,excluded);
+                const auto has=[&](const std::string& target) {
+                    return std::ranges::any_of(mesh.edges,[&](const auto& e){
+                        return e.reference.owner_id==profile.id&&e.reference.semantic_key=="segment:"+target;
+                    });
+                };
+                check(has(id)==axis&&has(guide),"Sheet rotation axis visibility or independent guide changed");
+                check(profile.serialized()==original,"Sheet display mutated its source Sketch");
+            };
+            inspect(true);
+            document::HistoryContainer step;step.id=kernel::make_stable_id();
+            step.feature_kind=document::FeatureKind::Unbend;
+            step.sheet_state.all=false;step.sheet_state.owners={"other"};
+            display.history.push_back(step);inspect(true);
+            display.history.back().sheet_state.owners={feature.id};
+            inspect(false);inspect(true,{step.id});
+            display.history.back().suppressed=true;inspect(true);
+            display.history.back().suppressed=false;
+            display.history.back().sheet_state.all=true;inspect(false);
+            step.feature_kind=document::FeatureKind::BendBack;step.id=kernel::make_stable_id();
+            display.history.push_back(step);inspect(false);
+            display.history.back().sheet_state.owners={feature.id};inspect(true);
+            display.history.back().sheet_state.all=true;inspect(true);
+            profile.set_geometry_visible_in_3d(id,false);
+            check(display.construction_viewer_mesh().edges.size()==1,"Bend Back showed a manually hidden axis");
+        }
         auto operations=document.kernel_operations();const auto before=kernel.evaluate_history(operations).back();
         const auto frame=*operations.front().sheet_material;auto flat_frame=frame;flat_frame.unfolded=true;
+        {
+            auto moved=document;
+            auto& owner=moved.history.front();
+            auto& section=moved.sketches.front();
+            const auto axis=std::ranges::find(section.segments,owner.revolution.axis_segment_id,&sketcher::SketchSegment::id);
+            check(axis!=section.segments.end(),"Missing Revolution axis");
+            check(!document::attached_revolution_side(owner,section),"Free Revolution received attachment compensation");
+            // Exercise the same section at a fixed frame. The GUI covers the
+            // real edge reference, placement and regeneration of the owner.
+            for(double factor:{1.2,-1.,-1.}) {
+                owner.revolution.sheet_attachment=true;
+                const int before_side=document::attached_revolution_side(owner,section);
+                for(const auto& id:{axis->first_point_id,axis->second_point_id})
+                    section.find_point(id)->y*=factor;
+                check(document::preserve_attached_revolution_direction(owner,before_side,section)==(factor<0),
+                      "Revolution direction changed on the wrong side");
+                owner.revolution.sheet_attachment=false;
+                const auto shifted=*moved.kernel_operations().front().sheet_material;
+                check(kernel::sheet_material::dot(frame.tangent,shifted.tangent)>1.-1e-8,
+                      "Rotation sense changed at the start of the sheet");
+            }
+            check(owner.revolution.direction==feature.revolution.direction,"Repeated crossing lost the direction switch");
+        }
         for(double s:{0.,3.,15.})for(double fraction:{0.,.13,.5,.87,1.})for(double depth:{-2.,0.,2.}) {
             const kernel::sheet_material::Coordinate station{s,fraction*frame.angle*frame.neutral_radius,depth};
             const auto p=kernel::sheet_material::point(frame,station);

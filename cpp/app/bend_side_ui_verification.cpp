@@ -137,6 +137,62 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             throw std::runtime_error("Unchanged Revolution OK changed history or calculated geometry");
         }
         check(window.grab().save(QString::fromStdWString((directory/"sheet-revolution-anchors.png").wstring())),"Revolution screenshot failed");
+        // Move the existing oriented axis across the attached generator in
+        // Sketcher. The material must continue to leave the edge on the same side.
+        open();
+        const auto original_direction=editor()->pending_value().revolution.direction;
+        const auto cross_axis=[&](double sign) {
+            click(editor()->findChild<QPushButton*>("primitiveOwnSketchButton"));
+            check(!editor(),"Missing attached Revolution Sketch");
+            window.findChild<QAction*>("sketchNormalViewAction")->trigger();flush();
+            const auto initial=*window.active_sketch_for_test();
+            view->fit_points({initial.world_point(-45,-20),initial.world_point(45,20)});flush();
+            const auto axis=std::ranges::find(initial.segments,feature.revolution.axis_segment_id,&sketcher::SketchSegment::id);
+            check(axis!=initial.segments.end(),"Missing attached Revolution axis");
+            const auto local=[&](QPointF at){
+                const auto ray=view->ray_at(at);
+                return initial.intersect_ray(ray->first,ray->second).value();
+            };
+            const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+            const double ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1];
+            const auto screen=[&](double x,double y){
+                return QPointF((x-a[0])*vy-(y-a[1])*vx,ux*(y-a[1])-uy*(x-a[0]))*(100./(ux*vy-uy*vx));
+            };
+            const auto send=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
+                QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,buttons,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);flush();
+            };
+            for(const auto& pid:{axis->first_point_id,axis->second_point_id}) {
+                const auto* p=window.active_sketch_for_test()->find_point(pid);
+                if(p->y*sign>0)continue;
+                const auto start=screen(p->x,p->y),end=screen(p->x,10.*sign);
+                send(QEvent::MouseMove,start,Qt::NoButton,Qt::NoButton);
+                send(QEvent::MouseButtonPress,start,Qt::LeftButton,Qt::LeftButton);
+                for(double t:{.15,.7,1.})send(QEvent::MouseMove,start+(end-start)*t,Qt::NoButton,Qt::LeftButton);
+                send(QEvent::MouseButtonRelease,end,Qt::LeftButton,Qt::NoButton);
+                check(window.active_sketch_for_test()->find_point(pid)->y*sign>1,"Attached Revolution axis point did not cross the generator");
+            }
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            check(editor()&&editor()->pending_value().revolution.direction==(sign>0?original_direction:
+                (original_direction==document::ExtrusionDirection::Forward?document::ExtrusionDirection::Reverse:document::ExtrusionDirection::Forward)),
+                "Attached Revolution reversed its departure tangent after dragging the axis");
+        };
+        cross_axis(-1.);
+        click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
+        check(!editor(),"Crossed Revolution could not be calculated");
+        run("save");const auto crossed=document::PartDocument::load(file);
+        const auto tangent=[&](const auto& model) {
+            for(const auto& op:model.kernel_operations())if(op.owner_id==feature.id&&op.sheet_material)
+                return op.sheet_material->tangent;
+            throw std::runtime_error("Missing attached Revolution material");
+        };
+        check(kernel::sheet_material::dot(tangent(saved),tangent(crossed))>1.-1e-8,"Material after axis drag left the opposite side");
+        run("undo");run("save");verify_native(document::PartDocument::load(file));
+        run("redo");run("save");
+        check(document::PartDocument::load(file).serialized()==crossed.serialized(),"Axis crossing Redo changed definition");
+        open();cross_axis(1.);
+        click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel));
+        run("save");check(document::PartDocument::load(file).serialized()==crossed.serialized(),"Cancel changed the attached direction");
         std::cout<<"Sheet Revolution GUI: creation, endpoint/midpoint buttons, repeated Sketch entry, native identity, Cancel, unchanged OK, Undo/Redo and reopen passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

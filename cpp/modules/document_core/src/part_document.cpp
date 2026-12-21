@@ -7385,6 +7385,24 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
         point.position=marker;
         mesh.points.push_back(std::move(point));
     }
+    // The kernel hides the material axis while unrolled. The independently
+    // displayed Sketch centerline must follow the same state in this Body.
+    std::set<std::string> revolved_sheets,unrolled_sheets;
+    for(const auto& step:history) {
+        if(step.suppressed||excluded_features.contains(step.id))continue;
+        if(step.feature_kind==FeatureKind::Revolution&&step.revolution.sheet_metal)
+            revolved_sheets.insert(step.id);
+        else if(is_sheet_state(step.feature_kind)) {
+            const bool unfold=step.feature_kind==FeatureKind::Unbend;
+            if(step.sheet_state.all) {
+                if(unfold)unrolled_sheets=revolved_sheets;
+                else unrolled_sheets.clear();
+            } else for(const auto& id:step.sheet_state.owners)if(revolved_sheets.contains(id)) {
+                if(unfold)unrolled_sheets.insert(id);
+                else unrolled_sheets.erase(id);
+            }
+        }
+    }
     for(const auto& sketch:sketches) {
         const auto* owner=find_container(sketch.owner_container_id);
         if(sketch.suppressed||!owner||owner->suppressed||excluded_features.contains(owner->id)||
@@ -7400,12 +7418,16 @@ zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(
         // A hidden rotation axis remains an authored Sketch support, but must
         // not reappear through the separate construction-wire presentation.
         std::optional<sketcher::Sketch> display_sketch;
-        if(owner->feature_kind==FeatureKind::Feature&&!owner->feature.rotation_axis_visible&&
-           std::ranges::any_of(sketch.segments,[&](const auto& segment) {
-               return segment.id==owner->feature.axis_segment_id;
+        const std::string* hidden_axis=nullptr;
+        if(owner->feature_kind==FeatureKind::Feature&&!owner->feature.rotation_axis_visible)
+            hidden_axis=&owner->feature.axis_segment_id;
+        else if(unrolled_sheets.contains(owner->id))
+            hidden_axis=&owner->revolution.axis_segment_id;
+        if(hidden_axis&&std::ranges::any_of(sketch.segments,[&](const auto& segment) {
+               return segment.id==*hidden_axis&&segment.visible_in_3d;
            })) {
             display_sketch=sketch;
-            display_sketch->set_geometry_visible_in_3d(owner->feature.axis_segment_id,false);
+            display_sketch->set_geometry_visible_in_3d(*hidden_axis,false);
         }
         const auto& displayed=display_sketch?*display_sketch:sketch;
         auto reference_wire=displayed.viewer_mesh();displayed.filter_hidden_3d_geometry(reference_wire,true);

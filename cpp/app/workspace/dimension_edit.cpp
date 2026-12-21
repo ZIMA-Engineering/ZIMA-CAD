@@ -1,3 +1,4 @@
+#include <zima/document/sheet_revolution_direction.hpp>
 #include "../loft_dialog.hpp"
 #include <zima/workspace/loft_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
@@ -352,8 +353,17 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     if (property_owned_sketch_draft_ && property_owned_sketch_draft_->id==candidate.owner_id) {
                         auto next=*property_owned_sketch_draft_;
                         edit_sketch(next);
+                        QComboBox* direction=nullptr;
+                        if(dialog->is_sheet_revolution()) {
+                            auto pending=dialog->pending_value();
+                            const int side=document::attached_revolution_side(pending,*property_owned_sketch_draft_);
+                            if(document::preserve_attached_revolution_direction(pending,side,next))
+                                direction=dialog->findChild<QComboBox*>("extrusionDirection");
+                        }
                         property_owned_sketch_draft_=std::move(next);
-                        dialog->refresh_sketch_preview();
+                        if(direction)direction->setCurrentIndex(direction->findData(
+                            dialog->extrusion_direction_reversed()?"forward":"reverse"));
+                        else dialog->refresh_sketch_preview();
                         // Profile-frame caching intentionally ignores geometry;
                         // an edited Sketch must also refresh its static annotations.
                         preserve_view_on_refresh_=true;refresh_scene();
@@ -669,9 +679,12 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     next.sketches.end(), [&](const auto& value) {
                         return value.id == candidate.owner_id;
                     });
-                changed = sketch != next.sketches.end() &&
-                    sketch->set_dimension_value(
-                        candidate.semantic_key.substr(10), next_value);
+                if(sketch!=next.sketches.end()) {
+                    auto* owner=next.find_container(sketch->owner_container_id);
+                    const int side=owner?document::attached_revolution_side(*owner,*sketch):0;
+                    changed=sketch->set_dimension_value(candidate.semantic_key.substr(10),next_value);
+                    if(changed&&side)document::preserve_attached_revolution_direction(*owner,side,*sketch);
+                }
             } else if (candidate.semantic_key.starts_with("corner_dimension:")) {
                 if (next_value <= 1.0e-9)
                     throw std::runtime_error("Corner radius must be positive");
