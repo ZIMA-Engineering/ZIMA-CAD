@@ -165,7 +165,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Výkres dílu s pohledy, kótami a značkami",
     "videoBracketDrawingDetailView": "Detail na výkrese zkrouceného držáku",
     "videoSectionViewsAndPdfExport": "Řezy na výkrese a export do PDF",
-    "videoFemDisplacementAndStress": "FEM – posunutí a napětí v držáku"
+    "videoFemDisplacementAndStress": "FEM – posunutí a napětí v držáku",
+    "videoArchBridgeResonance": "Rezonance obloukového mostu při buzení ve fázi a v protifázi. Zpomalený pohyb, zvětšení 2 100×."
   },
   "en": {
     "home": "Home",
@@ -333,7 +334,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Part drawing with views, dimensions and symbols",
     "videoBracketDrawingDetailView": "Detail view of a twisted bracket",
     "videoSectionViewsAndPdfExport": "Drawing sections and PDF export",
-    "videoFemDisplacementAndStress": "FEM – bracket displacement and stress"
+    "videoFemDisplacementAndStress": "FEM – bracket displacement and stress",
+    "videoArchBridgeResonance": "Arch bridge resonance with in-phase and opposite-phase forces. Slow motion with displacement magnified 2,100×."
   },
   "de": {
     "home": "Start",
@@ -501,7 +503,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Teilzeichnung mit Ansichten, Maßen und Symbolen",
     "videoBracketDrawingDetailView": "Detailansicht eines verdrehten Halters",
     "videoSectionViewsAndPdfExport": "Schnittansichten und PDF-Export",
-    "videoFemDisplacementAndStress": "FEM – Verschiebung und Spannung im Halter"
+    "videoFemDisplacementAndStress": "FEM – Verschiebung und Spannung im Halter",
+    "videoArchBridgeResonance": "Resonanz einer Bogenbrücke bei gleich- und gegenphasiger Anregung. Zeitlupe mit 2.100-facher Vergrößerung der Verschiebung."
   },
   "fr": {
     "home": "Accueil",
@@ -669,7 +672,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Dessin de pièce avec vues, cotes et symboles",
     "videoBracketDrawingDetailView": "Vue de détail d’un support torsadé",
     "videoSectionViewsAndPdfExport": "Vues en coupe et export PDF",
-    "videoFemDisplacementAndStress": "MEF – déplacement et contraintes du support"
+    "videoFemDisplacementAndStress": "MEF – déplacement et contraintes du support",
+    "videoArchBridgeResonance": "Résonance d’un pont en arc sous des forces en phase et en opposition de phase. Ralenti avec déplacements amplifiés 2 100 fois."
   },
   "ru": {
     "home": "Главная",
@@ -837,7 +841,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Чертёж детали с видами, размерами и обозначениями",
     "videoBracketDrawingDetailView": "Выносной элемент на чертеже скрученного кронштейна",
     "videoSectionViewsAndPdfExport": "Разрезы на чертеже и экспорт в PDF",
-    "videoFemDisplacementAndStress": "МКЭ – перемещения и напряжения в кронштейне"
+    "videoFemDisplacementAndStress": "МКЭ – перемещения и напряжения в кронштейне",
+    "videoArchBridgeResonance": "Резонанс арочного моста под действием синфазных и противофазных сил. Движение замедлено, перемещения увеличены в 2 100 раз."
   },
   "pl": {
     "home": "Strona główna",
@@ -1005,7 +1010,8 @@
     "videoDrawingViewsDimensionsAndSymbols": "Rysunek części z widokami, wymiarami i symbolami",
     "videoBracketDrawingDetailView": "Widok szczegółowy skręconego wspornika",
     "videoSectionViewsAndPdfExport": "Przekroje na rysunku i eksport do PDF",
-    "videoFemDisplacementAndStress": "MES – przemieszczenia i naprężenia we wsporniku"
+    "videoFemDisplacementAndStress": "MES – przemieszczenia i naprężenia we wsporniku",
+    "videoArchBridgeResonance": "Rezonans mostu łukowego przy wymuszeniu w fazie i w przeciwfazie. Zwolnione tempo, przemieszczenia powiększone 2 100 razy."
   },
   "it": {
     "home": "Home",
@@ -1173,6 +1179,7 @@
     "videoDrawingViewsDimensionsAndSymbols": "Disegno di un pezzo con viste, quote e simboli",
     "videoBracketDrawingDetailView": "Vista di dettaglio di una staffa ritorta",
     "videoSectionViewsAndPdfExport": "Viste in sezione ed esportazione in PDF",
-    "videoFemDisplacementAndStress": "FEM – spostamento e tensioni nella staffa"
+    "videoFemDisplacementAndStress": "FEM – spostamento e tensioni nella staffa",
+    "videoArchBridgeResonance": "Risonanza di un ponte ad arco con forze in fase e in controfase. Al rallentatore con spostamenti amplificati di 2.100 volte."
   }
 }
