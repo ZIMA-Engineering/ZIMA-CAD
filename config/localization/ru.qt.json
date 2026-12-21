@@ -5430,5 +5430,19 @@
   "No usable sketch lines or circular arcs.": "Нет подходящих отрезков или дуг окружностей в эскизе.",
   "Click a line or an arc in the 3D view to select its sketch.": "Щёлкните отрезок или дугу в 3D-виде, чтобы выбрать эскиз.",
   "Circular arcs require a 3D frame with rigid joints.": "Для дуг окружностей нужна пространственная рама с жёсткими узлами.",
-  "At mid-arc": "В середине дуги"
+  "At mid-arc": "В середине дуги",
+  "All loaded nodes": "Все нагруженные узлы",
+  "Could not calculate the response to the selected forces.": "Не удалось рассчитать отклик на выбранные силы.",
+  "Force groups": "Группы сил",
+  "Invalid load history.": "Неверный график нагрузки.",
+  "Nodal maxima": "Максимумы в узлах",
+  "Repeat requires equal start and end forces.": "Для повтора начальные и конечные силы должны совпадать.",
+  "Split along %1": "Разделить по оси %1",
+  "Start at 0 s. Enter increasing time=force pairs separated by semicolons.": "Начните с 0 s. Введите пары время=сила по возрастанию времени через точку с запятой.",
+  "Time [s] = sum of force magnitudes [N]. Negative values reverse the forces. Moments and temperature stay fixed.": "Время [s] = сумма модулей сил [N]. Отрицательные значения меняют направление сил. Моменты и температура постоянны.",
+  "Use 2 to 512 distinct times over 0.001 to 86400 s.": "Задайте от 2 до 512 разных моментов времени. Длительность от 0,001 до 86400 s.",
+  "Use the copied force history from Mechanisms": "Использовать график силы, скопированный из раздела «Механизмы»",
+  "Each group retains the relative magnitudes and directions of its nodal forces.": "В каждой группе сохраняются пропорции и направления узловых сил.",
+  "OK keeps the history only while this study remains active and unchanged.": "После нажатия «ОК» график доступен до изменения или закрытия исследования.",
+  "Node numbers and force signs": "Номера узлов и знаки сил"
 }

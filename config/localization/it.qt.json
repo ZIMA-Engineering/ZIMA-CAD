@@ -5430,5 +5430,19 @@
   "No usable sketch lines or circular arcs.": "Nessun segmento o arco di cerchio utilizzabile nello schizzo.",
   "Click a line or an arc in the 3D view to select its sketch.": "Fare clic su un segmento o un arco nella vista 3D per selezionare lo schizzo.",
   "Circular arcs require a 3D frame with rigid joints.": "Gli archi di cerchio richiedono un telaio 3D con nodi rigidi.",
-  "At mid-arc": "A metà arco"
+  "At mid-arc": "A metà arco",
+  "All loaded nodes": "Tutti i nodi caricati",
+  "Could not calculate the response to the selected forces.": "Impossibile calcolare la risposta alle forze selezionate.",
+  "Force groups": "Gruppi di forze",
+  "Invalid load history.": "Andamento del carico non valido.",
+  "Nodal maxima": "Massimi nodali",
+  "Repeat requires equal start and end forces.": "Per la ripetizione le forze iniziali e finali devono coincidere.",
+  "Split along %1": "Dividi lungo l’asse %1",
+  "Start at 0 s. Enter increasing time=force pairs separated by semicolons.": "Inizia da 0 s. Inserisci coppie tempo=forza con tempi crescenti, separate da punti e virgola.",
+  "Time [s] = sum of force magnitudes [N]. Negative values reverse the forces. Moments and temperature stay fixed.": "Tempo [s] = somma dei moduli delle forze [N]. I valori negativi invertono le forze. Momenti e temperatura restano costanti.",
+  "Use 2 to 512 distinct times over 0.001 to 86400 s.": "Inserisci da 2 a 512 istanti distinti su una durata da 0,001 a 86400 s.",
+  "Use the copied force history from Mechanisms": "Usa l’andamento della forza copiato da Meccanismi",
+  "Each group retains the relative magnitudes and directions of its nodal forces.": "Ogni gruppo mantiene le proporzioni e le direzioni delle forze nodali.",
+  "OK keeps the history only while this study remains active and unchanged.": "OK mantiene la curva finché lo studio resta attivo e invariato.",
+  "Node numbers and force signs": "Numeri dei nodi e segni delle forze"
 }

@@ -12,21 +12,6 @@ struct MechanismLoadPlot {
     Output output;
     const RotorFemResponse* response{};
 
-    static std::optional<analysis::LoadHistory> parse(const QString& text, analysis::LoadAxis axis,
-                                                      analysis::LoadQuantity quantity, bool repeat) {
-        std::vector<analysis::LoadKnot> knots;
-        for (const auto& pair : text.split(';')) {
-            const auto fields = pair.split('=');
-            if (fields.size() != 2) return {};
-            bool xOk{}, yOk{};
-            const auto x = fields[0].trimmed().replace(',', '.').toDouble(&xOk);
-            const auto y = fields[1].trimmed().replace(',', '.').toDouble(&yOk);
-            if (!xOk || !yOk || std::abs(x) > 1.e100 || std::abs(y) > 1.e100) return {};
-            knots.push_back({x,y});
-        }
-        return analysis::LoadHistory::create(axis,quantity,std::move(knots),repeat);
-    }
-
     std::optional<double> evaluate(double seconds, std::optional<double> radians) const {
         const auto input = history.evaluate(seconds,radians ? std::optional(*radians*180./std::numbers::pi) : std::nullopt);
         if (!input || output == Input) return input;

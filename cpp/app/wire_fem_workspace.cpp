@@ -6,6 +6,7 @@
 #include "resource_icon.hpp"
 #include "fem_deformation_player.hpp"
 #include "wire_fem_results.hpp"
+#include "wire_load_player.hpp"
 #include <zima/viewer/result_palette.hpp>
 #include "component_file_dialog.hpp"
 #include <zima/document/member_profile.hpp>
@@ -48,6 +49,10 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/document/component_source.hpp>
+#include <QFileDialog>
+#include <QMediaPlayer>
+#include <QVideoFrame>
+#include <QVideoSink>
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QSettings>
@@ -67,17 +72,6 @@ document::FrameSection square_example(const document::TrussSection& section){
     const double a2=section.area_mm2*section.area_mm2;
     return {section.young_MPa/2.6,a2/12.,a2/12.,0.140577*a2,0.};
 }
-wire::FrameResult solve_study(const wire::Mesh& mesh,const wire::Definition& d){
-    if(d.frame)return wire::solve_frame(mesh,d);
-    std::vector<wire::Condition> conditions;
-    std::vector<wire::Section> sections;
-    for(const auto& j:d.joints)conditions.push_back({j.fixed,j.force_N});
-    for(const auto& m:d.sections)sections.push_back({m.young_MPa,m.area_mm2,m.temperature});
-    wire::FrameResult result;
-    static_cast<wire::Result&>(result)=wire::solve(mesh,sections,conditions);
-    return result;
-}
-
 enum class Tool { Support, Force, Moment, Section, Joint, Measurement };
 QString label(Tool tool){
     switch(tool){
@@ -800,34 +794,37 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     bool deformed{},original{true},playing{},stress_colors{};
     double peak_axial_MPa{};
     std::vector<std::string> stress_ink;
+    QPointer<WireLoadPlayer> load_player;
+    WireLoadSettings load_settings;
+    const wire::FrameResult& response()const{
+        return load_player?*load_player->response():*solved;
+    }
     void prepare_stress_colors(){
-        // Use the signed inspection result (mid-arc for curved members).
-        // The fixed scale belongs to the static solution, including in playback.
-        std::vector<double> values;
-        values.reserve(mesh.members.size());
-        peak_axial_MPa=0;
-        for(std::size_t i=0;i<mesh.members.size();++i){
-            const auto force=solved->axial_N.at(i);
-            const auto stress=axial_state(force)?std::abs(force/data.sections.at(i).area_mm2):0.;
-            values.push_back(stress);
-            peak_axial_MPa=std::max(peak_axial_MPa,stress);
-        }
-        stress_ink.clear();stress_ink.reserve(values.size());
-        for(const auto v:values)
-            stress_ink.push_back(viewer::scalar_field_color(peak_axial_MPa>0?v/peak_axial_MPa:0.).name().toStdString());
+        // The entire time interval uses one scale, including at a zero crossing.
+        const auto& forces=response().axial_N;
+        const auto stress=[&](std::size_t i){
+            const auto force=forces.at(i);
+            return axial_state(force)?std::abs(force/data.sections.at(i).area_mm2):0.;
+        };
+        peak_axial_MPa=load_player?load_player->peak_stress():0.;
+        if(!load_player)for(std::size_t i=0;i<mesh.members.size();++i)
+            peak_axial_MPa=std::max(peak_axial_MPa,stress(i));
+        stress_ink.resize(mesh.members.size());
+        for(std::size_t i=0;i<mesh.members.size();++i)
+            stress_ink[i]=viewer::scalar_field_color(peak_axial_MPa>0?stress(i)/peak_axial_MPa:0.).name().toStdString();
     }
     double scale{1},suggested{1},speed{1},fraction{1};
     QPointer<FemDeformationSettingsDialog> player;
-    bool results()const{return solved&&!value&&!sources&&!profiles&&!measurement;}
-    double factor()const{return results()&&deformed?scale*fraction:0.;}
+    bool results()const{return solved&&(!load_player||load_player->response())&&!value&&!sources&&!profiles&&!measurement;}
+    double factor()const{return results()&&deformed?(load_player?load_player->magnification():scale*fraction):0.;}
     V displayed(int i)const{
         auto p=point(i);
         if(const auto f=factor();f!=0)
-            p=kernel::dimension_add(p,kernel::dimension_scale(wire_results::vector(solved->displacement_mm[i]),f/unit));
+            p=kernel::dimension_add(p,kernel::dimension_scale(wire_results::vector(response().displacement_mm[i]),f/unit));
         return p;
     }
     void invalidate(){
-        solved.reset();stress_ink.clear();peak_axial_MPa=0;deformed=false;fraction=1;
+        solved.reset();load_settings={};stress_ink.clear();peak_axial_MPa=0;deformed=false;fraction=1;
     }
     int node{-1},member{-1};
     QPointer<Sources> sources;
@@ -1062,7 +1059,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         const double f=factor();
         e.points.push_back(displayed(m.a));
         if(m.arc.sweep){
-            const auto* path=f!=0?&solved->arc_displacements.at(i):nullptr;
+            const auto* path=f!=0?&response().arc_displacements.at(i):nullptr;
             const int n=path?int(path->size())-1:wire_results::display_steps(m.arc);
             for(int j=1;j<n;++j){
                 auto p=wire::on_path(mesh.nodes[m.a],mesh.nodes[m.b],m.arc,double(j)/n);
@@ -1070,7 +1067,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
                 e.points.push_back(kernel::dimension_scale(p,1./unit));
             }
         }else if(f!=0&&data.frame){
-            const wire_results::Shape shape(mesh,m,*solved);
+            const wire_results::Shape shape(mesh,m,response());
             const auto start=point(m.a),delta=kernel::dimension_sub(point(m.b),start);
             e.points.reserve(25);
             for(int j=1;j<24;++j){
@@ -1110,14 +1107,14 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     }
     V measured_position(const Measurement& p)const{
         auto q=location(p);
-        if(factor()!=0)q=kernel::dimension_add(q,kernel::dimension_scale(wire_results::sample(mesh,*solved,p),factor()));
+        if(factor()!=0)q=kernel::dimension_add(q,kernel::dimension_scale(wire_results::sample(mesh,response(),p),factor()));
         return kernel::dimension_scale(q,1./unit);
     }
     QString measured_label(int i)const{
         const auto& p=data.measurements.at(i);
         auto text=measurement_name(i);
-        if(solved){
-            const auto u=wire_results::sample(mesh,*solved,p);
+        if(solved&&(!load_player||load_player->response())){
+            const auto u=wire_results::sample(mesh,response(),p);
             text+="   U = "+vector_text({u.x,u.y,u.z})+" mm   |U| = "+number(std::hypot(u.x,u.y,u.z),6)+" mm";
         }
         return text;
@@ -1152,6 +1149,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     void draw(bool fit=false,const wire::Definition* preview=nullptr){
         kernel::ViewerMesh out;
         const bool comparison=results()&&deformed&&original;
+        const bool labels=!load_player||load_player->labels();
         out.edges.reserve(mesh.members.size()*(comparison?2:1));
         if(comparison)for(const auto& m:mesh.members){
             auto& e=out.edges.emplace_back();
@@ -1163,11 +1161,11 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         }
         for(int i=0;i<int(mesh.members.size());++i){
             auto& e=out.edges.emplace_back(edge(i));
-            if(results()){
+            if(results()&&labels){
                 const auto center=e.points.size()==2?
                     kernel::dimension_scale(kernel::dimension_add(e.points.front(),e.points.back()),.5):
                     e.points[e.points.size()/2];
-                out.constraint_markers.push_back({center,axial_sign(solved->axial_N[i]),
+                out.constraint_markers.push_back({center,axial_sign(response().axial_N[i]),
                     {"wire:sign:"+std::to_string(i),"fem:wire-sign",{}},{}});
             }
         }
@@ -1181,8 +1179,9 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             }
         }
         for(int i=0;i<int(mesh.nodes.size());++i)
-            out.points.push_back({displayed(i),{key(false,i),"fem:region:joint",{}},std::to_string(i+1)});
-        conditions(preview?*preview:data,[&](Tool t,int n,const auto& j){if(j.visible)symbol(out,t,n,j);});
+            out.points.push_back({displayed(i),{key(false,i),"fem:region:joint",{}},labels?std::to_string(i+1):std::string{}});
+        const auto& input=preview?*preview:(load_player&&results()?load_player->loads():data);
+        conditions(input,[&](Tool t,int n,const auto& j){if(j.visible)symbol(out,t,n,j);});
         std::vector<viewer::MeshView::ResultMarker> markers;
         if(!profiles&&!value&&!measurement)for(int i=0;i<int(data.measurements.size());++i){
             const auto p=measured_position(data.measurements[i]);
@@ -1198,8 +1197,9 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         w.viewer_->set_result_markers(std::move(markers));
         QString caption;
         if(results()){
-            caption=tr("+ Tension    − Compression    0 Axial force ≈ 0");
-            if(deformed)caption+="      "+tr("Deformation ×%1 · static result").arg(number(factor(),5));
+            caption=labels?tr("+ Tension    − Compression    0 Axial force ≈ 0"):load_player->forces();
+            if(load_player)caption+="      "+tr("Linear statics")+"   t = "+number(load_player->time(),6)+" s   ×"+number(factor(),5);
+            else if(deformed)caption+="      "+tr("Deformation ×%1 · static result").arg(number(factor(),5));
         }
         if(results()&&stress_colors)
             w.viewer_->set_triangle_scalar_field({},tr("Axial stress |N/A| [MPa]"),0,peak_axial_MPa);
@@ -1219,17 +1219,17 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             if(sec.temperature.expansion_per_K!=0)info+="   ΔT = "+number(sec.temperature.delta_K)+" K   α = "+
                 number(sec.temperature.expansion_per_K*1.e6)+" × 10⁻⁶/K";
             if(solved&&mesh.members.at(i).arc.sweep)info+="   "+tr("At mid-arc");
-            if(solved)info+="   "+member_result(solved->axial_N.at(i),sec.area_mm2);
+            if(solved)info+="   "+member_result(response().axial_N.at(i),sec.area_mm2);
             info+="   A = "+number(sec.area_mm2)+" mm²   E = "+number(sec.young_MPa)+" MPa";
             if(solved){
                 if(data.frame){
-                    const auto& m=solved->end_moment_Nmm.at(i);
+                    const auto& m=response().end_moment_Nmm.at(i);
                     info+="   M1 = "+vector_text(m[0])+"   M2 = "+vector_text(m[1])+" N·mm";
                 }
             }
         }else if(solved){
-            info+="   U = "+vector_text(solved->displacement_mm.at(i))+" mm   R = "+vector_text(solved->reaction_N.at(i))+" N";
-            if(!hinged(data,i))info+="   θ = "+vector_text(solved->rotation_rad.at(i))+" rad   RM = "+vector_text(solved->reaction_Nmm.at(i))+" N·mm";
+            info+="   U = "+vector_text(response().displacement_mm.at(i))+" mm   R = "+vector_text(response().reaction_N.at(i))+" N";
+            if(!hinged(data,i))info+="   θ = "+vector_text(response().rotation_rad.at(i))+" rad   RM = "+vector_text(response().reaction_Nmm.at(i))+" N·mm";
         }else{
             const auto& j=data.joints.at(i);
             info+="   F = "+vector_text(j.force_N)+" N";
@@ -1428,6 +1428,54 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         value->pick(initial);
         w.state_->setText(tool==Tool::Section?tr("Pick a member in the 3D view."):tr("Pick a node in the 3D view."));
     }
+    std::filesystem::path video_path()const{
+        const auto* part=w.workspace_.open_part(root);
+        const auto* assembly=w.workspace_.open_assembly(root);
+        auto file=part?part->path:assembly->path;
+        if(file.empty())file=w.working_directory_/std::filesystem::u8path(part?
+            part->session.document().name:assembly->session.document().name);
+        return file;
+    }
+    void play_loads(){
+        if(!solved||w.properties_dialog_||!wire_results::ForceGroups::make(mesh,data,-1))return;
+        const bool display=deformed,colors=stress_colors;
+        const auto camera=w.viewer_->camera_state();
+        load_player=new WireLoadPlayer(&w,mesh,data,load_settings);
+        member=node=-1;
+        deformed=playing=stress_colors=true;
+        highlight();w.viewer_->set_mesh({},false);
+        load_player->preview=[this]{
+            if(results())prepare_stress_colors();
+            draw();
+        };
+        load_player->commit=[this](const WireLoadSettings& settings){load_settings=settings;};
+        load_player->export_video=[this](double duration,const auto& seek,const auto& progress)->QString{
+            auto file=video_path();
+            file.replace_extension(".mp4");
+            const auto path=save_file(&w,tr("Save video"),QString::fromStdString(document::path_to_utf8(file)),
+                tr("MP4 video (*.mp4)"),"mp4",w.application_settings_.translations);
+            if(path.isEmpty())return {};
+            ui::OperationActivity::InputBlock input;
+            write_fem_video(path,duration,[&](double phase){
+                seek(phase);return w.viewer_->grabFramebuffer();
+            },progress);
+            return tr("Video saved: %1").arg(path);
+        };
+        QObject::connect(load_player,&QDialog::finished,&w,[self=shared_from_this(),display,colors,camera](int result){
+            self->playing=false;self->load_player=nullptr;
+            self->deformed=display;self->stress_colors=colors;
+            self->stress_ink.clear();
+            if(colors&&self->solved)self->prepare_stress_colors();
+            self->w.viewer_->set_transient_context_mesh({});
+            if(result==QDialog::Rejected)self->w.viewer_->set_camera_state(camera);
+        });
+        attach(load_player);
+        auto* view=w.viewer_;
+        // Cover the inactive tree first and leave the right-hand stress scale visible.
+        load_player->move(12,view->mapTo(&w,QPoint(0,view->height()-load_player->height()-12)).y());
+        w.state_->setText(tr("Linear statics")+" · "+tr("Load history"));
+        load_player->preview();
+    }
     void play(){
         if(!solved)return;
         const auto initialScale=scale;
@@ -1445,12 +1493,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         };
         auto confirm=[this](double mag,double rate){scale=mag;speed=rate;};
         auto video=[this](double duration){
-            const auto* part=w.workspace_.open_part(root);
-            const auto* assembly=w.workspace_.open_assembly(root);
-            auto file=part?part->path:assembly->path;
-            if(file.empty())file=w.working_directory_/std::filesystem::u8path(part?
-                part->session.document().name:assembly->session.document().name);
-            return export_deformation_video(&w,player,file,w.application_settings_.translations,duration,
+            return export_deformation_video(&w,player,video_path(),w.application_settings_.translations,duration,
                 fraction,[this]{draw();},[this]{return w.viewer_->grabFramebuffer();});
         };
         player=new FemDeformationSettingsDialog(scale,speed,suggested,.5,preview,confirm,video,&w);
@@ -1476,7 +1519,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         try{
             member=node=-1;
             w.viewer_->clear_selection();
-            solved=ui::run_background_task([this]{return solve_study(mesh,data);});
+            solved=ui::run_background_task([this]{return wire_results::solve_study(mesh,data);});
             if(stress_colors)prepare_stress_colors();
             else stress_ink.clear();
             suggested=scale=wire_results::fit_scale(mesh,*solved);fraction=1;
@@ -1573,7 +1616,7 @@ void WireFemWorkspace::start(AssemblyWorkspaceWindow& w,unsigned study_id){
 void WireFemWorkspace::leave(AssemblyWorkspaceWindow& w,bool restore){
     if(!w.wire_fem_)return;
     auto s=w.wire_fem_->state_;w.wire_fem_.reset();
-    if(s->sources||s->value||s->player||s->profiles||s->measurement)if(w.properties_dialog_)w.properties_dialog_->reject();
+    if(s->sources||s->value||s->player||s->load_player||s->profiles||s->measurement)if(w.properties_dialog_)w.properties_dialog_->reject();
     auto& view=*w.viewer_;
     view.set_transient_edges({});view.set_transient_points({});view.set_transient_context_mesh({});view.set_result_caption({});view.set_triangle_scalar_field({});view.set_result_markers({});
     view.set_selection_contract({});view.set_candidate_filter({});view.clear_selection();
@@ -1807,6 +1850,8 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
         });
         base->setCheckable(true);base->setChecked(state.original);
         base->setEnabled(state.deformed&&!w.properties_dialog_);
+        if(std::ranges::any_of(state.data.joints,[](const auto& j){return j.force_N!=XYZ{};}))
+            action("wireFemLoadHistory",tr("Load history"),"media-play",[](State& s){s.play_loads();});
         action("wireFemPlayer",tr("Deformation player"),"media-play",[](State& s){s.play();});
     }
     action("wireFemExit",tr("Back to model"),"close",[](State& s){leave(s.w,true);});

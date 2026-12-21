@@ -10,6 +10,11 @@ void check_bridge_history(const Mesh& mesh,const Definition& supports,
         {{0,0},{1,50000},{2,0},{3,100000},{4,0},{5,-25000},{6,0}},true);
     check(left&&right,"Bridge histories rejected");
     check(left->evaluate(7.5)==75000.&&right->evaluate(7.5)==25000.,"Bridge cycle phase or interpolation");
+    using namespace app::wire_results;
+    const auto groups=ForceGroups::make(mesh,supports,2);
+    check(groups&&groups->totals==std::array<double,2>{50000.,50000.}&&
+          !ForceGroups::make(mesh,supports,1),"Bridge group split");
+    LoadResponses responses(mesh,supports,*groups);
     double worst_mm=0,worst_N=0;
     for(const double t:{0.,.5,1.,1.5,2.,2.25,2.5,3.,3.5,4.,5.,6.,7.5}){
         const double a=left->evaluate(t).value(),b=right->evaluate(t).value();
@@ -22,6 +27,25 @@ void check_bridge_history(const Mesh& mesh,const Definition& supports,
             direct.joints[i].force_N={0.,deck?-(p.z<0?a:b)/5.:0.,0.};
         }
         const auto result=solve_frame(mesh,direct);
+        const auto& replay=responses.evaluate(a,b);
+        const auto same=[](const auto& self,const auto& observed,const auto& expected,double tolerance)->bool {
+            if constexpr(std::is_arithmetic_v<std::decay_t<decltype(observed)>>)return std::abs(observed-expected)<tolerance;
+            else{
+                if(observed.size()!=expected.size())return false;
+                for(std::size_t i=0;i<observed.size();++i)
+                    if(!self(self,observed[i],expected[i],tolerance))return false;
+                return true;
+            }
+        };
+        check(same(same,replay.displacement_mm,result.displacement_mm,1.e-7)&&
+              same(same,replay.rotation_rad,result.rotation_rad,1.e-10)&&
+              same(same,replay.reaction_N,result.reaction_N,.001)&&
+              same(same,replay.reaction_Nmm,result.reaction_Nmm,1.)&&
+              same(same,replay.axial_N,result.axial_N,.001)&&
+              same(same,replay.arc_displacements,result.arc_displacements,1.e-7)&&
+              same(same,replay.arc_rotations,result.arc_rotations,1.e-10)&&
+              same(same,replay.end_moment_Nmm,result.end_moment_Nmm,1.)&&replay.hinged==result.hinged,
+              "Load player response differs from direct solve");
         double total=0,moment=0,peak=0;
         for(std::size_t i=0;i<mesh.nodes.size();++i){
             for(unsigned k=0;k<3;++k){
@@ -47,6 +71,21 @@ void check_bridge_history(const Mesh& mesh,const Definition& supports,
             }
         }
         std::cout<<"Bridge cycle "<<t<<" s, sides "<<a<<", "<<b<<" N, peak vertical displacement "<<peak<<" mm\n";
+    }
+    auto heated=supports;
+    for(auto& m:heated.sections)m.temperature={35.,12.e-6};
+    heated.joints.back().rotation.moment_Nmm[0]=1.e6;
+    LoadResponses combined(mesh,heated,*groups);
+    for(const double force:{0.,-34000.,80000.}){
+        auto direct=heated;
+        for(std::size_t i=0;i<mesh.nodes.size();++i)
+            if(direct.joints[i].force_N!=Vector{})direct.joints[i].force_N[1]=mesh.nodes[i].z<0?-force/5.:0.;
+        const auto result=solve_frame(mesh,direct);
+        const auto& replay=combined.evaluate(force,0.);
+        for(std::size_t i=0;i<mesh.nodes.size();++i)for(int k=0;k<3;++k)
+            check(std::abs(result.displacement_mm[i][k]-replay.displacement_mm[i][k])<1.e-7&&
+                  std::abs(result.reaction_N[i][k]-replay.reaction_N[i][k])<.001,
+                  "Thermal and moment loads must remain constant");
     }
     std::cout<<"Bridge history maximum nodal errors "<<worst_mm<<" mm and "<<worst_N<<" N\n";
 }
@@ -140,6 +179,7 @@ void arch_bridge(const fs::path& file,bool create){
     const auto mesh=split(lines);
     check(mesh.nodes.size()==24&&mesh.members.size()==52&&part.sketch_trusses.size()==2,"Bridge readback");
     FrameResult distributed;
+    Definition uniform;
     for(unsigned id:{1u,2u}){
         const auto d=bindings(lines,mesh,true,&part.sketch_trusses.at(id));
         auto a=solve_frame(mesh,d);
@@ -155,7 +195,7 @@ void arch_bridge(const fs::path& file,bool create){
         std::cout<<"Bridge "<<id<<" vertical reactions "<<total<<" N, peak vertical displacement "
                  <<peak<<" mm, refinement delta "<<delta<<" mm\n";
         check(std::abs(total-1.e5)<.01&&std::abs(moment)<10&&peak>0&&delta<.005*peak,"Arch equilibrium or convergence");
-        if(id==1)distributed=std::move(a);
-        else check_bridge_history(mesh,d,distributed,a);
+        if(id==1){distributed=std::move(a);uniform=d;}
+        else check_bridge_history(mesh,uniform,distributed,a);
     }
 }

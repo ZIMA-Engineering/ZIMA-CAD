@@ -8055,8 +8055,12 @@ void MeshView::paintGL() {
             paint_result_wire(edge,selected?interaction::selected:
                 is_fem_wire_edge(edge)?QColor(245,205,80):theme.foreground);
         }
-        for(const auto& edge:impl_->transient_context_mesh.edges)
-            if(is_fem_wire_edge(edge))paint_result_wire(edge,QColor(245,205,80));
+        // A load history can hide member signs while keeping its legend and measurements.
+        bool wire_results=false;
+        for(const auto& edge:impl_->transient_context_mesh.edges)if(is_fem_wire_edge(edge)){
+            wire_results|=edge.reference.semantic_key=="fem:region:wire:solved";
+            paint_result_wire(edge,QColor(245,205,80));
+        }
         // Render Properties publish their visual-only draft in this channel.
         // It must remain visible without hover and above material occlusion,
         // just like the other editing previews, without adding pick geometry.
@@ -8142,7 +8146,6 @@ void MeshView::paintGL() {
             }
         }
         std::map<std::pair<int,int>,int> render_label_rows;
-        bool wire_results=false;
         for(const auto* markers:{&impl_->mesh.constraint_markers,&impl_->transient_context_mesh.constraint_markers})
         if (!markers->empty()) {
             auto marker_font = painter.font();

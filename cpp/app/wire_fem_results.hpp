@@ -99,7 +99,7 @@ inline double station(const Mesh& mesh,std::size_t index,Point origin,Point ray)
 }
 
 // A display scale only. Include bending between stationary end nodes.
-inline double fit_scale(const Mesh& mesh,const FrameResult& result){
+inline double fit_scale(const Mesh& mesh,const FrameResult& result,double stationary=1.){
     Point low=mesh.nodes.front(),high=low;
     double peak=0;
     const auto include=[&](Point p){
@@ -126,7 +126,7 @@ inline double fit_scale(const Mesh& mesh,const FrameResult& result){
         }
     }
     const double span=std::hypot(high.x-low.x,high.y-low.y,high.z-low.z);
-    if(peak==0)return 1.;
+    if(peak==0)return stationary;
     const double desired=.1*span/peak;
     return std::clamp(std::round(desired*1000.)/1000.,.001,1000000.);
 }

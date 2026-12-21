@@ -696,6 +696,154 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             view->set_camera_frame({16000,7500,21000},{-.45,-.3,-1},{0,1,0},viewer::ProjectionMode::Orthographic,18000,45);
             view->fit_all();flush();
             action("wireFemDeformation");verifyStress();capture(QString("bridge%1").arg(study));
+            if(study==1){
+                const auto before=s->data;
+                const auto generation=s->edit.generation;
+                const auto reference=s->solved->displacement_mm;
+                const auto staticColors=s->stress_ink;
+                const auto staticScale=s->scale;
+                const auto history=analysis::LoadHistory::create(analysis::LoadAxis::Seconds,analysis::LoadQuantity::ForceN,
+                    {{0,0},{.5,-25000},{1,0}});
+                FemLoadSnapshot{*history,0.}.publish(&w);
+                QElapsedTimer watch;watch.start();
+                action("wireFemLoadHistory");
+                auto* player=s->load_player.data();
+                check(player&&s->playing&&player->response(),"Open load player");
+                const auto opened=watch.elapsed();
+                auto* split=player->findChild<QComboBox*>("wireLoadSplit");
+                auto* chart=dynamic_cast<TimeSeriesChart*>(player->findChild<QWidget*>("wireLoadChart"));
+                auto* a=player->findChild<QLineEdit*>("wireLoadA");
+                auto* b=player->findChild<QLineEdit*>("wireLoadB");
+                auto* slider=player->findChild<QSlider*>("wireLoadTimeline");
+                auto* scale=player->findChild<QDoubleSpinBox*>("wireLoadScale");
+                auto* paste=player->findChild<QToolButton*>("wireLoadPasteA");
+                check(a&&b&&slider&&chart&&scale&&split&&paste&&!b->isEnabled()&&
+                      split->findData(1)<0&&split->findData(2)>0,"Load group controls");
+                check(split->currentText()==tr("All loaded nodes")&&
+                      paste->toolTip()==tr("Use the copied force history from Mechanisms"),"Player language");
+                const auto compare=[&](double first,double second){
+                    auto direct=before;
+                    for(std::size_t i=0;i<direct.joints.size();++i)
+                        if(direct.joints[i].force_N!=XYZ{})
+                            direct.joints[i].force_N[1]=-(s->mesh.nodes[i].z<0?first:second)/5.;
+                    const auto result=wire::solve_frame(s->mesh,direct);
+                    check(s->results(),"Missing player response");
+                    for(std::size_t n=0;n<direct.joints.size();++n)
+                        check(std::abs(player->loads().joints[n].force_N[1]-direct.joints[n].force_N[1])<1.e-7,
+                              "Displayed forces disagree with history");
+                    const auto& actual=s->response();
+                    for(std::size_t i=0;i<s->mesh.nodes.size();++i){
+                        for(int k=0;k<3;++k)
+                            check(std::abs(actual.displacement_mm[i][k]-result.displacement_mm[i][k])<1.e-7&&
+                                  std::abs(actual.reaction_N[i][k]-result.reaction_N[i][k])<.001,"Load player joint response");
+                        check(std::abs(s->displayed(int(i)).y-s->point(int(i)).y-
+                              result.displacement_mm[i][1]*s->factor()/s->unit)<1.e-6,"Displayed bridge deflection");
+                    }
+                    for(std::size_t i=0;i<actual.axial_N.size();++i){
+                        const auto stress=std::abs(result.axial_N[i]/before.sections[i].area_mm2);
+                        check(std::abs(result.axial_N[i]-actual.axial_N[i])<.001&&
+                              s->edge(int(i)).color==viewer::scalar_field_color(stress/s->peak_axial_MPa).name().toStdString(),
+                              "Load player stress or color");
+                    }
+                };
+                compare(50000,50000);
+                watch.restart();
+                split->setCurrentIndex(split->findData(2));flush();
+                const auto splitTime=watch.elapsed();
+                check(b->isEnabled()&&chart->lines.size()==2&&chart->duration==4.&&chart->plot.width()>0,"Dual force chart");
+                const auto peak=s->peak_axial_MPa;
+                for(const auto t:{0,250,375,500,625,750,1000}){
+                    slider->setValue(t);flush();
+                    const auto seconds=t*.004;
+                    check(peak>0&&s->peak_axial_MPa==peak&&std::abs(player->time()-seconds)<1.e-9,"Slider time or stress scale");
+                    if(t==0||t==1000)compare(0,0);
+                    if(t==250||t==625)compare(50000,50000);
+                    if(t==375)compare(75000,25000);
+                    if(t==500)compare(100000,0);
+                    if(t==750)compare(0,100000);
+                }
+                const auto pos=chart->plot.center();
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent event(type,pos,chart->mapToGlobal(pos),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(chart,&event);
+                }
+                flush();check(slider->value()==500,"Seek from load chart");compare(100000,0);
+                auto* labels=player->findChild<QCheckBox*>("wireLoadLabels");
+                const auto signs=[&]{return std::ranges::count_if(view->transient_context_mesh().constraint_markers,
+                    [](const auto& m){return m.reference.semantic_key=="fem:wire-sign";});};
+                check(labels&&!labels->isChecked()&&!signs()&&view->transient_context_mesh().points.front().label.empty(),
+                      "Load player labels initially visible");
+                labels->click();flush();
+                check(signs()==52&&!view->transient_context_mesh().points.front().label.empty(),"Load player sign toggle");
+                labels->click();flush();
+                check(!signs()&&slider->value()==500&&s->peak_axial_MPa==peak,"Hiding labels changed response");
+                capture("load-history");
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WIRE_VIDEO")){
+                    const auto file=tmp.filePath("bridge-cycle.mp4");
+                    const auto camera=view->camera_state();
+                    const auto geometry=player->geometry();
+                    QTimer::singleShot(100,player,[&]{
+                        if(auto* chooser=w.findChild<QFileDialog*>()){
+                            chooser->findChild<QLineEdit*>("fileNameEdit")->setText(file);
+                            QMetaObject::invokeMethod(chooser,"accept",Qt::DirectConnection);
+                        }
+                    });
+                    player->findChild<QPushButton*>("wireLoadVideo")->click();flush();
+                    if(QFileInfo(file).size()<=1000)
+                        std::cerr<<player->findChild<QLabel*>("wireLoadStatus")->text().toStdString()<<std::endl;
+                    check(QFileInfo(file).size()>1000&&slider->value()==500&&camera==view->camera_state()&&
+                          player->geometry()==geometry,"Bridge video export or state restoration");
+                    compare(100000,0);
+                    QMediaPlayer decoded;QVideoSink sink;QEventLoop playback;QTimer deadline;deadline.setSingleShot(true);
+                    decoded.setVideoSink(&sink);int frames=0;QImage first,loaded;
+                    QObject::connect(&sink,&QVideoSink::videoFrameChanged,&playback,[&](const QVideoFrame& frame){
+                        if(!frame.isValid())return;
+                        ++frames;
+                        if(first.isNull())first=frame.toImage();
+                        if(frame.startTime()>=1900000&&frame.startTime()<=2100000)loaded=frame.toImage();
+                    });
+                    QObject::connect(&decoded,&QMediaPlayer::mediaStatusChanged,&playback,[&](auto status){
+                        if(status==QMediaPlayer::EndOfMedia)playback.quit();
+                    });
+                    QObject::connect(&deadline,&QTimer::timeout,&playback,&QEventLoop::quit);
+                    deadline.start(15000);decoded.setSource(QUrl::fromLocalFile(file));decoded.play();playback.exec();decoded.stop();
+                    std::cout<<"Bridge MP4 "<<frames<<" frames, "<<decoded.duration()<<" ms\n";
+                    check(frames>=115&&std::abs(decoded.duration()-4000)<100&&!first.isNull()&&!loaded.isNull()&&
+                          loaded!=first,"Bridge MP4 playback");
+                    const auto prefix=qEnvironmentVariable("ZIMA_WIRE_CAPTURE");
+                    if(!prefix.isEmpty())check(QFile::copy(file,prefix+"bridge.mp4"),"Copy bridge MP4");
+                }
+                watch.restart();
+                for(int i=1;i<=30;++i){slider->setValue(500+i*8);flush();}
+                std::cout<<"Bridge load player open "<<opened<<" ms, split "<<splitTime<<" ms, 30 seeks "<<watch.elapsed()<<" ms\n";
+                auto* play=player->findChild<QToolButton*>("wireLoadPlayButton");
+                play->click();watch.restart();
+                while(watch.elapsed()<600&&slider->value()==740)app.processEvents();
+                player->findChild<QToolButton*>("wireLoadPauseButton")->click();
+                check(slider->value()>740,"No playback progress");
+                player->findChild<QToolButton*>("wireLoadStopButton")->click();
+                check(player->time()==0.,"Stop load playback");
+                const auto good=a->text();
+                a->setText("0=1; 0=2");flush();
+                check(!player->response()&&!s->results()&&!play->isEnabled()&&
+                      !player->buttons()->button(QDialogButtonBox::Ok)->isEnabled()&&!chart->error.isEmpty(),"Invalid time order");
+                paste->click();b->setText("0=0; 0,25=50000; 1=0");slider->setValue(500);flush();
+                check(chart->load_times.size()==4&&chart->duration==1.,"Distinct history grids");
+                compare(-25000,50000.*2/3);
+                a->setText(good);scale->setValue(8.);player->reject();flush();
+                check(!s->playing&&!s->load_player&&s->scale==staticScale&&s->load_settings.axis==-1&&s->deformed&&
+                      s->solved->displacement_mm==reference&&s->stress_ink==staticColors,"Load player Cancel");
+                action("wireFemLoadHistory");
+                split=s->load_player->findChild<QComboBox*>("wireLoadSplit");
+                split->setCurrentIndex(split->findData(2));s->load_player->findChild<QLineEdit*>("wireLoadA")->setText("0=0; 4=23000");
+                ok();action("wireFemLoadHistory");
+                check(s->load_player->findChild<QComboBox*>("wireLoadSplit")->currentData().toInt()==2&&
+                      s->load_player->findChild<QLineEdit*>("wireLoadA")->text()=="0=0; 4=23000","Study-local history");
+                s->load_player->reject();flush();
+                check(before==s->data&&generation==wire::prepare(w.workspace_,s->root,study).generation&&
+                      s->solved->displacement_mm==reference,"History modified study");
+            }
         }
         const auto noHeat=s->data;
         action("wireFemTemperature");

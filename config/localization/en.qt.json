@@ -5430,5 +5430,19 @@
   "No usable sketch lines or circular arcs.": "No usable sketch lines or circular arcs.",
   "Click a line or an arc in the 3D view to select its sketch.": "Click a line or an arc in the 3D view to select its sketch.",
   "Circular arcs require a 3D frame with rigid joints.": "Circular arcs require a 3D frame with rigid joints.",
-  "At mid-arc": "At mid-arc"
+  "At mid-arc": "At mid-arc",
+  "All loaded nodes": "All loaded nodes",
+  "Could not calculate the response to the selected forces.": "Could not calculate the response to the selected forces.",
+  "Force groups": "Force groups",
+  "Invalid load history.": "Invalid load history.",
+  "Nodal maxima": "Nodal maxima",
+  "Repeat requires equal start and end forces.": "Repeat requires equal start and end forces.",
+  "Split along %1": "Split along %1",
+  "Start at 0 s. Enter increasing time=force pairs separated by semicolons.": "Start at 0 s. Enter increasing time=force pairs separated by semicolons.",
+  "Time [s] = sum of force magnitudes [N]. Negative values reverse the forces. Moments and temperature stay fixed.": "Time [s] = sum of force magnitudes [N]. Negative values reverse the forces. Moments and temperature stay fixed.",
+  "Use 2 to 512 distinct times over 0.001 to 86400 s.": "Use 2 to 512 distinct times over 0.001 to 86400 s.",
+  "Use the copied force history from Mechanisms": "Use the copied force history from Mechanisms",
+  "Each group retains the relative magnitudes and directions of its nodal forces.": "Each group retains the relative magnitudes and directions of its nodal forces.",
+  "OK keeps the history only while this study remains active and unchanged.": "OK keeps the history only while this study remains active and unchanged.",
+  "Node numbers and force signs": "Node numbers and force signs"
 }

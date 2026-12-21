@@ -1,4 +1,5 @@
 #include "wire_fem_results.hpp"
+#include "wire_load_cycle.hpp"
 #include <zima/document/member_profile.hpp>
 #include <zima/mechanisms/load_history.hpp>
 #include <zima/workspace/workspace.hpp>
@@ -50,6 +51,34 @@ void profile_properties(){
     check(ipe.loops.size()==1&&std::abs(ipe.area_mm2-1321)<2&&
           std::abs(std::max(ipe.iy_mm4,ipe.iz_mm4)-3178000)<8000&&
           std::abs(std::min(ipe.iy_mm4,ipe.iz_mm4)-276700)<1500,"IPE 120 section");
+}
+void check_force_groups(){
+    using namespace app::wire_results;
+    Mesh mesh{{{0,0,0},{500,0,0},{1000,0,0}},{{{},0,1,0.,1.},{{},1,2,0.,1.}}};
+    Definition data;
+    data.joints.resize(3);data.sections.resize(2);
+    for(auto& m:data.sections){m.area_mm2=20.;m.young_MPa=200000.;m.temperature={25.,12.e-6};}
+    for(auto& j:data.joints)j.fixed={false,true,true};
+    data.joints.front().fixed[0]=true;
+    check(!ForceGroups::make(mesh,data,-1),"Empty force group");
+    data.joints[1].force_N={3.,-4.,0.};
+    data.joints[2].force_N={-12.,0.,5.};
+    const auto all=ForceGroups::make(mesh,data,-1),split=ForceGroups::make(mesh,data,0);
+    check(all&&split&&all->totals[0]==18.&&split->totals==std::array<double,2>{5.,13.}&&
+          split->split_mm==750.&&!ForceGroups::make(mesh,data,2),"Force magnitudes and split");
+    LoadResponses together(mesh,data,*all),independent(mesh,data,*split);
+    for(double factor:{-3.,0.,1.,1.5}){
+        const auto& u=together.evaluate(18.*factor,0.);
+        const auto& v=independent.evaluate(5.*factor,13.*factor);
+        const auto close=[](double x,double y){return std::abs(x-y)<1.e-10;};
+        // Both 500 mm bars expand by 0.15 mm. The axial loads are -9 F and -12 F.
+        for(auto* r:{&u,&v}){
+            check(close(r->reaction_N[0][0],9.*factor)&&close(r->reaction_N[1][1],4.*factor)&&
+                  close(r->reaction_N[2][2],-5.*factor)&&close(r->axial_N[0],-9.*factor)&&
+                  close(r->axial_N[1],-12.*factor)&&close(r->displacement_mm[2][0],.3-21.*factor/8000.),
+                  "Oblique force proportions, thermal offset or reversal");
+        }
+    }
 }
 void check_centerline(){
     using namespace app::wire_results;
@@ -350,6 +379,7 @@ int main(int argc,char** argv){
         const auto count=kernel::body_calculation_count.load();
         run(fs::path(tmp.path().toStdWString()),argc==2?fs::u8path(argv[1]):fs::path{});
         check_centerline();
+        check_force_groups();
         profile_properties();
         check_example();
         check(count==kernel::body_calculation_count.load(),"Unexpected Body calculation");
