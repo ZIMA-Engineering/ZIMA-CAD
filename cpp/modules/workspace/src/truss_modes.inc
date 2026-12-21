@@ -202,6 +202,7 @@ std::vector<Eigenpair> lowest_modes(SymmetricRows k,const SymmetricRows& m,unsig
 void assemble_modes(ModeSet& result,const Mesh& mesh,const Definition& d,double density,unsigned requested,
                     unsigned divisions,double max_angle,HarmonicBasis* harmonic){
     document::validate_truss(d,true);
+    require(!has_cables(d)); // Requires a tangent stiffness at the loaded equilibrium.
     require(d.joints.size()==mesh.nodes.size()&&d.sections.size()==mesh.members.size());
     require(std::isfinite(density)&&density>0.&&requested>0&&requested<=24);
     require(divisions>0&&divisions<=64&&max_angle>=.1&&max_angle<=30.);
@@ -250,8 +251,7 @@ void assemble_modes(ModeSet& result,const Mesh& mesh,const Definition& d,double 
     Column lengths(fine.members.size());
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto& m=mesh.members[i];
-        const double L=m.arc.sweep?std::abs(m.arc.sweep)*length(sub(mesh.nodes[m.a],m.arc.center)):
-            length(sub(mesh.nodes[m.a],mesh.nodes[m.b]));
+        const double L=member_length(mesh,m);
         for(auto j=first[i];j<first[i+1];++j)lengths[j]=L/double(first[i+1]-first[i]);
     }
     result.mass_kg=consistent_mass(mass,fine,input,density,lengths);

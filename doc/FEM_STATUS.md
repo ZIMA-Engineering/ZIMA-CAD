@@ -46,7 +46,7 @@ midpoint axial force, so this display cannot identify the maximum combined
 stress along a bent member.
 
 **Show deformation** draws the solution over an optional dashed original.
-For a frame, linear axial interpolation and cubic Hermite transverse
+For a frame without self-weight, linear axial interpolation and cubic Hermite transverse
 interpolation use the solved end displacements and rotations. The initial
 display factor targets a peak of one tenth of the bounding-box diagonal,
 including intermediate samples along bent members. It never scales the
@@ -62,6 +62,25 @@ member inspection before and after deformation, and player OK and Cancel.
 The storage test checks both bridge reactions and exercises constant
 curvature, reversed endpoints and bending between stationary nodes.
 The [guide](guides/fem.md#warren) includes a capture of the solved model.
+
+## Gravity and cable hangers
+
+**Gravity…** adds optional self-weight to one study. Set the density, use
+an acceleration preset or enter a custom value, then select an axis or enter
+azimuth and elevation. Check the arrow in the model before confirming.
+A numeric section area is sufficient. The frame solution includes the
+particular displacement field for a uniform load and condensed end releases.
+Weights of pin-truss members and straight ties are split between end nodes.
+
+**Cable…** assigns straight members a tension-only law and an initial tensile
+force in newtons. A slack cable contributes no stiffness. No bending moment is
+transferred by the cable. This static approximation omits sag and geometric
+stiffness. The deformation player can illustrate the solved state. Studies
+with cables cannot use linear superposition, modal or harmonic analysis.
+
+Part 68 (payload 91) and Assembly 59 (payload 73) retain both settings.
+Older supported studies open with self-weight off and ordinary sections.
+See the [bridge walkthrough and checks](development/20261221-member-cables.md).
 
 ## Thermal expansion and measurement points
 

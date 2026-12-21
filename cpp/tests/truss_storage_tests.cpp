@@ -53,6 +53,112 @@ void profile_properties(){
           std::abs(std::max(ipe.iy_mm4,ipe.iz_mm4)-3178000)<8000&&
           std::abs(std::min(ipe.iy_mm4,ipe.iz_mm4)-276700)<1500,"IPE 120 section");
 }
+FrameResult solve_cables(const Mesh& mesh,Definition d,const CableForces& cables,double angle=2.5){
+    for(auto [i,force]:cables)d.sections.at(i).cable_initial_N=force;
+    return d.frame?solve_frame(mesh,d,angle):app::wire_results::solve_study(mesh,d);
+}
+void check_gravity(){
+    using namespace app::wire_results;
+    const auto near=[](double a,double b){return std::abs(a-b)<1.e-9*std::max(1.,std::abs(b));};
+    const std::array lines{Line{{"","","bar","line"},{0,0,0},{1000,0,0},"a","b"}};
+    const auto mesh=split(lines);
+    auto d=bindings(lines,mesh,true);
+    d.joints[0].fixed=d.joints[1].fixed={true,true,true};
+    constexpr double E=210000.,A=100.,L=1000.,I=1000.,kg=.785;
+    auto& section=d.sections[0];
+    section.young_MPa=E;section.area_mm2=A;
+    auto& g=d.gravity;
+    check(!g.enabled&&near(member_mass_kg(mesh,d),kg),"Default gravity and mass");
+    g.enabled=true;
+    for(const double acceleration:{9.80665,3.71,1.62,4.56789}){
+        g.acceleration_m_s2=acceleration;
+        const double W=kg*acceleration;
+        for(double az:{0.,90.,180.,-90.,390.})for(double el:{-90.,-30.,0.,90.}){
+            g.azimuth_deg=az;g.elevation_deg=el;
+            const auto r=solve_study(mesh,d);
+            const auto a=az*std::numbers::pi/180.,b=el*std::numbers::pi/180.;
+            const Vector expected{std::cos(a)*std::cos(b),std::sin(a)*std::cos(b),std::sin(b)};
+            for(int i=0;i<3;++i)for(auto reaction:r.reaction_N)
+                check(near(reaction[i],-.5*W*expected[i]),"Truss half-weight and axis angles");
+            check(near(member_mass_kg(mesh,d),kg),"Acceleration changed mass");
+        }
+    }
+    g={true,7850.,9.80665,-90.,0.};
+    const auto W=kg*g.acceleration_m_s2;
+    const auto scale=W*L*L*L/(384.*E*I);
+    d.frame=true;section.bending={81000.,I,I,1500.,0.};
+    for(int mask=0;mask<4;++mask){
+        for(int i=0;i<2;++i){
+            auto& rot=d.joints[i].rotation;
+            rot.hinged=mask&(1<<i);
+            rot.fixed_rotation.fill(!rot.hinged);
+        }
+        const auto r=solve_frame(mesh,d);
+        const auto mid=sample(mesh,r,{true,0,.5});
+        const auto left=mask==1?.375:mask==2?.625:.5;
+        check(near(r.reaction_N[0][1],W*left)&&near(r.reaction_N[1][1],W*(1-left))&&
+              near(r.reaction_Nmm[0][2],mask&1?0.:W*L/(mask?8.:12.))&&
+              near(r.reaction_Nmm[1][2],mask&2?0.:-W*L/(mask?8.:12.)),"Uniform beam load with releases");
+        check(near(mid.y,-scale*(mask==3?5.:mask?2.:1.))&&near(mid.x,0.)&&near(mid.z,0.),"Uniform load midpoint");
+        check(near(r.end_moment_Nmm[0][0][2],r.reaction_Nmm[0][2]),"End moment with weight");
+    }
+    d.joints[0].rotation={};d.joints[0].rotation.fixed_rotation.fill(true);
+    d.joints[1].rotation={};d.joints[1].fixed={};
+    const auto tip=solve_frame(mesh,d);
+    check(near(tip.displacement_mm[1][1],-48*scale)&&near(tip.reaction_Nmm[0][2],W*L/2.),"Cantilever body force");
+    d.joints[1].force_N={0.,-50.,0.};
+    LoadResponses replay(mesh,d,ForceGroups::make(mesh,d,-1).value());
+    const auto unloaded=sample(mesh,replay.evaluate(0.,0.),{true,0,.25});
+    check(near(unloaded.y,sample(mesh,tip,{true,0,.25}).y),"Gravity varies with load program");
+    g.azimuth_deg=0.;d.joints[1].force_N={};
+    const auto axial=solve_frame(mesh,d);
+    check(near(axial.axial_N[0],W*.5)&&near(sample(mesh,axial,{true,0,.5}).x,.375*W*L/(E*A)),
+          "Distributed axial weight");
+    g.acceleration_m_s2=0.;rejected([&]{solve_frame(mesh,d);});
+}
+void check_cables(){
+    // Two equal 1 m spans. The centre joint is free along X only.
+    const std::array lines{
+        Line{{"","","bar","left"},{0,0,0},{1000,0,0},"a","b"},
+        Line{{"","","bar","right"},{1000,0,0},{2000,0,0},"b","c"}};
+    const auto mesh=split(lines);
+    auto d=bindings(lines,mesh,true);
+    d.joints[0].fixed=d.joints[2].fixed={true,true,true};
+    d.joints[1].fixed={false,true,true};
+    const double k=210000.*100./1000.;
+    const CableForces both{{0,0.},{1,0.}};
+    for(double force:{-1000.,1000.}){
+        d.joints[1].force_N[0]=force;
+        const auto result=solve_cables(mesh,d,both);
+        const auto pulling=force>0?0:1;
+        check(std::abs(result.displacement_mm[1][0]-force/k)<1.e-12&&
+              std::abs(result.axial_N[pulling]-1000.)<1.e-8&&result.axial_N[1-pulling]==0.&&
+              std::abs(result.reaction_N[2*pulling][0]+force)<1.e-8,"Tension only and load reversal");
+        const auto taut=solve_cables(mesh,d,{{0,700.},{1,700.}});
+        check(std::abs(taut.displacement_mm[1][0]-.5*force/k)<1.e-12&&
+              std::abs(taut.axial_N[pulling]-1200.)<1.e-8&&
+              std::abs(taut.axial_N[1-pulling]-200.)<1.e-8,"Initial cable tension");
+    }
+    const auto mixed=solve_cables(mesh,d,{{1,0.}});
+    check(mixed.axial_N[1]==0.&&std::abs(mixed.axial_N[0]-1000.)<1.e-9,"Mixed bar and cable");
+    d.joints[1].fixed[0]=true;
+    d.sections[1].temperature={10.,1.e-5};
+    check(solve_cables(mesh,d,{{1,500.}}).axial_N[1]==0.,"Slack from thermal expansion");
+    check(std::abs(solve_cables(mesh,d,{{1,2500.}}).axial_N[1]-400.)<1.e-9,"Thermal prestress");
+    auto unilateral=d;
+    unilateral.sections[0].cable_initial_N=0.;
+    rejected([&]{natural_modes(mesh,unilateral,7850.);});
+    rejected([&]{harmonic_basis(mesh,unilateral,7850.);});
+    rejected([&]{app::wire_results::LoadResponses test(mesh,unilateral,{});});
+    rejected([&]{solve_cables(mesh,d,{{0,-1.}});});
+    rejected([&]{solve_cables(mesh,d,{{2,0.}});});
+    rejected([&]{solve_cables(mesh,d,{{0,std::numeric_limits<double>::quiet_NaN()}});});
+    d.sections[1].temperature={};
+    d.joints[1].fixed[0]=false;
+    d.joints[2].fixed[0]=false;
+    d.joints[2].force_N[0]=-2000.;
+    rejected([&]{solve_cables(mesh,d,both);}); // Loss of the only load path.
+}
 void check_natural_modes(){
     const std::array lines{Line{{"","","bar","line"},{0,0,0},{1000,0,0},"a","b"}};
     const auto mesh=split(lines);
@@ -297,6 +403,9 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     check(prepare(live,id).initial==old,"Invalid torsion constant changed the document");
     saved.sections[0].bending.torsion_mm4=1400;
     saved.sections[0].temperature={-40,12e-6};
+    saved.gravity={true,2700.,3.71,19.,-32.5};
+    saved.sections[0].cable_initial_N=250.;
+    saved.sections[1].cable_initial_N=0.;
     saved.measurements={{false,0,0},{true,0,.25}};
     rejected([&]{auto bad=saved;bad.measurements[0].index=unsigned(saved.joints.size());commit(live,edit,bad);});
     rejected([&]{auto bad=saved;bad.measurements[1].fraction=1.1;commit(live,edit,bad);});
@@ -333,10 +442,11 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     check(rebound.joints.at(rebound.measurements.at(0).index)==saved.joints.at(0)&&
           rebound.sections.at(rebound.measurements.at(1).index).temperature==saved.sections[0].temperature,
           "Measurement or thermal input rebound to wrong member");
-    check(rebound.frame,"Lost frame on rebind");
+    check(rebound.frame&&rebound.gravity==saved.gravity,"Lost frame or gravity on rebind");
     for(const auto& m:rebound.sections)for(const auto& source:saved.sections)
         if(m.segment==source.segment&&m.sketch==source.sketch)
-            check(m.bending==source.bending&&m.profile==source.profile&&m.profile_deg==source.profile_deg,"Section rebound to wrong member");
+            check(m.bending==source.bending&&m.profile==source.profile&&m.profile_deg==source.profile_deg&&
+                  m.cable_initial_N==source.cable_initial_N,"Section rebound to wrong member");
     (void)solve_frame(mesh,rebound);
 }
 void check_example() {
@@ -392,10 +502,24 @@ void run(const fs::path& dir,const fs::path& example) {
     rejected([&]{auto bad=j;bad["sketch_truss"].push_back(j["sketch_truss"].at(0));(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"][0]["id"]=0;(void)document::PartDocument::from_serialized(bad);});
     auto legacy_fields=[](auto& study){
-        study.erase("measurements");
-        for(auto& section:study["sections"]){section.erase("delta_K");section.erase("expansion_per_K");}
+        study.erase("gravity");study.erase("measurements");
+        for(auto& section:study["sections"]){section.erase("cable_initial_N");section.erase("delta_K");section.erase("expansion_per_K");}
     };
     rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"].erase("measurements");(void)document::PartDocument::from_serialized(bad);});
+    for(auto key:{"density_kg_m3","acceleration_m_s2","azimuth_deg","elevation_deg"}){
+        rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"]["gravity"][key]=false;
+            (void)document::PartDocument::from_serialized(bad);});
+    }
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"]["gravity"]["elevation_deg"]=91.;
+        (void)document::PartDocument::from_serialized(bad);});
+    auto old_members=[](auto& row){
+        row["sketch_truss"][0]["definition"].erase("gravity");
+        for(auto& section:row["sketch_truss"][0]["definition"]["sections"])section.erase("cable_initial_N");
+    };
+    rejected([&]{auto bad=j;old_members(bad);(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["format_version"]=90;(void)document::PartDocument::from_serialized(bad);});
+    j["format_version"]=90;old_members(j);
+    check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Part cable defaults");
     j["format_version"]=89;legacy_fields(j["sketch_truss"][0]["definition"]);
     check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Part thermal defaults");
     j["sketch_truss"]=document::truss_json(data,false);legacy_fields(j["sketch_truss"]);j["format_version"]=88;
@@ -418,6 +542,10 @@ void run(const fs::path& dir,const fs::path& example) {
     workspace::Workspace reopened;reopened.add_assembly(assembly::AssemblyDocument::load(asmfile,{},false));
     verify(reopened,aid);
     auto legacy=as.document().serialized();
+    rejected([&]{auto bad=legacy;old_members(bad);(void)assembly::AssemblyDocument::from_serialized(bad);});
+    rejected([&]{auto bad=legacy;bad["format_version"]=72;(void)assembly::AssemblyDocument::from_serialized(bad);});
+    legacy["format_version"]=72;old_members(legacy);
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Assembly cable defaults");
     legacy["format_version"]=71;legacy_fields(legacy["sketch_truss"][0]["definition"]);
     check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Assembly thermal defaults");
     legacy["sketch_truss"]=document::truss_json(as.document().sketch_trusses.at(1),true);legacy_fields(legacy["sketch_truss"]);legacy["format_version"]=70;
@@ -452,6 +580,9 @@ void run(const fs::path& dir,const fs::path& example) {
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     try {
+        if(argc==3&&std::string_view(argv[1])=="--write-gravity-bridge"){
+            arch_bridge(fs::u8path(argv[2]),true,true);return 0;
+        }
         if(argc==3&&(std::string_view(argv[1])=="--write-bridge"||std::string_view(argv[1])=="--test-bridge")){
             arch_bridge(fs::u8path(argv[2]),std::string_view(argv[1])=="--write-bridge");return 0;
         }
@@ -460,6 +591,8 @@ int main(int argc,char** argv){
         run(fs::path(tmp.path().toStdWString()),argc==2?fs::u8path(argv[1]):fs::path{});
         check_centerline();
         check_force_groups();
+        check_gravity();
+        check_cables();
         check_natural_modes();
         profile_properties();
         check_example();

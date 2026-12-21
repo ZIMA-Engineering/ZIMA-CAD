@@ -311,10 +311,43 @@ Point transverse_axis(Point x){
 // Rigid joints, small deflections. Each Euler-Bernoulli member has six
 // independent strain modes. Assemble the energy k*(B u)^2/2 of each mode
 // in world coordinates, then reuse B to recover work-conjugate end actions.
-static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness* assembled=nullptr) {
+Point gravity_direction(const document::MemberGravity& g){
+    const auto trig=[](double degrees){
+        const double a=std::remainder(degrees,360.);
+        // Axis presets must have exactly zero off-axis components.
+        if(a==0.)return std::pair{1.,0.};
+        if(std::abs(a)==90.)return std::pair{0.,std::copysign(1.,a)};
+        if(std::abs(a)==180.)return std::pair{-1.,0.};
+        const double r=a*(std::numbers::pi/180.);
+        return std::pair{std::cos(r),std::sin(r)};
+    };
+    const auto [ca,sa]=trig(g.azimuth_deg);
+    const auto [ce,se]=trig(g.elevation_deg);
+    return {ca*ce,sa*ce,se};
+}
+
+static double member_length(const Mesh& mesh,const Member& m){
+    const auto a=mesh.nodes.at(m.a);
+    return m.arc.sweep?std::abs(m.arc.sweep)*length(sub(a,m.arc.center)):length(sub(a,mesh.nodes.at(m.b)));
+}
+
+double member_mass_kg(const Mesh& mesh,const Definition& d){
+    require(mesh.members.size()==d.sections.size());
+    double volume=0.;
+    for(std::size_t i=0;i<mesh.members.size();++i)
+        volume+=member_length(mesh,mesh.members[i])*d.sections[i].area_mm2;
+    const auto kg=volume*1.e-9*d.gravity.density_kg_m3;
+    require(std::isfinite(kg)&&kg>0.);
+    return kg;
+}
+
+struct CableState { bool cable{},taut{}; double initial_N{}; };
+static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness* assembled=nullptr,
+                                  std::span<const CableState> cables={},std::span<const Point> weights={}) {
     const auto n=mesh.nodes.size();
     require(d.frame&&n==d.joints.size()&&mesh.members.size()==d.sections.size());
     FrameResult out;
+    if(!weights.empty())out.weight.resize(mesh.members.size());
     out.displacement_mm.resize(n);out.rotation_rad.resize(n);
     for(const auto& j:d.joints)out.hinged.push_back(j.rotation.hinged);
     out.reaction_N.resize(n);out.reaction_Nmm.resize(n);
@@ -401,9 +434,12 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness
                         matrix[index(i)][index(j)]+=k*B[i]*B[j];
             };
             // Uniform section temperature changes only the axial mode.
-            mode(s.young_MPa*s.area_mm2/L,scale(x,-1),{},x,{},
-                 L*(s.temperature.expansion_per_K*s.temperature.delta_K));
-            const bool pinA=out.hinged[edge.a],pinB=out.hinged[edge.b];
+            const auto cable=cables.empty()?CableState{}:cables[m];
+            const double axial=s.young_MPa*s.area_mm2/L;
+            if(!cable.cable||cable.taut)
+                mode(axial,scale(x,-1),{},x,{},
+                     L*(s.temperature.expansion_per_K*s.temperature.delta_K)-cable.initial_N/axial);
+            const bool pinA=cable.cable||out.hinged[edge.a],pinB=cable.cable||out.hinged[edge.b];
             if(!pinA&&!pinB)mode(b.shear_MPa*b.torsion_mm4/L,{},scale(x,-1),{},x);
             // Change in end slope and rotation relative to the chord.
             const auto bend=[&](Point transverse,Point axis,double inertia){
@@ -423,12 +459,38 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness
             };
             bend(y,z,b.iz_mm4);
             bend(z,scale(y,-1),b.iy_mm4);
+            // Integrate the uniform load on this span. Condense a released
+            // rotation in the load vector as well as in the stiffness.
+            // Retain the centre-section resultant before subtracting weight.
+            const double mid_axial=dot(x,{action[6],action[7],action[8]});
+            if(!weights.empty()){
+                const auto force=weights[m];
+                const auto parallel=scale(x,dot(force,x));
+                const auto normal=sub(force,parallel);
+                const auto offset=scale(normal,cable.cable?0.:(int(pinB)-int(pinA))*.125);
+                const auto fa=add(scale(force,.5),offset),fb=sub(scale(force,.5),offset);
+                const auto couple=scale(cross(x,force),L/(pinA||pinB?8.:12.));
+                const auto ma=pinA?Point{}:couple,mb=pinB?Point{}:scale(couple,-1.);
+                const Row equivalent{fa.x,fa.y,fa.z,ma.x,ma.y,ma.z,fb.x,fb.y,fb.z,mb.x,mb.y,mb.z};
+                for(int i=0;i<12;++i){
+                    require(std::isfinite(equivalent[i]));
+                    if(recover)action[i]-=equivalent[i];
+                    else load[index(i)]+=equivalent[i];
+                }
+                if(!recover&&!cable.cable){
+                    auto& field=out.weight[m].emplace_back();
+                    field.axial=scale(parallel,.5/axial);
+                    field.bending=scale(add(scale(y,dot(force,y)/b.iz_mm4),scale(z,dot(force,z)/b.iy_mm4)),
+                                        L*L*L/(24.*s.young_MPa));
+                    require(std::isfinite(length(field.axial))&&std::isfinite(length(field.bending)));
+                }
+            }
             if(!recover)continue;
             for(int i=0;i<12;++i){
                 residual[index(i)]+=action[i];
                 magnitude[index(i)]+=std::abs(action[i]);
             }
-            out.axial_N.push_back(dot(x,{action[6],action[7],action[8]}));
+            out.axial_N.push_back(mid_axial);
             const auto moment=[&](int i){
                 const Point v{action[i],action[i+1],action[i+2]};
                 return Vector{dot(x,v),dot(y,v),dot(z,v)};
@@ -497,30 +559,116 @@ static void refine_frame(const Mesh& mesh,const Definition& d,double max_angle,u
     first.push_back(fine.members.size());
 }
 
-FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
-    document::validate_truss(d,true);
-    require(d.frame&&mesh.nodes.size()==d.joints.size()&&mesh.members.size()==d.sections.size());
+// A taut cable contributes exactly one strain mode. At each equilibrium
+// check both directions of the unilateral law, including slack members
+// which may have stretched again as neighbouring loads were redistributed.
+static FrameResult cable_equilibrium(const Mesh& mesh,const Definition& d,const CableForces& cables,
+                                     std::span<const Point> weights) {
+    if(cables.empty()&&d.frame)return straight_frame(mesh,d,nullptr,{},weights);
+    auto input=d;
+    input.frame=true;
+    std::vector<bool> rotational(mesh.nodes.size());
+    std::vector<CableState> state(mesh.members.size());
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto& m=mesh.members[i];
+        require(m.a<mesh.nodes.size()&&m.b<mesh.nodes.size());
+        const auto it=cables.find(i);
+        if(it!=cables.end())state[i]={true,true,it->second};
+        else if(d.frame)rotational[m.a]=rotational[m.b]=true;
+        // A bilateral truss uses the same purely axial mode as a taut
+        // tie, but is never in the unilateral pivot set. Its self-weight
+        // stays split equally between the two nodes.
+        else state[i]={true,true,0.};
+    }
+    // A joint incident only to cables has no rotational degrees of freedom.
+    // Never release a beam end just because the same joint carries a cable.
+    for(std::size_t i=0;i<rotational.size();++i)if(!rotational[i]){
+        auto& rotation=input.joints[i].rotation;
+        for(int k=0;k<3;++k)require(rotation.fixed_rotation[k]||rotation.moment_Nmm[k]==0.);
+        rotation.hinged=true;
+    }
+    // Start taut. Pivot the most violated member, refactor and check every
+    // cable again. A mechanism or cycling set must never yield a partial result.
+    std::set<std::vector<bool>> visited;
+    for(std::size_t step=0;step<4*cables.size()+16;++step){
+        std::vector<bool> active;
+        for(const auto& [i,force]:cables)active.push_back(state[i].taut);
+        if(!visited.insert(std::move(active)).second)break;
+        auto out=straight_frame(mesh,input,nullptr,state,weights);
+        std::size_t pivot=state.size();
+        double worst=-1.;
+        for(const auto& [i,initial]:cables){
+            const auto& m=mesh.members[i];
+            const auto& s=d.sections[i];
+            const auto delta=sub(mesh.nodes[m.b],mesh.nodes[m.a]);
+            const auto L=length(delta);
+            const auto x=scale(delta,1./L);
+            const auto& a=out.displacement_mm[m.a];
+            const auto& b=out.displacement_mm[m.b];
+            const auto extension=dot(x,{b[0]-a[0],b[1]-a[1],b[2]-a[2]});
+            const double k=s.young_MPa*s.area_mm2/L;
+            const double trial=k*(extension-(L*(s.temperature.expansion_per_K*s.temperature.delta_K)-initial/k));
+            require(std::isfinite(trial));
+            const bool taut=state[i].taut;
+            const double force=taut?out.axial_N[i]:trial;
+            if((taut?force<=0.:force>0.)&&std::abs(force)>worst){
+                pivot=i;
+                worst=std::abs(force);
+            }
+        }
+        if(pivot==state.size())return out;
+        state[pivot].taut=!state[pivot].taut;
+    }
+    throw std::domain_error("Cable equilibrium did not converge");
+}
+
+static FrameResult frame_analysis(const Mesh& mesh,const Definition& d,double max_angle,const CableForces& cables){
+    const auto weights=[&](const std::vector<std::size_t>& first){
+        std::vector<Point> forces;
+        if(!d.gravity.enabled)return forces;
+        const auto g=scale(gravity_direction(d.gravity),d.gravity.density_kg_m3*1.e-9*d.gravity.acceleration_m_s2);
+        forces.reserve(first.empty()?mesh.members.size():first.back());
+        for(std::size_t i=0;i<mesh.members.size();++i){
+            const auto count=first.empty()?1:first[i+1]-first[i];
+            const auto volume=d.sections[i].area_mm2*member_length(mesh,mesh.members[i]);
+            forces.insert(forces.end(),count,scale(g,volume/count));
+        }
+        return forces;
+    };
     if(std::ranges::none_of(mesh.members,[](const auto& m){return m.arc.sweep!=0.;}))
-        return straight_frame(mesh,d);
-    require(std::isfinite(max_angle)&&max_angle>=.1&&max_angle<=30.);
+        return cable_equilibrium(mesh,d,cables,weights({}));
+    require(d.frame&&std::isfinite(max_angle)&&max_angle>=.1&&max_angle<=30.);
     Mesh fine;
     Definition input;
     std::vector<std::size_t> first;
     refine_frame(mesh,d,max_angle,1,fine,input,first);
-    auto r=straight_frame(fine,input);
+    CableForces refined;
+    for(const auto& [i,force]:cables)refined.emplace(first[i],force);
+    const auto forces=weights(first);
+    auto r=cable_equilibrium(fine,input,refined,forces);
     FrameResult out;
+    if(!forces.empty())out.weight.resize(mesh.members.size());
     out.hinged.assign(r.hinged.begin(),r.hinged.begin()+mesh.nodes.size());
     out.arc_displacements.resize(mesh.members.size());
     out.arc_rotations.resize(mesh.members.size());
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto a=first[i],b=first[i+1]-1;
         const auto mid=(a+b)/2;
-        // The global internal force is constant between authored joints.
-        // Project it on the true midpoint tangent. The two neighbouring
-        // chord directions straddle this tangent by half a facet angle.
+        // Transport both adjacent axial resultants to the midpoint station
+        // before projecting onto its tangent. Each chord carries half its
+        // weight between its middle section and that station.
         const auto half_step=mesh.members[i].arc.sweep/(2.*double(b-a+1));
+        const auto axial=[&](std::size_t k,double sign){
+            const auto& span=fine.members[k];
+            const auto axis=unit(sub(fine.nodes[span.b],fine.nodes[span.a]));
+            return r.axial_N[k]+(forces.empty()?0.:sign*.5*dot(axis,forces[k]));
+        };
         out.axial_N.push_back(a==b?r.axial_N[a]:
-            .5*(r.axial_N[mid]+r.axial_N[mid+1])/std::cos(half_step));
+            .5*(axial(mid,-1.)+axial(mid+1,1.))/std::cos(half_step));
+        if(!forces.empty()){
+            auto& field=out.weight[i];
+            for(auto j=a;j<=b;++j)if(!r.weight[j].empty())field.push_back(r.weight[j].front());
+        }
         out.end_moment_Nmm.push_back({r.end_moment_Nmm[a][0],r.end_moment_Nmm[b][1]});
         if(a==b)continue;
         // Resolve end couples in the transported axes at the actual ends.
@@ -550,6 +698,29 @@ FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
     return out;
 }
 
+bool has_cables(const Definition& d){
+    return std::ranges::any_of(d.sections,[](const auto& m){return m.cable_initial_N.has_value();});
+}
+
+FrameResult solve_frame(const Mesh& mesh,const Definition& d,double max_angle){
+    document::validate_truss(d,true);
+    require(mesh.nodes.size()==d.joints.size()&&mesh.members.size()==d.sections.size());
+    CableForces cables;
+    for(std::size_t i=0;i<d.sections.size();++i)if(const auto tension=d.sections[i].cable_initial_N){
+        require(!mesh.members[i].arc.sweep);
+        cables.emplace(i,*tension);
+    }
+    require(d.frame||!cables.empty()||d.gravity.enabled);
+    auto out=frame_analysis(mesh,d,max_angle,cables);
+    out.cables=std::move(cables);
+    if(!d.frame){
+        out.rotation_rad.clear();
+        out.reaction_Nmm.clear();
+        out.end_moment_Nmm.clear();
+    }
+    return out;
+}
+
 #include "truss_modes.inc"
 #include "truss_harmonics.inc"
 
@@ -562,6 +733,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
         require(previous->connect_crossings==crossings);
         d.sketches=previous->sketches;
         d.profiles=previous->profiles;
+        d.gravity=previous->gravity;
     }
     std::map<TrussSketch,unsigned> sources;
     for(unsigned i=0;i<d.sketches.size();++i)sources.emplace(d.sketches[i],i);
@@ -610,6 +782,8 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
         m.young_MPa=original->young_MPa;m.area_mm2=original->area_mm2;m.bending=original->bending;
         m.profile=original->profile;m.profile_deg=original->profile_deg;
         m.temperature=original->temperature;
+        m.cable_initial_N=original->cable_initial_N;
+        require(!m.cable_initial_N||!mesh.members[&m-d.sections.data()].arc.sweep);
         member_map.at(original-previous->sections.data())=unsigned(&m-d.sections.data());
     }
     for(auto p:previous->measurements){

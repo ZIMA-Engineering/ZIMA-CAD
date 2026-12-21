@@ -75,6 +75,7 @@ void check_bridge_history(const Mesh& mesh,const Definition& supports,
     auto heated=supports;
     for(auto& m:heated.sections)m.temperature={35.,12.e-6};
     heated.joints.back().rotation.moment_Nmm[0]=1.e6;
+    heated.gravity={true,7850.,9.80665,-85.,13.};
     LoadResponses combined(mesh,heated,*groups);
     for(const double force:{0.,-34000.,80000.}){
         auto direct=heated;
@@ -90,8 +91,97 @@ void check_bridge_history(const Mesh& mesh,const Definition& supports,
     std::cout<<"Bridge history maximum nodal errors "<<worst_mm<<" mm and "<<worst_N<<" N\n";
 }
 
+Definition weight_example(const Mesh& mesh,Definition d,double g){
+    for(auto& j:d.joints)j.force_N={};
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto& m=mesh.members[i];
+        const auto a=mesh.nodes[m.a],b=mesh.nodes[m.b];
+        if(std::abs(a.y-b.y)>1.&&a.x==b.x&&a.z==b.z)d.sections[i].cable_initial_N=0.;
+    }
+    d.gravity={true,7850.,g,-95.,0.};
+    return d;
+}
+void check_bridge_cables(const Mesh& mesh,const Definition& uniform){
+    CableForces hangers;
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto& m=mesh.members[i];
+        const auto a=mesh.nodes[m.a],b=mesh.nodes[m.b];
+        if(std::abs(a.y-b.y)>1.&&a.x==b.x&&a.z==b.z)hangers.emplace(i,0.);
+        if(m.arc.sweep)rejected([&]{solve_cables(mesh,uniform,{{i,0.}});});
+    }
+    check(hangers.size()==10,"Arch hangers");
+    const double mass=member_mass_kg(mesh,uniform);
+    // Independent takeoff from the two nominal CHS sizes, two circular
+    // ribs and bottom chords, ten hangers, twelve ties and six diagonals.
+    double small=12.*3000.+6.*std::hypot(2000.,3000.);
+    for(int i=-2;i<=2;++i)small+=2.*(std::sqrt(8450.*8450.-4000000.*i*i)-5950.);
+    const double large=24000.+4.*8450.*std::asin(6000./8450.);
+    const double expectedKg=7850.e-9*std::numbers::pi*(large*211.*8.+small*108.*6.);
+    check(std::abs(mass-expectedKg)<1.e-7,"Bridge nominal tube mass");
+    check(std::abs(mass-natural_modes(mesh,uniform,7850.,1).mass_kg)<1.e-7,"Bridge exact arc mass");
+    double earth=0.;
+    for(auto g:{9.80665,3.71}){
+        const auto weighted=weight_example(mesh,uniform,g);
+        const auto r=solve_frame(mesh,weighted);
+        check(r.cables==hangers,"Bridge gravity hangers");
+        const auto fine=solve_frame(mesh,weighted,1.25);
+        Vector reactions{};
+        double peak=0.,error=0.;
+        for(std::size_t i=0;i<mesh.nodes.size();++i){
+            for(int k=0;k<3;++k)reactions[k]+=r.reaction_N[i][k];
+            peak=std::max(peak,std::abs(r.displacement_mm[i][1]));
+            error=std::max(error,std::abs(r.displacement_mm[i][1]-fine.displacement_mm[i][1]));
+        }
+        const auto tilt=5.*std::numbers::pi/180.;
+        check(std::abs(reactions[0]-mass*g*std::sin(tilt))<.001&&std::abs(reactions[1]-mass*g*std::cos(tilt))<.001&&
+              std::abs(reactions[2])<.001&&error<.01,"Tilted bridge self-weight balance and arc convergence");
+        if(!earth)earth=peak;
+        else check(std::abs(peak/earth-g/9.80665)<1.e-7,"Gravity acceleration scaling");
+        std::cout<<"Bridge gravity "<<g<<" m/s^2, "<<mass<<" kg, "<<mass*g<<" N, reactions "<<reactions[0]<<" "
+                 <<reactions[1]<<" N, peak "<<peak<<" mm, refinement "<<error<<" mm\n";
+    }
+    for(double force:{-10000.,30000.}){
+        auto d=uniform;
+        // Reverse the central load on one side of the deck.
+        for(std::size_t i=0;i<mesh.nodes.size();++i){
+            const auto p=mesh.nodes[i];
+            if(p.z<0&&std::abs(p.x-6000.)<1.&&std::abs(p.y)<1.)d.joints[i].force_N[1]=force;
+        }
+        const auto before=d;
+        const auto r=solve_cables(mesh,d,hangers);
+        const auto fine=solve_cables(mesh,d,hangers,1.25);
+        check(d==before&&r.cables==hangers,"Cable run changed study");
+        double balance=0.,moment=0.,peak=0.,max_tension=0.,error=0.;
+        int slack=0;
+        for(std::size_t i=0;i<mesh.nodes.size();++i){
+            const auto v=r.reaction_N[i][1]+d.joints[i].force_N[1];
+            balance+=v;
+            moment+=v*mesh.nodes[i].z;
+            peak=std::max(peak,std::abs(r.displacement_mm[i][1]));
+            error=std::max(error,std::abs(r.displacement_mm[i][1]-fine.displacement_mm[i][1]));
+        }
+        for(const auto& [i,tension]:hangers){
+            const auto& m=mesh.members[i];
+            const auto& section=d.sections[i];
+            const double length=mesh.nodes[m.b].y-mesh.nodes[m.a].y;
+            const double strain=(r.displacement_mm[m.b][1]-r.displacement_mm[m.a][1])/length;
+            const double expected=std::max(0.,strain*section.young_MPa*section.area_mm2);
+            check(r.axial_N[i]>=0.&&std::abs(r.axial_N[i]-expected)<1.e-5&&
+                  r.end_moment_Nmm[i]==std::array<Vector,2>{},"Unilateral constitutive law");
+            const auto mid=app::wire_results::sample(mesh,r,{true,unsigned(i),.5});
+            check(std::abs(mid.x-.5*(r.displacement_mm[m.b][0]+r.displacement_mm[m.a][0]))<1.e-10,"Cable bending in sampling");
+            if(r.axial_N[i]==0.)++slack;
+            max_tension=std::max(max_tension,r.axial_N[i]);
+        }
+        std::cout<<"Bridge cable load "<<force<<" N, slack "<<slack<<", largest tension "<<max_tension
+                 <<" N, max vertical displacement "<<peak<<" mm, refinement "<<error<<" mm, residual "<<balance<<" N\n";
+        check(std::abs(balance)<.01&&std::abs(moment)<10.&&error<.005*peak&&
+              (force>0.?slack>0:slack==0),"Cable equilibrium or convergence");
+    }
+}
+
 // Two circular ribs, a triangulated deck and five transverse ties. All dimensions in mm.
-void arch_bridge(const fs::path& file,bool create){
+void arch_bridge(const fs::path& file,bool create,bool gravity=false){
     if(create){
         check(!fs::exists(file),"Bridge example already exists");
         auto part=document::PartDocument::create_default();
@@ -170,6 +260,11 @@ void arch_bridge(const fs::path& file,bool create){
             }
             part.sketch_trusses.emplace(id,d);
         }
+        if(gravity){
+            part.name="Arch Bridge 12 m - 5 deg - Earth and Mars";
+            for(auto& [id,study]:part.sketch_trusses)
+                study=weight_example(mesh,study,id==1?9.80665:3.71);
+        }
         part.save(file);
     }
     const auto part=document::PartDocument::load(file);
@@ -178,6 +273,21 @@ void arch_bridge(const fs::path& file,bool create){
     const auto lines=lines_of(live,part.document_id);
     const auto mesh=split(lines);
     check(mesh.nodes.size()==24&&mesh.members.size()==52&&part.sketch_trusses.size()==2,"Bridge readback");
+    if(gravity){
+        for(const auto& [id,study]:part.sketch_trusses){
+            const auto rebound=bindings(lines,mesh,true,&study);
+            check(rebound.gravity==document::MemberGravity{true,7850.,id==1?9.80665:3.71,-95.,0.},
+                  "Bridge self-weight readback");
+            const auto r=solve_frame(mesh,rebound);
+            double ry=0.,peak=0.;
+            for(auto v:r.reaction_N)ry+=v[1];
+            for(auto v:r.displacement_mm)peak=std::max(peak,std::abs(v[1]));
+            check(r.cables.size()==10&&std::abs(ry-member_mass_kg(mesh,study)*study.gravity.acceleration_m_s2*
+              std::cos(5.*std::numbers::pi/180.))<.001,"Saved gravity bridge");
+            std::cout<<"Reopened gravity study "<<id<<" vertical reactions "<<ry<<" N, displacement "<<peak<<" mm\n";
+        }
+        return;
+    }
     FrameResult distributed;
     Definition uniform;
     for(unsigned id:{1u,2u}){
@@ -198,6 +308,7 @@ void arch_bridge(const fs::path& file,bool create){
         if(id==1){distributed=std::move(a);uniform=d;}
         else check_bridge_history(mesh,uniform,distributed,a);
     }
+    check_bridge_cables(mesh,uniform);
     const auto basis=harmonic_basis(mesh,uniform,7850.);
     for(const bool opposite:{false,true}){
         std::vector<Vector> forces;

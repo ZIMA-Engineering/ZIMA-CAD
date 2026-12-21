@@ -70,7 +70,17 @@ struct TrussSection {
     unsigned profile{}; // One-based index into the owning study, zero for numeric inputs.
     double profile_deg{};
     MemberTemperature temperature{};
+    // Empty for a bilateral member. Zero is an initially unstrained cable.
+    std::optional<double> cable_initial_N;
     bool operator==(const TrussSection&) const = default;
+};
+// Direction in the study frame. Azimuth rotates +X toward +Y, elevation
+// rises from XY toward +Z. Turning weight off retains the authored inputs.
+struct MemberGravity {
+    bool enabled{};
+    double density_kg_m3{7850.}, acceleration_m_s2{9.80665};
+    double azimuth_deg{-90.}, elevation_deg{};
+    bool operator==(const MemberGravity&) const = default;
 };
 struct TrussDefinition {
     bool connect_crossings{true};
@@ -80,6 +90,7 @@ struct TrussDefinition {
     bool frame{};
     std::vector<TrussProfile> profiles;
     std::vector<MemberMeasurement> measurements;
+    MemberGravity gravity;
     bool operator==(const TrussDefinition&) const = default;
 };
 void validate_truss(const TrussDefinition&,bool assembly);
@@ -88,5 +99,5 @@ using TrussStudies=std::map<unsigned,TrussDefinition>;
 nlohmann::json truss_studies_json(const TrussStudies&,bool assembly);
 TrussStudies read_truss_studies(const nlohmann::json&,bool assembly,int payload_version);
 nlohmann::json truss_json(const TrussDefinition&,bool assembly);
-std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true,bool thermal_and_points=true);
+std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true,bool thermal_and_points=true,bool cables=true);
 } // namespace zima::document

@@ -1065,6 +1065,108 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 s->load_player->reject();flush();
                 check(before==s->data&&generation==wire::prepare(w.workspace_,s->root,study).generation&&
                       s->solved->displacement_mm==reference,"History modified study");
+                action("wireFemCable");
+                const auto pickHangers=[&]{
+                    auto* panel=s->profiles.data();
+                    auto* y=panel?panel->findChild<QPushButton*>("wireCableAxisY"):nullptr;
+                    check(y&&panel->windowTitle()==tr("Cable"),"Cable command");
+                    y->click();flush();
+                    check(panel->picked.size()==10,"Select the ten deck hangers");
+                    return panel->findChild<QLineEdit*>("wireCableTension");
+                };
+                auto* tension=pickHangers();
+                check(tension,"Cable inputs");
+                const int hanger=*s->profiles->picked.begin();
+                s->profiles->toggle(hanger);
+                check(s->profiles->picked.size()==9,"Remove cable selection");
+                s->profiles->toggle(hanger);
+                check(s->profiles->picked.size()==10,"Restore cable selection");
+                s->profiles->resize(520,510);flush();
+                capture("cable-pick");
+                s->profiles->reject();flush();
+                check(s->data==before&&s->solved&&s->solved->displacement_mm==reference,"Cancel cable assignment");
+                action("wireFemCable");
+                tension=pickHangers();
+                tension->setText("0");
+                ok();
+                const auto cabled=s->data;
+                check(!s->solved&&wire::has_cables(cabled)&&
+                      !w.findChild<QAction*>("wireFemModes")->isEnabled()&&
+                      !w.findChild<QAction*>("wireFemHarmonic")->isEnabled(),"Cable invalidation");
+                action("wireFemSolve");
+                check(s->solved&&s->solved->cables.size()==10&&!w.findChild<QAction*>("wireFemLoadHistory")->isEnabled(),
+                      "Cable solve or invalid linear response");
+                double cablePeak=0.;
+                for(const auto& v:s->solved->displacement_mm)cablePeak=std::max(cablePeak,std::abs(v[1]));
+                check(std::abs(cablePeak-1.53186)<.0001,"Cable deflection");
+                action("wireFemDeformation");verifyStress();
+                check(s->edge(hanger).points.size()==2,"Cable curvature");
+                s->select(true,hanger);
+                check(w.state_->text().contains(tr("Taut cable")),"Cable inspection");
+                capture("cable-result");
+                const auto cableRevision=s->edit.generation;
+                action("wireFemCable");ok();
+                check(s->edit.generation==cableRevision&&s->solved,"Unchanged cable confirmation");
+                action("wireFemCable");
+                s->profiles->findChild<QLineEdit*>("wireCableTension")->setText("1250");
+                ok();
+                check(s->data.sections[hanger].cable_initial_N==1250.,"Cable initial tension");
+                action("wireFemCable");
+                check(s->profiles->findChild<QLineEdit*>("wireCableTension")->text()=="1250","Initial tension readback");
+                s->profiles->findChild<QCheckBox*>("wireCableEnabled")->click();
+                ok();
+                check(s->data.sections[hanger]==before.sections[hanger],"Restore ordinary section");
+                for(int i=0;i<3;++i){w.undo_action_->trigger();flush();}
+                check(s->data==before&&!s->solved&&w.findChild<QAction*>("wireFemModes")->isEnabled(),"Undo cables");
+                w.redo_action_->trigger();flush();
+                check(s->data==cabled,"Redo cables");
+                w.undo_action_->trigger();flush();
+                check(s->data==before,"Restore study after cable checks");
+                const auto editGravity=[&]{
+                    action("wireFemGravity");
+                    auto* panel=s->gravity_dialog.data();
+                    check(panel&&panel->windowTitle()==tr("Gravity"),"Gravity command");
+                    auto* on=panel->findChild<QCheckBox*>("wireGravityEnabled");
+                    check(on&&!on->isChecked()&&on->text()==tr("Include self-weight"),"Gravity default");
+                    on->click();
+                    panel->findChild<QPushButton*>("wireGravityAxis5")->click();
+                    auto* el=panel->findChild<QLineEdit*>("wireGravityElevation");
+                    check(el->text()==number(-90.),"Gravity axis");
+                    el->setText("91");
+                    check(!panel->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Invalid elevation");
+                    panel->findChild<QPushButton*>("wireGravityAxis3")->click();
+                    panel->findChild<QPushButton*>("wireGravityMars")->click();
+                    panel->findChild<QLineEdit*>("wireGravityAzimuth")->setText("-85");
+                    panel->findChild<QLineEdit*>("wireGravityDensity")->setText("2700");
+                    el->setText(number(17.5));
+                    flush();
+                    check(panel->findChild<QLabel*>("wireGravitySummary")->text().contains(" kg")&&s->data==before,
+                          "Gravity draft changed study or omitted mass");
+                    return panel;
+                };
+                auto* gravity=editGravity();
+                capture("gravity");gravity->reject();flush();
+                check(s->data==before,"Gravity cancel");
+                editGravity();ok();
+                const auto loaded=s->data;
+                check(loaded.gravity==document::MemberGravity{true,2700.,3.71,-85.,17.5}&&!s->solved,"Gravity settings");
+                action("wireFemSolve");
+                check(bool(s->solved),"Gravity calculation");
+                const auto revision=s->edit.generation;
+                action("wireFemGravity");ok();
+                check(s->solved&&s->edit.generation==revision,"Unchanged gravity OK");
+                action("wireFemGravity");
+                s->gravity_dialog->findChild<QCheckBox*>("wireGravityEnabled")->click();
+                ok();
+                check(!s->data.gravity.enabled&&!s->solved&&s->data.gravity.azimuth_deg==-85.,"Disable gravity");
+                w.undo_action_->trigger();flush();
+                check(s->data==loaded,"Restore active gravity");
+                w.undo_action_->trigger();flush();
+                check(s->data==before,"Undo gravity");
+                w.redo_action_->trigger();flush();
+                check(s->data==loaded,"Redo gravity");
+                w.undo_action_->trigger();flush();
+                check(s->data==before,"Restore study after gravity checks");
             }
         }
         const auto noHeat=s->data;

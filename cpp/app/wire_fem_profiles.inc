@@ -51,6 +51,19 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
     QPushButton* browse_{};
     std::set<int> inspected_;
     QLineEdit *temperature_{},*expansion_{};
+    const wire::Mesh* cable_mesh_{};
+    QCheckBox* cable_{};
+    QLineEdit* tension_{};
+    void read_tension(){
+        if(!tension_||tension_->isModified()||picked.empty())return;
+        const auto initial=initial_.sections.at(*picked.begin()).cable_initial_N.value_or(0.);
+        for(auto i:picked)if(initial_.sections.at(i).cable_initial_N.value_or(0.)!=initial){
+            tension_->clear();
+            return;
+        }
+        auto format=locale();format.setNumberOptions(QLocale::OmitGroupSeparator);
+        tension_->setText(format.toString(initial,'g',17));
+    }
     QCheckBox* all_{};
     QPushButton* component_{};
     QComboBox* occurrences_{};
@@ -71,6 +84,14 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
     }
     wire::Definition definition(bool preview)const{
         auto d=initial_;
+        if(cable_){
+            if(preview)return d;
+            std::optional<double> initial;
+            if(cable_->isChecked())initial=value(tension_);
+            for(auto i:picked)d.sections.at(i).cable_initial_N=initial;
+            document::validate_truss(d,true);
+            return d;
+        }
         if(temperature_){
             if(preview)return d;
             const auto temp=inputs();
@@ -98,7 +119,7 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
         return d;
     }
     void refresh(){
-        buttons()->button(QDialogButtonBox::Ok)->setEnabled((temperature_||shape_)&&!picked.empty()&&!choosing());
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled((temperature_||shape_||cable_)&&!picked.empty()&&!choosing());
         if(all_){
             const QSignalBlocker block(all_);all_->setChecked(picked.size()==initial_.sections.size());
         }
@@ -140,13 +161,53 @@ public:
     std::function<void(const std::string&)> choose_part;
     bool choosing()const{return component_&&component_->isChecked();}
     bool thermal()const{return temperature_!=nullptr;}
-    MemberAssignment(QWidget* parent,const wire::Definition& data,bool heat,const std::vector<wire::Occurrence>& available)
-        :PropertiesSubWindow(heat?tr("Thermal expansion"):tr("Assign section"),parent),initial_(data){
+    MemberAssignment(QWidget* parent,const wire::Definition& data,bool heat,const std::vector<wire::Occurrence>& available,
+                     const wire::Mesh* cable_mesh=nullptr)
+        :PropertiesSubWindow(cable_mesh?tr("Cable"):heat?tr("Thermal expansion"):tr("Assign section"),parent),
+         initial_(data),cable_mesh_(cable_mesh){
         setObjectName("wireFemProfiles");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
         set_initial_size({445,data.frame?510:435});
         auto* hint=new QLabel(tr("Pick members in the 3D view. Pick again to remove."));
         hint->setWordWrap(true);content_layout()->addWidget(hint);
-        if(heat){
+        if(cable_mesh_){
+            setObjectName("wireFemCables");
+            set_initial_size({465,460});
+            cable_=new QCheckBox(tr("Cable"));
+            cable_->setObjectName("wireCableEnabled");cable_->setChecked(true);
+            tension_=new QLineEdit("0");tension_->setObjectName("wireCableTension");
+            auto* form=new QFormLayout;
+            form->addRow(cable_);
+            form->addRow(tr("Initial tension per cable [N]"),tension_);
+            connect(cable_,&QCheckBox::toggled,tension_,&QWidget::setEnabled);
+            auto* help=new QLabel(tr("Straight cables carry tension only. Static analysis ignores sag. Clear Cable to restore ordinary members."));
+            help->setWordWrap(true);
+            form->addRow(help);
+            auto* axes=new QHBoxLayout;
+            for(int axis=0;axis<3;++axis){
+                const auto name=QString(QChar('X'+axis));
+                auto* pick=new QPushButton(name);
+                pick->setObjectName("wireCableAxis"+name);
+                pick->setAutoDefault(false);
+                axes->addWidget(pick);
+                connect(pick,&QPushButton::clicked,this,[this,axis]{
+                    std::set<int> parallel;
+                    for(std::size_t i=0;i<cable_mesh_->members.size();++i){
+                        const auto& m=cable_mesh_->members[i];
+                        if(m.arc.sweep)continue;
+                        const auto delta=kernel::dimension_sub(cable_mesh_->nodes[m.b],cable_mesh_->nodes[m.a]);
+                        const XYZ components{delta.x,delta.y,delta.z};
+                        if(std::hypot(components[(axis+1)%3],components[(axis+2)%3])<=wire::tolerance_mm)
+                            parallel.insert(int(i));
+                    }
+                    inspected_.clear();
+                    picked=std::move(parallel);
+                    read_tension();
+                    rows();
+                });
+            }
+            form->addRow(tr("Select parallel members"),axes);
+            content_layout()->addLayout(form);
+        }else if(heat){
             setObjectName("wireFemTemperature");
             set_initial_size({440,415});
             auto* form=new QFormLayout;
@@ -228,6 +289,10 @@ public:
     }
     bool inspecting(int i)const{return inspected_.contains(i);}
     void toggle(int i){
+        if(cable_mesh_&&cable_mesh_->members.at(i).arc.sweep){
+            show_submission_error(tr("Select straight members only."));
+            return;
+        }
         if(picked.erase(i))inspected_.erase(i);
         else{
             picked.insert(i);
@@ -238,12 +303,13 @@ public:
                     temperature_->setText(number(s.temperature.delta_K));
                     expansion_->setText(s.temperature.expansion_per_K?number(s.temperature.expansion_per_K*1.e6):QString{});
                 }
-            }else if(!shape_&&s.profile){
+            }else if(!cable_&&!shape_&&s.profile){
                 shape_=initial_.profiles.at(s.profile-1);
                 angle_->setText(number(s.profile_deg));
                 if(initial_.frame)torsion_->setText(number(s.bending.torsion_mm4));
             }
         }
+        read_tension();
         rows();
     }
     void from_assembly(document::TrussProfile p,std::optional<double> angle){
@@ -268,10 +334,11 @@ public:
         }
     }
     bool submit()override{
-        if((!shape_&&!temperature_)||picked.empty()||choosing())return false;
+        if((!shape_&&!temperature_&&!cable_)||picked.empty()||choosing())return false;
         try{commit(definition(false));return true;}
         catch(const std::exception& e){
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WIRE_FEM"))std::cerr<<"Assign section "<<e.what()<<std::endl;
+            if(cable_){show_submission_error(tr("Enter a nonnegative initial tension."));return false;}
             if(temperature_){show_submission_error(tr("Check ΔT and enter a nonzero expansion coefficient for a thermal load."));return false;}
             show_submission_error(tr("Check the profile angle and enter a positive torsion constant for a frame."));return false;}
     }

@@ -2,6 +2,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/document/truss_definition.hpp>
 #include <memory>
+#include <map>
 #include <array>
 #include <span>
 #include <string>
@@ -64,7 +65,19 @@ struct Result {
 };
 Result solve(const Mesh&,std::span<const Section>,std::span<const Condition>);
 using Definition=document::TrussDefinition;
+// Cable result metadata on a single bound mesh. Keys are member indices in
+// that mesh, values are initial tensile forces (N) at zero displacement.
+using CableForces=std::map<std::size_t,double>;
+Point gravity_direction(const document::MemberGravity&);
+double member_mass_kg(const Mesh&,const Definition&);
+// Particular solution of a uniform body load between two FE stations.
+// Displacements in mm multiply t(1-t) and t²(1-t)² respectively.
+struct SpanWeight {
+    Point axial{},bending{};
+};
 struct FrameResult : Result {
+    std::vector<std::vector<SpanWeight>> weight;
+    CableForces cables;
     std::vector<Vector> rotation_rad, reaction_Nmm;
     std::vector<bool> hinged;
     // Local end actions applied to each member, in its right-handed section axes.
@@ -72,6 +85,7 @@ struct FrameResult : Result {
     std::vector<std::vector<Vector>> arc_displacements,arc_rotations;
 };
 FrameResult solve_frame(const Mesh&,const Definition&,double maximum_angle_deg=2.5);
+bool has_cables(const Definition&);
 struct Edit {
     std::string root;
     std::shared_ptr<const int> identity;

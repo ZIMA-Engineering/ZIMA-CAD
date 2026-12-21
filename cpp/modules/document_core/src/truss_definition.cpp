@@ -21,6 +21,9 @@ const Json& list(const Json& j,const char* key) {
 }
 }
 void validate_truss(const TrussDefinition& d,bool assembly) {
+    const auto& g=d.gravity;
+    for(double value:{g.density_kg_m3,g.acceleration_m_s2})require(value>0.&&std::isfinite(value));
+    require(std::isfinite(g.azimuth_deg)&&g.elevation_deg>=-90.&&g.elevation_deg<=90.);
     require(!d.sketches.empty()&&!d.sections.empty()&&!d.joints.empty());
     for(const auto& p:d.profiles) {
         require(!p.name.empty()&&!p.loops.empty()&&std::isfinite(p.principal_deg));
@@ -53,6 +56,7 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
         require(p.fraction>=0&&p.fraction<=1&&(p.member||p.fraction==0));
     }
     for(const auto& m:d.sections) {
+        if(m.cable_initial_N)require(std::isfinite(*m.cable_initial_N)&&*m.cable_initial_N>=0.);
         require(std::isfinite(m.temperature.delta_K)&&std::isfinite(m.temperature.expansion_per_K)&&
                 std::isfinite(m.temperature.delta_K*m.temperature.expansion_per_K));
         require(m.sketch<d.sketches.size()&&!m.segment.empty()&&m.first!=m.second&&
@@ -93,6 +97,10 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     validate_truss(d,assembly);
     Json root={{"frame",d.frame},{"connect_crossings",d.connect_crossings},{"sources",Json::array()},
         {"joints",Json::array()},{"sections",Json::array()}};
+    const auto& g=d.gravity;
+    root["gravity"]={{"enabled",g.enabled},{"density_kg_m3",g.density_kg_m3},
+                     {"acceleration_m_s2",g.acceleration_m_s2},{"azimuth_deg",g.azimuth_deg},
+                     {"elevation_deg",g.elevation_deg}};
     root["measurements"]=Json::array();
     for(const auto& p:d.measurements)
         root["measurements"].push_back({{"member",p.member},{"index",p.index},{"fraction",p.fraction}});
@@ -121,6 +129,7 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
         root["sections"].push_back({{"source",m.sketch},{"segment",m.segment},
         {"first",m.first},{"second",m.second},{"young_MPa",m.young_MPa},{"area_mm2",m.area_mm2},
         {"delta_K",m.temperature.delta_K},{"expansion_per_K",m.temperature.expansion_per_K}});
+        root["sections"].back()["cable_initial_N"]=m.cable_initial_N?Json(*m.cable_initial_N):Json(nullptr);
         const auto& b=m.bending;
         if(m.profile){
             root["sections"].back()["profile"]=m.profile;
@@ -132,9 +141,20 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     return root;
 }
 
-std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types,bool thermal_and_points) {
+std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types,bool thermal_and_points,bool cables) {
     if(root.is_null())return std::nullopt;
     TrussDefinition d;
+    // Part 91 / Assembly 73 introduce both cable sections and self-weight.
+    // Previous studies have no gravity, even when they have catalog profiles.
+    require(root.contains("gravity")==cables);
+    if(cables){
+        const auto& g=root.at("gravity");
+        for(auto key:{"density_kg_m3","acceleration_m_s2","azimuth_deg","elevation_deg"})
+            require(g.at(key).is_number());
+        d.gravity={g.at("enabled").get<bool>(),g.at("density_kg_m3").get<double>(),
+            g.at("acceleration_m_s2").get<double>(),g.at("azimuth_deg").get<double>(),
+            g.at("elevation_deg").get<double>()};
+    }
     // Part 86 and Assembly 65 through 68 only supported pinned joints.
     require(root.contains("frame")==supports_frame);
     // Part 87 and Assembly 69 used only numeric properties and the bending roll.
@@ -190,6 +210,12 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
             index(m.at("second")),m.at("young_MPa").get<double>(),m.at("area_mm2").get<double>()});
         require(m.contains("delta_K")==thermal_and_points&&m.contains("expansion_per_K")==thermal_and_points);
         if(thermal_and_points)d.sections.back().temperature={m.at("delta_K").get<double>(),m.at("expansion_per_K").get<double>()};
+        // Payloads before Part 91 / Assembly 73 always used bilateral members.
+        require(m.contains("cable_initial_N")==cables);
+        if(cables&&!m.at("cable_initial_N").is_null()){
+            require(m.at("cable_initial_N").is_number());
+            d.sections.back().cable_initial_N=m.at("cable_initial_N").get<double>();
+        }else d.sections.back().cable_initial_N.reset();
         require(m.contains("profile")==m.contains("profile_deg"));
         if(m.contains("profile")){
             require(supports_profiles);
@@ -222,14 +248,14 @@ TrussStudies read_truss_studies(const Json& root,bool assembly,int version) {
     // Convert a single legacy definition to study 1 without changing its bindings.
     if(version<(assembly?71:89)){
         require(root.is_object());
-        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false,false).value());
+        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false,false,false).value());
         return studies;
     }
     require(root.is_array()&&!root.empty());
     for(const auto& row:root){
         const auto id=index(row.at("id"));
         require(id>0&&!studies.contains(id)&&row.at("definition").is_object());
-        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true,true,version>=(assembly?72:90)).value());
+        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true,true,version>=(assembly?72:90),version>=(assembly?73:91)).value());
     }
     return studies;
 }

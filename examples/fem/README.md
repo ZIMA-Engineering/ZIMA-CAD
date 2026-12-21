@@ -1,4 +1,21 @@
-# Warren bridge
+# Member FEM examples
+
+## Arch bridge with cable hangers
+
+Open [Arch-Bridge-Gravity.prtz](Arch-Bridge-Gravity.prtz). Under **FEM**,
+activate **3D frame 1** for Earth or **3D frame 2** for Mars. Click
+**Calculate** and **Show deformation**. All ten hangers carry tension.
+The peak absolute nodal displacement along Y is about 0.386 mm on Earth
+and 0.146 mm on Mars. Compare the numeric results because each view
+automatically magnifies its own deformation.
+
+Both studies represent a 5° uphill deck using a gravity azimuth of −95°
+and elevation of 0°. No external point loads are applied. **Gravity…**
+lets you change acceleration, direction and density. The model uses
+the original tubular areas for the ties and neglects cable sag.
+See the [equations and benchmark](../../doc/development/20261221-member-cables.md).
+
+## Warren bridge
 
 Open [Warren-12m.prtz](Warren-12m.prtz), right-click **FEM** in the Part tree
 and choose **Truss from sketches…**. Click **Calculate truss**. This example

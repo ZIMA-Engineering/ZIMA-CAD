@@ -9,7 +9,7 @@
 namespace zima::app::wire_results {
 using namespace workspace::truss;
 inline FrameResult solve_study(const Mesh& mesh,const Definition& d){
-    if(d.frame)return solve_frame(mesh,d);
+    if(d.frame||has_cables(d)||d.gravity.enabled)return solve_frame(mesh,d);
     std::vector<Condition> conditions;
     std::vector<Section> sections;
     for(const auto& j:d.joints)conditions.push_back({j.fixed,j.force_N});
@@ -75,11 +75,13 @@ class LoadResponses {
     }
 public:
     LoadResponses(const Mesh& mesh,Definition d,const ForceGroups& g){
-        const bool constant=std::ranges::any_of(d.joints,[](const auto& j){return j.rotation.moment_Nmm!=Vector{};})||
+        if(has_cables(d))throw std::invalid_argument("Cable responses cannot be superposed");
+        const bool constant=d.gravity.enabled||std::ranges::any_of(d.joints,[](const auto& j){return j.rotation.moment_Nmm!=Vector{};})||
             std::ranges::any_of(d.sections,[](const auto& m){return m.temperature.delta_K*m.temperature.expansion_per_K!=0.;});
         if(constant){
             g.apply(d,0.,0.);
             constant_=solve_study(mesh,d);
+            d.gravity.enabled=false;
             for(auto& j:d.joints)j.rotation.moment_Nmm={};
             for(auto& m:d.sections)m.temperature.delta_K=0.;
         }
@@ -91,6 +93,7 @@ public:
         }
         // Allocate matching storage once and reuse it on every seek.
         current_=first_;
+        if(constant_)current_.weight=constant_->weight;
     }
     const FrameResult& evaluate(double a,double b){
         const auto field=[&](auto member){

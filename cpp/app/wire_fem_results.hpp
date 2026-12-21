@@ -18,10 +18,11 @@ inline int display_steps(const CircularPath& arc){
 // Subtract the secant slope from both ends of a linear interpolant.
 struct Shape {
     Point ua,ub,da,db;
+    SpanWeight weight;
     bool curved{};
-    Shape(const Mesh& mesh,const Member& m,const FrameResult& result)
+    Shape(const Mesh& mesh,const Member& m,const FrameResult& result,bool axial_only=false)
         :ua(vector(result.displacement_mm[m.a])),ub(vector(result.displacement_mm[m.b])){
-        if(result.rotation_rad.empty())return;
+        if(axial_only||result.rotation_rad.empty())return;
         bend(mesh.nodes[m.a],mesh.nodes[m.b],vector(result.rotation_rad[m.a]),vector(result.rotation_rad[m.b]),
              !result.hinged.empty()&&result.hinged[m.a],!result.hinged.empty()&&result.hinged[m.b]);
     }
@@ -40,11 +41,29 @@ struct Shape {
         else if(b)db=dimension_scale(da,-.5);
         curved=da!=Point{}||db!=Point{};
     }
+    void distributed(const FrameResult& result,std::size_t member,std::size_t span,bool a,bool b){
+        if(result.weight.empty()||result.weight.at(member).empty())return;
+        using namespace kernel;
+        weight=result.weight.at(member).at(span);
+        // Add the slope from the condensed load to the homogeneous field.
+        if(a)da=dimension_add(da,dimension_scale(weight.bending,b?1.:.5));
+        if(b)db=dimension_sub(db,dimension_scale(weight.bending,a?1.:.5));
+        curved=true;
+    }
+    Shape(const Mesh& mesh,std::size_t i,const FrameResult& result)
+        :Shape(mesh,mesh.members.at(i),result,result.cables.contains(i)){
+        if(!result.weight.empty()&&!result.weight.at(i).empty()){
+            const auto& m=mesh.members[i];
+            distributed(result,i,0,result.hinged.at(m.a),result.hinged.at(m.b));
+        }
+    }
     Point displacement(double t)const{
         using namespace kernel;
         const auto linear=dimension_add(dimension_scale(ua,1-t),dimension_scale(ub,t));
-        return dimension_add(linear,dimension_scale(
-            dimension_sub(dimension_scale(da,1-t),dimension_scale(db,t)),t*(1-t)));
+        const auto f=t*(1-t);
+        auto correction=dimension_sub(dimension_scale(da,1-t),dimension_scale(db,t));
+        correction=dimension_add(correction,dimension_add(weight.axial,dimension_scale(weight.bending,f)));
+        return dimension_add(linear,dimension_scale(correction,f));
     }
 };
 
@@ -53,7 +72,7 @@ struct Shape {
 inline Point sample(const Mesh& mesh,const FrameResult& result,const document::MemberMeasurement& p){
     if(!p.member)return vector(result.displacement_mm.at(p.index));
     const auto& m=mesh.members.at(p.index);
-    if(!m.arc.sweep)return Shape(mesh,m,result).displacement(p.fraction);
+    if(!m.arc.sweep)return Shape(mesh,p.index,result).displacement(p.fraction);
     const auto& u=result.arc_displacements.at(p.index);
     const auto& r=result.arc_rotations.at(p.index);
     const auto n=u.size()-1;
@@ -62,6 +81,7 @@ inline Point sample(const Mesh& mesh,const FrameResult& result,const document::M
     Shape shape(vector(u.at(i)),vector(u.at(i+1)));
     shape.bend(at(i),at(i+1),vector(r.at(i)),vector(r.at(i+1)),i==0&&result.hinged.at(m.a),
                i+1==n&&result.hinged.at(m.b));
+    shape.distributed(result,p.index,i,i==0&&result.hinged.at(m.a),i+1==n&&result.hinged.at(m.b));
     return shape.displacement(p.fraction*n-i);
 }
 
@@ -118,7 +138,7 @@ inline double fit_scale(const Mesh& mesh,const FrameResult& result,double statio
             }
             continue;
         }
-        const Shape shape(mesh,m,result);
+        const Shape shape(mesh,k,result);
         const int steps=shape.curved?24:1;
         for(int i=0;i<=steps;++i){
             const auto v=shape.displacement(double(i)/steps);
