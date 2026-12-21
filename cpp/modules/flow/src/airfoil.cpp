@@ -1,4 +1,5 @@
 #include <zima/flow/airfoil.hpp>
+#include <zima/flow/finite_wing.hpp>
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -168,5 +169,61 @@ std::vector<SkinLoad> AirfoilResult::skin_loads(double density,double speed) con
 double AirfoilResult::lift_per_m(double density,double speed,double chord_m) const {
     require(density>0&&speed>0&&chord_m>0&&std::isfinite(density*speed*speed*chord_m));
     return .5*density*speed*speed*chord_m*cl;
+}
+
+FiniteWing::FiniteWing(const PanelFlow& section,double span,Planform plan,double degrees,unsigned modes)
+    :span_(span) {
+    require(span>0.&&std::isfinite(span)&&std::abs(degrees)<=15.&&modes>=2&&modes<=96);
+    require(plan==Planform::Rectangular||plan==Planform::Elliptic);
+    const auto chord=section.profile().chord_m;
+    const bool elliptic=plan==Planform::Elliptic;
+    area_=span*chord*(elliptic?pi/4.:1.);
+    const double aspect=span*span/area_;
+    require(area_>0.&&std::isfinite(area_)&&aspect>0.&&std::isfinite(aspect));
+
+    // The section circulation is linear in the incident velocity vector.
+    // Recover both basis coefficients and linearize at zero lift.
+    const auto pos=section.solve(1.).circulation_cl,neg=section.solve(-1.).circulation_cl;
+    const double x=(pos+neg)/(2.*std::cos(pi/180.)),y=(pos-neg)/(2.*std::sin(pi/180.));
+    const double slope=std::hypot(x,y),zero=std::atan2(-x,y);
+    require(y>0.&&std::isfinite(slope));
+
+    // Span coordinate = b cos(theta)/2. Odd harmonics enforce bilateral
+    // symmetry. The two RHS components represent incidence and camber.
+    std::vector<std::vector<double>> a(modes,std::vector<double>(modes));
+    std::vector<V> rhs(modes,{degrees*pi/180.,-zero});
+    for(unsigned i=0;i<modes;++i) {
+        const double theta=(i+1)*pi/(2*modes),s=std::sin(theta);
+        const double c=elliptic?chord*s:chord;
+        for(unsigned j=0;j<modes;++j) {
+            const unsigned n=2*j+1;
+            a[i][j]=(4.*span/(slope*c)+n/s)*std::sin(n*theta);
+        }
+    }
+    eliminate(a,rhs);
+    odd_.reserve(modes);
+    for(const auto r:rhs) {
+        const double value=r.x+r.y;
+        cdi_+=(2*odd_.size()+1)*value*value;
+        odd_.push_back(value);
+    }
+    cl_=pi*aspect*odd_.front();
+    cdi_*=pi*aspect;
+    require(std::isfinite(cl_)&&std::isfinite(cdi_));
+}
+
+WingStation FiniteWing::at(double position,double density,double speed) const {
+    const double eta=std::abs(position)/(.5*span_);
+    require(eta<=1.&&density>0.&&speed>0.&&std::isfinite(density*speed*speed));
+    const double theta=std::acos(eta),s=std::sin(theta);
+    double sum=0.,induced=0.;
+    for(std::size_t j=0;j<odd_.size();++j) {
+        const double n=2.*j+1.,wave=std::sin(n*theta);
+        sum+=odd_[j]*wave;
+        induced+=n*odd_[j]*(s>0.?wave/s:n);
+    }
+    const double lift=2.*density*speed*speed*span_*sum;
+    require(std::isfinite(lift)&&std::isfinite(induced));
+    return {lift,induced};
 }
 } // namespace zima::flow

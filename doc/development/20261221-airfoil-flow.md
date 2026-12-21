@@ -99,3 +99,31 @@ The graph shows signed Y displacement in µm at the leading and trailing edges v
   The fixture also tests section and Sketch entry, refusal of the unlinked
   example, replacement, repeated transfer, Cancel, removal and seven catalogs.
   Matching resultants do not establish displacement or stress convergence.
+
+## Finite-wing calculation in the flow library
+
+The first spanwise calculation is available in
+`zima/flow/finite_wing.hpp`. It is independent of the uniform 2D pressure
+transfer above. The dialog does not yet expose it. It models a symmetric
+unswept, untwisted rectangular or elliptic planform, using a single section
+and the full tip-to-tip span. This is a linear lifting-line approximation
+for attached flow on wings of moderate to high aspect ratio. It does not
+resolve a 3D fluid volume, profile drag, stall, propellers or the distribution
+of pressure on a 3D skin.
+
+The two circulation responses at ±1° recover the coefficients of the sine
+and cosine terms of the section lift law. The slope at zero lift and the
+zero-lift angle drive an odd-harmonic collocation system. The solver returns
+the wing lift coefficient, induced drag coefficient, local lift in N/m and
+induced angle in radians. The induced angle at a tip is the analytical
+limit for the retained series. Reference conventions follow the
+[İzmir University of Economics AE 301 lecture notes, pages 493–496](https://ae.ieu.edu.tr/documents/ae_301.pdf#page=493).
+
+The Windows tests check the elliptic solution, integrated lift and induced
+drag against direct quadrature, symmetry, angle reversal, quadratic speed
+scaling and convergence of the rectangular solution from 24 to 48 modes.
+With a 1 m chord, 8 m span, NACA 0012 section, incidence of +5°, density of
+1.225 kg/m³ and speed of 20 m/s the rectangular example gives 892.60 N
+lift and 17.15 N induced drag. Local lift decreases from 126.27 N/m at the
+centre to 49.40 N/m at 3.9 m and zero at the tip. These are numerical
+regression examples for the stated model, without experimental validation.

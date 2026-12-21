@@ -1,3 +1,4 @@
+#include <zima/flow/finite_wing.hpp>
 #include <zima/flow/sketch_airfoil.hpp>
 #include <zima/sketcher/equation_curve.hpp>
 #include <algorithm>
@@ -46,6 +47,49 @@ void reference() {
     check(previous<.002,"Pressure integral error");
 }
 
+void finite_wing(const PanelFlow& section) {
+    constexpr double b=8.,rho=1.225,speed=20.,q=.5*rho*speed*speed;
+    const FiniteWing flat(section,b,Planform::Rectangular,5.);
+    const FiniteWing opposite(section,b,Planform::Rectangular,-5.);
+    const FiniteWing neutral(section,b,Planform::Rectangular,0.);
+    const FiniteWing refined(section,b,Planform::Rectangular,5.,48);
+    const FiniteWing oval(section,b,Planform::Elliptic,5.);
+    const double a0=section.solve(5.).circulation_cl/std::sin(5.*pi/180.);
+    const double ar=b*b/oval.area_m2();
+    const double exact=a0*(5.*pi/180.)/(1.+a0/(pi*ar));
+    near(oval.lift_coefficient(),exact,1.e-9);
+    near(oval.induced_drag_coefficient(),exact*exact/(pi*ar),1.e-10);
+    near(oval.at(2.,rho,speed).lift_per_m_N,oval.at(0.,rho,speed).lift_per_m_N*std::sqrt(.75),1.e-9);
+    near(oval.at(4.,rho,speed).induced_angle_rad,exact/(pi*ar),1.e-9);
+    near(flat.lift_coefficient(),-opposite.lift_coefficient(),1.e-9);
+    near(flat.induced_drag_coefficient(),opposite.induced_drag_coefficient(),1.e-10);
+    near(neutral.lift_coefficient(),0.,1.e-9);
+    near(flat.lift_coefficient(),refined.lift_coefficient(),1.e-5);
+    near(flat.induced_drag_coefficient(),refined.induced_drag_coefficient(),1.e-6);
+    near(flat.at(-4.,rho,speed).lift_per_m_N,0.,1.e-12);
+    near(flat.at(4.,rho,speed).lift_per_m_N,0.,1.e-12);
+    near(flat.at(2.,rho,speed).lift_per_m_N,flat.at(-2.,rho,speed).lift_per_m_N,1.e-12);
+    near(flat.at(1.,rho,speed/2).lift_per_m_N,.25*flat.at(1.,rho,speed).lift_per_m_N,1.e-12);
+    check(flat.lift_coefficient()>0.&&flat.lift_coefficient()<section.solve(5.).cl&&
+          flat.induced_drag_coefficient()>0.,"Finite span correction");
+    double lift=0.,drag=0.;
+    for(unsigned i=0;i<512;++i) {
+        const double theta=pi*(i+.5)/512.;
+        const auto station=flat.at(.5*b*std::cos(theta),rho,speed);
+        const double dl=station.lift_per_m_N*.5*b*std::sin(theta)*pi/512.;
+        lift+=dl;
+        drag+=dl*station.induced_angle_rad;
+    }
+    near(lift,q*flat.area_m2()*flat.lift_coefficient(),1.e-9);
+    near(drag,q*flat.area_m2()*flat.induced_drag_coefficient(),1.e-9);
+    std::cout<<"NACA 0012, 8 m wing: lift "<<lift<<" N, induced drag "<<drag<<" N, CL "<<flat.lift_coefficient()<<'\n';
+    for(double z:{0.,1.,2.,3.,3.5,3.9,4.})
+        std::cout<<"Span station "<<z<<" m: "<<flat.at(z,rho,speed).lift_per_m_N<<" N/m\n";
+    rejects([&]{(void)flat.at(4.01,rho,speed);});
+    rejects([&]{(void)flat.at(0.,rho,0.);});
+    rejects([&]{FiniteWing invalid(section,0.,Planform::Rectangular,0.);});
+}
+
 void exercise() {
     auto sk=sketcher::Sketch::create_default();
     const auto id=sketcher::set_equation(sk,{},naca0012());
@@ -55,6 +99,7 @@ void exercise() {
     std::cout<<"Sketch and panel setup ms "<<std::chrono::duration<double,std::milli>(
         std::chrono::steady_clock::now()-start).count()<<'\n';
     check(sk.serialized()==source,"Source sketch changed");
+    finite_wing(flow);
     const auto& section=flow.profile();
     near(section.chord_m,1.,1.e-10);
     for(const auto& p:section.stations) {
