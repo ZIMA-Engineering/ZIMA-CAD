@@ -2,6 +2,10 @@
 #include <zima/kernel/occt_curve_data.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <BRepAlgoAPI_Section.hxx>
+#include <BRep_Tool.hxx>
+#include <Geom_SurfaceOfLinearExtrusion.hxx>
+#include <Precision.hxx>
+#include <TopoDS_Face.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopExp.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -12,6 +16,39 @@
 #include <stdexcept>
 
 namespace zima::kernel {
+namespace {
+// A plane through an entire closed linear extrusion cuts an affine copy
+// of the generator. Recover that curve directly when the intersection is
+// one complete edge at the generator seam. Fitting a second spline to the
+// cut can perturb the trailing-edge tangent and therefore the circulation.
+std::optional<BSplineGeometry> extrusion_section(const BRepAlgoAPI_Section& cut,
+        const TopoDS_Edge& edge,const gp_Pln& plane) {
+    TopoDS_Shape ancestor;
+    if(!cut.HasAncestorFaceOn1(edge,ancestor))return {};
+    const auto surface=Handle(Geom_SurfaceOfLinearExtrusion)::DownCast(
+        BRep_Tool::Surface(TopoDS::Face(ancestor)));
+    if(surface.IsNull())return {};
+    const auto base=Handle(Geom_BSplineCurve)::DownCast(surface->BasisCurve());
+    if(base.IsNull()||base->IsPeriodic()||!base->IsClosed())return {};
+    const gp_Vec direction(surface->Direction()),normal(plane.Axis().Direction());
+    const double denom=normal.Dot(direction);
+    if(std::abs(denom)<1.e-6)return {};
+    const auto project=[&](gp_Pnt p) {
+        return p.Translated(direction*(gp_Vec(p,plane.Location()).Dot(normal)/denom));
+    };
+    const auto seam=BRep_Tool::Pnt(TopExp::FirstVertex(edge));
+    if(project(base->StartPoint()).Distance(seam)>Precision::Confusion()||
+       project(base->EndPoint()).Distance(seam)>Precision::Confusion())return {};
+    auto result=capture_bspline_geometry(base);
+    if(!result)return {};
+    for(auto& pole:result->poles) {
+        const auto p=project(gp_Pnt(pole.x,pole.y,pole.z));
+        pole={p.X(),p.Y(),p.Z()};
+    }
+    return result;
+}
+} // namespace
+
 std::vector<BSplineGeometry> planar_profile(const BodyResult& body,Vec3 origin,
                                             Vec3 horizontal,Vec3 vertical,Vec3 normal) try {
     const auto shape=read_calculated_body_shape(body);
@@ -49,7 +86,10 @@ std::vector<BSplineGeometry> planar_profile(const BodyResult& body,Vec3 origin,
         auto& link=links[edge-1];
         if(link.used)throw std::invalid_argument("Invalid wire");
         link.used=true;
-        auto curve=capture_bspline_geometry(BRepAdaptor_Curve(TopoDS::Edge(edges(edge))));
+        const auto& segment=TopoDS::Edge(edges(edge));
+        std::optional<BSplineGeometry> curve;
+        if(edges.Extent()==1&&link.a==link.b)curve=extrusion_section(cut,segment,plane);
+        if(!curve)curve=capture_bspline_geometry(BRepAdaptor_Curve(segment));
         if(!curve)throw std::runtime_error("Section curve missing");
         if(link.b==at) {
             std::ranges::reverse(curve->poles);

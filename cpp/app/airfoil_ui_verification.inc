@@ -28,6 +28,14 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     const auto top=pressure();
     const auto bottom=chart->value(chart->lines.at(1));
     require(top<bottom,"Lift direction");
+    auto* altitude=d->findChild<QDoubleSpinBox*>("airAltitude");
+    altitude->setValue(11000.);
+    require(std::abs(pressure()/top-.363918/1.225)<2.e-6,"Atmospheric pressure scaling");
+    altitude->setValue(0.);
+    mode->setCurrentIndex(3);
+    require(chart->unit=="°C"&&std::abs(pressure()-(15.+top/(1.225*3.5*flow::Air::R)))<1.e-7,
+            "Static temperature follows local kinetic energy");
+    mode->setCurrentIndex(0);
     action->trigger();
     require(owner.findChildren<QDialog*>("airfoilDialog").size()==1,"Duplicate tool");
     timer.restart();
@@ -58,7 +66,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     d->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
     require(dialog.isNull(),"Cancel flow");
 
-    const auto wing_file=[&](sketcher::Sketch sk,const QString& name,std::optional<document::FemElementOrder> order={}) {
+    const auto wing_file=[&](sketcher::Sketch sk,const QString& name,std::optional<document::FemElementOrder> order={},double half_span=250.) {
         auto part=document::PartDocument::create_default();
         part.physical_parameters["YOUNG_MODULUS"]="72.5";
         part.physical_parameter_units["YOUNG_MODULUS"]="GPa";
@@ -68,7 +76,13 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         auto feature=document::PartDocument::create_extrusion_container(sk.id);
         feature.name="Wing";
         feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
-        feature.extrusion.length_forward=250.;
+        feature.extrusion.length_forward=half_span;
+        if(half_span==4000.) {
+            part.physical_parameters["THERMAL_EXPANSION_COEFFICIENT"]="0.000023";
+            part.physical_parameter_units["THERMAL_EXPANSION_COEFFICIENT"]="1/K";
+            part.physical_parameters["THERM_EXPANSION_REF_TEMPERATURE"]="20";
+            part.physical_parameter_units["THERM_EXPANSION_REF_TEMPERATURE"]="C";
+        }
         sk.owner_container_id=feature.id;
         graph.insert({document::PartHistoryKind::Feature,feature.id});
         part.sketches.push_back(sk);
@@ -178,6 +192,9 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             require(dialog->grab().save(capture+"/"+lang+"-skin.png"),"Skin capture");
             field->setCurrentIndex(1);flush();
             require(dialog->grab().save(capture+"/"+lang+"-speed.png"),"Speed capture");
+            field->setCurrentIndex(3);flush();
+            require(dialog->grab().save(capture+"/"+lang+"-air.png"),"Temperature capture");
+            field->setCurrentIndex(1);
         }
         auto* transfer=dialog->findChild<QPushButton*>("airfoilFem");
         auto* solve=dialog->findChild<QPushButton*>("airfoilSolve");
@@ -244,6 +261,101 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     require(owner.findChild<QAction*>("sketchAction")->isEnabled()&&
             owner.findChild<QAction*>("extrusionAction")->isEnabled(),"Restore Part commands");
+    require(open(wing_file(sk,"NACA-0012-8m",{},4000.)),"Open 8 m wing");flush();
+    button->click();flush();
+    auto* wing_action=owner.findChild<QAction*>("finiteWingAction");
+    require(wing_action&&wing_action->isEnabled(),"3D study command");
+    for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
+        QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
+        cfg.setValue("Application/Language",lang);cfg.sync();
+        auto settings=ApplicationSettings::load(tmp.path());
+        apply_application_translations(app,settings);
+        timer.restart();wing_action->trigger();flush();
+        dialog=owner.findChild<QDialog*>("finiteWingDialog");
+        auto* wing=dynamic_cast<FiniteWingDialog*>(dialog.data());
+        require(wing&&wing->isVisible(),"Open 3D study");
+        auto* plan=wing->findChild<QComboBox*>("wingPlan");
+        require(plan->currentText()==settings.qt_translations.value("Rectangular wing"),"Planform localization");
+        auto* source=wing->findChild<QComboBox*>("airfoilSource");
+        auto* plot=dynamic_cast<TimeSeriesChart*>(wing->findChild<QWidget*>("wingChart"));
+        auto* view=wing->findChild<QWidget*>("wingView");
+        auto* expansion=wing->findChild<QLabel*>("wingExpansion");
+        auto* height=wing->findChild<QDoubleSpinBox*>("airAltitude");
+        auto* ambient=wing->findChild<QDoubleSpinBox*>("airTemperature");
+        auto* air=wing->findChild<QComboBox*>("airMode");
+        auto* material=wing->findChild<QDoubleSpinBox*>("wingBodyTemperature");
+        auto* angle3=wing->findChild<QDoubleSpinBox*>("wingAngle");
+        auto* speed3=wing->findChild<QDoubleSpinBox*>("wingSpeed");
+        source->setCurrentIndex(0);
+        require(source->count()==3&&plot&&plot->isVisible()&&!expansion->isVisible(),"3D profile choices");
+        source->setCurrentIndex(1);flush();
+        const double centre=plot->lines.at(0).y.front();
+        require(std::abs(centre-126.27)<.02&&plot->duration==4000.&&expansion->isVisible(),"8 m root load and material");
+        std::cout<<lang<<" 3D opening + sketch "<<timer.elapsed()<<" ms, "<<centre<<" N/m"<<std::endl;
+        material->setValue(-30.);flush();
+        require(expansion->text().contains(wing->locale().toString(-9.2,'g',5)),"Free expansion");
+        if(!capture.isEmpty())require(wing->grab().save(capture+"/"+lang+"-wing.png"),"Wing capture");
+        auto* display=wing->findChild<QComboBox*>("wingField");
+        const auto lift_image=view->grab().toImage();
+        display->setCurrentIndex(1);flush();
+        require(view->grab().toImage()!=lift_image&&plot->lines[0].y.front()==centre,"Section pressure");
+        if(!capture.isEmpty())require(wing->grab().save(capture+"/"+lang+"-wing-pressure.png"),"Wing pressure");
+        display->setCurrentIndex(2);flush();
+        require(display->currentText()==settings.qt_translations.value("Air temperature")&&
+                wing->findChild<QLabel*>("wingNote")->text().contains(settings.qt_translations.value(
+                    "Section estimate at the effective angle of attack.")),"3D air localization");
+        if(!capture.isEmpty())require(wing->grab().save(capture+"/"+lang+"-wing-air.png"),"Wing air");
+        display->setCurrentIndex(0);
+        source->setCurrentIndex(2);flush();
+        require(std::abs(plot->lines.at(0).y.front()-centre)<.02,"3D section vs sketch");
+        plot->seek(4000.);
+        require(std::abs(plot->value(plot->lines[0]))<1.e-7,"3D tip load");
+        if(QString(lang)!="cs"){wing->reject();flush();require(!dialog,"3D Cancel");continue;}
+        source->setCurrentIndex(1);
+        plot->seek(1000.);
+        const auto csv=capture.isEmpty()?tmp.filePath("span.csv"):capture+"/NACA-0012-8m.csv";
+        require(wing->write_csv(csv),"Span CSV");
+        QFile loads(csv);require(loads.open(QIODevice::ReadOnly),"Read span loads");
+        auto rows=loads.readAll().trimmed().split('\n');
+        const auto row=rows.at(129).split(',');
+        require(rows.size()==258&&row.size()==16&&std::abs(row[2].toDouble()-centre)<1.e-8&&
+                std::abs(row[14].toDouble()-892.5996)<.002&&std::abs(row[15].toDouble()-17.15448)<.001,"Span integration");
+        plan->setCurrentIndex(1);
+        require(std::abs(plot->lines.at(0).y.front()-centre)>1.,"Elliptic load");
+        if(!capture.isEmpty())require(wing->grab().save(capture+"/cs-elliptic.png"),"Elliptic capture");
+        const auto before=view->grab().toImage();
+        const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton b) {
+            QMouseEvent ev(type,p,view->mapToGlobal(p),b,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&ev);flush();
+        };
+        mouse(QEvent::MouseButtonPress,{100,100},Qt::LeftButton);
+        timer.restart();
+        mouse(QEvent::MouseMove,{145,135},Qt::NoButton);
+        std::cout<<"3D rotation "<<timer.elapsed()<<" ms"<<std::endl;
+        require(before!=view->grab().toImage(),"3D drag");
+        mouse(QEvent::MouseButtonDblClick,{120,135},Qt::LeftButton);
+        require(before==view->grab().toImage(),"Reset 3D camera");
+        plan->setCurrentIndex(0);
+        angle3->setValue(-5.);
+        require(std::abs(plot->lines.at(0).y.front()+centre)<1.e-7,"Reverse incidence");
+        angle3->setValue(0.);
+        require(std::abs(plot->lines.at(0).y.front())<1.e-7,"3D symmetric zero");
+        angle3->setValue(5.);
+        height->setValue(11000.);
+        require(ambient->value()==-56.5&&!ambient->isEnabled()&&material->value()==-30.,"Air vs body");
+        speed3->setValue(95.);
+        require(plot->isHidden()&&!wing->write_csv(tmp.filePath("invalid3.csv")),"High Mach");
+        speed3->setValue(20.);
+        air->setCurrentIndex(1);ambient->setValue(-10.);
+        require(!height->isEnabled()&&std::abs(plot->lines[0].y.front()/centre-288.15/263.15)<1.e-8,"Manual air");
+        wing->findChild<QDoubleSpinBox*>("wingSpan")->setValue(6000.);
+        require(plot->duration==3000.,"Span edit");
+        const QPointF pt(2,2);
+        QMouseEvent click(QEvent::MouseButtonDblClick,pt,owner.mapToGlobal(pt),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
+        QApplication::sendEvent(&owner,&click);flush();
+        require(!dialog,"3D middle button");
+    }
+    owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     // Keep the 0012 vertical thickness and shift both sides by the
     // same parabolic mean line. Only camber changes in this comparison.
     auto equation=flow::naca0012();
@@ -279,6 +391,31 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         QFile txt(path+".txt");
         require(txt.open(QIODevice::WriteOnly|QIODevice::Truncate),"Cambered equation");
         txt.write(curve_equation_text(equation));
+    }
+    dialog->reject();flush();
+    owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
+    require(open(wing_file(curved,"Wing-camber-2pct-8m",{},4000.)),"Open 8 m cambered sketch");flush();
+    button->click();flush();wing_action->trigger();flush();
+    dialog=owner.findChild<QDialog*>("finiteWingDialog");
+    require(dialog,"Cambered wing 3D");
+    dialog->findChild<QDoubleSpinBox*>("wingAngle")->setValue(0.);
+    auto* custom=dialog->findChild<QComboBox*>("airfoilSource");
+    custom->setCurrentIndex(1);
+    auto* distribution=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("wingChart"));
+    const auto at_root=distribution->lines.at(0).y.front();
+    require(at_root>40.&&at_root<80.,"Cambered profile at zero incidence");
+    custom->setCurrentIndex(2);flush();
+    std::cout<<"Cambered source count "<<custom->count()<<", root from sketch "<<at_root
+        <<" N/m, from cut "<<distribution->lines.at(0).y.front()<<" N/m, visible "<<distribution->isVisible()
+        <<", "<<dialog->findChild<QLabel*>("wingSummary")->text().toStdString()<<std::endl;
+    require(distribution->isVisible()&&std::abs(distribution->lines.at(0).y.front()-at_root)<.03,
+            "3D cambered sketch vs section");
+    std::cout<<"Cambered wing 3D at zero: "<<dialog->findChild<QLabel*>("wingSummary")->text().toStdString()<<std::endl;
+    if(!capture.isEmpty()) {
+        const auto path=capture+"/Wing-camber-2pct-8m";
+        dialog->findChild<QComboBox*>("wingField")->setCurrentIndex(1);flush();
+        require(dialog->grab().save(path+".png")&&dynamic_cast<FiniteWingDialog*>(dialog.data())->write_csv(path+".csv"),
+                "Custom cambered section");
     }
     dialog->reject();flush();
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
@@ -354,11 +491,15 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         dialog->findChild<QCheckBox*>("airfoilExistingMesh")->click();
         dialog->findChild<QComboBox*>("airfoilSource")->setCurrentIndex(1);
         dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->setValue(-5.);
+        dialog->findChild<QComboBox*>("airMode")->setCurrentIndex(1);
+        dialog->findChild<QDoubleSpinBox*>("airTemperature")->setValue(-15.);
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         require(!dialog&&result->isChecked()&&clear->isVisible()&&solve->toolTip().contains("-5"),"Replace from CFD sketch");
         attach->trigger();flush();
         dialog=owner.findChild<QDialog*>("airfoilDialog");
         require(dialog&&dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->value()==-5.&&
+                dialog->findChild<QComboBox*>("airMode")->currentIndex()==1&&
+                dialog->findChild<QDoubleSpinBox*>("airTemperature")->value()==-15.&&
                 dialog->findChild<QComboBox*>("airfoilSource")->currentIndex()==1,"Reopen actual load");
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         require(!dialog&&result->isChecked(),"Reapply existing pressure");

@@ -172,7 +172,7 @@ double AirfoilResult::lift_per_m(double density,double speed,double chord_m) con
 }
 
 FiniteWing::FiniteWing(const PanelFlow& section,double span,Planform plan,double degrees,unsigned modes)
-    :span_(span) {
+    :span_(span),incidence_deg_(degrees) {
     require(span>0.&&std::isfinite(span)&&std::abs(degrees)<=15.&&modes>=2&&modes<=96);
     require(plan==Planform::Rectangular||plan==Planform::Elliptic);
     const auto chord=section.profile().chord_m;
@@ -225,5 +225,17 @@ WingStation FiniteWing::at(double position,double density,double speed) const {
     const double lift=2.*density*speed*speed*span_*sum;
     require(std::isfinite(lift)&&std::isfinite(induced));
     return {lift,induced};
+}
+
+std::vector<WingSlice> FiniteWing::slices(const PanelFlow& section,unsigned intervals) const {
+    require(intervals>=2&&intervals<=1024);
+    std::vector<WingSlice> slices;
+    slices.reserve(intervals+1);
+    for(unsigned i=0;i<=intervals;++i) {
+        const double eta=std::sin((double(i)/intervals-.5)*pi);
+        const auto angle=at(.5*span_*eta,1.,1.).induced_angle_rad*180./pi;
+        slices.push_back({eta,angle,section.solve(incidence_deg_-angle).tangential});
+    }
+    return slices;
 }
 } // namespace zima::flow

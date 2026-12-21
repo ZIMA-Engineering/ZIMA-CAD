@@ -10,6 +10,8 @@ namespace zima::app {
 struct AirfoilLoadSettings {
     double speed{},angle{};
     std::string profile_id;
+    bool manual_air{};
+    double altitude_m{},temperature_C{15.},pressure_kPa{101.325};
 };
 struct AirfoilMeshLoad : AirfoilLoadSettings {
     std::vector<kernel::Vec3> forces_N;

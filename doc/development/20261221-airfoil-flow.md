@@ -1,4 +1,4 @@
-# Planar airfoil study
+# Airfoil and finite-wing studies
 
 The CFD workspace is next to FEM in a standalone Part or Assembly. **Create 2D study** opens a temporary analysis. It accepts the built-in NACA 0012 example, an available document Sketch or a straight section through a calculated material Body in a Part. Select a Sketch in the Tree to preselect it. **Save equation** writes the example for the Sketch equation editor. **Export loads** writes a CSV for the current case. Closing the study leaves the model and its history unchanged. There is no new persisted study format.
 
@@ -8,11 +8,22 @@ Use one closed contour without holes. Place the nose on the left and the sharp t
 
 The example uses a 1,000 mm chord and the [closed trailing edge variant of the four-digit NACA polynomial](https://moodle2.units.it/pluginfile.php/304597/mod_resource/content/1/Esercitazione_xfoil_minDRAG.pdf#page=3). Setting x/c = t² produces both halves with t from −1 to 1.
 
-The steady, incompressible potential-flow solver uses a [linear vortex panel method](https://www.engapplets.vt.edu/fluids/vpm/vpminfo.html). The unknowns are the nodal sheet strengths. Midpoint no-penetration equations and the trailing-edge Kutta condition close the system. Two unit free streams share a factorization so angle changes can reuse the geometry. Speed changes scale the dimensional velocities and pressures. The panel count is 96 per side. The UI limits incidence to ±15° and rejects cases with a computed surface speed above 100 m/s. These limits do not establish physical validity. Separation, stall, skin friction, reliable drag and finite-wing effects are outside the calculation. Playback illustrates steady streamlines.
+On a complete, closed, non-periodic B-spline generator of a straight
+extrusion, a transverse cut can be computed without refitting the profile.
+First verify a single closed intersection edge with its vertex at the
+projected seam. Project the original poles onto the section plane along
+the extrusion direction, retaining the weights and knots. Other cases
+continue to use the OCCT intersection curves. On a 2% parabolic camber
+example the previous fitted cut shifted root lift at zero incidence from
+58.5432 to 58.5031 N/m. The projected cut differs from the original by
+less than 0.00004 N/m in a Windows check using 0.5 m and 8 m extrusions
+as profile sources for the same 8 m analysis.
+
+The steady, incompressible potential-flow solver uses a [linear vortex panel method](https://www.engapplets.vt.edu/fluids/vpm/vpminfo.html). The unknowns are the nodal sheet strengths. Midpoint no-penetration equations and the trailing-edge Kutta condition close the system. Two unit free streams share a factorization so angle changes can reuse the geometry. Speed changes scale the dimensional velocities and pressures. The panel count is 96 per side. The UI limits incidence to ±15° and rejects cases with a computed surface speed above 100 m/s or Mach 0.3. These limits do not establish physical validity. Separation, stall, skin friction, reliable drag and finite-wing effects are outside the calculation. Playback illustrates steady streamlines.
 
 ## Surface loads
 
-Gauge pressure is Δp = ½ρU²(1 − (Vt/U)²), with ρ = 1.225 kg/m³. The CSV runs counterclockwise from the upper trailing edge to the nose and back along the lower surface. Coordinates are in millimetres relative to the leading edge. Positive pressure acts inward and negative pressure represents suction. For a panel increment (dx, dy) **in metres**, its force per metre of span is Δp(−dy, dx). Mz per metre is x·Fy − y·Fx at the panel midpoint in metres, positive counterclockwise. Pressure is exported in Pa and MPa.
+Gauge pressure is Δp = ½ρU²(1 − (Vt/U)²), with the selected dry-air density (1.225 kg/m³ by default). The CSV runs counterclockwise from the upper trailing edge to the nose and back along the lower surface. Coordinates are in millimetres relative to the leading edge. Positive pressure acts inward and negative pressure represents suction. For a panel increment (dx, dy) **in metres**, its force per metre of span is Δp(−dy, dx). Mz per metre is x·Fy − y·Fx at the panel midpoint in metres, positive counterclockwise. Pressure is exported in Pa and MPa.
 
 ## Transfer to an existing solid FEM mesh
 
@@ -100,16 +111,25 @@ The graph shows signed Y displacement in µm at the leading and trailing edges v
   example, replacement, repeated transfer, Cancel, removal and seven catalogs.
   Matching resultants do not establish displacement or stress convergence.
 
-## Finite-wing calculation in the flow library
+## Finite-wing study
 
-The first spanwise calculation is available in
+Open **CFD → Create 3D study**. Select the built-in profile, a Sketch
+or a Body section using the same profile rules as in 2D. Enter the full
+span explicitly in millimetres. This defines an idealized wing about the
+quarter-chord line. The selected section supplies the root chord and
+normalized profile. The study does not infer a planform or a span from a
+solid. Rotating or zooming changes only the view. Double-click resets it.
+Drag the chart cursor from the centre to the tip to inspect both symmetric
+stations. The CSV uses signed span coordinates from left tip to right tip
+and the chart uses the absolute distance from the centre.
+
+The spanwise calculation is available in
 `zima/flow/finite_wing.hpp`. It is independent of the uniform 2D pressure
-transfer above. The dialog does not yet expose it. It models a symmetric
+transfer above. It models a symmetric
 unswept, untwisted rectangular or elliptic planform, using a single section
 and the full tip-to-tip span. This is a linear lifting-line approximation
 for attached flow on wings of moderate to high aspect ratio. It does not
-resolve a 3D fluid volume, profile drag, stall, propellers or the distribution
-of pressure on a 3D skin.
+resolve a 3D fluid volume, profile drag, stall or propellers.
 
 The two circulation responses at ±1° recover the coefficients of the sine
 and cosine terms of the section lift law. The slope at zero lift and the
@@ -127,3 +147,80 @@ With a 1 m chord, 8 m span, NACA 0012 section, incidence of +5°, density of
 lift and 17.15 N induced drag. Local lift decreases from 126.27 N/m at the
 centre to 49.40 N/m at 3.9 m and zero at the tip. These are numerical
 regression examples for the stated model, without experimental validation.
+
+### Surface estimates
+
+For each of 129 span stations, subtract the induced angle from the input
+incidence and evaluate the section panels at this effective angle. The
+dimensional velocity scale remains the free-stream speed. The display
+interpolates between adjacent stations. End caps have no pressure or
+temperature data. The elliptic tip is interpreted as the zero-chord limit.
+These independent strip estimates neglect spanwise velocity and tip flow.
+The lifting-line coefficients determine the force totals. Do not integrate
+the approximate panel map as an equivalent 3D pressure load. The existing
+FEM pressure transfer still uses its separate uniform 2D assumption.
+
+Changing only air state or speed rescales the stored velocities. Changing
+the profile replaces the panel solution. Changing incidence, planform or
+span also invalidates the lifting line and section samples. The CSV contains
+257 cosine-spaced rows with local chord, lift per span, induced angle,
+free-stream conditions, Reynolds number based on local chord and wing
+coefficients. The last two columns repeat the full wing totals in N.
+
+## Air state and thermal interpretation
+
+Both studies start at standard sea level. Select a geopotential height
+from 0 to 20,000 m, or supply measured static air temperature in °C and
+absolute pressure in kPa. The [1976 standard atmosphere](https://www.pdas.com/atmosdef.html)
+uses a temperature lapse of 6.5 K/km to 11 km and an isothermal layer
+above that. Use the unrounded state in the calculation. The manual mode
+uses the two explicit inputs independently of height. The temporary FEM
+load retains the air inputs when reopened on the same mesh.
+
+For dry air, use R = 101325 / (1.225 × 288.15) J/(kg K), γ = 1.4 and
+cp = 3.5R. Density is p/(RT), sound speed is √(γRT) and dynamic pressure
+is ρU²/2. Sutherland viscosity in Pa s is 1.458 × 10⁻⁶ T^(3/2)/(T+110.4)
+for T in K. The displayed Reynolds number is based on the root chord.
+It is diagnostic only. This potential-flow calculation has no viscous
+correction. The low-speed guard checks panel speeds in addition to the
+free stream. See the [atmosphere tables](https://www.pdas.com/bigtables.html)
+and the [NASA stagnation relations](https://www.grc.nasa.gov/www/k-12/airplane/isentrop.html).
+
+For an adiabatic outer flow use T₀ = T∞ + U²/(2cp) and T = T₀ − V²/(2cp)
+with local outer speed V. At 20 m/s the stagnation rise is about 0.199 K.
+The temperature plot estimates the static temperature outside the boundary
+layer. Wall temperature depends on recovery, heat transfer and conduction.
+[NASA measurements on the NACA 0012](https://ntrs.nasa.gov/citations/19900009887)
+illustrate the effects of surface condition and operating point. For
+future thermal coupling, a local convective boundary law would need a
+validated transfer coefficient and recovery temperature. A thermal solve
+would then provide the material temperature field for structural FEM.
+
+If a selected Part has both thermal expansion properties, enter an
+independent uniform material temperature to see Δb = bα(Tmaterial − Tref).
+This is a free expansion estimate with constant α. It imposes no mechanical
+restraints and calculates neither thermal stress nor strength at temperature.
+No air temperature is imposed on the solid. Study inputs, plots and estimates
+are transient. Native document formats are unchanged.
+
+## Windows verification of the study command
+
+The GUI fixture opens both 8 m Parts and compares Sketch and Body section
+results. It checks all seven interface languages, the view drag and reset,
+the chart cursor, incidence reversal, manual air, the Mach guard, free
+expansion, CSV totals, cancellation and middle-button confirmation. It
+also checks that air inputs survive reopening a temporary pressure load
+on the active FEM mesh. The Czech run measured 81 ms to open the 3D
+dialog and select the Sketch, and 13 ms for one drag update. These local
+measurements include event processing and are not performance guarantees.
+
+| Rectangular wing at 20 m/s and sea level | Incidence | CL | CDi | Lift, N | Induced drag, N |
+|---|---:|---:|---:|---:|---:|
+| NACA 0012 | +5° | 0.455408 | 0.00875229 | 892.600 | 17.1545 |
+| Same thickness with 2% parabolic camber | 0° | 0.211134 | 0.00188113 | 413.823 | 3.6870 |
+
+Both use a 1 m chord. The second profile adds 0.08 u(1 − u) to each
+normalized ordinate, where u = x/c. Independent trapezoidal integration
+of each CSV reproduced lift and induced drag to within 0.003%. STEP
+round trips through the local CLI returned one calculated solid per file.
+No independent volume CFD, wind-tunnel, Linux or macOS validation was run.

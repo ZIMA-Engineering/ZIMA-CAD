@@ -1,4 +1,5 @@
 #include <zima/flow/finite_wing.hpp>
+#include <zima/flow/air_properties.hpp>
 #include <zima/flow/sketch_airfoil.hpp>
 #include <zima/sketcher/equation_curve.hpp>
 #include <algorithm>
@@ -22,6 +23,30 @@ void near(double actual,double expected,double tolerance) {
 void rejects(auto f) {
     try { f(); } catch(const std::exception&) { return; }
     throw std::runtime_error("Invalid airfoil accepted");
+}
+
+void atmosphere() {
+    const auto sea=Air::standard(0.),tropopause=Air::standard(11000.),high=Air::standard(20000.);
+    near(sea.density(),1.225,1.e-12);
+    near(sea.sound_speed(),340.294,.001);
+    near(sea.viscosity(),1.7894e-5,1.e-9);
+    near(sea.dynamic_pressure(20.),245.,1.e-10);
+    near(sea.reynolds(20.,1.),1369200.,100.);
+    near(sea.stagnation_C(20.),15.1991,.0001);
+    near(sea.static_C(20.,20.),15.,1.e-10);
+    near(sea.static_C(20.,30.),14.7512,.0001);
+    near(tropopause.temperature_K,216.65,1.e-10);
+    near(high.temperature_K,tropopause.temperature_K,1.e-10);
+    near(tropopause.pressure_Pa,22632.06,.02);
+    near(high.pressure_Pa,5474.89,.02);
+    near(Air::standard(11000.+1.e-6).pressure_Pa,tropopause.pressure_Pa,1.e-5);
+    near(Air::measured(15.,50662.5).density(),.6125,1.e-12);
+    check(Air::measured(-15.,101325.).density()>sea.density(),"Cold air density");
+    check(!sea.low_speed(101.)&&sea.low_speed(-95.)&&!high.low_speed(95.),"Local Mach check");
+    rejects([]{Air::standard(-1.);});
+    rejects([]{Air::standard(20001.);});
+    rejects([]{Air::measured(-273.15,101325.);});
+    rejects([]{Air::measured(20.,0.);});
 }
 
 void reference() {
@@ -58,6 +83,19 @@ void finite_wing(const PanelFlow& section) {
     const double ar=b*b/oval.area_m2();
     const double exact=a0*(5.*pi/180.)/(1.+a0/(pi*ar));
     near(oval.lift_coefficient(),exact,1.e-9);
+    const auto slices=oval.slices(section,128);
+    const auto local=section.solve(5.-exact/(pi*ar)*180./pi);
+    for(const auto& slice:slices) {
+        near(slice.induced_deg,exact/(pi*ar)*180./pi,1.e-8);
+        for(std::size_t j=0;j<local.tangential.size();++j)
+            near(slice.tangential.at(j),local.tangential[j],1.e-8);
+    }
+    const auto rect=flat.slices(section,128);
+    near(rect.front().eta,-1.,1.e-12);near(rect.back().eta,1.,1.e-12);
+    near(rect[64].eta,0.,1.e-12);
+    check(rect[64].induced_deg<rect.front().induced_deg,"Increasing downwash");
+    near(rect[33].induced_deg,rect[95].induced_deg,1.e-10);
+    rejects([&]{(void)flat.slices(section,0);});
     near(oval.induced_drag_coefficient(),exact*exact/(pi*ar),1.e-10);
     near(oval.at(2.,rho,speed).lift_per_m_N,oval.at(0.,rho,speed).lift_per_m_N*std::sqrt(.75),1.e-9);
     near(oval.at(4.,rho,speed).induced_angle_rad,exact/(pi*ar),1.e-9);
@@ -172,6 +210,7 @@ void exercise() {
 }
 }
 int main() try {
+    atmosphere();
     exercise();
     reference();
     return 0;

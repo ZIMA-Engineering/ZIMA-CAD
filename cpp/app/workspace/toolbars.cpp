@@ -661,6 +661,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(cfd) {
             add_command(selection_action_);
             add_command(findChild<QAction*>("airfoilFlowAction"));
+            add_command(findChild<QAction*>("finiteWingAction"));
             add_command(section_action_);
             add_command(findChild<QAction*>("venturiFlowAction"));
             return;

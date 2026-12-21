@@ -1,4 +1,5 @@
 #include "trail.hpp"
+#include "../finite_wing_dialog.hpp"
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
 #include "../command_console.hpp"
@@ -440,6 +441,19 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* airfoil = applications->addAction(resource_icon("cfd"),tr("Create 2D study…"));
     airfoil->setObjectName("airfoilFlowAction");
     connect(airfoil,&QAction::triggered,this,[this]{open_airfoil_study(false);});
+    auto* wing=applications->addAction(resource_icon("cfd"),tr("Create 3D study…"));
+    wing->setObjectName("finiteWingAction");
+    connect(wing,&QAction::triggered,this,[this] {
+        if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+        const auto* item=tree_->currentItem();
+        auto* dialog=create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+            application_settings_.translations);
+        properties_dialog_=dialog;
+        connect(dialog,&QDialog::finished,this,[this,dialog] {
+            if(properties_dialog_==dialog)properties_dialog_=nullptr;
+        });
+        dialog->show();
+    });
 
     auto* tools = menuBar()->addMenu(t("menu.tools", "Nástroje"));
     material_action_ = tools->addAction(t("menu.tools.material", "Materiál..."));
