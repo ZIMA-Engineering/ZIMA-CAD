@@ -989,7 +989,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     }
                 }
                 int previous=-1;
-                for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.fem_mode_button_,window.render_mode_button_}) {
+                for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
                     check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Assembly mode buttons are unavailable or out of order");
                     previous=button->x();
                 }
@@ -1018,6 +1018,16 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 }
             };
             check_authoring();
+            window.cfd_mode_button_->click();flush();check_modes();
+            const QList<QAction*> flow_commands{window.findChild<QAction*>("airfoilFlowAction"),
+                window.section_action_,window.findChild<QAction*>("venturiFlowAction")};
+            check(window.cfd_mode_button_->isChecked()&&!prototype->isEnabled()&&
+                window.command_insert_menu_->actions()==flow_commands,"CFD command scope is incorrect");
+            for(auto* action:flow_commands)check(action&&action->isEnabled()&&toolbar->actions().contains(action),
+                "Missing CFD command");
+            window.assembly_mode_button_->click();flush();check_modes();check_authoring();
+            check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
+                window.viewer_->mesh().triangles.data()==triangles,"CFD navigation edited or recalculated the Assembly");
             for(auto* button:{window.render_mode_button_,window.fem_mode_button_}) {
                 button->click();flush();check_modes();
                 check(!prototype->isEnabled(),"Analysis workspace retained a modeling shortcut");
@@ -1050,13 +1060,16 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             group_menu("assembly-mechanisms-group",outer_path,false);group_menu("assembly-mechanisms-group",repeated_path,false);
             auto* prepare_action=window.findChild<QAction*>("prepareMechanismAction");
             auto* reset_action=window.findChild<QAction*>("resetMechanismAction");
+            const auto motion_commands=window.command_insert_menu_->actions();
+            check(motion_commands.size()>=2&&motion_commands.at(motion_commands.size()-2)->isSeparator()&&
+                motion_commands.back()==window.findChild<QAction*>("mechanismPlayerAction"),"Player must follow the mechanism commands");
             check(prepare_action&&!prepare_action->isEnabled()&&reset_action&&!reset_action->isEnabled()&&
                 toolbar->actions().contains(prepare_action)&&!window.findChild<QAction*>("manualMechanismAction")&&
                 !toolbar->actions().contains(window.findChild<QAction*>("insertComponentAction"))&&
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
-                window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
+                motion_commands.mid(0,motion_commands.size()-2)==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
                     window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),
-                    window.findChild<QAction*>("editMotionProgram"),window.findChild<QAction*>("mechanismPlayerAction"),
+                    window.findChild<QAction*>("editMotionProgram"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
                     window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("mechanismGearPairAction"),window.findChild<QAction*>("defineMechanismMotorAction"),
                     window.findChild<QAction*>("mechanismFollowerAction")},"Mechanisms command scope is incorrect");

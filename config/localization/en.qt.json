@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.",
   "Segment profile must contain closed non-branching loops": "Segment profile must contain closed non-branching loops",
   "Downloads": "Downloads",
-  "Desktop": "Desktop"
+  "Desktop": "Desktop",
+  "CFD": "CFD",
+  "Create 2D study…": "Create 2D study…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Reduce the speed or angle. Local air speed exceeds 100 m/s.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m",
+  "Upper surface": "Upper surface",
+  "Lower surface": "Lower surface",
+  "CFD – 2D airfoil study": "CFD – 2D airfoil study",
+  "NACA 0012 – example sketch": "NACA 0012 – example sketch",
+  "Air speed": "Air speed",
+  "Angle of attack": "Angle of attack",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.",
+  "Skin pressure": "Skin pressure",
+  "Export loads…": "Export loads…",
+  "Pressure loads (*.csv)": "Pressure loads (*.csv)",
+  "Cannot save pressure loads.": "Cannot save pressure loads.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge."
 }

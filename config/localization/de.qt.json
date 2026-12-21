@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Aktive Wärmelasten behalten ihren Ausdehnungskoeffizienten. Prüfen Sie ihn unter Wärmeausdehnung.",
   "Segment profile must contain closed non-branching loops": "Jede Kontur muss geschlossen und unverzweigt sein. An jeder Ecke müssen zwei Strecken denselben Punkt nutzen.",
   "Downloads": "Downloads",
-  "Desktop": "Desktop"
+  "Desktop": "Desktop",
+  "CFD": "CFD",
+  "Create 2D study…": "2D-Studie erstellen…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Geschwindigkeit oder Anstellwinkel verringern. Die lokale Luftgeschwindigkeit übersteigt 100 m/s.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Ein geschlossenes Profil ohne Löcher wählen. Die Profilsehne muss parallel zur X-Achse der Skizze liegen, die scharfe Hinterkante rechts.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Profiltiefe %1 mm    ·    Auftriebsbeiwert %2    ·    Auftrieb pro Spannweite %3 N/m",
+  "Upper surface": "Oberseite",
+  "Lower surface": "Unterseite",
+  "CFD – 2D airfoil study": "CFD – 2D-Studie eines Tragflächenprofils",
+  "NACA 0012 – example sketch": "NACA 0012 – Beispielskizze",
+  "Air speed": "Luftgeschwindigkeit",
+  "Angle of attack": "Anstellwinkel",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Stationäre reibungsfreie Luftströmung, ρ = %1 kg/m³. Δp gegenüber der freien Anströmung. Keine Vorhersage von Ablösung oder Strömungsabriss. Animation zur Veranschaulichung.",
+  "Skin pressure": "Druck auf die Außenhaut",
+  "Export loads…": "Lasten exportieren…",
+  "Pressure loads (*.csv)": "Drucklasten (*.csv)",
+  "Cannot save pressure loads.": "Drucklasten können nicht gespeichert werden.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Paneeldrücke, Kräfte und Momente pro Meter Spannweite. Koordinaten und Momente beziehen sich auf die Vorderkante."
 }

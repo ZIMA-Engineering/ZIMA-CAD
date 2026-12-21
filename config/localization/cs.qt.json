@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "U aktivních tepelných zatížení zůstává původní součinitel roztažnosti. Zkontrolujte ho v příkazu Teplotní roztažnost.",
   "Segment profile must contain closed non-branching loops": "Obrys musí být uzavřený a bez větvení. V každém vrcholu musí dvě úsečky sdílet stejný bod.",
   "Downloads": "Stažené soubory",
-  "Desktop": "Plocha"
+  "Desktop": "Plocha",
+  "CFD": "CFD",
+  "Create 2D study…": "Vytvořit 2D studii…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Snižte rychlost nebo úhel náběhu. Místní rychlost vzduchu přesahuje 100 m/s.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Vyberte jeden uzavřený profil bez otvorů. Tětiva musí být rovnoběžná s osou X skici a ostrá odtoková hrana vpravo.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Tětiva %1 mm    ·    Součinitel vztlaku %2    ·    Vztlak na metr rozpětí %3 N/m",
+  "Upper surface": "Horní povrch",
+  "Lower surface": "Dolní povrch",
+  "CFD – 2D airfoil study": "CFD – 2D studie profilu křídla",
+  "NACA 0012 – example sketch": "NACA 0012 – ukázková skica",
+  "Air speed": "Rychlost vzduchu",
+  "Angle of attack": "Úhel náběhu",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Ustálené proudění vzduchu bez viskozity, ρ = %1 kg/m³. Δp vůči volnému proudu. Výpočet nezahrnuje odtržení proudu ani ztrátu vztlaku. Přehrávání je názorné.",
+  "Skin pressure": "Tlak na potah",
+  "Export loads…": "Exportovat zatížení…",
+  "Pressure loads (*.csv)": "Tlakové zatížení (*.csv)",
+  "Cannot save pressure loads.": "Tlakové zatížení nelze uložit.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Tlaky na panelech, síly a momenty na metr rozpětí. Souřadnice a momenty se vztahují k náběžné hraně."
 }

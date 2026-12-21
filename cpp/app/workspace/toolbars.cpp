@@ -155,6 +155,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(body_modes||fem);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(body_modes||render);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Cam)]->setEnabled(body_modes||cam);
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Cfd)]->setEnabled(standalone);
         if(cam)active_application_=ApplicationMode::Cam;
         else if(render)active_application_=ApplicationMode::Render;
         else if(fem)active_application_=ApplicationMode::Fem;
@@ -179,7 +180,9 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             ->setEnabled(true);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Render)]->setEnabled(true);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(true);
-        if(active_application_!=ApplicationMode::Mechanisms&&active_application_!=ApplicationMode::Render&&active_application_!=ApplicationMode::Fem)
+        application_actions_[static_cast<std::size_t>(ApplicationMode::Cfd)]->setEnabled(true);
+        if(active_application_!=ApplicationMode::Mechanisms&&active_application_!=ApplicationMode::Render&&
+           active_application_!=ApplicationMode::Fem&&active_application_!=ApplicationMode::Cfd)
             active_application_ = ApplicationMode::Assembly;
     }
     // Creation previews its workspace without persisting a switch on Cancel.
@@ -197,6 +200,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             modeling_mode_button_->setVisible(body_modes||(part_context&&!fem&&!render&&!cam));
         const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
         if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||body_modes||fem);
+        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||standalone);
         if(render_mode_button_)render_mode_button_->setVisible(assembly_context||body_modes||render);
         if(cam_mode_button_)cam_mode_button_->setVisible(body_modes||cam);
         if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
@@ -233,7 +237,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
             // Navigation uses the session's active Body only. Do not commit history,
             // manufacture a setup, or pick a deleted or suppressed definition.
             std::string target;
-            if(mode!=ApplicationMode::Modeling) {
+            if(mode!=ApplicationMode::Modeling&&mode!=ApplicationMode::Cfd) {
                 const auto kind=mode==ApplicationMode::Fem?document::BodyKind::Fem:
                     mode==ApplicationMode::Render?document::BodyKind::Render:document::BodyKind::Cam;
                 const auto usable=[kind](const auto& b){return b.kind()==kind&&!b.suppressed;};
@@ -435,6 +439,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         : !active_sketch_id_.empty() ? tr("Skica")
         : active_application_ == ApplicationMode::Render ? tr("Render")
         : active_application_ == ApplicationMode::Fem ? tr("FEM")
+        : active_application_ == ApplicationMode::Cfd ? tr("CFD")
         : active_application_ == ApplicationMode::Modeling ? (application_actions_[0]->property("bodyModes").toBool()?tr("Bodies"):application_actions_[0]->text())
         : active_application_ == ApplicationMode::Assembly ? tr("Sestava")
         : active_application_ == ApplicationMode::Mechanisms ? tr("Mechanisms")
@@ -610,15 +615,40 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     const bool empty_cam=active_application_==ApplicationMode::Cam&&!active_cam_body();
     const bool empty_fem=active_application_==ApplicationMode::Fem&&!active_fem_body();
     const bool empty_render=active_application_==ApplicationMode::Render&&!active_render_body();
-    if((active_fem_body()||active_render_body()||active_cam_body()||empty_fem||empty_render||empty_cam)&&active_sketch_id_.empty()) {
-        // CAD actions may have shortcuts even when absent from the toolbar.
-        // The analysis source is passive; its owner remains the material Body.
+    const bool cfd=active_application_==ApplicationMode::Cfd && active_sketch_id_.empty();
+    const bool other_analysis=(active_fem_body()||active_render_body()||active_cam_body()||
+        empty_fem||empty_render||empty_cam)&&active_sketch_id_.empty();
+    // CFD can share the active material Body. Temporarily hide CAD actions
+    // (including their shortcuts) without losing their individual enabled
+    // states or rebuilding the scene on return to Modeling.
+    if(cfd||other_analysis||tools_toolbar_->property("cfdScope").toBool()) {
+        const auto set_scope=[&](QAction* action) {
+            if(!action)return;
+            if(cfd && action->isVisible()) {
+                action->setProperty("hiddenForCfd",true);
+                action->setVisible(false);
+            } else if(!cfd && action->property("hiddenForCfd").toBool()) {
+                action->setProperty("hiddenForCfd",QVariant{});
+                action->setVisible(true);
+            }
+            if(other_analysis)action->setEnabled(false);
+        };
+        tools_toolbar_->setProperty("cfdScope",cfd);
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
             curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
-            thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})if(action)action->setEnabled(false);
+            thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})set_scope(action);
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
-            if(auto* action=findChild<QAction*>(name))action->setEnabled(false);
-        for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))action->setEnabled(false);
+            if(auto* action=findChild<QAction*>(name))set_scope(action);
+        for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))set_scope(action);
+    }
+    if(cfd||other_analysis) {
+        if(cfd) {
+            add_command(selection_action_);
+            add_command(findChild<QAction*>("airfoilFlowAction"));
+            add_command(section_action_);
+            add_command(findChild<QAction*>("venturiFlowAction"));
+            return;
+        }
         if(WireFemWorkspace::active(*this)){
             add_command(selection_action_);
             WireFemWorkspace::toolbar(*this,[&](QAction* action){add_command(action);});

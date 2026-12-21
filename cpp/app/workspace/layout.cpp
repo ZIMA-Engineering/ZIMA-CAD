@@ -2023,6 +2023,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     mech_mode_button_=mode_button(ApplicationMode::Mech,"mechModeButton");
     cam_mode_button_=mode_button(ApplicationMode::Cam,"camModeButton");
     fem_mode_button_=mode_button(ApplicationMode::Fem,"femModeButton");
+    cfd_mode_button_=mode_button(ApplicationMode::Cfd,"cfdModeButton");
     render_mode_button_=mode_button(ApplicationMode::Render,"renderModeButton");
     application_mode_selector_->hide();
     view_strip_layout->addWidget(

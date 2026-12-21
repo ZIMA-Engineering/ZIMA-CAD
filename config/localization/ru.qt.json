@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Для действующих тепловых нагрузок сохраняется коэффициент расширения. Проверьте его в разделе «Тепловое расширение».",
   "Segment profile must contain closed non-branching loops": "Контур должен быть замкнутым и без разветвлений. В каждой вершине два отрезка должны иметь общую точку.",
   "Downloads": "Загрузки",
-  "Desktop": "Рабочий стол"
+  "Desktop": "Рабочий стол",
+  "CFD": "CFD",
+  "Create 2D study…": "Создать 2D-исследование…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Уменьшите скорость или угол атаки. Местная скорость воздуха превышает 100 м/с.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Выберите один замкнутый профиль без отверстий. Хорда должна быть параллельна оси X эскиза, а острая задняя кромка находиться справа.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Хорда %1 мм    ·    Коэффициент подъёмной силы %2    ·    Подъёмная сила на метр размаха %3 Н/м",
+  "Upper surface": "Верхняя поверхность",
+  "Lower surface": "Нижняя поверхность",
+  "CFD – 2D airfoil study": "CFD – Двумерный анализ профиля крыла",
+  "NACA 0012 – example sketch": "NACA 0012 – пример эскиза",
+  "Air speed": "Скорость воздуха",
+  "Angle of attack": "Угол атаки",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Установившееся течение невязкого воздуха, ρ = %1 кг/м³. Δp относительно невозмущённого потока. Отрыв потока и срыв подъёмной силы не моделируются. Анимация условная.",
+  "Skin pressure": "Давление на обшивку",
+  "Export loads…": "Экспортировать нагрузки…",
+  "Pressure loads (*.csv)": "Нагрузки от давления (*.csv)",
+  "Cannot save pressure loads.": "Не удалось сохранить нагрузки от давления.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Давление на панелях, силы и моменты на метр размаха. Координаты и моменты отсчитываются от передней кромки."
 }

@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "I carichi termici attivi conservano il coefficiente di dilatazione. Verificarlo in Dilatazione termica.",
   "Segment profile must contain closed non-branching loops": "Ogni contorno deve essere chiuso e senza diramazioni. In ogni vertice due segmenti devono condividere lo stesso punto.",
   "Downloads": "Download",
-  "Desktop": "Scrivania"
+  "Desktop": "Scrivania",
+  "CFD": "CFD",
+  "Create 2D study…": "Crea studio 2D…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Ridurre la velocità o l’angolo d’attacco. La velocità locale dell’aria supera 100 m/s.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Scegliere un solo profilo chiuso senza fori. Allineare la corda all’asse X dello schizzo con il bordo d’uscita affilato a destra.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Corda %1 mm    ·    Coefficiente di portanza %2    ·    Portanza per unità di apertura %3 N/m",
+  "Upper surface": "Dorso",
+  "Lower surface": "Ventre",
+  "CFD – 2D airfoil study": "CFD – Studio 2D del profilo alare",
+  "NACA 0012 – example sketch": "NACA 0012 – Schizzo di esempio",
+  "Air speed": "Velocità dell’aria",
+  "Angle of attack": "Angolo d’attacco",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Flusso d’aria stazionario non viscoso, ρ = %1 kg/m³. Δp rispetto al flusso indisturbato. Separazione e stallo non previsti. Animazione illustrativa.",
+  "Skin pressure": "Pressione sul rivestimento",
+  "Export loads…": "Esporta carichi…",
+  "Pressure loads (*.csv)": "Carichi di pressione (*.csv)",
+  "Cannot save pressure loads.": "Impossibile salvare i carichi di pressione.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Pressioni sui pannelli, forze e momenti per metro di apertura. Coordinate e momenti sono riferiti al bordo d’attacco."
 }

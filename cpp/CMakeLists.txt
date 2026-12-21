@@ -434,7 +434,9 @@ add_library(zima_measurement modules/measurement/src/measurement.cpp)
 target_include_directories(zima_measurement PUBLIC modules/measurement/include)
 target_link_libraries(zima_measurement PUBLIC zima_kernel_api)
 
-add_library(zima_flow STATIC modules/flow/src/venturi.cpp)
+add_library(zima_flow STATIC modules/flow/src/venturi.cpp modules/flow/src/airfoil.cpp
+    modules/flow/src/sketch_airfoil.cpp)
+target_link_libraries(zima_flow PUBLIC zima_sketcher PRIVATE zima_document_core)
 target_include_directories(zima_flow PUBLIC modules/flow/include)
 
 add_library(zima_workspace modules/workspace/src/workspace.cpp
@@ -638,6 +640,7 @@ add_library(zima_kernel_occt
     modules/kernel_occt/src/sectioned_normal_offset.cpp
     modules/kernel_occt/src/directional_projection.cpp
     modules/kernel_occt/src/sheet_exchange.cpp
+    modules/kernel_occt/src/planar_profile.cpp
     modules/kernel_occt/src/step_source_document.cpp
     modules/kernel_occt/src/occt_kernel.cpp
     modules/kernel_occt/src/fem_cylinder.cpp)
@@ -864,8 +867,8 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_pdf_preview PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.." TIMEOUT 120)
 endif()
 
-add_library(zima_flow_ui STATIC app/venturi_dialog.cpp)
-target_link_libraries(zima_flow_ui PRIVATE zima_flow zima_viewer zima_ui zima_sketcher Qt6::Widgets)
+add_library(zima_flow_ui STATIC app/venturi_dialog.cpp app/airfoil_dialog.cpp)
+target_link_libraries(zima_flow_ui PRIVATE zima_flow zima_kernel_occt zima_workspace zima_viewer zima_ui zima_sketcher Qt6::Widgets)
 target_compile_options(zima_flow_ui PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_executable(zima-cad-cpp
@@ -1862,6 +1865,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sketch_truss_tests tests/sketch_truss_tests.cpp)
     target_link_libraries(zima_cpp_sketch_truss_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_sketch_truss_tests COMMAND zima_cpp_sketch_truss_tests)
+    add_executable(zima_airfoil_tests tests/airfoil_tests.cpp)
+    target_link_libraries(zima_airfoil_tests PRIVATE zima_flow zima_document_core)
+    add_test(NAME zima_airfoil_tests COMMAND zima_airfoil_tests)
     add_executable(zima_flow_tests tests/venturi_tests.cpp)
     target_link_libraries(zima_flow_tests PRIVATE zima_flow)
     add_test(NAME zima_flow_tests COMMAND zima_flow_tests)
@@ -3337,6 +3343,10 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    add_test(NAME zima_airfoil_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_airfoil_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1"
+        TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_venturi_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_venturi_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_VENTURI=1"

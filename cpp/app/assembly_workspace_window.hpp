@@ -251,6 +251,7 @@ private:
         Cam,
         Mech,
         Mechanisms,
+        Cfd,
     };
 
     void create_command_console();
@@ -326,6 +327,7 @@ private:
     QToolButton* surface_mode_button_{};
     QToolButton* mech_mode_button_{};
     QToolButton* fem_mode_button_{};
+    QToolButton* cfd_mode_button_{};
     QToolButton* render_mode_button_{};
     QToolButton* cam_mode_button_{};
     QComboBox* standard_view_combo_{};
@@ -368,7 +370,7 @@ private:
     QActionGroup* display_mode_group_{};
     QActionGroup* camera_projection_group_{};
     QActionGroup* application_group_{};
-    std::array<QAction*, 11> application_actions_{};
+    std::array<QAction*, 12> application_actions_{};
     ApplicationMode active_application_{ApplicationMode::Modeling};
     std::map<std::string,ApplicationMode> document_application_modes_;
     std::map<std::pair<std::string,ApplicationMode>,std::string> part_mode_bodies_;

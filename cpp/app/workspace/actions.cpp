@@ -15,6 +15,7 @@
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
 #include "../venturi_dialog.hpp"
+#include "../airfoil_dialog.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -375,15 +376,15 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* applications = menuBar()->addMenu(t("menu.applications", "Aplikace"));
     application_group_ = new QActionGroup(this);
     application_group_->setExclusive(true);
-    const std::array<QString, 11> application_names{
+    const std::array<QString, 12> application_names{
         t("application.modeling", "Modelování"),
         t("application.assembly", "Sestava"),
         t("application.sheet_metal", "Plechy"),
         t("application.surface", "Plochy"),
         t("application.piping", "Potrubí"),
-        t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms")};
-    const std::array<const char*, 11> application_icons{
-        "part", "assembly", "bend", "surface", "sweep", "drawing", "fem", "template-image", "cam", "mech", "mech"};
+        t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms"),tr("CFD")};
+    const std::array<const char*, 12> application_icons{
+        "part", "assembly", "bend", "surface", "sweep", "drawing", "fem", "template-image", "cam", "mech", "mech", "cfd"};
     for (std::size_t index = 0; index < application_actions_.size(); ++index) {
         auto* action = new QAction(application_names[index],this);
         action->setIcon(resource_icon(QString::fromLatin1(application_icons[index])));
@@ -419,12 +420,12 @@ void AssemblyWorkspaceWindow::create_actions() {
     for(const auto mode:{ApplicationMode::Modeling,ApplicationMode::Surface,
             ApplicationMode::SheetMetal,ApplicationMode::Mech,ApplicationMode::Assembly,
             ApplicationMode::Mechanisms,
-            ApplicationMode::Drawing,ApplicationMode::Fem,ApplicationMode::Render,ApplicationMode::Cam})
+            ApplicationMode::Drawing,ApplicationMode::Fem,ApplicationMode::Cfd,ApplicationMode::Render,ApplicationMode::Cam})
         applications->addAction(application_actions_[static_cast<std::size_t>(mode)]);
     application_actions_[0]->setChecked(true);
 
     applications->addSeparator();
-    auto* flow = applications->addAction(tr("CFD – Venturi tube…"));
+    auto* flow = applications->addAction(resource_icon("cfd"),tr("CFD – Venturi tube…"));
     flow->setObjectName("venturiFlowAction");
     connect(flow, &QAction::triggered, this, [this] {
         if (properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty()) return;
@@ -433,6 +434,20 @@ void AssemblyWorkspaceWindow::create_actions() {
         properties_dialog_ = dialog;
         connect(dialog, &QDialog::finished, this, [this,dialog] {
             if (properties_dialog_ == dialog) properties_dialog_ = nullptr;
+        });
+        dialog->show();
+    });
+
+    auto* airfoil = applications->addAction(resource_icon("cfd"),tr("Create 2D study…"));
+    airfoil->setObjectName("airfoilFlowAction");
+    connect(airfoil,&QAction::triggered,this,[this] {
+        if (properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty()) return;
+        const auto* item=tree_->currentItem();
+        auto* dialog=create_airfoil_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+            application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"));
+        properties_dialog_=dialog;
+        connect(dialog,&QDialog::finished,this,[this,dialog] {
+            if(properties_dialog_==dialog)properties_dialog_=nullptr;
         });
         dialog->show();
     });

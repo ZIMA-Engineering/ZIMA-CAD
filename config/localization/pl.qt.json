@@ -5546,5 +5546,22 @@
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Aktywne obciążenia cieplne zachowują współczynnik rozszerzalności. Sprawdź go w oknie Rozszerzalność cieplna.",
   "Segment profile must contain closed non-branching loops": "Każdy kontur musi być zamknięty i bez rozgałęzień. W każdym wierzchołku dwa odcinki muszą mieć wspólny punkt.",
   "Downloads": "Pobrane",
-  "Desktop": "Pulpit"
+  "Desktop": "Pulpit",
+  "CFD": "CFD",
+  "Create 2D study…": "Utwórz analizę 2D…",
+  "Reduce the speed or angle. Local air speed exceeds 100 m/s.": "Zmniejsz prędkość lub kąt natarcia. Lokalna prędkość powietrza przekracza 100 m/s.",
+  "Choose one closed airfoil without holes. Align the chord with sketch X and the sharp trailing edge to the right.": "Wybierz jeden zamknięty profil bez otworów. Ustaw cięciwę równolegle do osi X szkicu, z ostrą krawędzią spływu po prawej.",
+  "Chord %1 mm    ·    Lift coefficient %2    ·    Lift per span %3 N/m": "Cięciwa %1 mm    ·    Współczynnik siły nośnej %2    ·    Siła nośna na metr rozpiętości %3 N/m",
+  "Upper surface": "Górna powierzchnia",
+  "Lower surface": "Dolna powierzchnia",
+  "CFD – 2D airfoil study": "CFD – Analiza 2D profilu skrzydła",
+  "NACA 0012 – example sketch": "NACA 0012 – przykładowy szkic",
+  "Air speed": "Prędkość powietrza",
+  "Angle of attack": "Kąt natarcia",
+  "Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.": "Ustalony przepływ nielepkiego powietrza, ρ = %1 kg/m³. Δp względem strumienia swobodnego. Model pomija oderwanie strugi i przeciągnięcie. Animacja poglądowa.",
+  "Skin pressure": "Ciśnienie na poszyciu",
+  "Export loads…": "Eksportuj obciążenia…",
+  "Pressure loads (*.csv)": "Obciążenia ciśnieniem (*.csv)",
+  "Cannot save pressure loads.": "Nie można zapisać obciążeń ciśnieniem.",
+  "Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge.": "Ciśnienia na panelach, siły i momenty na metr rozpiętości. Współrzędne i momenty są podane względem krawędzi natarcia."
 }
