@@ -45,6 +45,11 @@ public:
         actions->addWidget(graphs_);actions->addWidget(save_);content_layout()->addLayout(actions);
         graph_=new MechanismGraph(this);graph_->hide();
         content_layout()->addWidget(graph_);
+        graph_->layout_changed=[this]{
+            const auto corner=geometry().bottomRight();
+            resize(width(),std::min(parentWidget()->height(),collapsed_.height()+graph_->sizeHint().height()+12));
+            move(corner-QPoint(width()-1,height()-1));
+        };
         connect(graphs_,&QPushButton::toggled,this,[this](bool show){
             if(show&&!graph_->ready()) {
                 pause();
@@ -58,6 +63,7 @@ public:
             const auto corner=geometry().bottomRight();
             if(show)collapsed_=size();
             graph_->setVisible(show);
+            if(show)graph_->set_time(elapsed_);
             const auto size=show?QSize(std::max(610,collapsed_.width()),collapsed_.height()+graph_->sizeHint().height()+12):collapsed_;
             if(size.isValid()) {
                 resize(size.boundedTo(parentWidget()->size()));
@@ -251,6 +257,8 @@ private:
         graph_->set_samples(std::move(data),[this](double time){
             pause();
             if(time!=elapsed_)seek(time);
+        },[this,id=def->driven_joint_id]()->std::optional<double>{
+            return motion_?motion_->joint_coordinate(id):std::nullopt;
         });
         graph_->set_time(elapsed_);
         return true;

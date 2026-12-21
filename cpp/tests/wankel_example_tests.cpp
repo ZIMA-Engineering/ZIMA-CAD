@@ -1,3 +1,5 @@
+#include <zima/mechanisms/load_history.hpp>
+#include <zima/mechanisms/wankel_chamber.hpp>
 #include <zima/assembly/spatial_motion.hpp>
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
@@ -39,6 +41,55 @@ Vec3 plus(Vec3 a,Vec3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 Vec3 wall(double t){return plus(polar(R,t),polar(ecc,3*t));}
 void near(Vec3 a,Vec3 b) {
     check(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1.e-7,"Orbit or contact error");
+}
+
+void verify_loads() {
+    using namespace zima::analysis;
+    using Axis=LoadAxis;
+    using Q=LoadQuantity;
+    const auto time=LoadHistory::create(Axis::Seconds,Q::ForceN,{{0,0},{.5,50},{2,-10}});
+    check(time&&time->evaluate(-1)==0.&&time->evaluate(.25)==25.&&time->evaluate(1.25)==20.&&
+        time->evaluate(3)==-10.&&!time->evaluate(NAN),"Time history or endpoint hold");
+    const auto fixed=LoadHistory::create(Axis::Seconds,Q::HeatPowerW,{{1,37}});
+    check(fixed&&fixed->evaluate(-1)==37.&&fixed->evaluate(10)==37.,"Constant power");
+    const auto repeat=LoadHistory::create(Axis::Degrees,Q::CurrentA,{{-10,0},{10,20},{90,0}},true);
+    check(repeat&&!repeat->evaluate(1)&&repeat->evaluate(0,-90)==20.&&repeat->evaluate(33,50)==10.&&
+        repeat->evaluate(1000,190)==0.&&repeat->evaluate(4,200)==10.,"Signed angle or cycle boundary");
+    check(!LoadHistory::create(Axis::Seconds,Q::ForceN,{})&&
+        !LoadHistory::create(Axis::Seconds,Q::ForceN,{{2,1},{2,2}})&&
+        !LoadHistory::create(Axis::Seconds,Q::ForceN,{{3,1},{2,2}})&&
+        !LoadHistory::create(Axis::Seconds,Q::ForceN,{{3,1},{4,2}},true)&&
+        !LoadHistory::create(Axis::Seconds,Q::ForceN,{{0,NAN}})&&
+        !LoadHistory::create(Axis::Seconds,Q::ForceN,{{INFINITY,0}}),"Invalid history accepted");
+
+    using Chamber=mechanisms::WankelChamber;
+    const auto pressure=LoadHistory::create(Axis::Degrees,Q::PressureMPa,
+        {{0,0},{90,.1},{225,.1},{360,0},{1080,0}},true);
+    check(pressure&&pressure->evaluate(0,-855)==.1,"Pressure pulse");
+    const auto dead=Chamber::evaluate(pi/2,.1),peak=Chamber::evaluate(5*pi/4,.1);
+    check(std::abs(dead.torque_nm)<1.e-10&&std::abs(peak.inward_force_n-1454.92267836)<1.e-6&&
+        std::abs(peak.torque_nm-21.82384018)<1.e-6,"Projected force or moment arm");
+    for(int n=-360;n<=1080;n+=5) {
+        const auto theta=n*pi/180.,p=*pressure->evaluate(0,n);
+        const auto state=Chamber::evaluate(theta,p);
+        constexpr double h=1.e-5;
+        const double dv=(Chamber::evaluate(theta+h,0.).volume_cm3-Chamber::evaluate(theta-h,0.).volume_cm3)/(2*h);
+        check(state.volume_cm3>0&&std::abs(state.torque_nm-p*dv)<1.e-7,"Virtual work mismatch");
+        double total=0.;
+        for(int k=0;k<3;++k) total+=Chamber::evaluate(theta+2*k*pi,.1).torque_nm;
+        check(std::abs(total)<1.e-10,"Uniform pressure did net work");
+        if(n%45)continue;
+        // Independent polygon integral along the authored wall and the rotor arc.
+        double area=0.;
+        const auto alpha=theta/3+pi/3,half=std::asin(halfChord/arcRadius);
+        const auto center=plus(polar(ecc,theta),polar(-centerDistance,alpha));
+        auto last=wall(theta/3);
+        auto edge=[&](Vec3 v){area+=.5*(last.x*v.y-last.y*v.x);last=v;};
+        constexpr int count=8192;
+        for(int i=1;i<=count;++i)edge(wall(theta/3+2*pi*i/(3*count)));
+        for(int i=1;i<=count;++i)edge(plus(center,polar(arcRadius,alpha+half*(1.-2.*i/count))));
+        check(std::abs(area*width/1000.-state.volume_cm3)<.0001,"Chamber volume mismatch");
+    }
 }
 
 void frame(sketcher::Sketch& s) {
@@ -349,6 +400,7 @@ int main(int argc,char** argv) {
         check(argc==2+geared+create,"Unexpected option");
         const auto dir=fs::absolute(fs::u8path(argv[1]));
         if(create)write(dir,geared);
+        verify_loads();
         verify(dir,geared);
         return 0;
     } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

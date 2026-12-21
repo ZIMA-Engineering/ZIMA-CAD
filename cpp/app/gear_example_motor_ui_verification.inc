@@ -154,6 +154,69 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
             std::abs(chart->value(chart->lines.at(1))-sign*360*phase)<1e-7,"Chart seek lost synchronisation");
     };
     scrub(QEvent::MouseButtonPress,.71);scrub(QEvent::MouseMove,.3456);scrub(QEvent::MouseButtonRelease,.25);
+    auto* axis=player->findChild<QComboBox*>("loadAxis");
+    auto* output=player->findChild<QComboBox*>("loadOutput");
+    auto* knots=player->findChild<QLineEdit*>("loadKnots");
+    auto* cycle=player->findChild<QCheckBox*>("loadRepeat");
+    auto* section=player->findChild<QWidget*>("wankelSection");
+    check(axis&&output&&knots&&cycle&&section,"Missing load controls");
+    choose(MechanismGraph::Load);
+    check(quantity->currentText()==QObject::tr("Load history")&&axis->count()==2&&
+        axis->currentText()==QObject::tr("Time [s]")&&output->count()==4&&knots->isVisible()&&
+        !section->isVisible()&&cycle->text()==QObject::tr("Repeat"),"Load controls or translation");
+    const auto value=[&] {
+        check(chart->lines.size()==1&&chart->load_value.has_value(),"Missing load readout");
+        return chart->value(chart->lines.front());
+    };
+    knots->setText("0=0; 0=1");flush();
+    check(chart->lines.empty()&&!chart->error.isEmpty(),"Duplicate times accepted");
+    knots->setText("0=1; 0.00001=3,5; 0.00002=0");
+    check(value()==0.&&std::abs(std::ranges::max(chart->lines.front().y)-3.5)<1.e-10,"Lost short load pulse");
+    cycle->click();
+    check(chart->lines.empty(),"Open cycle accepted");
+    cycle->click();
+    for(int q=1;q<=3;++q) {
+        output->setCurrentIndex(q);knots->setText("0=-2,5");
+        check(value()==-2.5,"Load type or decimal comma");
+    }
+    output->setCurrentIndex(0);
+    check(value()==0.,"Load drafts leaked between units");
+    axis->setCurrentIndex(1);knots->setText("-10000=-10000; 10000=10000");
+    check(std::abs(value()-*paused*180/std::numbers::pi)<1.e-8,"Drive phase reset to zero");
+    sample.restart();choose(MechanismGraph::Wankel);
+    std::cerr<<"Chamber plot and paint: "<<sample.elapsed()<<" ms"<<std::endl;
+    check(quantity->currentText()==QObject::tr("Wankel · example")&&section->isVisible()&&
+          axis->currentText()==QObject::tr("Drive angle [°]")&&output->currentText()==QObject::tr("Shaft torque")&&
+          cycle->isChecked()&&motion->joint_coordinate(definition.joints[0].id)==paused,"Wankel example setup");
+    const auto phase=std::fmod(1.+std::fmod(sign*(225.-base*180/std::numbers::pi)/1080.,1.),1.);
+    const auto pos=QPointF(chart->plot.left()+phase*chart->plot.width(),chart->plot.center().y());
+    for(const auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+        QMouseEvent e(type,pos,chart->mapToGlobal(pos),Qt::LeftButton,
+            type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(chart,&e);flush();
+    }
+    check(std::abs(value()-21.82384018)<1.e-6&&chart->plot.width()>100&&chart->plot.height()>50&&
+        player->rect().contains(section->mapTo(player,section->rect().bottomRight())),"Wankel torque, layout or scrub");
+    check(player->grab().save(QString::fromStdWString((directory/"wankel-load.png").wstring())),"Load capture failed");
+    output->setCurrentIndex(0);check(std::abs(value()-.1)<1.e-10,"Pressure at cursor");
+    output->setCurrentIndex(1);check(std::abs(value()-1454.92267836)<1.e-6,"Force at cursor");
+    output->setCurrentIndex(3);check(value()>300.&&value()<500.,"Volume at cursor");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GRAPH_THEME")) {
+        const auto initial=ApplicationSettings::load(QDir::currentPath());
+        auto palette=initial;
+        for(const auto* theme:{"light","dark","light"}) {
+            palette.theme=theme;
+            apply_application_appearance(application,palette);flush();
+            check((section->grab().toImage().pixelColor(1,1).lightness()>128)==(palette.theme=="light"),
+                "Chamber section did not follow theme");
+        }
+        apply_application_appearance(application,initial);flush();
+    }
+    knots->setText("0=0; 10=0.1; 20=0");
+    output->setCurrentIndex(2);check(std::abs(value()-10.91192009)<1.e-6,"Edited cycle or output sharing");
+    slider->setValue(250);flush();
+    choose(MechanismSamples::Rotation);
+    verify_series(0,sign*1080,true,1.e-7);verify_series(1,sign*360,true,1.e-7);
     graphs->click();flush();
     check(!chart->isVisible()&&slider->value()==250,"Closing graphs changed time");
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PLAYER_VIDEO")) {

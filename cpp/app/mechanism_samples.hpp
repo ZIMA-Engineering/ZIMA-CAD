@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/assembly/mechanism_point_attachment.hpp>
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/mechanisms/wankel_chamber.hpp>
 #include <QObject>
 #include <algorithm>
 #include <array>
@@ -28,6 +29,33 @@ struct MechanismSamples {
     };
     std::vector<Signal> channels;
     double duration{};
+    std::optional<std::size_t> drive_channel;
+    bool wankel_example{};
+
+    // Offer the dimensioned demonstration only for a matching journal and
+    // resolved relative gear rate. Names and the stored fallback ratio can change.
+    static bool matches_chamber_drive(const mechanisms::TransmissionDefinition& d,std::size_t drive) {
+        const auto& shaft=d.joints.at(drive);
+        if(!d.bodies.at(shaft.parent).grounded||shaft.construction_coordinate!=0.)return false;
+        const auto& base=d.bodies.at(shaft.parent).construction;
+        const auto origin=base.point(shaft.point),axis=base.direction(shaft.direction);
+        for(const auto& pair:d.couplings) {
+            if(pair.kind!=mechanisms::TransmissionCouplingKind::RotationRatio||
+                (pair.first!=drive&&pair.second!=drive))continue;
+            const auto& rotor=d.joints.at(pair.first==drive?pair.second:pair.first);
+            if(rotor.parent!=shaft.child||rotor.fixed||rotor.kind!=mechanisms::JointKind::Revolute||
+                rotor.construction_coordinate!=0.)continue;
+            const auto& frame=d.bodies.at(rotor.parent).construction;
+            const auto p=frame.point(rotor.point),n=frame.direction(rotor.direction);
+            const auto alignment=n.x*axis.x+n.y*axis.y+n.z*axis.z;
+            const double x=p.x-origin.x,y=p.y-origin.y,z=p.z-origin.z;
+            const auto offset=std::hypot(y*axis.z-z*axis.y,z*axis.x-x*axis.z,x*axis.y-y*axis.x);
+            const auto ratio=pair.first==drive?pair.value:1./pair.value;
+            if(std::abs(std::abs(alignment)-1.)<1.e-12&&std::abs(ratio*alignment+2./3.)<1.e-10&&
+                std::abs(offset-mechanisms::WankelChamber::eccentricity)<1.e-7)return true;
+        }
+        return false;
+    }
     static Kind kind(int quantity) {
         return quantity<Slide?Kind::Angle:quantity<Distance?Kind::Slide:Kind::Point;
     }
@@ -78,6 +106,10 @@ struct MechanismSamples {
                 if constexpr(requires {j.fixed;})if(j.fixed)continue;
                 const auto src=std::ranges::find(def.joints,j.id,&assembly::MechanismJoint::id);
                 const auto name=src!=def.joints.end()&&!src->name.empty()?QString::fromStdString(src->name):QString::number(i+1);
+                if(j.id==def.driven_joint_id&&j.kind==mechanisms::JointKind::Revolute) {
+                    drive_channel=channels.size();
+                    wankel_example=spatial&&matches_chamber_drive(spatial->definition(),i);
+                }
                 channels.push_back({j.kind==mechanisms::JointKind::Revolute?Kind::Angle:Kind::Slide,
                     QObject::tr("Joint · %1").arg(name),i});
             }

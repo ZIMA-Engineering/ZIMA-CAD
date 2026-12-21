@@ -1,5 +1,9 @@
 #pragma once
-#include "mechanism_samples.hpp"
+#include "mechanism_load_plot.hpp"
+#include "wankel_section.hpp"
+#include <QCheckBox>
+#include <QLabel>
+#include <QLineEdit>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QMouseEvent>
@@ -25,10 +29,20 @@ public:
     }
     std::function<void(double)> seek;
     std::vector<Line> lines;
-    QString unit;
+    QString unit, error;
+    std::vector<double> load_times;
+    std::optional<double> load_value;
     double duration{},time{};
     QRectF plot;
     double value(const Line& line)const {
+        if(load_value)return *load_value;
+        if(!load_times.empty()) {
+            const auto next=std::ranges::lower_bound(load_times,time);
+            if(next==load_times.begin())return line.y.front();
+            if(next==load_times.end())return line.y.back();
+            const auto i=std::size_t(next-load_times.begin());
+            return std::lerp(line.y[i-1],line.y[i],(time-next[-1])/(*next-next[-1]));
+        }
         const auto i=std::clamp(time/duration,0.,1.)*(line.y.size()-1);
         const auto a=std::size_t(i);
         return std::lerp(line.y[a],line.y[std::min(a+1,line.y.size()-1)],i-a);
@@ -73,7 +87,7 @@ protected:
         const QColor colors[]={dark?QColor("#38cef0"):QColor("#007798"),
             dark?QColor("#ffb04e"):QColor("#ad5100"),dark?QColor("#c79aff"):QColor("#7941a7")};
         p.setPen(ink);
-        if(lines.empty()){plot={};p.drawText(rect(),Qt::AlignCenter,tr("Add curve"));return;}
+        if(lines.empty()){plot={};p.drawText(rect(),Qt::AlignCenter|Qt::TextWordWrap,error.isEmpty()?tr("Add curve"):error);return;}
         const auto fm=fontMetrics();
         const auto row=fm.height()+3;
         const auto number=[&](double v){return locale().toString(std::abs(v)<1.e-9?0.:v,'g',6);};
@@ -121,7 +135,7 @@ protected:
             p.setPen(col);p.drawText(QRect(0,lineY,width()-10,row),Qt::AlignRight|Qt::AlignVCenter,label);
             QPolygonF path;path.reserve(line.y.size());
             for(std::size_t j=0;j<line.y.size();++j)
-                path<<QPointF(x(double(j)/(line.y.size()-1)),y(line.y[j]));
+                path<<QPointF(x(load_times.empty()?double(j)/(line.y.size()-1):load_times[j]/duration),y(line.y[j]));
             p.setPen(QPen(col,2.));p.drawPolyline(path);
             p.setBrush(col);p.setPen(QPen(pal.base().color(),1.5));
             p.drawEllipse(QPointF(cursor,y(current)),4.5,4.5);
@@ -142,7 +156,109 @@ class MechanismGraph final : public QWidget {
     QComboBox *quantity_,*signal_;
     QPushButton* toggle_;
     MechanismChart* chart_;
+    QComboBox *domain_,*output_;
+    QWidget* input_row_;
+    QLineEdit* knots_;
+    QCheckBox* repeat_;
+    QLabel* input_unit_;
+    WankelSection* section_;
+    std::optional<MechanismLoadPlot> load_;
+    struct Draft { QString points; bool repeat{}; };
+    std::array<Draft,10> drafts_{};
+    std::optional<std::size_t> draft_;
+    std::function<std::optional<double>()> drive_;
     std::array<std::vector<int>,3> selected_;
+    bool example()const{return quantity_->currentData().toInt()==Wankel;}
+    void clear_chart() {
+        chart_->lines.clear();
+        chart_->load_times.clear();
+        chart_->load_value.reset();
+        chart_->error.clear();
+        section_->hide();
+        load_.reset();
+    }
+    void cursor() {
+        if(!load_)return;
+        const auto angle=example()||load_->history.axis()==analysis::LoadAxis::Degrees ? drive_() : std::nullopt;
+        chart_->load_value=load_->evaluate(chart_->time,angle);
+        if(example()&&angle) {
+            const auto pressure=load_->history.evaluate(chart_->time,*angle*180./std::numbers::pi);
+            if(pressure)section_->set_state(*angle,*pressure);
+        }
+    }
+    void plot_load() {
+        using namespace zima::analysis;
+        if(!draft_)return;
+        auto& current=drafts_[*draft_];
+        current={knots_->text(),repeat_->isChecked()};
+        clear_chart();
+        const auto axis=domain_->currentIndex()==1?LoadAxis::Degrees:LoadAxis::Seconds;
+        const auto quantity=example()?LoadQuantity::PressureMPa:LoadQuantity(output_->currentIndex());
+        const auto history=MechanismLoadPlot::parse(current.points,axis,quantity,current.repeat);
+        if(!history) {
+            chart_->error=tr("Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.");
+        } else {
+            const auto result=example()?MechanismLoadPlot::Output(output_->currentIndex()):MechanismLoadPlot::Input;
+            load_.emplace(MechanismLoadPlot{*history,result});
+            std::vector<double> values;
+            if(load_->sample(data_,chart_->load_times,values)) {
+                chart_->unit=output_->currentData().toString();
+                chart_->lines.push_back({-1,output_->currentText(),std::move(values)});
+                section_->setVisible(example());
+                cursor();
+            } else {
+                clear_chart();
+                chart_->error=tr("Too many cycles to plot. Increase the period.");
+            }
+        }
+        chart_->scale();
+    }
+    void select_load() {
+        if(quantity_->currentData().toInt()<Load)return;
+        const auto angular=domain_->currentIndex()==1;
+        const auto slot=std::size_t(example()?4:output_->currentIndex())*2+angular;
+        auto& current=drafts_[slot];
+        if(current.points.isNull()) {
+            if(example()&&angular)current={QStringLiteral("0=0; 90=0.1; 225=0.1; 360=0; 1080=0"),true};
+            else {
+                const auto end=angular?360.:data_.duration;
+                const double peak=(example()||output_->currentIndex()==int(analysis::LoadQuantity::PressureMPa)) ? .1 : 1.;
+                current={QStringLiteral("0=0; %1=%2; %3=0").arg(end/2.,0,'g',8).arg(peak).arg(end,0,'g',8),false};
+            }
+        }
+        draft_=slot;
+        domain_->setToolTip(domain_->currentData(Qt::ToolTipRole).toString());
+        const QSignalBlocker edit(knots_),cycle(repeat_);
+        knots_->setText(current.points);
+        repeat_->setChecked(current.repeat);
+        input_unit_->setText((angular?QStringLiteral("θ [°]"):QStringLiteral("t [s]"))+" → "+
+            (example()?QStringLiteral("Δp [MPa]"):output_->currentData().toString()));
+        plot_load();
+    }
+    void configure_load() {
+        const QSignalBlocker o(output_),d(domain_);
+        output_->clear();
+        domain_->clear();
+        domain_->addItem(tr("Time [s]"));
+        if(data_.drive_channel) {
+            domain_->addItem(tr("Drive angle [°]"));
+            domain_->setItemData(1,data_.channels.at(*data_.drive_channel).name,Qt::ToolTipRole);
+        }
+        if(example()) {
+            domain_->setCurrentIndex(1);
+            output_->addItem(tr("Pressure difference"),"MPa");
+            output_->addItem(tr("Inward force"),"N");
+            output_->addItem(tr("Shaft torque"),"N·m");
+            output_->addItem(tr("Chamber volume"),"cm³");
+            output_->setCurrentIndex(MechanismLoadPlot::ShaftTorque);
+        } else {
+            output_->addItem(tr("Force [N]"),"N");
+            output_->addItem(tr("Pressure [MPa]"),"MPa");
+            output_->addItem(tr("Heat input [W]"),"W");
+            output_->addItem(tr("Current [A]"),"A");
+        }
+        select_load();
+    }
     std::vector<int>& selected(){return selected_[int(Data::kind(quantity_->currentData().toInt()))];}
     void buttons() {
         const auto& ids=selected();
@@ -153,6 +269,17 @@ class MechanismGraph final : public QWidget {
     }
     void refresh() {
         const int q=quantity_->currentData().toInt();
+        const bool loading=q==Load||q==Wankel;
+        const bool resize=loading!=(!input_row_->isHidden());
+        draft_.reset();
+        clear_chart();
+        signal_->setVisible(!loading);
+        toggle_->setVisible(!loading);
+        domain_->setVisible(loading);
+        output_->setVisible(loading);
+        input_row_->setVisible(loading);
+        if(resize&&isVisible()&&layout_changed)layout_changed();
+        if(loading){configure_load();return;}
         const auto kind=Data::kind(q);
         const auto previous=signal_->currentData();
         const QSignalBlocker blocker(signal_);
@@ -163,7 +290,6 @@ class MechanismGraph final : public QWidget {
         }
         if(const auto i=signal_->findData(previous);i>=0)signal_->setCurrentIndex(i);
         auto& ids=selected();
-        chart_->lines.clear();
         chart_->unit=quantity_->itemData(quantity_->currentIndex(),Qt::UserRole+1).toString();
         for(auto index:ids) {
             auto values=data_.series(index,q);
@@ -172,6 +298,8 @@ class MechanismGraph final : public QWidget {
         chart_->scale();buttons();
     }
 public:
+    enum { Load=Data::Z+1, Wankel };
+    std::function<void()> layout_changed;
     explicit MechanismGraph(QWidget* owner):QWidget(owner) {
         auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);
         auto* row=new QHBoxLayout;
@@ -180,8 +308,30 @@ public:
         signal_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         toggle_=new QPushButton(this);toggle_->setObjectName("mechanismToggleCurve");
         row->addWidget(quantity_);row->addWidget(signal_,1);row->addWidget(toggle_);
+        domain_=new QComboBox(this);domain_->setObjectName("loadAxis");
+        for(auto* box:{quantity_,domain_})box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        output_=new QComboBox(this);output_->setObjectName("loadOutput");
+        output_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        row->addWidget(domain_);row->addWidget(output_,1);
         layout->addLayout(row);
-        chart_=new MechanismChart(this);layout->addWidget(chart_);
+        input_row_=new QWidget(this);
+        auto* editor=new QHBoxLayout(input_row_);editor->setContentsMargins(0,0,0,0);
+        input_unit_=new QLabel(input_row_);
+        knots_=new QLineEdit(input_row_);knots_->setObjectName("loadKnots");
+        knots_->setMaxLength(4096);
+        knots_->setToolTip(tr("Linear interpolation. Outside the range the end values are held. Player session only."));
+        input_unit_->setBuddy(knots_);
+        repeat_=new QCheckBox(tr("Repeat"),input_row_);repeat_->setObjectName("loadRepeat");
+        editor->addWidget(input_unit_);editor->addWidget(knots_,1);editor->addWidget(repeat_);
+        layout->addWidget(input_row_);
+        auto* plot=new QHBoxLayout;
+        chart_=new MechanismChart(this);plot->addWidget(chart_,1);
+        section_=new WankelSection(this);plot->addWidget(section_);
+        layout->addLayout(plot);
+        connect(output_,&QComboBox::currentIndexChanged,this,[this]{select_load();});
+        connect(domain_,&QComboBox::currentIndexChanged,this,[this]{select_load();});
+        connect(knots_,&QLineEdit::textChanged,this,[this]{plot_load();});
+        connect(repeat_,&QCheckBox::toggled,this,[this]{plot_load();});
         connect(quantity_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(signal_,&QComboBox::currentIndexChanged,this,[this]{buttons();});
         connect(toggle_,&QPushButton::clicked,this,[this] {
@@ -192,11 +342,13 @@ public:
         });
     }
     void reset() {
-        data_={};selected_={};chart_->lines.clear();chart_->plot={};hide();
+        data_={};selected_={};drafts_={};drive_={};draft_.reset();
+        clear_chart();chart_->plot={};hide();
     }
     bool ready()const{return !data_.channels.empty();}
-    void set_time(double t){chart_->time=t;if(isVisible())chart_->update();}
-    void set_samples(Data data,std::function<void(double)> seek) {
+    void set_time(double t){chart_->time=t;if(isVisible()){cursor();chart_->update();}}
+    void set_samples(Data data,std::function<void(double)> seek,std::function<std::optional<double>()> drive) {
+        drive_=std::move(drive);
         data_=std::move(data);
         chart_->seek=std::move(seek);chart_->duration=data_.duration;
         const QSignalBlocker blocker(quantity_);
@@ -215,6 +367,8 @@ public:
             quantity_->addItem(labels[i],i);
             quantity_->setItemData(quantity_->count()-1,units[i],Qt::UserRole+1);
         }
+        quantity_->addItem(tr("Load history"),Load);
+        if(data_.wankel_example)quantity_->addItem(tr("Wankel · example"),Wankel);
         refresh();
     }
 };
