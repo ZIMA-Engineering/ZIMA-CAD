@@ -331,14 +331,45 @@ static double member_length(const Mesh& mesh,const Member& m){
     return m.arc.sweep?std::abs(m.arc.sweep)*length(sub(a,m.arc.center)):length(sub(a,mesh.nodes.at(m.b)));
 }
 
+Point MassSummary::centroid_mm(double density)const{
+    const double total=kg(density);
+    require(total>0.&&std::isfinite(total));
+    return scale(add(fixed_moment,scale(volume_moment,density)),1./total);
+}
+MassSummary mass_summary(const Mesh& mesh,const Definition& d){
+    require(mesh.members.size()==d.sections.size()&&mesh.nodes.size()==d.joints.size());
+    MassSummary out;
+    for(std::size_t i=0;i<mesh.nodes.size();++i){
+        const double mass=d.joints[i].mass_kg;
+        out.points_kg+=mass;
+        out.fixed_moment=add(out.fixed_moment,scale(mesh.nodes[i],mass));
+    }
+    out.fixed_kg=out.points_kg;
+    for(std::size_t i=0;i<mesh.members.size();++i){
+        const auto& m=mesh.members[i];
+        const auto& s=d.sections[i];
+        const auto a=mesh.nodes.at(m.a),b=mesh.nodes.at(m.b);
+        const double volume=member_length(mesh,m)*s.area_mm2*1.e-9;
+        auto center=scale(add(a,b),.5);
+        if(m.arc.sweep){
+            // Exact centroid of a circular line, at R sin(theta/2)/(theta/2).
+            const double h=.5*m.arc.sweep;
+            center=add(m.arc.center,scale(sub(on_path(a,b,m.arc,.5),m.arc.center),std::sin(h)/h));
+        }
+        if(s.material){
+            const auto mass=volume*s.material->density_kg_m3;
+            out.fixed_kg+=mass;
+            out.fixed_moment=add(out.fixed_moment,scale(center,mass));
+        }else{
+            out.volume_m3+=volume;
+            out.volume_moment=add(out.volume_moment,scale(center,volume));
+        }
+    }
+    require(std::isfinite(out.kg(d.gravity.density_kg_m3))&&out.kg(d.gravity.density_kg_m3)>0.);
+    return out;
+}
 double member_mass_kg(const Mesh& mesh,const Definition& d){
-    require(mesh.members.size()==d.sections.size());
-    double volume=0.;
-    for(std::size_t i=0;i<mesh.members.size();++i)
-        volume+=member_length(mesh,mesh.members[i])*d.sections[i].area_mm2;
-    const auto kg=volume*1.e-9*d.gravity.density_kg_m3;
-    require(std::isfinite(kg)&&kg>0.);
-    return kg;
+    return mass_summary(mesh,d).kg(d.gravity.density_kg_m3);
 }
 
 struct CableState { bool cable{},taut{}; double initial_N{}; };
@@ -354,6 +385,8 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness
     const auto count=6*n;
     std::vector<std::map<std::size_t,double>> matrix(count);
     std::vector<double> rhs(count),u(count),residual(count),magnitude(count);
+    const auto acceleration=weights.empty()?Point{}:scale(gravity_direction(d.gravity),d.gravity.acceleration_m_s2);
+    const Vector g{acceleration.x,acceleration.y,acceleration.z};
     std::vector<std::size_t> free;
     const auto fixed=[&](std::size_t i){
         const auto& j=d.joints[i/6];
@@ -361,7 +394,8 @@ static FrameResult straight_frame(const Mesh& mesh,const Definition& d,Stiffness
     };
     for(std::size_t i=0;i<count;++i){
         const auto& j=d.joints[i/6];
-        rhs[i]=i%6<3?j.force_N[i%6]:j.rotation.moment_Nmm[i%6-3];
+        rhs[i]=i%6<3?j.force_N[i%6]+g[i%6]*j.mass_kg:j.rotation.moment_Nmm[i%6-3];
+        require(std::isfinite(rhs[i]));
         residual[i]=-rhs[i];magnitude[i]=std::abs(rhs[i]);
         if(!fixed(i))free.push_back(i);
     }
@@ -523,7 +557,7 @@ Point on_path(Point a,Point b,const CircularPath& arc,double t){
 static void refine_frame(const Mesh& mesh,const Definition& d,double max_angle,unsigned minimum,
                          Mesh& fine,Definition& input,std::vector<std::size_t>& first){
     fine.nodes=mesh.nodes;
-    input.frame=true;input.joints=d.joints;
+    input.frame=true;input.joints=d.joints;input.gravity=d.gravity;
     for(std::size_t i=0;i<mesh.members.size();++i){
         const auto& m=mesh.members[i];
         const auto& section=d.sections[i];
@@ -626,12 +660,14 @@ static FrameResult frame_analysis(const Mesh& mesh,const Definition& d,double ma
     const auto weights=[&](const std::vector<std::size_t>& first){
         std::vector<Point> forces;
         if(!d.gravity.enabled)return forces;
-        const auto g=scale(gravity_direction(d.gravity),d.gravity.density_kg_m3*1.e-9*d.gravity.acceleration_m_s2);
+        const auto g=scale(gravity_direction(d.gravity),1.e-9*d.gravity.acceleration_m_s2);
         forces.reserve(first.empty()?mesh.members.size():first.back());
         for(std::size_t i=0;i<mesh.members.size();++i){
             const auto count=first.empty()?1:first[i+1]-first[i];
             const auto volume=d.sections[i].area_mm2*member_length(mesh,mesh.members[i]);
-            forces.insert(forces.end(),count,scale(g,volume/count));
+            const auto& mat=d.sections[i].material;
+            const double rho=mat?mat->density_kg_m3:d.gravity.density_kg_m3;
+            forces.insert(forces.end(),count,scale(g,volume*rho/count));
         }
         return forces;
     };
@@ -783,6 +819,7 @@ Definition bindings(std::span<const Line> lines,const Mesh& mesh,bool crossings,
         m.profile=original->profile;m.profile_deg=original->profile_deg;
         m.temperature=original->temperature;
         m.cable_initial_N=original->cable_initial_N;
+        m.material=original->material;
         require(!m.cable_initial_N||!mesh.members[&m-d.sections.data()].arc.sweep);
         member_map.at(original-previous->sections.data())=unsigned(&m-d.sections.data());
     }

@@ -2,11 +2,18 @@
 Name = OSB/3 - 600 kg/m^3
 
 [Properties]
+YOUNG_MODULUS_1 = 3800
+YOUNG_MODULUS_2 = 3000
+SHEAR_MODULUS_12 = 1080
+ELASTIC_SOURCE = https://www.chadwicks.ie/media/supporting_document/8734_1_607984b74133c.pdf#page=5
 MASS_DENSITY = 600
 CONDITION = EN 300; rho=600 kg/m^3
 SOURCE_URL = https://www.egger.com/en/building/range/products/osb3
 
 [PropertyUnits]
+YOUNG_MODULUS_1 = MPa
+YOUNG_MODULUS_2 = MPa
+SHEAR_MODULUS_12 = MPa
 MASS_DENSITY = kg/m^3
 
 [ParameterDescriptions]
@@ -15,18 +22,54 @@ MATERIAL_NAME\en = Material
 MATERIAL_NAME\de = Material
 MATERIAL_NAME\fr = Matériau
 MATERIAL_NAME\ru = Материал
+MATERIAL_NAME\it = Materiale
+MATERIAL_NAME\pl = Materiał
 MASS_DENSITY\cs = Hustota
 MASS_DENSITY\en = Mass density
 MASS_DENSITY\de = Massendichte
 MASS_DENSITY\fr = Masse volumique
 MASS_DENSITY\ru = Плотность
+MASS_DENSITY\it = Densità
+MASS_DENSITY\pl = Gęstość
 SOURCE_URL\cs = Podklad hustoty
 SOURCE_URL\en = Density reference
 SOURCE_URL\de = Dichtequelle
 SOURCE_URL\fr = Source de la masse volumique
 SOURCE_URL\ru = Источник плотности
-CONDITION\cs = OSB/3: orientované dřevní třísky s pojivem. Referenční hustota pro odhad hmotnosti; upravte podle dodané desky. Pevnostní údaje nejsou zadány.
-CONDITION\en = OSB/3: oriented wood strands with binder. Reference density for mass estimation; adjust to the supplied panel. Strength properties are not specified.
-CONDITION\de = OSB/3: ausgerichtete Holzspäne mit Bindemittel. Bezugsdichte zur Massenschätzung; an die gelieferte Platte anpassen. Festigkeitswerte sind nicht angegeben.
-CONDITION\fr = OSB/3 : lamelles de bois orientées avec liant. Masse volumique de référence pour estimer la masse ; adapter au panneau livré. Résistances non définies.
-CONDITION\ru = OSB/3: ориентированная древесная стружка со связующим. Опорная плотность для оценки массы; уточните по поставленной плите. Прочность не задана.
+SOURCE_URL\it = Fonte della densità
+SOURCE_URL\pl = Źródło gęstości
+YOUNG_MODULUS_1\cs = Youngův modul 1
+YOUNG_MODULUS_1\en = Young’s modulus 1
+YOUNG_MODULUS_1\de = Elastizitätsmodul 1
+YOUNG_MODULUS_1\fr = Module de Young 1
+YOUNG_MODULUS_1\ru = Модуль Юнга 1
+YOUNG_MODULUS_1\it = Modulo di Young 1
+YOUNG_MODULUS_1\pl = Moduł Younga 1
+YOUNG_MODULUS_2\cs = Youngův modul 2
+YOUNG_MODULUS_2\en = Young’s modulus 2
+YOUNG_MODULUS_2\de = Elastizitätsmodul 2
+YOUNG_MODULUS_2\fr = Module de Young 2
+YOUNG_MODULUS_2\ru = Модуль Юнга 2
+YOUNG_MODULUS_2\it = Modulo di Young 2
+YOUNG_MODULUS_2\pl = Moduł Younga 2
+SHEAR_MODULUS_12\cs = Modul pružnosti ve smyku 12
+SHEAR_MODULUS_12\en = Shear modulus 12
+SHEAR_MODULUS_12\de = Schubmodul 12
+SHEAR_MODULUS_12\fr = Module de cisaillement 12
+SHEAR_MODULUS_12\ru = Модуль сдвига 12
+SHEAR_MODULUS_12\it = Modulo di taglio 12
+SHEAR_MODULUS_12\pl = Moduł ścinania 12
+ELASTIC_SOURCE\cs = Podklad tuhosti
+ELASTIC_SOURCE\en = Stiffness reference
+ELASTIC_SOURCE\de = Steifigkeitsquelle
+ELASTIC_SOURCE\fr = Source de rigidité
+ELASTIC_SOURCE\ru = Источник данных о жёсткости
+ELASTIC_SOURCE\it = Fonte della rigidezza
+ELASTIC_SOURCE\pl = Źródło sztywności
+CONDITION\cs = Pruty v rovině desky, tah a tlak. 1 hlavní osa, 2 vedlejší.
+CONDITION\en = In-plane axial reference. 1 major axis, 2 minor axis.
+CONDITION\de = Stäbe in Plattenebene, Zug und Druck. 1 Hauptachse, 2 Nebenachse.
+CONDITION\fr = Traction et compression dans le plan. 1 axe fort, 2 axe faible.
+CONDITION\ru = Растяжение и сжатие в плоскости. 1 главная ось, 2 поперечная.
+CONDITION\it = Trazione e compressione nel piano. 1 asse principale, 2 secondario.
+CONDITION\pl = Rozciąganie i ściskanie w płaszczyźnie. 1 oś główna, 2 poprzeczna.

@@ -4,7 +4,7 @@ class MemberGravityDialog final:public ui::PropertiesSubWindow {
     QCheckBox* enabled_;
     QLineEdit *azimuth_,*elevation_,*acceleration_,*density_;
     QLabel* summary_;
-    double volume_m3_;
+    wire::MassSummary masses_;
     Gravity settings_;
     static double value(QLineEdit* field){
         auto locale=QLocale();
@@ -19,17 +19,30 @@ class MemberGravityDialog final:public ui::PropertiesSubWindow {
     void update_preview(){
         Gravity next=settings_;
         next.enabled=enabled_->isChecked();
+        try{
+            next.density_kg_m3=value(density_);
+            if(next.density_kg_m3<=0.||!std::isfinite(masses_.kg(next.density_kg_m3)))
+                throw std::invalid_argument("Invalid density");
+        }catch(const std::invalid_argument&){
+            summary_->setText(tr("Material density must be finite and positive."));
+            buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
+            next.enabled=false;
+            if(preview)preview(next);
+            return;
+        }
         if(next.enabled){
             try{
                 next.azimuth_deg=value(azimuth_);
                 next.elevation_deg=value(elevation_);
-                next.density_kg_m3=value(density_);
                 next.acceleration_m_s2=value(acceleration_);
-                const double mass=volume_m3_*next.density_kg_m3;
+                const double mass=masses_.kg(next.density_kg_m3);
                 const double weight=mass*next.acceleration_m_s2;
                 if(std::abs(next.elevation_deg)>90.||next.density_kg_m3<=0.||next.acceleration_m_s2<=0.||
                    !std::isfinite(weight)||weight<=0.)throw std::invalid_argument("Invalid gravity range");
-                summary_->setText(tr("Member mass")+"   "+number(mass,7)+" kg     ·     "+tr("Weight")+"   "+number(weight,7)+" N");
+                const auto p=masses_.centroid_mm(next.density_kg_m3);
+                summary_->setText(tr("Total mass")+"   "+number(mass,7)+" kg     ·     "+tr("Weight")+"   "+number(weight,7)+" N"+
+                    "\n"+tr("Point masses")+"   "+number(masses_.points_kg,6)+" kg"+
+                    "\n"+tr("Centre of mass")+"   "+vector_text({p.x,p.y,p.z})+" mm");
             }catch(const std::invalid_argument&){
                 summary_->setText(tr("Enter positive density and acceleration. Elevation must be between −90° and +90°."));
                 buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
@@ -37,7 +50,13 @@ class MemberGravityDialog final:public ui::PropertiesSubWindow {
                 if(preview)preview(next);
                 return;
             }
-        }else summary_->clear();
+        }else{
+            const auto rho=next.density_kg_m3;
+            const auto p=masses_.centroid_mm(rho);
+            summary_->setText(tr("Total mass")+"   "+number(masses_.kg(rho),7)+" kg     ·     "+
+                tr("Point masses")+"   "+number(masses_.points_kg,6)+" kg"+
+                "\n"+tr("Centre of mass")+"   "+vector_text({p.x,p.y,p.z})+" mm");
+        }
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(true);
         settings_=next;
         if(preview)preview(next);
@@ -46,8 +65,8 @@ public:
     std::function<void(Gravity)> preview,commit;
     MemberGravityDialog(const wire::Mesh& mesh,const wire::Definition& data,QWidget* parent)
         :PropertiesSubWindow(tr("Gravity"),parent),
-         volume_m3_(wire::member_mass_kg(mesh,data)/data.gravity.density_kg_m3),settings_(data.gravity){
-        setObjectName("wireFemGravityDialog");setAttribute(Qt::WA_DeleteOnClose);set_initial_size({475,400});
+         masses_(wire::mass_summary(mesh,data)),settings_(data.gravity){
+        setObjectName("wireFemGravityDialog");setAttribute(Qt::WA_DeleteOnClose);set_initial_size({545,480});
         enabled_=new QCheckBox(tr("Include self-weight"));
         enabled_->setObjectName("wireGravityEnabled");enabled_->setChecked(settings_.enabled);
         content_layout()->addWidget(enabled_);
@@ -90,8 +109,11 @@ public:
         preset("Moon",tr("Moon"),1.62);
         form->addRow(tr("Presets"),planets);
         acceleration_=field("Acceleration",tr("Acceleration")+" [m/s²]",settings_.acceleration_m_s2);
-        density_=field("Density",tr("Density")+" [kg/m³]",settings_.density_kg_m3);
-        auto* note=new QLabel(tr("One density applies to all members. Only the static load includes self-weight."));
+        form=new QFormLayout;
+        content_layout()->addLayout(form);
+        density_=field("Density",tr("Density without material")+" [kg/m³]",settings_.density_kg_m3);
+        density_->setEnabled(masses_.volume_m3>0.);
+        auto* note=new QLabel(tr("Assigned materials supply their own density. Self-weight acts only in static analysis."));
         note->setWordWrap(true);form->addRow(note);
         summary_=new QLabel;summary_->setWordWrap(true);summary_->setObjectName("wireGravitySummary");
         content_layout()->addWidget(summary_);

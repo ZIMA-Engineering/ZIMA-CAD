@@ -5,6 +5,8 @@
 #include <zima/document/physical_properties.hpp>
 #include <algorithm>
 #include <cmath>
+#include <charconv>
+#include <zima/document/engineering_metadata.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <map>
 #include <set>
@@ -84,6 +86,67 @@ std::vector<Occurrence> occurrences(const Workspace& live,const std::string& roo
     return result;
 }
 
+void MaterialInput::assign(document::TrussSection& s)const{
+    s.material=material;
+    s.young_MPa=young_MPa;
+    if(s.bending.shear_MPa>0.)s.bending.shear_MPa=material.shear_MPa;
+    // An active thermal load is independently authored. Never overwrite its
+    // coefficient on an unchanged material confirmation.
+    if(s.temperature.delta_K==0.)s.temperature.expansion_per_K=expansion_per_K.value_or(0.);
+}
+std::optional<MaterialInput> member_material(const document::MaterialData& data,bool from_part,unsigned axis){
+    if(axis<1||axis>3)return {};
+    const auto name=data.properties.find("MATERIAL_NAME");
+    if(name==data.properties.end()||name->second.find_first_not_of(" \t\n\r")==std::string::npos)return {};
+    struct DensityInput {
+        const std::map<std::string,std::string>& physical_parameters;
+        const std::map<std::string,std::string>& physical_parameter_units;
+    };
+    const auto rho=document::material_density_kg_mm3(DensityInput{data.properties,data.units});
+    if(!rho||!std::isfinite(*rho*1.e9)||*rho<=0.)return {};
+    const auto number=[&](const char* key)->std::optional<double>{
+        const auto it=data.properties.find(key);
+        if(it==data.properties.end())return {};
+        const auto& text=it->second;
+        double v{};
+        const auto parsed=std::from_chars(text.data(),text.data()+text.size(),v);
+        if(parsed.ec!=std::errc{}||parsed.ptr!=text.data()+text.size()||!std::isfinite(v))return {};
+        return v;
+    };
+    const auto modulus=[&](const char* key){
+        const auto value=number(key);
+        const auto u=data.units.find(key);
+        if(!value||u==data.units.end())return 0.;
+        static const std::map<std::string,double> factors{{"MPa",1.},{"GPa",1000.},{"Pa",1.e-6},{"kPa",.001},{"psi",.006894757293168}};
+        const auto scale=factors.find(u->second);
+        return scale==factors.end()?0.:*value*scale->second;
+    };
+    // Directional reference values for members never imply an isotropic
+    // continuum or a strength grade for the solid FEM solver.
+    const bool directional=data.properties.contains("YOUNG_MODULUS_1")||
+        data.properties.contains("YOUNG_MODULUS_2")||data.properties.contains("YOUNG_MODULUS_3");
+    static constexpr const char* young[]{"YOUNG_MODULUS","YOUNG_MODULUS_1","YOUNG_MODULUS_2","YOUNG_MODULUS_3"};
+    static constexpr const char* shear[]{"SHEAR_MODULUS","SHEAR_MODULUS_12","SHEAR_MODULUS_12","SHEAR_MODULUS_13"};
+    if(!directional)axis=0;
+    const double e=modulus(young[axis]);
+    const auto* key=shear[axis];
+    double g=modulus(key);
+    if(!directional&&!data.properties.contains(key)){
+        const auto nu=number("POISSON_RATIO");
+        if(nu&&*nu>-1.&&*nu<.5)g=e/(2.*(1.+*nu));
+    }
+    if(!std::isfinite(e)||!std::isfinite(g)||e<=0.||g<=0.)return {};
+    auto alpha=number("THERMAL_EXPANSION_COEFFICIENT");
+    if(alpha){
+        const auto unit=data.units.find("THERMAL_EXPANSION_COEFFICIENT");
+        if(unit==data.units.end())alpha.reset();
+        else if(unit->second=="1/F")*alpha*=1.8;
+        else if(unit->second!="1/C"&&unit->second!="1/K")alpha.reset();
+        if(alpha&&!std::isfinite(*alpha))return {};
+    }
+    return MaterialInput{{name->second,*rho*1.e9,g,from_part,axis},e,alpha};
+}
+
 std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,const Occurrence& source){
     std::vector<kernel::KernelRigidPlacement> frames;
     const auto* assembly=live.open_assembly(root);
@@ -135,6 +198,11 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         }
         return true;
     });
+    const document::MaterialData data{part->physical_parameters,part->physical_parameter_units,{}};
+    for(unsigned axis=1;axis<=3;++axis)if(auto material=member_material(data,true,axis)){
+        for(auto& sk:choices)sk.materials[axis-1]=material;
+        if(!material->material.axis)break;
+    }
     std::set<std::string> indexed;
     for(auto& sk:choices)if(!sk.body.empty()&&indexed.insert(sk.body).second){
         if(const auto* body=part->body_history.find(sk.body))

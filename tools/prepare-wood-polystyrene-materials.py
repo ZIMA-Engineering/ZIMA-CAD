@@ -1,7 +1,7 @@
-"""Author density-based wood, wood-panel and polystyrene library entries.
+"""Author factory wood, wood-panel and foam materials.
 
-These are mass-estimation materials, not isotropic structural material models.
-See doc/verification/20261206-wood-polystyrene-materials.md for source review.
+See doc/development/20261221-member-materials.md for the directional data,
+axis conventions and limits of the elastic estimates.
 """
 import argparse
 import configparser
@@ -33,26 +33,83 @@ LABELS = {
     'MASS_DENSITY': ('Hustota', 'Mass density', 'Massendichte', 'Masse volumique', 'Плотность'),
     'SOURCE_URL': ('Podklad hustoty', 'Density reference', 'Dichtequelle', 'Source de la masse volumique', 'Источник плотности'),
 }
+MATERIAL_LANGUAGES = LANGUAGES + ('it', 'pl')
+MATERIAL_LABELS = {
+    'MATERIAL_NAME': LABELS['MATERIAL_NAME'] + ('Materiale', 'Materiał'),
+    'MASS_DENSITY': LABELS['MASS_DENSITY'] + ('Densità', 'Gęstość'),
+    'SOURCE_URL': LABELS['SOURCE_URL'] + ('Fonte della densità', 'Źródło gęstości'),
+    'YOUNG_MODULUS': ('Youngův modul', 'Young’s modulus', 'Elastizitätsmodul', 'Module de Young', 'Модуль Юнга', 'Modulo di Young', 'Moduł Younga'),
+    'SHEAR_MODULUS': ('Modul pružnosti ve smyku', 'Shear modulus', 'Schubmodul', 'Module de cisaillement', 'Модуль сдвига', 'Modulo di taglio', 'Moduł ścinania'),
+    'POISSON_RATIO': ('Poissonovo číslo', 'Poisson’s ratio', 'Querkontraktionszahl', 'Coefficient de Poisson', 'Коэффициент Пуассона', 'Coefficiente di Poisson', 'Współczynnik Poissona'),
+    'ELASTIC_SOURCE': ('Podklad tuhosti', 'Stiffness reference', 'Steifigkeitsquelle', 'Source de rigidité', 'Источник данных о жёсткости', 'Fonte della rigidezza', 'Źródło sztywności'),
+}
 CONDITIONS = {
     'wood': (
-        'Vlhkost dřeva; průměrná hustota pro odhad hmotnosti. Mechanické vlastnosti závisejí na směru vláken a nejsou zadány.',
-        'Wood moisture content; mean density for mass estimation. Mechanical properties depend on grain direction and are not specified.',
-        'Holzfeuchte; mittlere Dichte zur Massenschätzung. Mechanische Eigenschaften sind richtungsabhängig und nicht angegeben.',
-        'Humidité du bois ; masse volumique moyenne pour estimer la masse. Les propriétés mécaniques dépendent du fil et ne sont pas définies.',
-        'Влажность древесины; средняя плотность для оценки массы. Механические свойства зависят от направления волокон и не заданы.'),
+        'Orientační hodnoty pro pruty. 1 podél vláken, 2 radiálně, 3 tangenciálně.',
+        'Representative member data. 1 longitudinal, 2 radial, 3 tangential.',
+        'Richtwerte für Stäbe. 1 längs, 2 radial, 3 tangential.',
+        'Valeurs indicatives pour barres. 1 longitudinal, 2 radial, 3 tangentiel.',
+        'Ориентировочные данные стержня. 1 вдоль волокон, 2 радиально, 3 по касательной.',
+        'Valori indicativi per aste. 1 longitudinale, 2 radiale, 3 tangenziale.',
+        'Wartości orientacyjne dla prętów. 1 wzdłuż włókien, 2 promieniowo, 3 stycznie.',
+    ),
     'osb': (
-        'OSB/3: orientované dřevní třísky s pojivem. Referenční hustota pro odhad hmotnosti; upravte podle dodané desky. Pevnostní údaje nejsou zadány.',
-        'OSB/3: oriented wood strands with binder. Reference density for mass estimation; adjust to the supplied panel. Strength properties are not specified.',
-        'OSB/3: ausgerichtete Holzspäne mit Bindemittel. Bezugsdichte zur Massenschätzung; an die gelieferte Platte anpassen. Festigkeitswerte sind nicht angegeben.',
-        'OSB/3 : lamelles de bois orientées avec liant. Masse volumique de référence pour estimer la masse ; adapter au panneau livré. Résistances non définies.',
-        'OSB/3: ориентированная древесная стружка со связующим. Опорная плотность для оценки массы; уточните по поставленной плите. Прочность не задана.'),
-    'foam': (
-        'Pěnový polystyren se zvolenou objemovou hustotou pro odhad hmotnosti. Číslo rho neoznačuje pevnostní třídu.',
-        'Polystyrene foam with a selected bulk density for mass estimation. The rho number does not denote a strength class.',
-        'Polystyrol-Hartschaum mit gewählter Rohdichte zur Massenschätzung. Die rho-Zahl bezeichnet keine Festigkeitsklasse.',
-        'Polystyrène expansé ou extrudé de masse volumique choisie pour estimer la masse. Le nombre rho ne désigne pas une classe de résistance.',
-        'Вспененный полистирол с выбранной объёмной плотностью для оценки массы. Число rho не обозначает класс прочности.'),
+        'Pruty v rovině desky, tah a tlak. 1 hlavní osa, 2 vedlejší.',
+        'In-plane axial reference. 1 major axis, 2 minor axis.',
+        'Stäbe in Plattenebene, Zug und Druck. 1 Hauptachse, 2 Nebenachse.',
+        'Traction et compression dans le plan. 1 axe fort, 2 axe faible.',
+        'Растяжение и сжатие в плоскости. 1 главная ось, 2 поперечная.',
+        'Trazione e compressione nel piano. 1 asse principale, 2 secondario.',
+        'Rozciąganie i ściskanie w płaszczyźnie. 1 oś główna, 2 poprzeczna.',
+    ),
+    'eps': (
+        'Odhad pro malá přetvoření EPS. Ověř vlastnosti výrobku.',
+        'Small-strain EPS estimate. Verify the product data.',
+        'EPS-Schätzung für kleine Dehnungen. Produktdaten prüfen.',
+        'Estimation pour faibles déformations du PSE. Vérifier la fiche produit.',
+        'Оценка для малых деформаций EPS. Сверьте данные изделия.',
+        'Stima per piccole deformazioni EPS. Verificare i dati del prodotto.',
+        'Oszacowanie dla małych odkształceń EPS. Sprawdź dane wyrobu.',
+    ),
+    'xps': (
+        'Orientační XPS. 1 podél vytlačování, 2 napříč, 3 tloušťka.',
+        'Indicative XPS. 1 extrusion, 2 transverse, 3 thickness.',
+        'XPS-Richtwerte. 1 Extrusion, 2 quer, 3 Dicke.',
+        'XPS indicatif. 1 extrusion, 2 travers, 3 épaisseur.',
+        'Оценка XPS. 1 экструзия, 2 поперёк, 3 по толщине.',
+        'XPS indicativo. 1 estrusione, 2 trasversale, 3 spessore.',
+        'Orientacyjne XPS. 1 wytłaczanie, 2 poprzecznie, 3 grubość.',
+    ),
 }
+HARDWOOD_ELASTIC = 'https://www.woodresearch.sk/wr/202002/15.pdf#page=4'
+PINE_ELASTIC = 'https://www.traguiden.se/om-tra/materialet-tra/traets-egenskaper-och-kvalitet/mekaniska-egenskaper1/elasticitets--och-skjuvmodul/'
+SPRUCE_ELASTIC = 'https://pure.tue.nl/ws/files/3236576/201010274.pdf#page=37'
+OSB_ELASTIC = 'https://www.chadwicks.ie/media/supporting_document/8734_1_607984b74133c.pdf#page=5'
+EPS_ELASTIC = 'https://michiganfoam.com/wp-content/uploads/2019/03/nchrp_w65.pdf#page=65'
+XPS_ELASTIC = 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7023555/'
+
+# Principal Young's moduli, shear moduli 12/13/23 and Poisson ratios
+# 12/13/23. Missing measurements remain absent from the material.
+KEYS = ('YOUNG_MODULUS_1', 'YOUNG_MODULUS_2', 'YOUNG_MODULUS_3',
+        'SHEAR_MODULUS_12', 'SHEAR_MODULUS_13', 'SHEAR_MODULUS_23',
+        'POISSON_RATIO_12', 'POISSON_RATIO_13', 'POISSON_RATIO_23')
+STIFFNESS = {
+    'Spruce-MC12': (SPRUCE_ELASTIC, (10700, 710, 430, 500, 620, 23, 0.38, 0.51, 0.51)),
+    'Pine-MC12': (PINE_ELASTIC, (16300, 1100, 570, 1160, 680, 70)),
+    'Oak-MC12-15': (HARDWOOD_ELASTIC, (13000, 1500, 820, 880, 620)),
+    'Beech-MC12': (HARDWOOD_ELASTIC, (14000, 2280, 1160, 1640, 1080)),
+    'OSB3-EN300-rho600': (OSB_ELASTIC, (3800, 3000, None, 1080)),
+    'XPS-rho030': (XPS_ELASTIC, (24.4, 15.9, 20.2, 7.26, 10.3, 8.55)),
+    'XPS-rho037': (XPS_ELASTIC, (37.5, 23.5, 30.5, 12.1, 15.5, 13.5)),
+}
+
+
+def directional_properties(stem, density):
+    if stem.startswith('EPS-'):
+        young = 0.45 * density - 3
+        return EPS_ELASTIC, {'YOUNG_MODULUS_1': young, 'SHEAR_MODULUS_12': round(young / 2.2, 8)}
+    source, values = STIFFNESS[stem]
+    return source, {key: v for key, v in zip(KEYS, values) if v is not None}
 
 
 def files():
@@ -73,15 +130,26 @@ def files():
     rows += [('07_wood/wood_based_panels', 'OSB3-EN300-rho600', 'OSB/3 - 600 kg/m^3',
               600, 'EN 300; rho=600 kg/m^3', EGGER, 'osb')]
     rows += [('04_plastics/polystyrenes', f'EPS-rho{rho:03}', f'EPS - {rho} kg/m^3',
-              rho, 'EN 13163', AUSTROTHERM, 'foam') for rho in (15, 20, 25, 30)]
+              rho, 'EN 13163', AUSTROTHERM, 'eps') for rho in (15, 20, 25, 30)]
     rows += [('04_plastics/polystyrenes', f'XPS-rho{rho:03}', f'XPS - {rho} kg/m^3',
-              rho, 'EN 13164', XPS, 'foam') for rho in (30, 37)]
+              rho, 'EN 13164', XPS, 'xps') for rho in (30, 37)]
     for folder, stem, name, density, condition, source, kind in rows:
-        lines = ['[Material]', f'Name = {name}', '', '[Properties]',
-                 f'MASS_DENSITY = {density:.0f}', f'CONDITION = {condition}', f'SOURCE_URL = {source}',
-                 '', '[PropertyUnits]', 'MASS_DENSITY = kg/m^3', '', '[ParameterDescriptions]']
-        for key, labels in {**LABELS, 'CONDITION': CONDITIONS[kind]}.items():
-            lines += [f'{key}\\{lang} = {label}' for lang, label in zip(LANGUAGES, labels)]
+        ref, values = directional_properties(stem, density)
+        lines = ['[Material]', f'Name = {name}', '', '[Properties]']
+        lines += [f'{key} = {value}' for key, value in values.items()]
+        lines += [f'ELASTIC_SOURCE = {ref}', f'MASS_DENSITY = {density:.0f}',
+                  f'CONDITION = {condition}', f'SOURCE_URL = {source}', '', '[PropertyUnits]']
+        labels = {key: MATERIAL_LABELS[key] for key in LABELS}
+        for key in values:
+            prefix, axis = key.rsplit('_', 1)
+            unit = '1' if prefix == 'POISSON_RATIO' else 'MPa'
+            lines.append(f'{key} = {unit}')
+            labels[key] = [f'{text} {axis}' for text in MATERIAL_LABELS[prefix]]
+        lines += ['MASS_DENSITY = kg/m^3', '', '[ParameterDescriptions]']
+        labels['ELASTIC_SOURCE'] = MATERIAL_LABELS['ELASTIC_SOURCE']
+        labels['CONDITION'] = CONDITIONS[kind]
+        for key, translations in labels.items():
+            lines += [f'{key}\\{lang} = {label}' for lang, label in zip(MATERIAL_LANGUAGES, translations, strict=True)]
         yield folder + '/' + stem + '.matz', '\n'.join(lines) + '\n'
 
 
@@ -101,9 +169,11 @@ def main():
             data = configparser.RawConfigParser()
             data.read_string(content)
             assert float(data['Properties']['MASS_DENSITY']) > 0
-            assert set(data['Properties']) == {'mass_density', 'condition', 'source_url'}
+            assert float(data['Properties']['YOUNG_MODULUS_1']) > 0
+            assert float(data['Properties']['SHEAR_MODULUS_12']) > 0
+            assert 'young_modulus' not in data['Properties']
             count += 1
-    print(f'{count} density-based materials and {len(DIRECTORIES)} localized directories verified')
+    print(f'{count} directional materials and {len(DIRECTORIES)} localized directories verified')
 
 
 if __name__ == '__main__':

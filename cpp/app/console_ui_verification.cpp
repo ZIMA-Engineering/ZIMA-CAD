@@ -3279,6 +3279,24 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
         auto* material_action=window.findChild<QAction*>("materialAction");check(material_action,"Material action missing");material_action->trigger();flush();
         auto* material_dialog=window.findChild<QDialog*>("materialDialog");auto* material_table=material_dialog?material_dialog->findChild<QTableWidget*>("materialTable"):nullptr;
         check(material_table,"Material dialog missing");int density_row=-1;
+        auto* pages=material_dialog->findChild<QTabWidget*>("materialPages");
+        auto* e1=material_dialog->findChild<QLineEdit*>("materialAxis_YOUNG_MODULUS_1");
+        check(pages&&pages->count()==2&&e1,"Directional material tab missing");
+        pages->setCurrentIndex(1);flush();
+        e1->setText("-4");
+        material_dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        check(window.findChild<QDialog*>("materialDialog")&&e1->text()=="-4","Invalid direction committed");
+        e1->setText("10,5");
+        pages->setCurrentIndex(0);flush();
+        int e_row=-1;
+        for(int i=0;i<material_table->rowCount();++i)
+            if(auto* key=material_table->item(i,1);key&&key->text()=="YOUNG_MODULUS_1")e_row=i;
+        check(e_row>=0&&material_table->item(e_row,2)->text()=="10.5","Missing directional table value");
+        material_table->item(e_row,2)->setText("950");
+        pages->setCurrentIndex(1);flush();
+        check(e1->text()=="950","Directional tab lost table edit");
+        e1->clear();
+        pages->setCurrentIndex(0);flush();
         for(int row=0;row<material_table->rowCount();++row)if(material_table->item(row,1) && material_table->item(row,1)->text()=="MASS_DENSITY")density_row=row;
         check(density_row>=0,"GUI did not read CLI material");material_table->item(density_row,2)->setText("-1");
         material_dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();

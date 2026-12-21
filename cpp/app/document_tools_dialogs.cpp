@@ -2,6 +2,9 @@
 #include "k_factor_calibration.hpp"
 #include "bending_tools_editor.hpp"
 #include "document_tools_dialogs.hpp"
+#include "material_axes.hpp"
+#include <QTabWidget>
+#include <QGridLayout>
 #include "relation_text_editor.hpp"
 #include "numeric_expression_edit.hpp"
 #include <zima/document/relation_program.hpp>
@@ -919,7 +922,76 @@ MaterialDialog::MaterialDialog(DocumentToolData data, ToolDataAccepted accepted,
     connect(load, &QPushButton::clicked, this, &MaterialDialog::load_library); top->addWidget(load); content_layout()->addLayout(top);
     table_ = new QTableWidget(0, 5, this); table_->setObjectName("materialTable");
     table_->setHorizontalHeaderLabels({QString{},settings.text("column.parameter", "Parametr"), settings.text("column.value", "Hodnota"), settings.text("column.unit", "Jednotka"), settings.text("column.description", "Popis")});
-    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch); content_layout()->addWidget(table_, 1);
+    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    material_pages_=new QTabWidget;
+    material_pages_->setObjectName("materialPages");
+    material_pages_->addTab(table_,tr("Properties"));
+    content_layout()->addWidget(material_pages_,1);
+    auto* page=new QWidget;
+    auto* grid=new QGridLayout(page);
+    auto* axes=new MaterialAxes;
+    grid->addWidget(axes,0,0,4,1);
+    auto* hint=new QLabel(tr("Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness."));
+    hint->setWordWrap(true);
+    grid->addWidget(hint,0,1,1,3);
+    const auto find_row=[this](const QString& name){
+        for(int r=0;r<table_->rowCount();++r)
+            if(auto* key=table_->item(r,1);key&&key->text().trimmed()==name)return r;
+        return -1;
+    };
+    // Both tabs edit the same private property table. This preserves units,
+    // translated descriptions and the usual save/discard behavior.
+    std::map<QString,QLineEdit*> editors;
+    const QStringList prefixes{"YOUNG_MODULUS_","SHEAR_MODULUS_","POISSON_RATIO_"};
+    const QStringList labels{"E","G",QStringLiteral("ν")};
+    const QStringList pairs{"12","13","23"};
+    for(int col=0;col<3;++col)for(int row=0;row<3;++row){
+        const auto suffix=col==0?QString::number(row+1):pairs[row];
+        const auto key=prefixes[col]+suffix;
+        auto* field=new QLineEdit;
+        field->setObjectName("materialAxis_"+key);
+        field->setMinimumWidth(55);
+        field->setToolTip(key);
+        editors.emplace(key,field);
+        auto* box=new QVBoxLayout;
+        auto* label=new QLabel(labels[col]+suffix);
+        label->setObjectName("label_"+key);box->addWidget(label);
+        box->addWidget(field);
+        grid->addLayout(box,1+row,1+col);
+        connect(field,&QLineEdit::textChanged,this,[this,find_row,key,col,suffix,axes](const QString& text){
+            axes->select(col==0?suffix.toUInt():0);
+            auto r=find_row(key);
+            if(r<0&&text.trimmed().isEmpty())return;
+            auto v=text.trimmed();
+            v.replace(QLatin1Char(','),QLatin1Char('.'));
+            if(r<0)add_row(key,v,col==2?"1":"MPa");
+            else if(auto* cell=table_->item(r,2))cell->setText(v);
+            else table_->setItem(r,2,new QTableWidgetItem(v));
+        });
+    }
+    auto* info=new QLabel(tr("E and G use the units shown in each field. New values use MPa. Leave unknown values empty. Member FEM uses axial E and one shear modulus for torsion. Poisson ratios are stored for reference."));
+    info->setWordWrap(true);grid->addWidget(info,4,0,1,4);
+    grid->setRowStretch(5,1);
+    material_pages_->addTab(page,tr("Directional properties"));
+    refresh_axes_=[this,editors,find_row,axes]{
+        axes->select(0);
+        for(auto& [key,field]:editors){
+            const auto r=find_row(key);
+            const QSignalBlocker block(field);
+            const auto* cell=r<0?nullptr:table_->item(r,2);
+            field->setText(cell?cell->text():QString{});
+            auto* units=r<0?nullptr:qobject_cast<QComboBox*>(table_->cellWidget(r,3));
+            const auto unit=units?units->currentText():QString("MPa");
+            // A legacy custom field with no compatible unit stays editable in the table.
+            const auto choices=zima::document::material_unit_choices(key.toStdString());
+            field->setEnabled(!units||std::ranges::find(choices,unit.toStdString())!=choices.end());
+            field->setPlaceholderText(key.startsWith("POISSON")?QString{}:unit);
+            field->setToolTip(key+(key.startsWith("POISSON")?QString{}:" ["+unit+"]"));
+            auto* label=field->parentWidget()->findChild<QLabel*>("label_"+key);
+            if(label)label->setText(label->text().section(" ",0,0)+(key.startsWith("POISSON")?QString{}:" ["+unit+"]"));
+        }
+    };
+    connect(material_pages_,&QTabWidget::currentChanged,this,[this](int index){if(index==1)refresh_axes_();});
     populate();
     new TableEntryRows(table_,[this]{add_row();});
     connect(table_,&QTableWidget::itemChanged,this,[this](QTableWidgetItem* item){if(!library_mode_||item->column()!=1)return;if(auto* combo=qobject_cast<QComboBox*>(table_->cellWidget(item->row(),3))){const auto unit=combo->currentText();combo->clear();for(const auto& choice:zima::document::material_unit_choices(item->text().toStdString()))combo->addItem(QString::fromStdString(choice));combo->setEnabled(combo->count()>1||!combo->itemText(0).isEmpty());if(combo->findText(unit)>=0)combo->setCurrentText(unit);}});
@@ -938,6 +1010,7 @@ void MaterialDialog::populate() {
         }
         add_row(QString::fromStdString(key), QString::fromStdString(value), unit == data_.physical_parameter_units.end() ? QString{} : QString::fromStdString(unit->second), description_text);
     }
+    if(refresh_axes_)refresh_axes_();
 }
 
 void MaterialDialog::add_row(const QString& name, const QString& value, const QString& unit, const QString& description) {
@@ -945,6 +1018,7 @@ void MaterialDialog::add_row(const QString& name, const QString& value, const QS
     table_->setItem(row, 1, new QTableWidgetItem(name)); table_->setItem(row, 2, new QTableWidgetItem(value));
     auto* combo = new NoWheelComboBox(table_); combo->setEditable(false);
     for(const auto& choice:zima::document::material_unit_choices(name.toStdString()))combo->addItem(QString::fromStdString(choice));
+    if(combo->findText(unit)<0&&data_.physical_parameters.contains(name.toStdString()))combo->addItem(unit);
     if(combo->count()==1 && combo->itemText(0).isEmpty())combo->setEnabled(false);
     combo->setCurrentText(unit); table_->setCellWidget(row, 3, combo);
     auto* description_item = new QTableWidgetItem(description);
@@ -977,11 +1051,27 @@ DocumentToolData MaterialDialog::read_material_table() const {
       const auto value = table_->item(row, 2)
                              ? table_->item(row, 2)->text().toStdString()
                              : "";
+      const bool modulus=key=="YOUNG_MODULUS_1"||key=="YOUNG_MODULUS_2"||key=="YOUNG_MODULUS_3"||
+                         key=="SHEAR_MODULUS_12"||key=="SHEAR_MODULUS_13"||key=="SHEAR_MODULUS_23";
+      auto* combo=qobject_cast<QComboBox*>(table_->cellWidget(row,3));
+      const auto unit=combo?combo->currentText().toStdString():std::string{};
+      if(modulus||key=="POISSON_RATIO_12"||key=="POISSON_RATIO_13"||key=="POISSON_RATIO_23"){
+        const auto choices=zima::document::material_unit_choices(key);
+        const auto original=data_.physical_parameters.find(key);
+        const auto original_unit=data_.physical_parameter_units.find(key);
+        const bool unchanged=original!=data_.physical_parameters.end()&&original->second==value&&
+            (original_unit==data_.physical_parameter_units.end()?unit.empty():original_unit->second==unit);
+        if(!unchanged&&std::ranges::find(choices,unit)!=choices.end()){
+          if(value.empty())continue;
+          bool ok=false;
+          const auto v=QString::fromStdString(value).toDouble(&ok);
+          if(!ok||!std::isfinite(v)||(modulus&&v<=0.))
+            throw std::invalid_argument("Enter finite directional values. E and G must be positive.");
+        }
+      }
       if (!next.physical_parameters.emplace(key, value).second)
         throw std::invalid_argument("Material property names must be unique.");
-      if (auto *combo = qobject_cast<QComboBox *>(table_->cellWidget(row, 3));
-          combo && !combo->currentText().isEmpty())
-        next.physical_parameter_units[key] = combo->currentText().toStdString();
+      if (!unit.empty())next.physical_parameter_units[key]=unit;
       if (table_->item(row, 4)) {
         const auto language = settings_.language.toStdString();
         const auto description = table_->item(row, 4)->text().toStdString();
@@ -1057,7 +1147,7 @@ MaterialDialog::MaterialDialog(
     }
   }
   delete old_top;
-  content_layout()->removeWidget(table_);
+  content_layout()->removeWidget(material_pages_);
   const auto save_as_callback=[this] {
 
     try {
@@ -1100,7 +1190,7 @@ MaterialDialog::MaterialDialog(
     library_label_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     library_label_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     content_layout()->addWidget(library_label_);
-    content_layout()->addWidget(table_,1);
+    content_layout()->addWidget(material_pages_,1);
     auto* save_as=buttons()->addButton(tr("Save As…"),QDialogButtonBox::ActionRole);
     save_as->setObjectName("materialLibrarySaveAs");
     connect(save_as,&QPushButton::clicked,this,save_as_callback);
@@ -1146,7 +1236,7 @@ MaterialDialog::MaterialDialog(
   auto *vertical = new QSplitter(Qt::Vertical, right);
   library_files_ = new QListWidget(vertical);
   library_files_->setObjectName("materialLibraryFiles");
-  vertical->addWidget(table_);
+  vertical->addWidget(material_pages_);
   vertical->setStretchFactor(0, 1);
   vertical->setStretchFactor(1, 3);
   layout->addWidget(vertical, 1);

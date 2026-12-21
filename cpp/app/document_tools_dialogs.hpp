@@ -184,6 +184,8 @@ protected:
 private:
     void add_row(const QString& name = {}, const QString& value = {},
                  const QString& unit = {}, const QString& description = {});
+    QTabWidget* material_pages_{};
+    std::function<void()> refresh_axes_;
     void load_library();
     void populate();
     DocumentToolData read_material_table() const;

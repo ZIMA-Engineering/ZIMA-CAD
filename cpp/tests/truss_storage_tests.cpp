@@ -2,6 +2,7 @@
 #include "wire_load_cycle.hpp"
 #include <zima/workspace/truss_modes.hpp>
 #include <zima/document/member_profile.hpp>
+#include <zima/document/material_library.hpp>
 #include <zima/mechanisms/load_history.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <algorithm>
@@ -57,6 +58,35 @@ FrameResult solve_cables(const Mesh& mesh,Definition d,const CableForces& cables
     for(auto [i,force]:cables)d.sections.at(i).cable_initial_N=force;
     return d.frame?solve_frame(mesh,d,angle):app::wire_results::solve_study(mesh,d);
 }
+void check_member_mass(){
+    using namespace app::wire_results;
+    const std::array lines{Line{{"","","bar","line"},{0,0,0},{1000,0,0},"a","b"}};
+    const auto mesh=split(lines);
+    auto d=bindings(lines,mesh,true);
+    d.joints[0].fixed={true,true,true};
+    d.joints[1].fixed={false,true,true};
+    d.sections[0].area_mm2=100.;
+    MaterialInput{{"Al",2700.,26000.,false},70000.,23.e-6}.assign(d.sections[0]);
+    d.joints[1].mass_kg=1.;
+    const auto near=[](double a,double b){return std::abs(a-b)<1.e-9*std::max(1.,std::abs(b));};
+    const auto m=mass_summary(mesh,d);
+    check(near(m.kg(7850.),1.27)&&near(m.centroid_mm(1.).x,1135./1.27),"Member and point mass moments");
+    const auto f=std::sqrt(7000.e3/(1.+.27/3.))/(2.*std::numbers::pi);
+    for(double rho:{1000.,7850.}){
+        const auto modes=natural_modes(mesh,d,rho);
+        check(near(modes.mass_kg,1.27)&&near(modes.modes.at(0).frequency_Hz,f),"Point inertia without gravity");
+        const auto basis=harmonic_basis(mesh,d,rho);
+        std::vector<Vector> forces(2);
+        forces[1][0]=42.;
+        check(near(HarmonicLoad(basis,forces).at(f,.02).peak_mm,42./(7000.*.04)),"Point mass resonance");
+    }
+    d.gravity={true,7850.,3.71,0.,0.};
+    const auto result=solve_study(mesh,d);
+    check(near(result.reaction_N[0][0],-1.27*3.71)&&near(result.displacement_mm[1][0],1.135*3.71/7000.),
+          "Independent point and member weight");
+    std::cout<<"Point mass fixture 1.27 kg, "<<f<<" Hz\n";
+}
+
 void check_gravity(){
     using namespace app::wire_results;
     const auto near=[](double a,double b){return std::abs(a-b)<1.e-9*std::max(1.,std::abs(b));};
@@ -406,6 +436,12 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     saved.gravity={true,2700.,3.71,19.,-32.5};
     saved.sections[0].cable_initial_N=250.;
     saved.sections[1].cable_initial_N=0.;
+    saved.joints[0].mass_kg=87.5;
+    saved.sections[0].material=document::MemberMaterial{"S355JR",7850.,saved.sections[0].bending.shear_MPa,true};
+    saved.sections[1].material=document::MemberMaterial{"Al",2700.,saved.sections[1].bending.shear_MPa,false,2};
+    rejected([&]{auto bad=saved;bad.sections[1].material->axis=4;commit(live,edit,bad);});
+    rejected([&]{auto bad=saved;bad.joints[0].mass_kg=-1.;commit(live,edit,bad);});
+    rejected([&]{auto bad=saved;bad.sections[1].material->density_kg_m3=0.;commit(live,edit,bad);});
     saved.measurements={{false,0,0},{true,0,.25}};
     rejected([&]{auto bad=saved;bad.measurements[0].index=unsigned(saved.joints.size());commit(live,edit,bad);});
     rejected([&]{auto bad=saved;bad.measurements[1].fraction=1.1;commit(live,edit,bad);});
@@ -446,7 +482,7 @@ void frame_storage(workspace::Workspace& live,const std::string& id,const fs::pa
     for(const auto& m:rebound.sections)for(const auto& source:saved.sections)
         if(m.segment==source.segment&&m.sketch==source.sketch)
             check(m.bending==source.bending&&m.profile==source.profile&&m.profile_deg==source.profile_deg&&
-                  m.cable_initial_N==source.cable_initial_N,"Section rebound to wrong member");
+                  m.material==source.material&&m.cable_initial_N==source.cable_initial_N,"Section rebound to wrong member");
     (void)solve_frame(mesh,rebound);
 }
 void check_example() {
@@ -479,6 +515,31 @@ void check_example() {
     }
     check(session.undo()&&session.document().sketch_trusses.at(1)==part.sketch_trusses.at(1),"Bridge inputs changed");
 }
+void check_material_sources(){
+    const auto folder=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../../config/materials";
+    int count=0;
+    for(const auto& item:fs::recursive_directory_iterator(folder))if(item.path().extension()==".matz"){
+        const auto data=document::load_material_library(item.path());
+        if(!member_material(data,false))throw std::runtime_error("Incomplete default member material: "+item.path().string());
+        ++count;
+    }
+    check(count>=64,"Missing factory material families");
+    auto spruce=document::load_material_library(folder/"07_wood/solid_timber/Spruce-MC12.matz");
+    auto p=bridge();
+    p.physical_parameters=spruce.properties;
+    p.physical_parameter_units=spruce.units;
+    workspace::Workspace live;live.add_part(p);
+    const auto choices=sketches(live,p.document_id,occurrences(live,p.document_id).at(0));
+    const auto& axes=choices.at(0).materials;
+    check(axes[0]&&axes[1]&&axes[2]&&axes[0]->material.from_part&&axes[0]->young_MPa==10700.&&
+          axes[1]->young_MPa==710.&&axes[2]->young_MPa==430.&&axes[2]->material.shear_MPa==620.,
+          "Part material axes not available for sketch");
+    spruce.properties.erase("SHEAR_MODULUS_13");
+    check(!member_material(spruce,false,3)&&member_material(spruce,false,1),"Incomplete direction accepted");
+    spruce.properties["YOUNG_MODULUS_1"]="10.7";spruce.units["YOUNG_MODULUS_1"]="GPa";
+    check(member_material(spruce,false)->young_MPa==10700.,"Directional unit conversion");
+    std::cout<<count<<" default member materials\n";
+}
 void run(const fs::path& dir,const fs::path& example) {
     auto p=bridge();
     const auto id=p.document_id;
@@ -501,7 +562,16 @@ void run(const fs::path& dir,const fs::path& example) {
     rejected([&]{auto bad=j;bad["format_version"]=86;(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"].push_back(j["sketch_truss"].at(0));(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["sketch_truss"][0]["id"]=0;(void)document::PartDocument::from_serialized(bad);});
-    auto legacy_fields=[](auto& study){
+    const auto old_materials=[](auto& study){
+        for(auto& joint:study["joints"])joint.erase("mass_kg");
+        for(auto& section:study["sections"])section.erase("material");
+    };
+    rejected([&]{auto bad=j;bad["sketch_truss"][0]["definition"]["joints"][0]["mass_kg"]=true;
+        (void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;old_materials(bad["sketch_truss"][0]["definition"]);(void)document::PartDocument::from_serialized(bad);});
+    rejected([&]{auto bad=j;bad["format_version"]=91;(void)document::PartDocument::from_serialized(bad);});
+    auto legacy_fields=[&](auto& study){
+        old_materials(study);
         study.erase("gravity");study.erase("measurements");
         for(auto& section:study["sections"]){section.erase("cable_initial_N");section.erase("delta_K");section.erase("expansion_per_K");}
     };
@@ -518,6 +588,8 @@ void run(const fs::path& dir,const fs::path& example) {
     };
     rejected([&]{auto bad=j;old_members(bad);(void)document::PartDocument::from_serialized(bad);});
     rejected([&]{auto bad=j;bad["format_version"]=90;(void)document::PartDocument::from_serialized(bad);});
+    j["format_version"]=91;old_materials(j["sketch_truss"][0]["definition"]);
+    check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Part numeric material and mass defaults");
     j["format_version"]=90;old_members(j);
     check(document::PartDocument::from_serialized(j).sketch_trusses.at(1)==data,"Part cable defaults");
     j["format_version"]=89;legacy_fields(j["sketch_truss"][0]["definition"]);
@@ -544,6 +616,8 @@ void run(const fs::path& dir,const fs::path& example) {
     auto legacy=as.document().serialized();
     rejected([&]{auto bad=legacy;old_members(bad);(void)assembly::AssemblyDocument::from_serialized(bad);});
     rejected([&]{auto bad=legacy;bad["format_version"]=72;(void)assembly::AssemblyDocument::from_serialized(bad);});
+    legacy["format_version"]=73;old_materials(legacy["sketch_truss"][0]["definition"]);
+    check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Assembly numeric material and mass defaults");
     legacy["format_version"]=72;old_members(legacy);
     check(assembly::AssemblyDocument::from_serialized(legacy).sketch_trusses==as.document().sketch_trusses,"Assembly cable defaults");
     legacy["format_version"]=71;legacy_fields(legacy["sketch_truss"][0]["definition"]);
@@ -592,6 +666,8 @@ int main(int argc,char** argv){
         check_centerline();
         check_force_groups();
         check_gravity();
+        check_member_mass();
+        check_material_sources();
         check_cables();
         check_natural_modes();
         profile_properties();

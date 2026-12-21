@@ -10,6 +10,9 @@
 #include "wire_harmonic_player.hpp"
 #include <zima/viewer/result_palette.hpp>
 #include "component_file_dialog.hpp"
+#include "file_dialog.hpp"
+#include "material_axes.hpp"
+#include <zima/document/material_library.hpp>
 #include <zima/document/member_profile.hpp>
 #include <zima/ui/background_task.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -72,9 +75,9 @@ QString frame_help_text() {
 }
 document::FrameSection square_example(const document::TrussSection& section){
     const double a2=section.area_mm2*section.area_mm2;
-    return {section.young_MPa/2.6,a2/12.,a2/12.,0.140577*a2,0.};
+    return {section.material?section.material->shear_MPa:section.young_MPa/2.6,a2/12.,a2/12.,0.140577*a2,0.};
 }
-enum class Tool { Support, Force, Moment, Section, Joint, Measurement, Gravity };
+enum class Tool { Support, Force, Moment, Section, Joint, Measurement, Gravity, Mass, Material };
 QString label(Tool tool){
     switch(tool){
     case Tool::Support:return tr("Nodal support");
@@ -84,11 +87,13 @@ QString label(Tool tool){
     case Tool::Joint:return tr("Joint type");
     case Tool::Measurement:return tr("Measurement point");
     case Tool::Gravity:return tr("Gravity");
+    case Tool::Mass:return tr("Point mass");
+    case Tool::Material:return tr("Member material");
     }
     return {};
 }
 QString icon(Tool tool){
-    if(tool==Tool::Joint||tool==Tool::Measurement)return "point";
+    if(tool==Tool::Joint||tool==Tool::Measurement||tool==Tool::Mass)return "point";
     if(tool==Tool::Section)return "properties";
     return fem_condition_icon(tool==Tool::Support?Kind::Constraint:tool==Tool::Force?Kind::Force:Kind::Moment);
 }
@@ -116,6 +121,13 @@ QString member_result(double force,double area){
 QString vector_text(const XYZ& v){
     return QString("(%1, %2, %3)").arg(number(v[0],6),number(v[1],6),number(v[2],6));
 }
+QString member_material_text(const document::MemberMaterial& m){
+    return (m.from_part?tr("From Part"):tr("From library"))+" · "+QString::fromStdString(m.name)+
+        (m.axis?" · "+tr("Axis %1").arg(m.axis):QString{});
+}
+QString member_material_text(const document::TrussSection& s){
+    return s.material?member_material_text(*s.material):tr("Numeric properties");
+}
 QString target(bool member,int index){return (member?tr("Member %1"):tr("Node %1")).arg(index+1);}
 bool any(const std::array<bool,3>& v){return v[0]||v[1]||v[2];}
 bool hinged(const wire::Definition& d,int n){return !d.frame||d.joints.at(n).rotation.hinged;}
@@ -126,7 +138,7 @@ void set_frame_mode(wire::Definition& d,bool frame,double torsion){
         sec.bending=frame?square_example(sec):document::FrameSection{};
         if(frame&&sec.profile){
             const auto& p=d.profiles.at(sec.profile-1);
-            sec.bending={sec.young_MPa/2.6,p.iy_mm4,p.iz_mm4,torsion,sec.profile_deg+p.principal_deg};
+            sec.bending={sec.material?sec.material->shear_MPa:sec.young_MPa/2.6,p.iy_mm4,p.iz_mm4,torsion,sec.profile_deg+p.principal_deg};
         }
     }
     if(!frame)for(auto& j:d.joints)j.rotation={};
@@ -511,9 +523,11 @@ public:
             catch(const std::exception&){hint_->setText(tr("The document changed. Reopen the truss inputs."));return false;}
         }
         std::vector<wire::Line> lines;
+        std::map<std::string,wire::MaterialInput> materials;
         for(int i=0;i<int(inputs_.size());++i)
             for(int j=0;j<int(inputs_[i].size());++j)if(rows_[i][j]->checkState(0)==Qt::Checked){
                 const auto& src=inputs_[i][j].lines;
+                if(const auto& mat=inputs_[i][j].materials[0])materials.emplace(sources_[i].path,*mat);
                 lines.insert(lines.end(),src.begin(),src.end());
             }
         if(lines.empty()){hint_->setText(tr("Select one or more sketches."));return false;}
@@ -525,7 +539,11 @@ public:
             d=wire::bindings(lines,mesh,connect);
         }catch(const std::exception&){hint_->setText(tr("Check for overlapping or zero-length segments."));return false;}
         d.frame=frame_->isChecked()||std::ranges::any_of(lines,[](const auto& l){return l.arc.sweep!=0.;});
-        if(d.frame)for(auto& s:d.sections)s.bending=square_example(s);
+        for(auto& s:d.sections){
+            auto it=materials.find(d.sketches.at(s.sketch).occurrence);
+            if(it!=materials.end())it->second.assign(s);
+            if(d.frame)s.bending=square_example(s);
+        }
         try{accept_mesh(std::move(mesh),std::move(d));return true;}
         catch(const std::exception&){hint_->setText(tr("The selected source is unavailable. Check its placement and units."));return false;}
     }
@@ -625,8 +643,13 @@ class EditValue final : public ui::PropertiesSubWindow {
             d.joints.at(index).rotation.hinged=pin;
         }else if(tool==Tool::Section){
             for(int i=0;i<int(d.sections.size());++i)if(i==index||all_->isChecked()){
-                auto& s=d.sections[i];s.young_MPa=get(0);s.area_mm2=get(1);
-                if(d.frame)s.bending={get(2),get(3),get(4),get(5),get(6)};
+                auto& s=d.sections[i];
+                if(!s.material&&!data_.sections[index].material)s.young_MPa=get(0);
+                s.area_mm2=get(1);
+                if(d.frame){
+                    const double shear=s.material||data_.sections[index].material?s.bending.shear_MPa:get(2);
+                    s.bending={shear,get(3),get(4),get(5),get(6)};
+                }
                 if(s.profile){
                     const auto& p=d.profiles.at(s.profile-1);
                     if(s.area_mm2!=p.area_mm2||(d.frame&&(s.bending.iy_mm4!=p.iy_mm4||s.bending.iz_mm4!=p.iz_mm4))){
@@ -636,6 +659,8 @@ class EditValue final : public ui::PropertiesSubWindow {
                 }
             }
             prune_profiles(d);
+        }else if(tool==Tool::Mass){
+            d.joints.at(index).mass_kg=get(0);
         }else{
             auto& j=d.joints.at(index);
             j.visible=visible_->isChecked();
@@ -704,7 +729,8 @@ public:
             if(member){
                 labels={"E [MPa]","A [mm²]"};
                 if(data_.frame)labels+=QStringList{"G [MPa]","Iy [mm⁴]","Iz [mm⁴]","J [mm⁴]",tr("Roll [°]")};
-            }else if(tool==Tool::Force)labels={"Fx [N]","Fy [N]","Fz [N]"};
+            }else if(tool==Tool::Mass)labels={tr("Point mass")+" [kg]"};
+            else if(tool==Tool::Force)labels={"Fx [N]","Fy [N]","Fz [N]"};
             else labels={"Mx [N·mm]","My [N·mm]","Mz [N·mm]"};
             for(const auto& l:labels){
                 auto* f=new QLineEdit;f->setObjectName(QString("wireValue%1").arg(fields_.size()));
@@ -717,6 +743,9 @@ public:
                 auto* note=new QLabel(frame_help_text());
                 note->setWordWrap(true);content_layout()->addWidget(note);
             }
+        }else if(tool==Tool::Mass){
+            auto* tip=new QLabel(tr("Enter zero to remove the mass. Gravity adds its weight. Vibration always includes its inertia."));
+            tip->setWordWrap(true);content_layout()->addWidget(tip);
         }else if(!joint_){
             form->addRow(visible_);connect(visible_,&QCheckBox::toggled,this,[this]{changed();});
         }
@@ -755,6 +784,11 @@ public:
             const auto& s=data_.sections.at(index);const auto& b=s.bending;
             const double values[]={s.young_MPa,s.area_mm2,b.shear_MPa,b.iy_mm4,b.iz_mm4,b.torsion_mm4,b.roll_deg};
             for(int i=0;i<int(fields_.size());++i)fields_[i]->setText(number(values[i]));
+            fields_[0]->setReadOnly(s.material.has_value());
+            if(data_.frame)fields_[2]->setReadOnly(s.material.has_value());
+            hint_->setText(s.material?tr("Change E and G in Member material."):tr("Pick a member in the 3D view."));
+        }else if(valid&&tool==Tool::Mass){
+            fields_[0]->setText(number(data_.joints.at(index).mass_kg));
         }else if(valid){
             const auto& j=data_.joints.at(index);
             visible_->setChecked(j.visible);
@@ -780,7 +814,7 @@ public:
             return false;
         }
         try{auto d=read();commit(std::move(d));return true;}
-        catch(const std::exception&){show_submission_error(tool==Tool::Joint?
+        catch(const std::exception&){show_submission_error(tool==Tool::Mass?tr("Enter a nonnegative mass in kg."):tool==Tool::Joint?
             tr("Check the profile angle and enter a positive torsion constant for a frame."):
             tr("Check forces, moments and angles. E, A, G, Iy, Iz and J must be positive."));return false;}
     }
@@ -1009,8 +1043,21 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
                 "  "+number(sec.profile_deg,7)+"°":"A = "+number(sec.area_mm2)+" mm²";
             const auto thermal=sec.temperature.delta_K!=0?"   ΔT = "+number(sec.temperature.delta_K)+" K":QString{};
             const auto cable=sec.cable_initial_N?" · "+tr("Cable")+"  T₀ = "+number(*sec.cable_initial_N)+" N":QString{};
-            add(members,Tool::Section,i,target(true,i)+cable+" · "+description+thermal,sec.profile?"sketch":"properties");
+            add(members,Tool::Section,i,target(true,i)+cable+" · "+description+thermal+(sec.material?" · "+member_material_text(sec):QString{}),sec.profile?"sketch":"properties");
         }
+        auto* materials=new QTreeWidgetItem(top,{tr("Materials")});
+        materials->setData(0,Qt::UserRole+3,"wire-fem");materials->setData(0,Qt::UserRole+4,id);
+        std::map<std::tuple<QString,double,double,double>,std::pair<int,int>> assignments;
+        for(int i=0;i<int(data.sections.size());++i){
+            const auto& s=data.sections[i];
+            const auto rho=s.material?s.material->density_kg_m3:data.gravity.density_kg_m3;
+            auto& group=assignments[{member_material_text(s),s.young_MPa,rho,s.material?s.material->shear_MPa:0.}];
+            if(!group.second++)group.first=i;
+        }
+        for(const auto& [key,group]:assignments)
+            add(materials,Tool::Material,group.first,std::get<0>(key)+" ("+QString::number(group.second)+")","properties");
+        for(int i=0;i<int(data.joints.size());++i)if(const auto kg=data.joints[i].mass_kg)
+            add(top,Tool::Mass,i,tr("Point mass")+" · "+target(false,i)+" · "+number(kg)+" kg","point");
         for(int i=0;i<int(data.measurements.size());++i)
             add(top,Tool::Measurement,i,measurement_name(i)+" · "+measurement_reference(data.measurements[i]),"point");
         if(data.gravity.enabled)add(top,Tool::Gravity,0,tr("Gravity")+"   "+number(data.gravity.acceleration_m_s2)+
@@ -1103,7 +1150,29 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
         std::vector<kernel::ViewerEdge> edges;
         if(profiles){
             for(int i:profiles->picked){
-                auto e=edge(i);e.color=profiles->inspecting(i)?"#00BFFF":"#36D814";edges.push_back(std::move(e));
+                auto e=edge(i);e.color=profiles->inspecting(i)?"#00BFFF":"#36D814";
+                if(const auto axis=profiles->material_axis(i)){
+                    // A colored direction marker follows the exact path tangent.
+                    const auto& m=mesh.members.at(i);
+                    const auto a=mesh.nodes[m.a],b=mesh.nodes[m.b];
+                    const auto at=[&](double t){return kernel::dimension_scale(wire::on_path(a,b,m.arc,t),1./unit);};
+                    const auto p=at(.5);
+                    const auto along=kernel::dimension_sub(at(.51),at(.49));
+                    const double len=std::hypot(along.x,along.y,along.z);
+                    if(len>0.){
+                        const auto u=kernel::dimension_scale(along,1./len);
+                        const auto v=std::abs(u.z)<.8?V{-u.y,u.x,0}:V{0,-u.z,u.y};
+                        const double h=std::min(size*.27,5.*len);
+                        const auto tip=kernel::dimension_add(p,kernel::dimension_scale(u,h));
+                        kernel::ViewerEdge marker;
+                        marker.overlay=true;
+                        marker.color=axis==1?"#ff887b":axis==2?"#83d98b":"#6fc5ff";
+                        marker.points={kernel::dimension_add(p,kernel::dimension_scale(v,h*.5)),tip,
+                                       kernel::dimension_add(p,kernel::dimension_scale(v,-h*.5))};
+                        edges.push_back(std::move(marker));
+                    }
+                }
+                edges.push_back(std::move(e));
             }
         }else if(member>=0){
             auto e=edge(member);e.color=inspect?"#00BFFF":"#36D814";edges.push_back(std::move(e));
@@ -1265,13 +1334,17 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     }
     void select(bool bar,int i,std::optional<Tool> symbol={}){
         focus_tree(symbol.value_or(bar?Tool::Section:Tool::Joint),i);
-        if(symbol)w.viewer_->confirm_container("wire:condition:"+std::to_string(int(*symbol))+":"+std::to_string(i));
+        if(symbol&&*symbol!=Tool::Mass)w.viewer_->confirm_container("wire:condition:"+std::to_string(int(*symbol))+":"+std::to_string(i));
         else w.viewer_->clear_selection();
         member=bar?i:-1;node=bar?-1:i;
         QString info=target(bar,i);
-        if(!bar)info+=" · "+joint_name(data,i);
+        if(!bar){
+            info+=" · "+joint_name(data,i);
+            if(data.joints[i].mass_kg)info+=" · "+number(data.joints[i].mass_kg)+" kg";
+        }
         if(bar){
             const auto& sec=data.sections.at(i);
+            info+="   "+member_material_text(sec)+"   ρ = "+number(sec.material?sec.material->density_kg_m3:data.gravity.density_kg_m3,7)+" kg/m³";
             if(sec.profile)info+="   "+QString::fromStdString(data.profiles.at(sec.profile-1).name)+"  "+number(sec.profile_deg,7)+"°";
             if(sec.temperature.expansion_per_K!=0)info+="   ΔT = "+number(sec.temperature.delta_K)+" K   α = "+
                 number(sec.temperature.expansion_per_K*1.e6)+" × 10⁻⁶/K";
@@ -1391,6 +1464,41 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
             auto next=data;next.gravity=g;save(std::move(next));
         };
         attach(gravity_dialog);
+    }
+    std::set<int> material_group(int first)const{
+        const auto& source=data.sections.at(first);
+        std::set<int> ids;
+        for(int i=0;i<int(data.sections.size());++i){
+            const auto& s=data.sections[i];
+            if(s.material==source.material&&s.young_MPa==source.young_MPa)ids.insert(i);
+        }
+        return ids;
+    }
+    void assign_material(std::set<int> selection){
+        if(w.properties_dialog_)return;
+        profiles=new MemberAssignment(&w,data,false,{},nullptr,true);
+        profiles->part_material=[this](const document::TrussSketch& sk){
+            const auto paths=wire::occurrences(w.workspace_,root);
+            const auto it=std::ranges::find(paths,sk.occurrence,&wire::Occurrence::path);
+            if(it==paths.end()||(!sk.occurrence.empty()&&it->document!=sk.document))
+                throw std::invalid_argument("Lost source");
+            const auto choices=wire::sketches(w.workspace_,root,*it);
+            const auto sketch=std::ranges::find(choices,sk.sketch,&wire::SketchInput::id);
+            if(sketch==choices.end())throw std::invalid_argument("Lost sketch");
+            return sketch->materials;
+        };
+        profiles->browse=[this]{
+            const auto& settings=w.application_settings_;
+            QPointer<MemberAssignment> dialog=profiles;
+            const auto path=open_file(dialog,settings.text("file.select_material","Vybrat materiál"),
+                settings.resolved_paths.value("Materials"),settings.text("file.filter.material","Materiál ZIMA-CAD (*.matz)"),settings.translations);
+            if(dialog&&dialog==profiles)dialog->load_material(path);
+        };
+        profiles->commit=[this](wire::Definition d){if(data!=d)save(std::move(d));};
+        profiles->preview=[this](const auto&){highlight();};
+        attach(profiles);
+        draw();
+        profiles->begin_material(std::move(selection));
     }
     void assign(bool thermal=false,bool cable=false){
         if(w.properties_dialog_)return;
@@ -1523,12 +1631,15 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
     }
     void play_modes(bool forced=false){
         if(w.properties_dialog_)return;
+        const bool fixed_mass=data.gravity.enabled||std::ranges::any_of(data.sections,[](const auto& s){return bool(s.material);})||
+            std::ranges::any_of(data.joints,[](const auto& j){return j.mass_kg>0.;});
+        if(fixed_mass)mode_settings.density=data.gravity.density_kg_m3;
         try{
             if(forced){
                 if(!harmonics)harmonics=ui::run_background_task([this]{return wire::harmonic_basis(mesh,data,mode_settings.density);});
                 auto initial=harmonic_settings;
                 if(initial.frequency<0.)initial.density=mode_settings.density;
-                harmonic_player=new WireHarmonicPlayer(&w,*harmonics,mesh,data,initial);
+                harmonic_player=new WireHarmonicPlayer(&w,*harmonics,mesh,data,initial,fixed_mass);
                 harmonic_player->commit=[this](const WireHarmonicSettings& settings){harmonic_settings=settings;};
             }else{
                 if(!modes){
@@ -1541,7 +1652,7 @@ struct WireFemWorkspace::State:std::enable_shared_from_this<State> {
                         modes->modes.assign(all.begin(),all.begin()+std::min<std::size_t>(6,all.size()));
                     }else modes=ui::run_background_task([this]{return wire::natural_modes(mesh,data,mode_settings.density);});
                 }
-                mode_player=new WireModePlayer(&w,*modes,mode_settings);
+                mode_player=new WireModePlayer(&w,*modes,mode_settings,fixed_mass);
                 mode_player->commit=[this](const WireModeSettings& settings){mode_settings=settings;};
             }
         }catch(const std::domain_error&){
@@ -1899,6 +2010,17 @@ bool WireFemWorkspace::tree(AssemblyWorkspaceWindow& w,QTreeWidgetItem* item,boo
     auto s=w.wire_fem_->state_;
     if(s->edit.study_id!=study)return true;
     const int i=index.toInt();
+    if(tool==Tool::Material){
+        if(i<0||i>=int(s->data.sections.size()))return true;
+        const auto group=s->material_group(i);
+        if(inspect)s->assign_material(group);
+        else{
+            std::vector<kernel::ViewerEdge> edges;
+            for(int j:group){auto e=s->edge(j);e.color="#36D814";edges.push_back(std::move(e));}
+            w.viewer_->set_transient_edges(std::move(edges));
+        }
+        return true;
+    }
     if(tool==Tool::Gravity){if(inspect)s->edit_gravity();return true;}
     if(tool==Tool::Measurement){s->select_measurement(i,inspect);return true;}
     const bool bar=tool==Tool::Section;
@@ -1952,10 +2074,14 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
         action(QStringList{"wireFemSupport","wireFemForce","wireFemMoment","wireFemSection"}[int(t)],
             label(t),icon(t),[t](State& s){s.command(t);});
     }
+    action("wireFemMass",tr("Point mass…"),"point",[](State& s){s.command(Tool::Mass);});
     action("wireFemGravity",tr("Gravity…"),icon(Tool::Force),[](State& s){s.edit_gravity();});
     action("wireFemCable",tr("Cable…"),"sketch",[](State& s){s.assign(false,true);});
     action("wireFemTemperature",tr("Thermal expansion"),"fem-heat",[](State& s){s.assign(true);});
     action("wireFemAssign",tr("Assign section"),"sketch",[](State& s){s.assign();});
+    action("wireFemMaterial",tr("Member material…"),"properties",[](State& s){
+        s.assign_material(s.member<0?std::set<int>{}:std::set<int>{s.member});
+    });
     if(!state.data.profiles.empty()){
         auto* show=action("wireFemShowProfiles",tr("Show sections"),"display-wire",[](State& s){
             s.show_profiles=!s.show_profiles;s.draw();

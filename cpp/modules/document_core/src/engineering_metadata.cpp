@@ -16,8 +16,9 @@ void text(const std::string& value) {
     if(value.size()>65536 || value.find('\0')!=std::string::npos)
         throw std::invalid_argument("Metadata text is too long or contains a null character.");
 }
-}
-std::vector<std::string> material_unit_choices(const std::string& property) {
+// Directional names used to be arbitrary custom properties. Keep every
+// formerly valid unit readable, including a missing unit on a text field.
+std::vector<std::string> stored_material_units(const std::string& property) {
     static const std::map<std::string,std::vector<std::string>> known{
         {"YOUNG_MODULUS",{"MPa","GPa","kPa","Pa","psi"}},{"SHEAR_MODULUS",{"MPa","GPa","kPa","Pa","psi"}},
         {"STRESS_LIMIT_FOR_TENSION",{"MPa","GPa","kPa","Pa","psi"}},{"STRESS_LIMIT_FOR_COMPRESSION",{"MPa","GPa","kPa","Pa","psi"}},
@@ -29,12 +30,20 @@ std::vector<std::string> material_unit_choices(const std::string& property) {
     if(const auto found=known.find(property);found!=known.end())return found->second;
     return {"","1","mm","cm","m","in","deg","rad","kg","g","t","lb","s","min","C","K","F","Pa","kPa","MPa","GPa","psi","kg/mm^3","g/cm^3","kg/m^3","lb/in^3","1/C","1/K","1/F","mm*kg/(s^3*C)","W/(m*K)","mm^2/(s^2*C)","J/(kg*K)"};
 }
+}
+std::vector<std::string> material_unit_choices(const std::string& property) {
+    if(property=="YOUNG_MODULUS_1"||property=="YOUNG_MODULUS_2"||property=="YOUNG_MODULUS_3"||
+       property=="SHEAR_MODULUS_12"||property=="SHEAR_MODULUS_13"||property=="SHEAR_MODULUS_23")
+        return material_unit_choices("YOUNG_MODULUS");
+    if(property=="POISSON_RATIO_12"||property=="POISSON_RATIO_13"||property=="POISSON_RATIO_23")return {"1"};
+    return stored_material_units(property);
+}
 void validate_material(const MaterialData& data) {
     if(data.properties.size()>4096)throw std::invalid_argument("A material supports at most 4096 properties.");
     for(const auto& [name,value]:data.properties) {
         nonempty(name);validate_native_metadata_text(value);
         const auto found=data.units.find(name);const auto unit=found==data.units.end()?std::string{}:found->second;
-        const auto choices=material_unit_choices(name);
+        const auto choices=stored_material_units(name);
         if(std::ranges::find(choices,unit)==choices.end())throw std::invalid_argument("The material property unit is not supported.");
         if(name=="SHEETMETAL_K_FACTOR" && !value.empty()) {
             double factor{};const auto parsed=std::from_chars(value.data(),value.data()+value.size(),factor);

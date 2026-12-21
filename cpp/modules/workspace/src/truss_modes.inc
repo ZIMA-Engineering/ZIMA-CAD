@@ -11,13 +11,23 @@ using Row12=std::array<double,12>;
 double consistent_mass(SymmetricRows& mass,const Mesh& mesh,const Definition& d,double density,
                        const Column& lengths){
     double kg=0;
+    // Translational inertia only, once per authored joint. Extra nodes used
+    // for released ends or arc refinement have zero added mass.
+    for(std::size_t i=0;i<d.joints.size();++i)if(const double point=d.joints[i].mass_kg){
+        kg+=point;
+        for(std::size_t j=0;j<3;++j){
+            const auto k=i*(d.frame?6:3)+j;
+            mass[k][k]+=point*.001;
+        }
+    }
     for(std::size_t k=0;k<mesh.members.size();++k){
         const auto& m=mesh.members[k];
         const auto& s=d.sections[k];
         const auto span=sub(mesh.nodes[m.b],mesh.nodes[m.a]);
         // Integrate over the authored length, including on circular arcs.
         // Slopes and strains still use the analysis element chord.
-        const double L=length(span),weight=density*1.e-12*s.area_mm2*lengths[k];
+        const double rho=s.material?s.material->density_kg_m3:density;
+        const double L=length(span),weight=rho*1.e-12*s.area_mm2*lengths[k];
         require(L>tolerance_mm&&weight>0.&&std::isfinite(weight));
         kg+=1000.*weight;
         const auto x=scale(span,1./L);

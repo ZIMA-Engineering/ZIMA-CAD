@@ -178,15 +178,16 @@ class WireModePlayer final : public WireVibrationPlayer {
     QTableWidget* table_;
     QLabel* mass_;
     QDoubleSpinBox* density_;
+    bool fixed_mass_{};
     int row_{};
     WireModeDrawing drawing_;
 
     double frequency(int i)const{
         // For uniform density the entire matrix M scales by one scalar.
-        return modes_.modes[i].frequency_Hz*std::sqrt(modes_.density_kg_m3/density_->value());
+        return modes_.modes[i].frequency_Hz*(!fixed_mass_?std::sqrt(modes_.density_kg_m3/density_->value()):1.);
     }
     void refresh_values(){
-        const auto kg=modes_.mass_kg*density_->value()/modes_.density_kg_m3;
+        const auto kg=!fixed_mass_?modes_.mass_kg*density_->value()/modes_.density_kg_m3:modes_.mass_kg;
         mass_->setText(locale().toString(kg,'g',7)+" kg");
         for(int i=0;i<table_->rowCount();++i){
             const auto f=frequency(i);
@@ -207,15 +208,17 @@ public:
     void append(kernel::ViewerMesh& out,double unit)const override{
         drawing_.append(out,unit,amplitude_->value()*std::cos(2*std::numbers::pi*phase_));
     }
-    WireModePlayer(QWidget* owner,const workspace::truss::ModeSet& modes,const WireModeSettings& initial)
+    WireModePlayer(QWidget* owner,const workspace::truss::ModeSet& modes,const WireModeSettings& initial,bool fixed_mass=false)
         :WireVibrationPlayer(tr("Natural frequencies"),owner),modes_(modes){
         setObjectName("wireModePlayer");
         auto* body=content_layout();
         auto* form=new QFormLayout;
         density_=spin("wireModeDensity",.001,1.e6,initial.density," kg/m³");
+        fixed_mass_=fixed_mass;
         mass_=new QLabel(this);mass_->setObjectName("wireModeMass");
-        form->addRow(tr("Density"),density_);
-        form->addRow(tr("Member mass"),mass_);
+        if(fixed_mass)density_->hide();
+        else form->addRow(tr("Density"),density_);
+        form->addRow(tr("Total mass"),mass_);
         body->addLayout(form);
         table_=new QTableWidget(int(modes_.modes.size()),3,this);
         table_->setObjectName("wireModeTable");

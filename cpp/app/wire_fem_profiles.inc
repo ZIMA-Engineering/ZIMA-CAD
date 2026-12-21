@@ -64,6 +64,72 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
         auto format=locale();format.setNumberOptions(QLocale::OmitGroupSeparator);
         tension_->setText(format.toString(initial,'g',17));
     }
+    QComboBox *source_{},*axis_{};
+    QLabel* material_note_{};
+    MaterialAxes* axes_{};
+    std::array<std::optional<wire::MaterialInput>,3> catalog_{};
+    std::map<std::string,std::array<std::optional<wire::MaterialInput>,3>> sources_;
+    // Resolve each distinct occurrence only once in this editing session.
+    const wire::MaterialInput* choice(int member)const{
+        const auto& s=initial_.sections.at(member);
+        const auto& path=initial_.sketches.at(s.sketch).occurrence;
+        const auto sel=source_->currentIndex();
+        if(sel==2)return nullptr;
+        const auto it=sources_.find(path);
+        if(!sel&&it==sources_.end())return nullptr;
+        const auto& options=sel?catalog_:it->second;
+        if(options[0]&&!options[0]->material.axis)return &*options[0];
+        const auto& opt=options.at(axis_->currentIndex());
+        return opt?&*opt:nullptr;
+    }
+    void update_material(){
+        bool valid=!picked.empty(),directional=false;
+        const wire::MaterialInput* first=nullptr;
+        bool mixed=false;
+        for(auto i:picked){
+            if(source_->currentIndex()==2)break;
+            const auto& s=initial_.sections.at(i);
+            const auto& path=initial_.sketches.at(s.sketch).occurrence;
+            if(source_->currentIndex()==0&&!sources_.contains(path)&&part_material){
+                auto& input=sources_[path];
+                try{input=part_material(initial_.sketches.at(s.sketch));}
+                catch(const std::exception&){valid=false;}
+            }
+            const auto* mat=choice(i);
+            if(!mat){valid=false;directional=true;continue;}
+            if(mat->material.axis)directional=true;
+            if(!first)first=mat;
+            if(mat->material!=first->material||mat->young_MPa!=first->young_MPa)mixed=true;
+        }
+        if(source_->currentIndex()==1&&!catalog_[0]&&!catalog_[1]&&!catalog_[2])valid=false;
+        browse_->setEnabled(source_->currentIndex()==1);
+        axis_->setEnabled(directional);
+        axes_->select(directional?axis_->currentIndex()+1:0);
+        QString note;
+        if(source_->currentIndex()==2)note=tr("Keep E and G as numeric values. Use the study density.");
+        else if(picked.empty())note=tr("Pick members in the 3D view. Pick again to remove.");
+        else if(!valid)note=tr("Choose a material with density, E and G for this direction, or use numeric properties.");
+        else if(mixed)note=tr("Each member uses its source Part material.");
+        else if(first)note=QString::fromStdString(first->material.name)+"\nE = "+number(first->young_MPa,7)+" MPa     G = "+
+            number(first->material.shear_MPa,7)+" MPa\nρ = "+number(first->material.density_kg_m3,7)+" kg/m³";
+        int row=0;
+        bool thermal_load=false;
+        for(int i:picked){
+            auto* item=static_cast<ui::ReferenceCellItem*>(table_->item(row++,1));
+            const auto* mat=choice(i);
+            const auto& section=initial_.sections.at(i);
+            thermal_load|=mat&&section.temperature.delta_K!=0.;
+            auto text=target(true,i);
+            if(mat)text+=" · "+member_material_text(mat->material);
+            else if(source_->currentIndex()==2)text+=" · "+tr("Numeric properties");
+            if(item&&item->reference()!=text){
+                item->set_reference(text);item->setText(text);item->setToolTip(text);
+            }
+        }
+        if(thermal_load)note+="\n"+tr("Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.");
+        material_note_->setText(note);
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    }
     QCheckBox* all_{};
     QPushButton* component_{};
     QComboBox* occurrences_{};
@@ -84,6 +150,17 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
     }
     wire::Definition definition(bool preview)const{
         auto d=initial_;
+        if(source_){
+            if(preview)return d;
+            for(auto i:picked){
+                auto& s=d.sections.at(i);
+                if(source_->currentIndex()==2)s.material.reset();
+                else if(const auto* mat=choice(i))mat->assign(s);
+                else throw std::invalid_argument("Incomplete member material");
+            }
+            document::validate_truss(d,true);
+            return d;
+        }
         if(cable_){
             if(preview)return d;
             std::optional<double> initial;
@@ -120,6 +197,7 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
     }
     void refresh(){
         buttons()->button(QDialogButtonBox::Ok)->setEnabled((temperature_||shape_||cable_)&&!picked.empty()&&!choosing());
+        if(source_)update_material();
         if(all_){
             const QSignalBlocker block(all_);all_->setChecked(picked.size()==initial_.sections.size());
         }
@@ -134,7 +212,8 @@ class MemberAssignment final:public ui::PropertiesSubWindow {
         int row=0;
         for(int i:picked){
             auto* item=new ui::ReferenceCellItem;
-            item->set_reference(target(true,i));item->setText(target(true,i));
+            auto text=target(true,i);
+            item->set_reference(text);item->setText(text);
             item->set_inspected(inspected_.contains(i));
             table_->setItem(row,1,item);
             auto* indicator=ui::build_reference_row_indicator([this,i]{toggle(i);});
@@ -155,6 +234,42 @@ public:
     bool picking{true};
     std::set<int> picked;
     std::function<void()> browse;
+    std::function<std::array<std::optional<wire::MaterialInput>,3>(const document::TrussSketch&)> part_material;
+    bool material()const{return source_!=nullptr;}
+    int material_axis(int i)const{
+        const auto* input=source_?choice(i):nullptr;
+        return input?int(input->material.axis):0;
+    }
+    void begin_material(std::set<int> selection){
+        if(!selection.empty()){
+            const auto& s=initial_.sections.at(*selection.begin());
+            if(s.material){
+                const auto axis=std::max(1u,s.material->axis)-1;
+                axis_->setCurrentIndex(int(axis));
+                if(!s.material->from_part){
+                    catalog_[axis]=wire::MaterialInput{*s.material,s.young_MPa,s.temperature.expansion_per_K};
+                    source_->setCurrentIndex(1);
+                }
+            }
+        }
+        select_members(std::move(selection));
+    }
+    void load_material(const QString& path){
+        if(path.isEmpty())return;
+        try{
+            const auto values=document::load_material_library(std::filesystem::u8path(path.toStdString()));
+            for(unsigned i=0;i<3;++i)catalog_[i]=wire::member_material(values,false,i+1);
+            source_->setCurrentIndex(1);
+            axis_->setCurrentIndex(0);
+            refresh();
+        }catch(const std::exception&){
+            catalog_={};refresh();
+            show_submission_error(tr("Choose a material with density, E and G for this direction, or use numeric properties."));
+        }
+    }
+    void select_members(std::set<int> selection){
+        inspected_.clear();picked=std::move(selection);rows();
+    }
     std::function<void(const wire::Definition&)> preview;
     std::function<void(wire::Definition)> commit;
     std::function<void(bool)> switch_view;
@@ -162,14 +277,51 @@ public:
     bool choosing()const{return component_&&component_->isChecked();}
     bool thermal()const{return temperature_!=nullptr;}
     MemberAssignment(QWidget* parent,const wire::Definition& data,bool heat,const std::vector<wire::Occurrence>& available,
-                     const wire::Mesh* cable_mesh=nullptr)
-        :PropertiesSubWindow(cable_mesh?tr("Cable"):heat?tr("Thermal expansion"):tr("Assign section"),parent),
+                     const wire::Mesh* cable_mesh=nullptr,bool materials=false)
+        :PropertiesSubWindow(materials?tr("Member material"):cable_mesh?tr("Cable"):heat?tr("Thermal expansion"):tr("Assign section"),parent),
          initial_(data),cable_mesh_(cable_mesh){
         setObjectName("wireFemProfiles");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
         set_initial_size({445,data.frame?510:435});
         auto* hint=new QLabel(tr("Pick members in the 3D view. Pick again to remove."));
         hint->setWordWrap(true);content_layout()->addWidget(hint);
-        if(cable_mesh_){
+        if(materials){
+            setObjectName("wireFemMaterials");set_initial_size({540,525});
+            auto* form=new QFormLayout;
+            source_=new QComboBox;source_->setObjectName("wireMaterialSource");
+            source_->addItems({tr("From Part"),tr("From library"),tr("Numeric properties")});
+            auto* top=new QHBoxLayout;top->addWidget(source_,1);
+            browse_=new QPushButton(tr("Choose material…"));browse_->setObjectName("wireMaterialChoose");
+            top->addWidget(browse_);form->addRow(top);
+            axis_=new QComboBox;axis_->setObjectName("wireMaterialAxis");
+            for(int i=1;i<=3;++i)axis_->addItem(tr("Axis %1").arg(i));
+            form->addRow(tr("Along member"),axis_);
+            material_note_=new QLabel;material_note_->setWordWrap(true);material_note_->setTextFormat(Qt::PlainText);
+            form->addRow(material_note_);
+            axes_=new MaterialAxes;
+            auto* line=new QHBoxLayout;line->addLayout(form,2);line->addWidget(axes_,1);
+            content_layout()->addLayout(line);
+            auto* tip=new QLabel(tr("Only this study changes. For directional materials, torsion uses G12 for axes 1 and 2, G13 for axis 3."));
+            tip->setWordWrap(true);content_layout()->addWidget(tip);
+            auto* group=new QHBoxLayout;
+            all_=new QCheckBox(tr("All members"));all_->setObjectName("wireAllMaterials");
+            group->addWidget(all_);
+            auto* cables=new QPushButton(tr("Select cables"));cables->setObjectName("wireMaterialCables");
+            cables->setEnabled(wire::has_cables(data));group->addWidget(cables);
+            content_layout()->addLayout(group);
+            connect(cables,&QPushButton::clicked,this,[this]{
+                std::set<int> sel;
+                for(int i=0;i<int(initial_.sections.size());++i)if(initial_.sections[i].cable_initial_N)sel.insert(i);
+                select_members(std::move(sel));
+            });
+            connect(all_,&QCheckBox::toggled,this,[this](bool on){
+                std::set<int> sel;
+                if(on)for(int i=0;i<int(initial_.sections.size());++i)sel.insert(i);
+                select_members(std::move(sel));
+            });
+            connect(source_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+            connect(axis_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+            connect(browse_,&QPushButton::clicked,this,[this]{if(browse)browse();});
+        }else if(cable_mesh_){
             setObjectName("wireFemCables");
             set_initial_size({465,460});
             cable_=new QCheckBox(tr("Cable"));
@@ -303,7 +455,7 @@ public:
                     temperature_->setText(number(s.temperature.delta_K));
                     expansion_->setText(s.temperature.expansion_per_K?number(s.temperature.expansion_per_K*1.e6):QString{});
                 }
-            }else if(!cable_&&!shape_&&s.profile){
+            }else if(!source_&&!cable_&&!shape_&&s.profile){
                 shape_=initial_.profiles.at(s.profile-1);
                 angle_->setText(number(s.profile_deg));
                 if(initial_.frame)torsion_->setText(number(s.bending.torsion_mm4));
@@ -334,10 +486,11 @@ public:
         }
     }
     bool submit()override{
-        if((!shape_&&!temperature_&&!cable_)||picked.empty()||choosing())return false;
+        if((!source_&&!shape_&&!temperature_&&!cable_)||picked.empty()||choosing())return false;
         try{commit(definition(false));return true;}
         catch(const std::exception& e){
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WIRE_FEM"))std::cerr<<"Assign section "<<e.what()<<std::endl;
+            if(source_){show_submission_error(tr("Choose a material with density, E and G for this direction, or use numeric properties."));return false;}
             if(cable_){show_submission_error(tr("Enter a nonnegative initial tension."));return false;}
             if(temperature_){show_submission_error(tr("Check ΔT and enter a nonzero expansion coefficient for a thermal load."));return false;}
             show_submission_error(tr("Check the profile angle and enter a positive torsion constant for a frame."));return false;}

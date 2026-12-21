@@ -2,11 +2,22 @@
 Name = European oak (Quercus robur/petraea)
 
 [Properties]
+YOUNG_MODULUS_1 = 13000
+YOUNG_MODULUS_2 = 1500
+YOUNG_MODULUS_3 = 820
+SHEAR_MODULUS_12 = 880
+SHEAR_MODULUS_13 = 620
+ELASTIC_SOURCE = https://www.woodresearch.sk/wr/202002/15.pdf#page=4
 MASS_DENSITY = 710
 CONDITION = u=12-15%
 SOURCE_URL = https://lwf.bayern.de/forsttechnik-holz/holzverwendung/172486/index.php
 
 [PropertyUnits]
+YOUNG_MODULUS_1 = MPa
+YOUNG_MODULUS_2 = MPa
+YOUNG_MODULUS_3 = MPa
+SHEAR_MODULUS_12 = MPa
+SHEAR_MODULUS_13 = MPa
 MASS_DENSITY = kg/m^3
 
 [ParameterDescriptions]
@@ -15,18 +26,68 @@ MATERIAL_NAME\en = Material
 MATERIAL_NAME\de = Material
 MATERIAL_NAME\fr = Matériau
 MATERIAL_NAME\ru = Материал
+MATERIAL_NAME\it = Materiale
+MATERIAL_NAME\pl = Materiał
 MASS_DENSITY\cs = Hustota
 MASS_DENSITY\en = Mass density
 MASS_DENSITY\de = Massendichte
 MASS_DENSITY\fr = Masse volumique
 MASS_DENSITY\ru = Плотность
+MASS_DENSITY\it = Densità
+MASS_DENSITY\pl = Gęstość
 SOURCE_URL\cs = Podklad hustoty
 SOURCE_URL\en = Density reference
 SOURCE_URL\de = Dichtequelle
 SOURCE_URL\fr = Source de la masse volumique
 SOURCE_URL\ru = Источник плотности
-CONDITION\cs = Vlhkost dřeva; průměrná hustota pro odhad hmotnosti. Mechanické vlastnosti závisejí na směru vláken a nejsou zadány.
-CONDITION\en = Wood moisture content; mean density for mass estimation. Mechanical properties depend on grain direction and are not specified.
-CONDITION\de = Holzfeuchte; mittlere Dichte zur Massenschätzung. Mechanische Eigenschaften sind richtungsabhängig und nicht angegeben.
-CONDITION\fr = Humidité du bois ; masse volumique moyenne pour estimer la masse. Les propriétés mécaniques dépendent du fil et ne sont pas définies.
-CONDITION\ru = Влажность древесины; средняя плотность для оценки массы. Механические свойства зависят от направления волокон и не заданы.
+SOURCE_URL\it = Fonte della densità
+SOURCE_URL\pl = Źródło gęstości
+YOUNG_MODULUS_1\cs = Youngův modul 1
+YOUNG_MODULUS_1\en = Young’s modulus 1
+YOUNG_MODULUS_1\de = Elastizitätsmodul 1
+YOUNG_MODULUS_1\fr = Module de Young 1
+YOUNG_MODULUS_1\ru = Модуль Юнга 1
+YOUNG_MODULUS_1\it = Modulo di Young 1
+YOUNG_MODULUS_1\pl = Moduł Younga 1
+YOUNG_MODULUS_2\cs = Youngův modul 2
+YOUNG_MODULUS_2\en = Young’s modulus 2
+YOUNG_MODULUS_2\de = Elastizitätsmodul 2
+YOUNG_MODULUS_2\fr = Module de Young 2
+YOUNG_MODULUS_2\ru = Модуль Юнга 2
+YOUNG_MODULUS_2\it = Modulo di Young 2
+YOUNG_MODULUS_2\pl = Moduł Younga 2
+YOUNG_MODULUS_3\cs = Youngův modul 3
+YOUNG_MODULUS_3\en = Young’s modulus 3
+YOUNG_MODULUS_3\de = Elastizitätsmodul 3
+YOUNG_MODULUS_3\fr = Module de Young 3
+YOUNG_MODULUS_3\ru = Модуль Юнга 3
+YOUNG_MODULUS_3\it = Modulo di Young 3
+YOUNG_MODULUS_3\pl = Moduł Younga 3
+SHEAR_MODULUS_12\cs = Modul pružnosti ve smyku 12
+SHEAR_MODULUS_12\en = Shear modulus 12
+SHEAR_MODULUS_12\de = Schubmodul 12
+SHEAR_MODULUS_12\fr = Module de cisaillement 12
+SHEAR_MODULUS_12\ru = Модуль сдвига 12
+SHEAR_MODULUS_12\it = Modulo di taglio 12
+SHEAR_MODULUS_12\pl = Moduł ścinania 12
+SHEAR_MODULUS_13\cs = Modul pružnosti ve smyku 13
+SHEAR_MODULUS_13\en = Shear modulus 13
+SHEAR_MODULUS_13\de = Schubmodul 13
+SHEAR_MODULUS_13\fr = Module de cisaillement 13
+SHEAR_MODULUS_13\ru = Модуль сдвига 13
+SHEAR_MODULUS_13\it = Modulo di taglio 13
+SHEAR_MODULUS_13\pl = Moduł ścinania 13
+ELASTIC_SOURCE\cs = Podklad tuhosti
+ELASTIC_SOURCE\en = Stiffness reference
+ELASTIC_SOURCE\de = Steifigkeitsquelle
+ELASTIC_SOURCE\fr = Source de rigidité
+ELASTIC_SOURCE\ru = Источник данных о жёсткости
+ELASTIC_SOURCE\it = Fonte della rigidezza
+ELASTIC_SOURCE\pl = Źródło sztywności
+CONDITION\cs = Orientační hodnoty pro pruty. 1 podél vláken, 2 radiálně, 3 tangenciálně.
+CONDITION\en = Representative member data. 1 longitudinal, 2 radial, 3 tangential.
+CONDITION\de = Richtwerte für Stäbe. 1 längs, 2 radial, 3 tangential.
+CONDITION\fr = Valeurs indicatives pour barres. 1 longitudinal, 2 radial, 3 tangentiel.
+CONDITION\ru = Ориентировочные данные стержня. 1 вдоль волокон, 2 радиально, 3 по касательной.
+CONDITION\it = Valori indicativi per aste. 1 longitudinale, 2 radiale, 3 tangenziale.
+CONDITION\pl = Wartości orientacyjne dla prętów. 1 wzdłuż włókien, 2 promieniowo, 3 stycznie.

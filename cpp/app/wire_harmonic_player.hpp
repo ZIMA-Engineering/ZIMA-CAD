@@ -78,10 +78,11 @@ class WireHarmonicPlayer final : public WireVibrationPlayer {
     workspace::truss::FrequencySweep sweep_;
     QComboBox* pattern_;
     QDoubleSpinBox *density_,*damping_,*percent_,*frequency_;
+    bool fixed_mass_{};
     QPushButton* maximum_;
     TimeSeriesChart* chart_;
     WireHarmonicDrawing drawing_;
-    double ratio()const{return std::sqrt(basis_.density_kg_m3/density_->value());}
+    double ratio()const{return !fixed_mass_?std::sqrt(basis_.density_kg_m3/density_->value()):1.;}
     double force_scale()const{return percent_->value()*.01;}
     void select_frequency(double f){
         const QSignalBlocker block(frequency_);
@@ -142,7 +143,7 @@ public:
     }
     WireHarmonicPlayer(QWidget* owner,const workspace::truss::HarmonicBasis& basis,
                        const workspace::truss::Mesh& mesh,const workspace::truss::Definition& d,
-                       const WireHarmonicSettings& initial)
+                       const WireHarmonicSettings& initial,bool fixed_mass=false)
         :WireVibrationPlayer(tr("Forced vibration"),owner),basis_(basis),mesh_(mesh),definition_(d){
         setObjectName("wireHarmonicPlayer");
         auto* body=content_layout();
@@ -154,11 +155,13 @@ public:
         pattern_->setCurrentIndex(std::max(0,pattern_->findData(initial.axis)));
         form->addRow(tr("Excitation"),pattern_);
         density_=spin("wireHarmonicDensity",.001,1.e6,initial.density," kg/m³");
+        fixed_mass_=fixed_mass;
         percent_=spin("wireHarmonicForce",.001,10000.,initial.percent," %");
         damping_=spin("wireHarmonicDamping",.1,100.,initial.damping," %");
         damping_->setSingleStep(.5);
         form->addRow(tr("Nodal force amplitude"),percent_);
-        form->addRow(tr("Density"),density_);
+        if(fixed_mass)density_->hide();
+        else form->addRow(tr("Density"),density_);
         form->addRow(tr("Modal damping"),damping_);
         body->addLayout(form);
         chart_=new TimeSeriesChart(this);chart_->setObjectName("wireHarmonicChart");

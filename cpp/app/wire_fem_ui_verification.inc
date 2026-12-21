@@ -562,6 +562,9 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         auto a=assembly::AssemblyDocument::create_default();
         const auto skeleton=directory/"Bridge_SKELETON.prtz";
         auto layoutPart=p;layoutPart.document_id=assembly::AssemblyDocument::create_default().document_id;
+        const auto sprucePath=root/"config/materials/07_wood/solid_timber/Spruce-MC12.matz";
+        const auto spruce=document::load_material_library(sprucePath);
+        layoutPart.physical_parameters=spruce.properties;layoutPart.physical_parameter_units=spruce.units;
         layoutPart.name="Bridge_SKELETON.prtz";layoutPart.save(skeleton);
         a.components.push_back(assembly::AssemblyDocument::create_part_occurrence(layoutPart.name,layoutPart.document_id,skeleton,document::component_source(layoutPart,{})));
         auto copy=assembly::AssemblyDocument::create_part_occurrence("Copy",p.document_id,file,document::component_source(p,{}));
@@ -620,6 +623,30 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         w.workspace_.open_assembly(s->root)->session.document().save(out);
         check(assembly::AssemblyDocument::load(out).sketch_trusses.at(1)==s->data,"Assembly readback");
         check(w.workspace_.open_part(id)->session.document().sketch_trusses.at(1)==bridge,"Changed source part");
+        action("wireFemSetup");
+        s->sources->findChild<QCheckBox*>("wireResetStudy")->click();flush();
+        items=s->sources->findChild<QTreeWidget*>("wireFemSketches");
+        items->topLevelItem(1)->setCheckState(0,Qt::Unchecked);
+        items->topLevelItem(0)->setCheckState(0,Qt::Checked);flush();
+        ok();
+        check(s->data.sections.size()==23&&std::ranges::all_of(s->data.sections,[](const auto& m){
+            return m.material&&m.material->from_part&&m.material->axis==1&&m.young_MPa==10700.;
+        }),"Assembly skeleton did not supply its Part material");
+        action("wireFemMaterial");
+        s->profiles->select_members({0});
+        s->profiles->load_material(QString::fromStdWString((root/"config/materials/01_steels/structural/S235JR.matz").wstring()));
+        ok();
+        check(s->data.sections[0].material&&!s->data.sections[0].material->from_part&&
+              s->data.sections[0].material->axis==0&&s->data.sections[1].material->from_part,"Skeleton material override");
+        action("wireFemMaterial");
+        s->profiles->select_members({0});
+        s->profiles->findChild<QComboBox*>("wireMaterialSource")->setCurrentIndex(0);
+        s->profiles->findChild<QComboBox*>("wireMaterialAxis")->setCurrentIndex(2);
+        ok();
+        check(s->data.sections[0].material&&s->data.sections[0].material->from_part&&s->data.sections[0].young_MPa==430.&&
+              document::PartDocument::load(skeleton).physical_parameters==spruce.properties,"Restore Part material without editing skeleton");
+        w.workspace_.open_assembly(s->root)->session.document().save(out);
+        check(assembly::AssemblyDocument::load(out).sketch_trusses.at(1)==s->data,"Assembly directional readback");
         action("wireFemExit");
         // A single, unmeshed arc in an Assembly sketch. Pick on the arc,
         // not its chord. Check that internal frame nodes stay out of the study.
@@ -1122,6 +1149,46 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
                 check(s->data==cabled,"Redo cables");
                 w.undo_action_->trigger();flush();
                 check(s->data==before,"Restore study after cable checks");
+                action("wireFemMass");
+                s->value->pick(0);
+                s->value->findChild<QLineEdit*>("wireValue0")->setText("75");
+                check(s->data==before,"Point mass changed draft");
+                ok();
+                const auto weighted=s->data;
+                check(weighted.joints[0].mass_kg==75.,"Assign point mass");
+                action("wireFemMass");
+                s->value->pick(0);
+                s->value->findChild<QLineEdit*>("wireValue0")->setText("0");
+                ok();
+                check(s->data==before,"Clear point mass");
+                w.undo_action_->trigger();flush();
+                check(s->data==weighted,"Undo point mass removal");
+                const auto chooseSpruce=[&]{
+                    action("wireFemMaterial");
+                    check(s->profiles&&s->profiles->windowTitle()==tr("Member material"),"Material command");
+                    s->profiles->select_members({0,1});
+                    s->profiles->load_material(QString::fromStdWString(sprucePath.wstring()));
+                    auto* axis=s->profiles->findChild<QComboBox*>("wireMaterialAxis");
+                    check(axis&&axis->isEnabled(),"Missing directional selector");
+                    axis->setCurrentIndex(1);flush();
+                    check(s->profiles->material_axis(0)==2&&s->data==weighted,"Directional material draft");
+                };
+                chooseSpruce();
+                capture("material");s->profiles->reject();flush();
+                check(s->data==weighted,"Material cancel");
+                chooseSpruce();ok();
+                const auto assigned=s->data;
+                check(assigned.sections[0].material&&assigned.sections[0].material->axis==2&&
+                      !assigned.sections[0].material->from_part&&assigned.sections[0].young_MPa==710.&&
+                      assigned.sections[1].young_MPa==710.&&assigned.sections[2]==before.sections[2],"Material scope");
+                action("wireFemSolve");
+                check(bool(s->solved),"Mixed material bridge");
+                w.undo_action_->trigger();flush();
+                check(s->data==weighted&&!s->solved,"Undo member material");
+                w.redo_action_->trigger();flush();
+                check(s->data==assigned,"Redo member material");
+                for(int i=0;i<2;++i){w.undo_action_->trigger();flush();}
+                check(s->data==before,"Restore bridge after material and point mass checks");
                 const auto editGravity=[&]{
                     action("wireFemGravity");
                     auto* panel=s->gravity_dialog.data();

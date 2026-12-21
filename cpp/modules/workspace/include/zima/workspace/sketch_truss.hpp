@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/document/truss_definition.hpp>
+namespace zima::document {struct MaterialData;}
 #include <memory>
 #include <map>
 #include <array>
@@ -28,6 +29,13 @@ struct Line {
     std::string first_point,second_point;
     CircularPath arc{};
 };
+struct MaterialInput {
+    document::MemberMaterial material;
+    double young_MPa{};
+    std::optional<double> expansion_per_K;
+    void assign(document::TrussSection&) const;
+};
+std::optional<MaterialInput> member_material(const document::MaterialData&,bool from_part,unsigned axis=1);
 struct SketchInput {
     std::string name, id;
     std::vector<Line> lines;
@@ -36,6 +44,7 @@ struct SketchInput {
     // On the first eligible sketch of a Body only. A face pick may identify
     // a feature in a closed Part, so resolve its Body while the Part is live.
     std::vector<std::string> body_features;
+    std::array<std::optional<MaterialInput>,3> materials{};
 };
 struct Occurrence {
     std::string name, path, document;
@@ -69,6 +78,15 @@ using Definition=document::TrussDefinition;
 // that mesh, values are initial tensile forces (N) at zero displacement.
 using CableForces=std::map<std::size_t,double>;
 Point gravity_direction(const document::MemberGravity&);
+// Material-backed members and point masses have known masses. Numeric
+// sections use the caller's fallback density, including in older studies.
+struct MassSummary {
+    double fixed_kg{},volume_m3{},points_kg{};
+    Point fixed_moment{},volume_moment{};
+    double kg(double density)const{return fixed_kg+volume_m3*density;}
+    Point centroid_mm(double density)const;
+};
+MassSummary mass_summary(const Mesh&,const Definition&);
 double member_mass_kg(const Mesh&,const Definition&);
 // Particular solution of a uniform body load between two FE stations.
 // Displacements in mm multiply t(1-t) and t²(1-t)² respectively.

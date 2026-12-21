@@ -32,6 +32,7 @@ struct AssemblyFormatConversion {
         if(outer_version=="53")return 67;
         if(outer_version=="54")return 68;
         if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="60")return 74; // Member materials and joint masses.
         if(outer_version=="59")return 73; // Straight tension-only members and initial tension.
         if(outer_version=="58")return 72; // Member temperatures and measurement points.
         if(outer_version=="57")return 71; // Independent member FEM studies.
@@ -40,7 +41,7 @@ struct AssemblyFormatConversion {
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>73)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>74)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {

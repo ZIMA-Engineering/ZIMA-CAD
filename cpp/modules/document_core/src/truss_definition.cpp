@@ -56,6 +56,14 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
         require(p.fraction>=0&&p.fraction<=1&&(p.member||p.fraction==0));
     }
     for(const auto& m:d.sections) {
+        if(m.material){
+            const auto& mat=*m.material;
+            require(mat.axis<=3);
+            require(!mat.name.empty()&&mat.name.find_first_not_of(" \t\n\r")!=std::string::npos);
+            require(std::isfinite(mat.density_kg_m3)&&mat.density_kg_m3>0.&&
+                    std::isfinite(mat.shear_MPa)&&mat.shear_MPa>0.);
+            require(!d.frame||m.bending.shear_MPa==mat.shear_MPa);
+        }
         if(m.cable_initial_N)require(std::isfinite(*m.cable_initial_N)&&*m.cable_initial_N>=0.);
         require(std::isfinite(m.temperature.delta_K)&&std::isfinite(m.temperature.expansion_per_K)&&
                 std::isfinite(m.temperature.delta_K*m.temperature.expansion_per_K));
@@ -83,6 +91,7 @@ void validate_truss(const TrussDefinition& d,bool assembly) {
     for(std::size_t i=0;i<d.joints.size();++i) {
         const auto& j=d.joints[i];
         require(!j.anchors.empty()&&std::ranges::is_sorted(j.anchors)&&unique.insert(j.anchors).second);
+        require(std::isfinite(j.mass_kg)&&j.mass_kg>=0.);
         for(double f:j.force_N)require(std::isfinite(f));
         for(double m:j.rotation.moment_Nmm)require(std::isfinite(m));
         require(d.frame||j.rotation==FrameJoint{});
@@ -122,13 +131,16 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
         for(const auto& a:j.anchors)
             anchors.push_back({{"source",a.sketch},{"segment",a.segment},{"point",a.point}});
         root["joints"].push_back({{"anchors",std::move(anchors)},{"fixed",j.fixed},
-            {"force_N",j.force_N},{"visible",j.visible}});
+            {"force_N",j.force_N},{"visible",j.visible},{"mass_kg",j.mass_kg}});
         if(d.frame)root["joints"].back()["rotation"]={{"fixed",j.rotation.fixed_rotation},{"moment_Nmm",j.rotation.moment_Nmm},{"hinged",j.rotation.hinged}};
     }
     for(const auto& m:d.sections){
         root["sections"].push_back({{"source",m.sketch},{"segment",m.segment},
         {"first",m.first},{"second",m.second},{"young_MPa",m.young_MPa},{"area_mm2",m.area_mm2},
         {"delta_K",m.temperature.delta_K},{"expansion_per_K",m.temperature.expansion_per_K}});
+        auto& material=root["sections"].back()["material"];
+        if(m.material)material={{"name",m.material->name},{"from_part",m.material->from_part},{"axis",m.material->axis},
+            {"density_kg_m3",m.material->density_kg_m3},{"shear_MPa",m.material->shear_MPa}};
         root["sections"].back()["cable_initial_N"]=m.cable_initial_N?Json(*m.cable_initial_N):Json(nullptr);
         const auto& b=m.bending;
         if(m.profile){
@@ -141,7 +153,7 @@ Json truss_json(const TrussDefinition& d,bool assembly) {
     return root;
 }
 
-std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types,bool thermal_and_points,bool cables) {
+std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types,bool thermal_and_points,bool cables,bool materials) {
     if(root.is_null())return std::nullopt;
     TrussDefinition d;
     // Part 91 / Assembly 73 introduce both cable sections and self-weight.
@@ -183,6 +195,11 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
         d.sketches.push_back({s.at("occurrence"),s.at("document"),s.at("sketch")});
     for(const auto& v:list(root,"joints")) {
         TrussJoint j;
+        require(v.contains("mass_kg")==materials);
+        if(materials){
+            require(v.at("mass_kg").is_number());
+            j.mass_kg=v.at("mass_kg").get<double>();
+        }
         for(const auto& a:list(v,"anchors"))
             j.anchors.push_back({index(a.at("source")),a.at("segment"),a.at("point")});
         require(list(v,"fixed").size()==3&&list(v,"force_N").size()==3);
@@ -208,6 +225,15 @@ std::optional<TrussDefinition> read_truss(const Json& root,bool assembly,bool su
     for(const auto& m:list(root,"sections")){
         d.sections.push_back({index(m.at("source")),m.at("segment"),index(m.at("first")),
             index(m.at("second")),m.at("young_MPa").get<double>(),m.at("area_mm2").get<double>()});
+        // Old studies retain their numeric properties even if a source Part
+        // now has a material. Library entries never depend on a file path.
+        require(m.contains("material")==materials);
+        if(materials&&!m.at("material").is_null()){
+            const auto& mat=m.at("material");
+            require(mat.at("density_kg_m3").is_number()&&mat.at("shear_MPa").is_number());
+            d.sections.back().material=MemberMaterial{mat.at("name").get<std::string>(),
+                mat.at("density_kg_m3").get<double>(),mat.at("shear_MPa").get<double>(),mat.at("from_part").get<bool>(),index(mat.at("axis"))};
+        }
         require(m.contains("delta_K")==thermal_and_points&&m.contains("expansion_per_K")==thermal_and_points);
         if(thermal_and_points)d.sections.back().temperature={m.at("delta_K").get<double>(),m.at("expansion_per_K").get<double>()};
         // Payloads before Part 91 / Assembly 73 always used bilateral members.
@@ -248,14 +274,14 @@ TrussStudies read_truss_studies(const Json& root,bool assembly,int version) {
     // Convert a single legacy definition to study 1 without changing its bindings.
     if(version<(assembly?71:89)){
         require(root.is_object());
-        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false,false,false).value());
+        studies.emplace(1,read_truss(root,assembly,version>=(assembly?69:87),version>=(assembly?70:88),false,false,false,false).value());
         return studies;
     }
     require(root.is_array()&&!root.empty());
     for(const auto& row:root){
         const auto id=index(row.at("id"));
         require(id>0&&!studies.contains(id)&&row.at("definition").is_object());
-        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true,true,version>=(assembly?72:90),version>=(assembly?73:91)).value());
+        studies.emplace(id,read_truss(row.at("definition"),assembly,true,true,true,version>=(assembly?72:90),version>=(assembly?73:91),version>=(assembly?74:92)).value());
     }
     return studies;
 }

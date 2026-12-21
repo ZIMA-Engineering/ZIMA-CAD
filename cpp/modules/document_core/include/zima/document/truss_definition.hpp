@@ -35,6 +35,7 @@ struct TrussJoint {
     std::array<double,3> force_N{};
     bool visible{true};
     FrameJoint rotation{};
+    double mass_kg{}; // Translational point mass bound to the same joint anchors.
     bool operator==(const TrussJoint&) const = default;
 };
 // Exact section outline in centroidal sketch coordinates (mm). A zero sweep
@@ -61,6 +62,15 @@ struct MemberMeasurement {
     double fraction{};
     bool operator==(const MemberMeasurement&) const = default;
 };
+// A confirmed assignment is self-contained. Young's modulus remains in
+// the section. Keep G even in a pin truss so switching to a frame is lossless.
+struct MemberMaterial {
+    std::string name;
+    double density_kg_m3{},shear_MPa{};
+    bool from_part{};
+    unsigned axis{}; // 0 isotropic. 1..3 is the material axis along the member.
+    bool operator==(const MemberMaterial&) const = default;
+};
 struct TrussSection {
     unsigned sketch{};
     std::string segment;
@@ -72,6 +82,7 @@ struct TrussSection {
     MemberTemperature temperature{};
     // Empty for a bilateral member. Zero is an initially unstrained cable.
     std::optional<double> cable_initial_N;
+    std::optional<MemberMaterial> material;
     bool operator==(const TrussSection&) const = default;
 };
 // Direction in the study frame. Azimuth rotates +X toward +Y, elevation
@@ -99,5 +110,5 @@ using TrussStudies=std::map<unsigned,TrussDefinition>;
 nlohmann::json truss_studies_json(const TrussStudies&,bool assembly);
 TrussStudies read_truss_studies(const nlohmann::json&,bool assembly,int payload_version);
 nlohmann::json truss_json(const TrussDefinition&,bool assembly);
-std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true,bool thermal_and_points=true,bool cables=true);
+std::optional<TrussDefinition> read_truss(const nlohmann::json&,bool assembly,bool supports_frame,bool supports_profiles,bool joint_types=true,bool thermal_and_points=true,bool cables=true,bool materials=true);
 } // namespace zima::document

@@ -14,6 +14,8 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QTableWidget>
+#include <QTabWidget>
+#include <zima/document/material_library.hpp>
 #include <QVBoxLayout>
 #include "application_settings.hpp"
 #include "document_tools_dialogs.hpp"
@@ -159,6 +161,55 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        {
+            const auto path=directory.filePath("Spruce-"+settings.language+".matz");
+            const auto source=factory/"materials/07_wood/solid_timber/Spruce-MC12.matz";
+            check(QFile::copy(QString::fromStdWString(source.wstring()),path),"Material fixture");
+            auto expected=document::load_material_library(source);
+            int writes=0;
+            for(bool save:{false,true}){
+                app::MaterialDialog dialog(path,[](const QString&,bool){return true;},[&]{++writes;},settings,&parent);
+                dialog.setAttribute(Qt::WA_DeleteOnClose,false);
+                dialog.show();
+                auto* tabs=dialog.findChild<QTabWidget*>("materialPages");
+                check(tabs&&tabs->tabText(1)==settings.qt_translations.value("Directional properties"),"Material tab translation");
+                tabs->setCurrentIndex(1);application.processEvents();
+                auto* e2=dialog.findChild<QLineEdit*>("materialAxis_YOUNG_MODULUS_2");
+                auto* g=dialog.findChild<QLineEdit*>("materialAxis_SHEAR_MODULUS_13");
+                check(e2&&g&&e2->isVisible()&&e2->text()=="710"&&g->text()=="620","Directional editor units or values");
+                e2->clear();e2->setText("725,5");
+                if(save){
+                    if(auto prefix=qEnvironmentVariable("ZIMA_MATERIAL_CAPTURE");!prefix.isEmpty())
+                        check(dialog.grab().save(prefix+settings.language+".png"),"Directional material screenshot");
+                    dialog.buttons()->button(QDialogButtonBox::Ok)->click();
+                    expected.properties["YOUNG_MODULUS_2"]="725.5";
+                }else dialog.reject();
+                application.processEvents();
+                check(writes==int(save)&&document::load_material_library(std::filesystem::u8path(path.toStdString()))==expected,
+                      "Directional edit changed unrelated material data");
+            }
+            if(language==0){
+                expected.properties["YOUNG_MODULUS_1"]="custom";
+                expected.units.erase("YOUNG_MODULUS_1");
+                expected.units["SHEAR_MODULUS_12"]="mm";
+                const auto bytes=QByteArray::fromStdString(document::serialize_material_library(expected));
+                QFile legacy(path);
+                check(legacy.open(QIODevice::WriteOnly)&&legacy.write(bytes)==bytes.size(),"Legacy material fixture");
+                legacy.close();
+                app::MaterialDialog dialog(path,[](const QString&,bool){return true;},[&]{++writes;},settings,&parent);
+                dialog.setAttribute(Qt::WA_DeleteOnClose,false);
+                dialog.show();
+                dialog.findChild<QTabWidget*>("materialPages")->setCurrentIndex(1);
+                check(!dialog.findChild<QLineEdit*>("materialAxis_YOUNG_MODULUS_1")->isEnabled()&&
+                      !dialog.findChild<QLineEdit*>("materialAxis_SHEAR_MODULUS_12")->isEnabled(),"Legacy fields used as moduli");
+                dialog.findChild<QLineEdit*>("materialAxis_YOUNG_MODULUS_2")->setText("720");
+                dialog.buttons()->button(QDialogButtonBox::Ok)->click();
+                application.processEvents();
+                expected.properties["YOUNG_MODULUS_2"]="720";
+                check(writes==2&&document::load_material_library(std::filesystem::u8path(path.toStdString()))==expected,
+                      "Directional edit changed a legacy custom property");
+            }
+        }
         const auto importFilter=settings.text("file.filter.import",QString());
         check(importFilter.contains("*.neu *.neu.*") && importFilter.contains("*.FCStd *.fcstd"),
             "Missing neutral or FreeCAD import filters");

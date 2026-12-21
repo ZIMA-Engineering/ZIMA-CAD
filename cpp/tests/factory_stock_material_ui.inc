@@ -25,7 +25,19 @@ void verify_factory_stock_materials(QApplication& application) {
             std::cout<<"Factory File Manager folder="<<folder.toStdString()<<'\n';
             tab.navigate(folder);settle();auto* files=tab.findChild<QTreeWidget*>("fileManagerFiles");
             if(!modal_failure.isEmpty())throw std::runtime_error(modal_failure.toStdString());
-            check(files&&files->topLevelItemCount()==count,"Factory File Manager omitted or duplicated native entries");
+            // The SHS directory also ships its DXF block library. Check the
+            // complete list by name and count the native assets separately.
+            check(files,"Factory File Manager missing");
+            const bool stock=metadata_root==stocks;
+            auto expectedFiles=QDir(folder).entryList({stock?"*.prtz":"*.matz"},QDir::Files);
+            check(expectedFiles.size()==count,"Factory native inventory changed");
+            if(stock)expectedFiles.push_back("SHS-sections.dxf");
+            for(int i=0;i<files->topLevelItemCount();++i){
+                const auto path=files->topLevelItem(i)->data(0,Qt::UserRole).toString();
+                if(!expectedFiles.removeOne(QFileInfo(path).fileName()))
+                    throw std::runtime_error("Unexpected or duplicate factory entry: "+path.toStdString());
+            }
+            if(!expectedFiles.empty())throw std::runtime_error("Missing factory entry: "+expectedFiles.first().toStdString());
             QSettings labels(metadata_root+"/0000-index/metadata.ini",QSettings::IniFormat);
             QStringList headings;for(int column=0;column<files->columnCount();++column)headings.push_back(files->headerItem()->text(column));
             for(const auto& key:keys) {
@@ -35,8 +47,10 @@ void verify_factory_stock_materials(QApplication& application) {
             return files;
         };
         auto* stock=inspect(stocks+"/16-HOLLOW-SECTIONS/01-SHS",76,{"name","standard","stock","material","quantity","mass"},stocks);
-        const auto image=stock->topLevelItem(0)->data(0,Qt::UserRole+4).toString();
-        check(!image.isEmpty()&&QImage(image).size()==QSize(320,240)&&!stock->topLevelItem(0)->icon(1).isNull(),"File Manager did not discover/display the native thumbnail");
+        auto* first=stock->topLevelItem(0);
+        if(first->data(0,Qt::UserRole).toString().endsWith(".dxf"))first=stock->topLevelItem(1);
+        const auto image=first->data(0,Qt::UserRole+4).toString();
+        check(!image.isEmpty()&&QImage(image).size()==QSize(320,240)&&!first->icon(1).isNull(),"File Manager did not discover/display the native thumbnail");
         inspect(factory+"/materials/07_wood/solid_timber",4,{"MATERIAL_NAME","MASS_DENSITY","CONDITION","SOURCE_URL"},factory+"/materials/07_wood/solid_timber");
         inspect(factory+"/materials/07_wood/wood_based_panels",1,{"MATERIAL_NAME","MASS_DENSITY","CONDITION","SOURCE_URL"},factory+"/materials/07_wood/wood_based_panels");
         inspect(factory+"/materials/04_plastics/polystyrenes",6,{"MATERIAL_NAME","MASS_DENSITY","CONDITION","SOURCE_URL"},factory+"/materials/04_plastics/polystyrenes");
