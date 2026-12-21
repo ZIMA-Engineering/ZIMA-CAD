@@ -1,3 +1,4 @@
+#include "../app/wankel_fem.hpp"
 #include "profile_solid_fixture.hpp"
 #include "../app/fem_linear_statics.hpp"
 #include <zima/workspace/model_calculation.hpp>
@@ -387,6 +388,39 @@ void projected_curve_contacts(){
 }
 }
 int main(int argc,char** argv){try{
+    if(argc==3&&std::string_view(argv[1])=="--rotor") {
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(argv[2],&boundaries);
+        document::DocumentSession session(std::move(part),std::move(boundaries));
+        const auto revision=session.revision();
+        const auto body=app::wankel_rotor_blank(session);
+        auto def=app::wankel_rotor_study(body);
+        const auto mesh=app::generate_fem_volume_mesh(body,def);
+        const auto r=app::rotor_unit_response(mesh,def);
+        check(r.peak_stress(0.)==0.&&r.peak_displacement_um(0.)==0.&&r.signed_reaction(0.)==0.,"Zero pressure");
+        for(double pressure:{.1,-.35}) {
+            def.conditions[1].pressure_MPa=std::abs(pressure);
+            def.conditions[1].pressure_reversed=pressure<0.;
+            const auto solution=app::solve_fem_linear_statics(mesh,def,app::rotor_example_material);
+            Vec3 reaction{};
+            for(const auto& v:solution.reaction)reaction=add(reaction,v);
+            const auto magnitude=pressure*105.*std::numbers::sqrt3*80.;
+            check(std::abs(reaction.x-magnitude/2.)<.01&&
+                  std::abs(reaction.y-magnitude*std::numbers::sqrt3/2.)<.01&&std::abs(reaction.z)<.01&&
+                  std::abs(magnitude-r.signed_reaction(pressure))<.01,"Signed reaction or projected flank area");
+            check(std::abs(solution.maximum_displacement_mm*1000.-r.peak_displacement_um(pressure))<1.e-6&&
+                  std::abs(solution.maximum_von_mises_MPa-r.peak_stress(pressure))<1.e-6,"Scaled FEM peaks");
+        }
+        check(session.revision()==revision,"Rotor study changed the part");
+        auto invalid=body;
+        invalid.mesh.triangle_references.clear();
+        bool rejected=false;
+        try{(void)app::wankel_rotor_study(invalid);}catch(const std::runtime_error&){rejected=true;}
+        check(rejected,"Missing flank and support accepted");
+        std::cout<<"n="<<r.elements<<" front="<<r.front.size()<<" max_mm="<<r.displacement_mm
+            <<" max_mpa="<<r.stress_MPa<<" reaction="<<r.reaction_N<<std::endl;
+        return 0;
+    }
     if(argc>1){
         // Optional local-data reproduction. Read a native copy; never save it.
         std::vector<kernel::BodyResult> calculated;

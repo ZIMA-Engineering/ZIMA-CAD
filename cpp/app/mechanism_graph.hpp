@@ -1,5 +1,6 @@
 #pragma once
 #include "mechanism_load_plot.hpp"
+#include "fem_load_snapshot.hpp"
 #include "wankel_section.hpp"
 #include <QCheckBox>
 #include <QLabel>
@@ -162,6 +163,10 @@ class MechanismGraph final : public QWidget {
     QCheckBox* repeat_;
     QLabel* input_unit_;
     WankelSection* section_;
+    QWidget* study_;
+    QPushButton *solve_,*transfer_;
+    std::optional<RotorFemResponse> response_;
+    double peak_pressure_{};
     std::optional<MechanismLoadPlot> load_;
     struct Draft { QString points; bool repeat{}; };
     std::array<Draft,10> drafts_{};
@@ -175,6 +180,8 @@ class MechanismGraph final : public QWidget {
         chart_->load_value.reset();
         chart_->error.clear();
         section_->hide();
+        transfer_->setEnabled(false);
+        solve_->setEnabled(false);
         load_.reset();
     }
     void cursor() {
@@ -183,7 +190,7 @@ class MechanismGraph final : public QWidget {
         chart_->load_value=load_->evaluate(chart_->time,angle);
         if(example()&&angle) {
             const auto pressure=load_->history.evaluate(chart_->time,*angle*180./std::numbers::pi);
-            if(pressure)section_->set_state(*angle,*pressure);
+            if(pressure)section_->set_state(*angle,*pressure,load_->output>=MechanismLoadPlot::Stress,peak_pressure_);
         }
     }
     void plot_load() {
@@ -199,12 +206,17 @@ class MechanismGraph final : public QWidget {
             chart_->error=tr("Enter increasing x=value pairs separated by semicolons. For a cycle, match the first and last values.");
         } else {
             const auto result=example()?MechanismLoadPlot::Output(output_->currentIndex()):MechanismLoadPlot::Input;
-            load_.emplace(MechanismLoadPlot{*history,result});
+            load_.emplace(MechanismLoadPlot{*history,result,response_?&*response_:nullptr});
             std::vector<double> values;
             if(load_->sample(data_,chart_->load_times,values)) {
                 chart_->unit=output_->currentData().toString();
                 chart_->lines.push_back({-1,output_->currentText(),std::move(values)});
+                peak_pressure_=0.;
+                if(example())for(const auto& knot:history->knots())
+                    peak_pressure_=std::max(peak_pressure_,std::abs(knot.value));
                 section_->setVisible(example());
+                transfer_->setEnabled(quantity!=LoadQuantity::CurrentA);
+                solve_->setEnabled(!response_);
                 cursor();
             } else {
                 clear_chart();
@@ -235,6 +247,11 @@ class MechanismGraph final : public QWidget {
             (example()?QStringLiteral("Δp [MPa]"):output_->currentData().toString()));
         plot_load();
     }
+    void add_results() {
+        output_->addItem(tr("Peak von Mises stress"),"MPa");
+        output_->addItem(tr("Peak displacement"),"µm");
+        output_->addItem(tr("Support reaction"),"N");
+    }
     void configure_load() {
         const QSignalBlocker o(output_),d(domain_);
         output_->clear();
@@ -250,6 +267,7 @@ class MechanismGraph final : public QWidget {
             output_->addItem(tr("Inward force"),"N");
             output_->addItem(tr("Shaft torque"),"N·m");
             output_->addItem(tr("Chamber volume"),"cm³");
+            if(response_)add_results();
             output_->setCurrentIndex(MechanismLoadPlot::ShaftTorque);
         } else {
             output_->addItem(tr("Force [N]"),"N");
@@ -270,7 +288,9 @@ class MechanismGraph final : public QWidget {
     void refresh() {
         const int q=quantity_->currentData().toInt();
         const bool loading=q==Load||q==Wankel;
-        const bool resize=loading!=(!input_row_->isHidden());
+        const bool study=example()&&bool(solve_rotor);
+        const bool resize=loading==input_row_->isHidden()||study==study_->isHidden();
+        study_->setVisible(study);
         draft_.reset();
         clear_chart();
         signal_->setVisible(!loading);
@@ -300,6 +320,14 @@ class MechanismGraph final : public QWidget {
 public:
     enum { Load=Data::Z+1, Wankel };
     std::function<void()> layout_changed;
+    std::function<void(const std::string&)> solve_rotor;
+    std::function<void(const FemLoadSnapshot&)> copy_load;
+    void set_response(RotorFemResponse response) {
+        response_=std::move(response);
+        section_->set_response(&*response_);
+        add_results();
+        output_->setCurrentIndex(MechanismLoadPlot::Stress);
+    }
     explicit MechanismGraph(QWidget* owner):QWidget(owner) {
         auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);
         auto* row=new QHBoxLayout;
@@ -323,7 +351,32 @@ public:
         input_unit_->setBuddy(knots_);
         repeat_=new QCheckBox(tr("Repeat"),input_row_);repeat_->setObjectName("loadRepeat");
         editor->addWidget(input_unit_);editor->addWidget(knots_,1);editor->addWidget(repeat_);
+        transfer_=new QPushButton(tr("Copy to FEM"),input_row_);
+        transfer_->setObjectName("copyLoadToFem");
+        transfer_->setToolTip(tr("Copy the input history and cursor for a matching FEM condition in this window. Only the chosen value is saved."));
+        editor->addWidget(transfer_);
         layout->addWidget(input_row_);
+        study_=new QWidget(this);
+        auto* options=new QHBoxLayout(study_);options->setContentsMargins(0,0,0,0);
+        solve_=new QPushButton(tr("Solve rotor"),study_);
+        solve_->setObjectName("solveRotor");
+        options->addWidget(solve_);
+        auto* assumptions=new QLabel(tr("Linear statics · rotor blank, fixed bore, one flank")+"\n"+tr("E = 210 GPa, ν = 0.30 · color = von Mises [MPa]"),study_);
+        options->addWidget(assumptions,1);
+        layout->addWidget(study_);
+        connect(solve_,&QPushButton::clicked,this,[this]{
+            if(solve_rotor&&example()&&load_&&!response_)solve_rotor(data_.rotor_id);
+        });
+        connect(transfer_,&QPushButton::clicked,this,[this]{
+            if(!copy_load||!load_||load_->history.quantity()==analysis::LoadQuantity::CurrentA)return;
+            double coordinate=chart_->time;
+            if(load_->history.axis()==analysis::LoadAxis::Degrees) {
+                const auto angle=drive_();
+                if(!angle)return;
+                coordinate=*angle*180./std::numbers::pi;
+            }
+            copy_load({load_->history,coordinate});
+        });
         auto* plot=new QHBoxLayout;
         chart_=new MechanismChart(this);plot->addWidget(chart_,1);
         section_=new WankelSection(this);plot->addWidget(section_);
@@ -344,6 +397,7 @@ public:
     void reset() {
         data_={};selected_={};drafts_={};drive_={};draft_.reset();
         clear_chart();chart_->plot={};hide();
+        response_.reset();section_->set_response(nullptr);
     }
     bool ready()const{return !data_.channels.empty();}
     void set_time(double t){chart_->time=t;if(isVisible()){cursor();chart_->update();}}
@@ -368,7 +422,7 @@ public:
             quantity_->setItemData(quantity_->count()-1,units[i],Qt::UserRole+1);
         }
         quantity_->addItem(tr("Load history"),Load);
-        if(data_.wankel_example)quantity_->addItem(tr("Wankel · example"),Wankel);
+        if(!data_.rotor_id.empty())quantity_->addItem(tr("Wankel · example"),Wankel);
         refresh();
     }
 };

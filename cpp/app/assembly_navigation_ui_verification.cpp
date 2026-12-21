@@ -34,6 +34,7 @@
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include "mechanism_player.hpp"
+#include "fem_condition_dialog.hpp"
 #include <zima/viewer/shading.hpp>
 #include "../tests/shading_reference.hpp"
 #include "../tests/placement_index_reference.hpp"

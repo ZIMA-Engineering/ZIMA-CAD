@@ -2,6 +2,7 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include "placement_reference_dialog.hpp"
 #include "fem_condition_labels.hpp"
+#include "fem_load_picker.hpp"
 #include "fem_source_table.hpp"
 #include <zima/document/fem_condition.hpp>
 #include <zima/ui/container_placement_section.hpp>
@@ -141,6 +142,23 @@ public:
         for(int i=0;i<3;++i){fixed_[i]=new QCheckBox(QString("U%1").arg(QChar('X'+i)),restraints_);fixed_[i]->setObjectName(QString("femRestraint%1").arg(i));fixed_[i]->setChecked(initial_.restrained[i]);row->addWidget(fixed_[i]);}
         restraint_label_=new QLabel(tr("Restrained translations"),this);parameters->addRow(restraint_label_,restraints_);
         reverse_=new QCheckBox(tr("Reverse pressure normal"),this);reverse_->setObjectName("femPressureReverse");reverse_->setChecked(initial_.pressure_reversed);parameters->addRow(reverse_);
+        if(auto load=FemLoadSnapshot::current(parent)) {
+            history_=new FemLoadPicker(std::move(load),this);
+            parameters->addRow(history_);
+            history_->use=[this](double value){
+                const auto kind=current_kind();
+                if(!history_->matches(kind))return;
+                if(kind==document::FemConditionKind::Pressure) {
+                    const QSignalBlocker a(pressure_),b(reverse_);
+                    pressure_->setValue(std::abs(value));reverse_->setChecked(value<0.);
+                }else {
+                    auto* field=kind==document::FemConditionKind::Force?force_:heat_;
+                    const QSignalBlocker block(field);
+                    field->setValue(value);
+                }
+                notify();
+            };
+        }
         content_layout()->addLayout(parameters);
         table_=new ReferenceTable(this);table_->setObjectName("femConditionGeometry");table_->setColumnCount(4);
         table_->setHorizontalHeaderLabels({tr("Č."),{},tr("Geometry"),{}});table_->verticalHeader()->hide();
@@ -334,6 +352,7 @@ protected:
         PropertiesSubWindow::changeEvent(event);
         if(event->type()!=QEvent::LanguageChange||!table_)return;
         set_internal_title(tr("FEM condition properties"));
+        if(history_)history_->retranslate();
         const auto label=[](QFormLayout* form,QWidget* field,const QString& text){if(auto* l=qobject_cast<QLabel*>(form->labelForField(field)))l->setText(text);};
         label(form_,kind_,tr("Condition type"));label(form_,name_,tr("Název"));label(parameters_,region_,tr("Region of action"));
         for(int i=0;i<kind_->count();++i)kind_->setItemText(i,fem_condition_name(static_cast<document::FemConditionKind>(kind_->itemData(i).toInt())));
@@ -362,6 +381,7 @@ private:
     };
     document::FemCondition initial_;std::function<void(document::FemCondition)> commit_;
     document::FemReferenceScope scope_{document::FemReferenceScope::Part};FemSourceTable* targets_{};
+    FemLoadPicker* history_{};
     QLineEdit* name_{};QComboBox *kind_{},*region_{};QDoubleSpinBox *force_{},*pressure_{},*heat_{};
     QCheckBox* project_{};ui::UnitDoubleSpinBox* sketch_offset_{};QPushButton* sketch_button_{};
     QCheckBox* fixed_[3]{};QCheckBox* reverse_{};QWidget* restraints_{};QLabel *heat_label_{},*force_label_{},*pressure_label_{},*restraint_label_{},*hint_{},*status_{};
@@ -425,6 +445,7 @@ private:
     }
     void refresh_kind(){
         const auto k=current_kind();
+        if(history_)parameters_->setRowVisible(history_,history_->matches(k));
         heat_->setVisible(k==document::FemConditionKind::HeatSource);heat_label_->setVisible(heat_->isVisibleTo(this));
         force_->setVisible(k==document::FemConditionKind::Force);force_label_->setVisible(force_->isVisibleTo(this));
         pressure_->setVisible(k==document::FemConditionKind::Pressure);pressure_label_->setVisible(pressure_->isVisibleTo(this));

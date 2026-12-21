@@ -2335,6 +2335,10 @@ if(ZIMA_BUILD_TESTS)
         target_include_directories(zima_cpp_fem_pressure_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
         target_link_libraries(zima_cpp_fem_pressure_tests PRIVATE zima_workspace "${ZIMA_GMSH_LIBRARY}" TKTopAlgo)
         add_test(NAME zima_cpp_fem_pressure_tests COMMAND zima_cpp_fem_pressure_tests)
+        foreach(example IN ITEMS 08-WANKEL 09-WANKEL-GEARED)
+            add_test(NAME zima_cpp_fem_rotor_${example} COMMAND zima_cpp_fem_pressure_tests
+                --rotor "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/${example}/Rotor.prtz")
+        endforeach()
         add_executable(zima_cpp_fem_thermal_tests tests/fem_thermal_tests.cpp
             app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp app/fem_thermal.cpp app/fem_probe.cpp app/fem_linear_statics.cpp)
         target_include_directories(zima_cpp_fem_thermal_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")

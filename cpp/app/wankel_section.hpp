@@ -1,7 +1,9 @@
 #pragma once
 #include <zima/mechanisms/wankel_chamber.hpp>
+#include "rotor_fem_response.hpp"
 #include <QPainter>
 #include <QWidget>
+#include <algorithm>
 
 namespace zima::app {
 
@@ -9,14 +11,53 @@ namespace zima::app {
 // Sampling here is exclusively for painting the two circular boundaries.
 class WankelSection final : public QWidget {
     using Model = mechanisms::WankelChamber;
-    double shaft_{}, pressure_{};
+    double shaft_{}, pressure_{}, unit_stress_{}, peak_pressure_{}, intensity_{-1.};
+    QImage field_;
+    bool show_field_{};
+    static QColor stress_color(double fraction) {
+        return QColor::fromHsvF(.68*(1.-std::clamp(fraction,0.,1.)),.86,.94);
+    }
 public:
     explicit WankelSection(QWidget* parent): QWidget(parent) {
         setObjectName("wankelSection");
         setFixedWidth(172);
         setToolTip(tr("One chamber with a prescribed pressure difference. R = 105 mm, e = 15 mm, b = 80 mm, h = 21 mm."));
     }
-    void set_state(double angle,double pressure) {
+    // Store one scalar index per pixel of the real front mesh. Recolour the
+    // palette during playback on a fixed scale for the entire input history.
+    // Quantization is for display only. Index zero is outside the material.
+    void set_response(const RotorFemResponse* response) {
+        show_field_=false;
+        field_={};
+        if(!response)return;
+        unit_stress_=response->stress_MPa;
+        intensity_=-1.;
+        field_=QImage(630,630,QImage::Format_Grayscale8);
+        field_.fill(0);
+        QPainter p(&field_);
+        p.translate(315,315);p.scale(3.,3.);
+        p.setPen(Qt::NoPen);
+        for(const auto& triangle:response->front) {
+            QPolygonF polygon;
+            for(const auto& v:triangle.points)polygon<<QPointF(v.x,v.y);
+            const int v=1+qRound(254.*std::clamp(triangle.stress_MPa/unit_stress_,0.,1.));
+            p.setBrush(QColor(v,v,v));
+            p.drawPolygon(polygon);
+        }
+        p.end();
+        field_.reinterpretAsFormat(QImage::Format_Indexed8);
+    }
+    void set_state(double angle,double pressure,bool field,double peak_pressure) {
+        show_field_=field&&!field_.isNull();
+        peak_pressure_=peak_pressure;
+        const double intensity=peak_pressure>0.?std::abs(pressure)/peak_pressure:0.;
+        if(show_field_&&intensity_!=intensity) {
+            intensity_=intensity;
+            QList<QRgb> colors(256);
+            colors[0]=qRgba(0,0,0,0);
+            for(int i=1;i<256;++i)colors[i]=stress_color((i-1)*intensity/254.).rgb();
+            field_.setColorTable(colors);
+        }
         shaft_=angle;
         pressure_=pressure;
         update();
@@ -44,7 +85,15 @@ protected:
         line(1,"Δp",pressure_,"MPa");
         line(2,"F",state.inward_force_n,"N");
         line(3,"M",state.torque_nm,"N·m");
-        line(4,"V",state.volume_cm3,"cm³");
+        if(!show_field_)line(4,"V",state.volume_cm3,"cm³");
+        else {
+            const auto peak=peak_pressure_*unit_stress_;
+            line(4,"0",peak,"MPa");
+            const int y=diagram+6+4*row+row/2;
+            QLinearGradient colors(21,y,66,y);
+            for(int i=0;i<=10;++i)colors.setColorAt(.1*i,stress_color(.1*i));
+            if(peak>0.)p.fillRect(QRect(21,y-4,45,8),colors);
+        }
         if(diagram<=10)return;
         p.translate(width()/2.,diagram/2.+2.);
         const auto scale=std::min((width()-12.)/240.,(diagram-8.)/186.);
@@ -71,6 +120,13 @@ protected:
         p.setPen(QPen(ink,2.));p.setBrush(Qt::NoBrush);p.drawPolygon(wall);
         fill=rotor;fill.setAlpha(40);
         p.setPen(QPen(rotor,2.));p.setBrush(fill);p.drawPolygon(piston);
+        if(show_field_) {
+            p.save();
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            p.translate(center);p.rotate(a*180./Model::pi);
+            p.drawImage(QRectF(-105.,-105.,210.,210.),field_);
+            p.restore();
+        }
         p.setPen(QPen(ink,2.));p.drawLine(QPointF(),center);
         p.setBrush(ink);p.drawEllipse(QPointF(),3.,3.);p.drawEllipse(center,3.,3.);
         if(pressure_==0.)return;

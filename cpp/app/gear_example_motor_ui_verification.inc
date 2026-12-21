@@ -5,6 +5,7 @@ const auto definition=session.document().mechanisms.front();
 check(definition.joints.size()==2&&definition.couplings.size()==1,"Gear example joint/coupling count changed");
 const auto native=session.document().serialized();const auto revision=session.revision();
 const auto calculations=kernel::body_calculation_count.load();
+std::uint64_t rotor_calculations=0;
 auto* mechanismMode=window.findChild<QToolButton*>("mechanismsModeButton");
 check(mechanismMode&&mechanismMode->isEnabled(),"Mechanisms mode unavailable");
 mechanismMode->click();flush();
@@ -159,7 +160,8 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
     auto* knots=player->findChild<QLineEdit*>("loadKnots");
     auto* cycle=player->findChild<QCheckBox*>("loadRepeat");
     auto* section=player->findChild<QWidget*>("wankelSection");
-    check(axis&&output&&knots&&cycle&&section,"Missing load controls");
+    auto* transfer=player->findChild<QPushButton*>("copyLoadToFem");
+    check(axis&&output&&knots&&cycle&&section&&transfer,"Missing load controls");
     choose(MechanismGraph::Load);
     check(quantity->currentText()==QObject::tr("Load history")&&axis->count()==2&&
         axis->currentText()==QObject::tr("Time [s]")&&output->count()==4&&knots->isVisible()&&
@@ -169,18 +171,57 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
         return chart->value(chart->lines.front());
     };
     knots->setText("0=0; 0=1");flush();
-    check(chart->lines.empty()&&!chart->error.isEmpty(),"Duplicate times accepted");
+    check(chart->lines.empty()&&!chart->error.isEmpty()&&!transfer->isEnabled(),"Duplicate times accepted");
     knots->setText("0=1; 0.00001=3,5; 0.00002=0");
     check(value()==0.&&std::abs(std::ranges::max(chart->lines.front().y)-3.5)<1.e-10,"Lost short load pulse");
     cycle->click();
     check(chart->lines.empty(),"Open cycle accepted");
     cycle->click();
+    const auto verify_transfer=[&](document::FemConditionKind kind,double expected,bool accept) {
+        transfer->click();flush();
+        document::FemCondition condition;
+        condition.id="load-target";condition.name="Load";condition.kind=kind;
+        condition.region=document::FemRegionKind::Surface;
+        condition.references.push_back({"body","surface",{}});
+        condition.placement.reference_valid=true;
+        std::optional<document::FemCondition> result;
+        auto* dialog=new FemConditionDialog(condition,[&](auto v){result=std::move(v);},&window,true);
+        dialog->show();flush();
+        auto* take=dialog->findChild<QPushButton*>("takeFemLoad");
+        auto* spin=dialog->findChild<QDoubleSpinBox*>("femLoadPosition");
+        check(take&&spin&&take->isVisible()&&take->isEnabled()&&take->text()==QObject::tr("Use value"),"Load handoff missing");
+        using K=document::FemConditionKind;
+        const auto read=[&]{
+            const auto v=dialog->pending_value();
+            return kind==K::Pressure?(v.pressure_reversed?-v.pressure_MPa:v.pressure_MPa):kind==K::Force?v.force_N:v.heat_W;
+        };
+        const auto old=read();
+        if(kind==K::Pressure&&accept) {
+            check(std::abs(std::remainder(spin->value()-225.,1080.))<1.e-6,"Copied drive coordinate changed");
+            spin->setValue(45.);
+            check(read()==old,"Selecting a position applied the load");
+            take->click();
+            check(std::abs(read()-.05)<1.e-8,"Interpolated pressure");
+            dialog->findChild<QSlider*>("femLoadRange")->setValue(125);
+            check(spin->value()==135.,"Load position slider");
+            check(dialog->grab().save(QString::fromStdWString((directory/"fem-load-picker.png").wstring())),"Load picker capture");
+        }
+        take->click();
+        check(std::abs(read()-expected)<1.e-8&&!result,"Wrong signed FEM value or premature commit");
+        dialog->findChild<QDialogButtonBox*>()->button(accept?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+        check(bool(result)==accept,"Load confirmation or Cancel failed");
+        if(result)check(result->pressure_MPa==expected&&!result->pressure_reversed,"Pressure not committed");
+    };
     for(int q=1;q<=3;++q) {
         output->setCurrentIndex(q);knots->setText("0=-2,5");
         check(value()==-2.5,"Load type or decimal comma");
+        if(q==3)check(!transfer->isEnabled(),"Electric current offered as thermal power");
+        else verify_transfer(q==1?document::FemConditionKind::Pressure:document::FemConditionKind::HeatSource,-2.5,false);
     }
     output->setCurrentIndex(0);
     check(value()==0.,"Load drafts leaked between units");
+    knots->setText("0=-10");
+    verify_transfer(document::FemConditionKind::Force,-10.,false);
     axis->setCurrentIndex(1);knots->setText("-10000=-10000; 10000=10000");
     check(std::abs(value()-*paused*180/std::numbers::pi)<1.e-8,"Drive phase reset to zero");
     sample.restart();choose(MechanismGraph::Wankel);
@@ -198,6 +239,46 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
     check(std::abs(value()-21.82384018)<1.e-6&&chart->plot.width()>100&&chart->plot.height()>50&&
         player->rect().contains(section->mapTo(player,section->rect().bottomRight())),"Wankel torque, layout or scrub");
     check(player->grab().save(QString::fromStdWString((directory/"wankel-load.png").wstring())),"Load capture failed");
+    verify_transfer(document::FemConditionKind::Pressure,.1,true);
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    auto* solve=player->findChild<QPushButton*>("solveRotor");
+    check(solve&&solve->isVisible()&&solve->isEnabled()&&solve->text()==QObject::tr("Solve rotor"),"Rotor study not offered");
+    const auto before=kernel::body_calculation_count.load();
+    sample.restart();solve->click();flush();
+    rotor_calculations=kernel::body_calculation_count.load()-before;
+    std::cerr<<"Rotor solve and paint: "<<sample.elapsed()<<" ms, material calculations "<<rotor_calculations<<", "
+             <<player->findChild<QLabel*>("mechanismPlayerStatus")->text().toStdString()<<std::endl;
+    check(rotor_calculations<=1&&!solve->isEnabled()&&output->currentIndex()==MechanismLoadPlot::Stress&&
+          value()>.1&&value()<1.&&chart->unit=="MPa","FEM pressure response unavailable");
+    const auto stress=value();
+    check(player->grab().save(QString::fromStdWString((directory/"wankel-fem.png").wstring())),"Rotor capture failed");
+    // Keep the pose and range identical. Only the field intensity can change.
+    const auto full_map=section->grab().toImage();
+    const auto saved_cycle=knots->text();
+    knots->setText("0=0; 90=0.1; 225=0.05; 360=0; 1080=0");
+    flush();
+    auto half_map=section->grab().toImage();
+    int changed_pixels=0;
+    for(int y=0;y<full_map.height()/2;++y)for(int x=0;x<full_map.width();++x)
+        changed_pixels+=half_map.pixel(x,y)!=full_map.pixel(x,y);
+    check(std::abs(value()-.5*stress)<1.e-8&&changed_pixels>500,"FEM field ignored load intensity");
+    knots->setText(saved_cycle);
+    output->setCurrentIndex(MechanismLoadPlot::Displacement);
+    check(value()>.01&&value()<.2&&chart->unit=="µm","Peak displacement scale");
+    output->setCurrentIndex(MechanismLoadPlot::Reaction);
+    check(std::abs(value()-1454.92267836)<.01,"Bore reaction magnitude");
+    const auto original=knots->text();
+    knots->setText("0=-0.2; 1080=-0.2");
+    check(std::abs(value()+2909.84536)<.02,"Reaction sign");
+    output->setCurrentIndex(MechanismLoadPlot::Stress);
+    check(std::abs(value()-2.*stress)<1.e-8,"Equivalent stress sign");
+    knots->setText("0=0; 1080=0");
+    check(value()==0.,"Residual stress under zero pressure");
+    knots->setText("0=-0.1; 287=0.1; 1080=-0.1");
+    check(std::ranges::min(chart->lines.front().y)==0.,"Stress graph missed a pressure sign change");
+    knots->setText(original);
+    check(std::abs(value()-stress)<1.e-8,"Restoring the pressure changed the response");
+#endif
     output->setCurrentIndex(0);check(std::abs(value()-.1)<1.e-10,"Pressure at cursor");
     output->setCurrentIndex(1);check(std::abs(value()-1454.92267836)<1.e-6,"Force at cursor");
     output->setCurrentIndex(3);check(value()>300.&&value()<500.,"Volume at cursor");
@@ -236,7 +317,7 @@ check(view->camera_state()==camera&&view->mesh().vertices.data()==vertices&&
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly);flush();
 check(!view->rigid_motion_active(),"Gear motion remained active outside Mechanisms");
 check(session.document().serialized()==native&&session.revision()==revision&&
-    kernel::body_calculation_count.load()==calculations,"Gear GUI motion changed native data or calculated geometry");
+    kernel::body_calculation_count.load()==calculations+rotor_calculations,"Gear GUI motion changed native data or calculated geometry");
 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
     mechanismMode->click();flush();
     check(window.selected_mechanism_id()==definition.id,"Mechanism reactivation failed");

@@ -30,13 +30,13 @@ struct MechanismSamples {
     std::vector<Signal> channels;
     double duration{};
     std::optional<std::size_t> drive_channel;
-    bool wankel_example{};
+    std::string rotor_id;
 
     // Offer the dimensioned demonstration only for a matching journal and
     // resolved relative gear rate. Names and the stored fallback ratio can change.
-    static bool matches_chamber_drive(const mechanisms::TransmissionDefinition& d,std::size_t drive) {
+    static std::optional<std::size_t> chamber_rotor(const mechanisms::TransmissionDefinition& d,std::size_t drive) {
         const auto& shaft=d.joints.at(drive);
-        if(!d.bodies.at(shaft.parent).grounded||shaft.construction_coordinate!=0.)return false;
+        if(!d.bodies.at(shaft.parent).grounded||shaft.construction_coordinate!=0.)return {};
         const auto& base=d.bodies.at(shaft.parent).construction;
         const auto origin=base.point(shaft.point),axis=base.direction(shaft.direction);
         for(const auto& pair:d.couplings) {
@@ -52,9 +52,9 @@ struct MechanismSamples {
             const auto offset=std::hypot(y*axis.z-z*axis.y,z*axis.x-x*axis.z,x*axis.y-y*axis.x);
             const auto ratio=pair.first==drive?pair.value:1./pair.value;
             if(std::abs(std::abs(alignment)-1.)<1.e-12&&std::abs(ratio*alignment+2./3.)<1.e-10&&
-                std::abs(offset-mechanisms::WankelChamber::eccentricity)<1.e-7)return true;
+                std::abs(offset-mechanisms::WankelChamber::eccentricity)<1.e-7)return rotor.child;
         }
-        return false;
+        return {};
     }
     static Kind kind(int quantity) {
         return quantity<Slide?Kind::Angle:quantity<Distance?Kind::Slide:Kind::Point;
@@ -108,7 +108,8 @@ struct MechanismSamples {
                 const auto name=src!=def.joints.end()&&!src->name.empty()?QString::fromStdString(src->name):QString::number(i+1);
                 if(j.id==def.driven_joint_id&&j.kind==mechanisms::JointKind::Revolute) {
                     drive_channel=channels.size();
-                    wankel_example=spatial&&matches_chamber_drive(spatial->definition(),i);
+                    if(spatial)if(auto rotor=chamber_rotor(spatial->definition(),i))
+                        rotor_id=poses.at(*rotor).occurrence_id;
                 }
                 channels.push_back({j.kind==mechanisms::JointKind::Revolute?Kind::Angle:Kind::Slide,
                     QObject::tr("Joint · %1").arg(name),i});

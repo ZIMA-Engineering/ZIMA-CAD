@@ -1,14 +1,16 @@
 #pragma once
 #include "mechanism_samples.hpp"
+#include "rotor_fem_response.hpp"
 #include <zima/mechanisms/load_history.hpp>
 #include <QStringList>
 
 namespace zima::app {
 
 struct MechanismLoadPlot {
-    enum Output { Input, InwardForce, ShaftTorque, Volume };
+    enum Output { Input, InwardForce, ShaftTorque, Volume, Stress, Displacement, Reaction };
     analysis::LoadHistory history;
     Output output;
+    const RotorFemResponse* response{};
 
     static std::optional<analysis::LoadHistory> parse(const QString& text, analysis::LoadAxis axis,
                                                       analysis::LoadQuantity quantity, bool repeat) {
@@ -29,6 +31,12 @@ struct MechanismLoadPlot {
         const auto input = history.evaluate(seconds,radians ? std::optional(*radians*180./std::numbers::pi) : std::nullopt);
         if (!input || output == Input) return input;
         if (!radians || history.quantity()!=analysis::LoadQuantity::PressureMPa) return {};
+        if(output>=Stress) {
+            if(!response)return {};
+            if(output==Stress)return response->peak_stress(*input);
+            if(output==Displacement)return response->peak_displacement_um(*input);
+            return response->signed_reaction(*input);
+        }
         const auto state = mechanisms::WankelChamber::evaluate(*radians,*input);
         if (output == InwardForce) return state.inward_force_n;
         if (output == ShaftTorque) return state.torque_nm;
@@ -45,9 +53,21 @@ struct MechanismLoadPlot {
         if ((angular || output!=Input) && !angles) return false;
         const auto count = data.channels.front().values.size();
         if (count < 2 || data.duration<=0.) return false;
+        std::optional<double> previous_pressure;
         const auto append = [&](double t,double angle) {
             const auto value = evaluate(t,angle);
             if (times.size()>=maximum || !value || !std::isfinite(*value)) return false;
+            // A sign change is a sharp minimum for either unsigned FEM peak.
+            if(output==Stress||output==Displacement) {
+                const auto p=history.evaluate(t,angle*180./std::numbers::pi);
+                if(!p)return false;
+                if(previous_pressure&&((*p<0.&&*previous_pressure>0.)||(*p>0.&&*previous_pressure<0.))) {
+                    if(times.size()+1>=maximum)return false;
+                    times.push_back(std::lerp(times.back(),t,*previous_pressure/(*previous_pressure-*p)));
+                    values.push_back(0.);
+                }
+                previous_pressure=*p;
+            }
             times.push_back(t);
             values.push_back(*value);
             return true;

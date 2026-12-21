@@ -1,6 +1,11 @@
 #pragma once
 #include "playback_controls.hpp"
 #include "mechanism_graph.hpp"
+#ifdef ZIMA_ENABLE_FEM_MESHER
+#include "wankel_fem.hpp"
+#include <zima/ui/background_task.hpp>
+#include <zima/workspace/mechanism_part_sources.hpp>
+#endif
 #include "mechanism_motion_controller.hpp"
 #include "fem_video_export.hpp"
 #include "file_dialog.hpp"
@@ -45,6 +50,36 @@ public:
         actions->addWidget(graphs_);actions->addWidget(save_);content_layout()->addLayout(actions);
         graph_=new MechanismGraph(this);graph_->hide();
         content_layout()->addWidget(graph_);
+        graph_->copy_load=[this](const FemLoadSnapshot& load) {
+            if(!available())return;
+            load.publish(parentWidget());
+            message(tr("History copied. Open a matching FEM condition to select a value."));
+        };
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        graph_->solve_rotor=[this](std::string id) {
+            pause();
+            if(!available()||!ready_)return;
+            auto& m=*motion_;
+            const auto* part=m.session_->document().find_occurrence(id);
+            if(!part||!m.workspace_){message(tr("The rotor does not match the Wankel example."));return;}
+            QPointer<MechanismPlayer> guard(this);
+            try {
+                message(tr("Solving the rotor at 1 MPa…"));
+                if(!m.sources_)m.sources_=std::make_unique<workspace::MechanismPartSources>(*m.workspace_);
+                auto response=ui::run_background_task([part=m.sources_->get(*part).current_state_copy()]{
+                    return solve_wankel_rotor(part);
+                });
+                if(!guard)return;
+                if(!available()||!ready_||!m.sources_||!m.sources_->current(true)) {
+                    message(tr("The source or View changed. Prepare motion again."));refresh();return;
+                }
+                message(tr("Rotor · %1 tetrahedra · proportional loading").arg(response.elements));
+                graph_->set_response(std::move(response));
+            }catch(const std::exception& e) {
+                if(guard)message(tr(e.what()));
+            }
+        };
+#endif
         graph_->layout_changed=[this]{
             const auto corner=geometry().bottomRight();
             resize(width(),std::min(parentWidget()->height(),collapsed_.height()+graph_->sizeHint().height()+12));
