@@ -224,3 +224,66 @@ normalized ordinate, where u = x/c. Independent trapezoidal integration
 of each CSV reproduced lift and induced drag to within 0.003%. STEP
 round trips through the local CLI returned one calculated solid per file.
 No independent volume CFD, wind-tunnel, Linux or macOS validation was run.
+
+## Wind tunnel geometry
+
+Open a calculated Part or Assembly and use **CFD → Wind tunnel**.
+Select one resulting solid Body. In an Assembly the selected occurrence
+uses its published placement. Regenerate explicitly to update the Assembly
+after a source edit. Other occurrences remain outside this study.
+
+The two angles specify the incoming air velocity in document coordinates.
+For XY angle a and elevation b the downstream unit vector is
+(cos a cos b, sin a cos b, sin b). Local up is (−sin a, cos a, 0)
+and the remaining axis is their cross product. Reversal flips the flow
+and lateral axes. Upstream and downstream clearances follow the flow.
+Side and vertical clearances apply to each of the two opposite walls.
+
+The shaded Body and the approximate box reuse the display mesh. Rotate
+with a left drag, zoom with the wheel and reset with a left double click.
+**OK** prepares one air solid for this open document. **Export air volume**
+also prepares it if necessary and writes the result in world coordinates
+to STEP in millimetres. Cancel discards the dialog draft. Reopen to inspect
+the accepted volume. Settings and shape are transient. CAD history,
+Undo/Redo and the native file layout remain independent of the study.
+
+Calculation uses a private copy of the exact placed B-Rep. Compute bounds
+in tunnel coordinates without triangulation, include modelling tolerances,
+apply clearances, then subtract the Body. Require one valid connected air
+solid and verify the material plus air volume against the box. Span-aware
+Gauss–Kronrod integration resolves the curved leading edge. A solid with
+trapped air pockets is rejected. Camera, air speed, temperature and altitude
+changes do not require a new Boolean operation.
+
+The arrows specify inlet direction. The displayed thermodynamic quantities
+describe the freestream. The exported STEP carries geometry only. There
+is no fluid mesh, wall treatment, pressure field or heat transfer solution
+in this tool. Clearances are editable example values. Establish boundary
+distance and grid independence separately before interpreting a CFD run.
+
+### Geometry checks on Windows
+
+- The symmetric 8 m wing has a 1 m chord. Set the XY direction to +5°,
+  elevation to 0°, upstream to 2 m, downstream to 4 m, and both side
+  and vertical clearances to 1 m. The resulting box is approximately
+  6996.25 × 10000.00 × 2137.92 mm in length, width and height.
+  Air volume is 148.92056 m³. Integrating the closed trailing edge
+  NACA 0012 thickness polynomial gives 0.653648 m³ of material.
+- The 2% cambered wing uses a 0° XY angle and +12° elevation with 1.3 m
+  side clearance and 1.15 m vertical clearance. Check the lateral extent
+  against the projected span plus projected chord and both clearances.
+  Both STEP exports imported through the CLI as one calculated Body with
+  no warnings.
+- The native test checks the rotated frame, unit scaling, source placement,
+  conservative clearances, independent display geometry, closed cavities,
+  invalid inputs and the world-space centre of mass after a STEP round trip.
+- The GUI test exercises reversal, accepted settings, cancellation, geometry
+  reuse, middle-button confirmation, rotation, both themes and all seven
+  application languages. The two-instance Assembly fixture checks that
+  preselecting the second occurrence in the Tree gives Z limits of 4500
+  and 14500 mm for a 9500 mm translation. Changing occurrences invalidates
+  the draft. A Sketch-only Assembly cannot produce an air volume.
+- In the Windows GUI run, opening the Czech dialog took 43 ms, reverse
+  flow confirmation took 42 ms and preparation plus STEP export took
+  83 ms. These are local observations. Linux and macOS verification is
+  pending.

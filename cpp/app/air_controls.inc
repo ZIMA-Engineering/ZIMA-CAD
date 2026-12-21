@@ -43,7 +43,6 @@ public:
         report_=new QLabel(this);
         report_->setObjectName("airReport");
         report_->setWordWrap(true);
-        report_->setToolTip(tr("Dry air. Re uses the root chord. T₀ is the ideal stagnation temperature of the air."));
         layout->addWidget(report_);
         sync();
         connect(mode_,&QComboBox::currentIndexChanged,this,[this,modified]{sync();modified();});
@@ -63,12 +62,14 @@ public:
     flow::Air state() const {
         return manual()?flow::Air::measured(manual_T_,manual_p_*1000.):flow::Air::standard(height_->value());
     }
-    void report(double speed,double chord) {
+    void report(double speed,std::optional<double> chord) {
         const auto a=state();
         const auto number=[&](double v){return locale().toString(v,'g',5);};
-        report_->setText(QStringLiteral("ρ  %1 kg/m³     ·     q  %2 Pa     ·     a  %3 m/s     ·     M  %4     ·     Re  %5     ·     T₀  %6 °C")
-            .arg(number(a.density()),number(a.dynamic_pressure(speed)),number(a.sound_speed()),
-                 number(speed/a.sound_speed()),chord>0.?number(a.reynolds(speed,chord)):QStringLiteral("—"),
-                 locale().toString(a.stagnation_C(speed),'f',3)));
+        report_->setToolTip(chord?tr("Dry air. Re uses the root chord. T₀ is the ideal stagnation temperature of the air."):
+                                   tr("Dry air. T₀ is the ideal stagnation temperature of the air."));
+        auto text=QStringLiteral("ρ  %1 kg/m³     ·     q  %2 Pa     ·     a  %3 m/s     ·     M  %4")
+            .arg(number(a.density()),number(a.dynamic_pressure(speed)),number(a.sound_speed()),number(speed/a.sound_speed()));
+        if(chord)text+=QStringLiteral("     ·     Re  ")+(*chord>0.?number(a.reynolds(speed,*chord)):QStringLiteral("—"));
+        report_->setText(text+QStringLiteral("     ·     T₀  %1 °C").arg(locale().toString(a.stagnation_C(speed),'f',3)));
     }
 };

@@ -1,13 +1,11 @@
 // Orthographic view of the study wing, built from the same root stations
 // and chord distribution as the lifting line. The display mesh never feeds
 // the section or load calculations.
-class FiniteWingView final:public QWidget {
+class FiniteWingView final:public FlowSolidView {
 public:
     static constexpr int strips=128;
 private:
-    static constexpr double initial_yaw=.29,initial_pitch=.72;
-    double yaw_=initial_yaw,pitch_=initial_pitch,zoom_=1.,fraction_=.25;
-    QPointF last_;
+    double fraction_=.25;
     flow::Airfoil foil_;
     double span_{},low_{},high_{};
     bool elliptical_{};
@@ -16,16 +14,6 @@ private:
     int field_{};
     double incidence_{};
     QString label_,unit_;
-    QImage cache_;
-    struct Point { double x,y,depth; };
-    struct Camera {
-        double sy,cy,sp,cp;
-        Point operator()(double x,double y,double z) const {
-            const double axial=cy*x+sy*z;
-            return {cy*z-sy*x,-cp*y-sp*axial,sp*y-cp*axial};
-        }
-    };
-    void invalidate() {cache_={};update();}
     double chord(double eta) const {
         return foil_.chord_m*(elliptical_?std::sqrt(std::max(0.,1.-eta*eta)):1.);
     }
@@ -54,41 +42,10 @@ private:
             return Point{w*.5+(p.x-.5*(left+right))*scale,h*.52+(p.y-.5*(top+bottom))*scale,p.depth*scale};
         };
         for(auto& p:mesh)p=screen(p);
-        // Depth testing keeps the two skins and the end caps in the right
-        // order even when looking along the span or from below.
-        std::vector<float> depth(std::size_t(w)*h,-std::numeric_limits<float>::infinity());
-        std::array<QColor,512> palette;
-        for(int i=0;i<512;++i)palette[i]=viewer::scalar_field_color(i/511.);
-        const auto triangle=[&](Point a,Point b,Point c,double start,double end,bool second) {
-            const double dx=b.x-a.x,dy=b.y-a.y,dz=b.depth-a.depth;
-            const double ex=c.x-a.x,ey=c.y-a.y,ez=c.depth-a.depth;
-            const double det=dx*ey-dy*ex;
-            if(std::abs(det)<1.e-10)return;
-            const double nx=dy*ez-dz*ey,ny=dz*ex-dx*ez;
-            const double light=.55+.45*std::abs(.36*nx+.4*ny+.84*det)/std::sqrt(nx*nx+ny*ny+det*det);
-
-            const int xmax=std::min(w-1,int(std::max({a.x,b.x,c.x})));
-            const int ymax=std::min(h-1,int(std::max({a.y,b.y,c.y})));
-            const int xmin=std::max(0,int(std::min({a.x,b.x,c.x})));
-            for(int y=std::max(0,int(std::min({a.y,b.y,c.y})));y<=ymax;++y) {
-                auto* pixels=reinterpret_cast<QRgb*>(cache_.scanLine(y));
-                for(int x=xmin;x<=xmax;++x) {
-                    const double u=((x-a.x)*ey-(y-a.y)*ex)/det;
-                    const double v=(dx*(y-a.y)-dy*(x-a.x))/det;
-                    if(u< -1.e-9||v< -1.e-9||u+v>1.+1.e-9)continue;
-                    const auto d=float(a.depth+u*dz+v*ez);
-                    auto& z=depth[std::size_t(y)*w+x];
-                    if(d<=z)continue;
-                    z=d;
-                    const auto color=start<0.?QColor(149,158,168):
-                        palette[std::clamp(int(start+(end-start)*(second?u+v:v)+.5),0,511)];
-                    pixels[x]=qRgb(int(light*color.red()),int(light*color.green()),int(light*color.blue()));
-                }
-            }
-        };
+        Surface surface(cache_,true);
         const auto quad=[&](std::size_t a,std::size_t b,std::size_t stride,double start,double end) {
-            triangle(mesh[a],mesh[b],mesh[b+stride],start,end,false);
-            triangle(mesh[a],mesh[a+stride],mesh[b+stride],start,end,true);
+            surface.triangle(mesh[a],mesh[b],mesh[b+stride],start,end,false);
+            surface.triangle(mesh[a],mesh[a+stride],mesh[b+stride],start,end,true);
         };
         const auto n=count-1;
         const auto color=[&](int i,std::size_t panel) {
@@ -136,24 +93,6 @@ private:
         p.end();
     }
 protected:
-    void mousePressEvent(QMouseEvent* e) override {
-        if(e->button()==Qt::LeftButton)last_=e->position();
-    }
-    void mouseMoveEvent(QMouseEvent* e) override {
-        if(e->buttons()&Qt::LeftButton) {
-            auto delta=e->position()-last_;last_=e->position();
-            yaw_+=delta.x()*.008;pitch_=std::clamp(pitch_+delta.y()*.008,-1.57,1.57);
-            invalidate();
-        }
-    }
-    void mouseDoubleClickEvent(QMouseEvent* e) override {
-        if(e->button()==Qt::LeftButton){yaw_=initial_yaw;pitch_=initial_pitch;zoom_=1.;invalidate();}
-    }
-    void wheelEvent(QWheelEvent* e) override {
-        zoom_=std::clamp(zoom_*std::exp(e->angleDelta().y()*.001),.5,4.);
-        invalidate();e->accept();
-    }
-    void resizeEvent(QResizeEvent*) override {invalidate();}
     void paintEvent(QPaintEvent*) override {
         QPainter p(this);
         p.fillRect(rect(),palette().base());
@@ -176,7 +115,7 @@ protected:
         p.drawText(width()-margin-10,height()-row-4,margin,row,Qt::AlignRight|Qt::AlignVCenter,b);
     }
 public:
-    explicit FiniteWingView(QWidget* parent):QWidget(parent) {
+    explicit FiniteWingView(QWidget* parent):FlowSolidView(parent,.29,.72) {
         setObjectName("wingView");setFixedHeight(290);setCursor(Qt::OpenHandCursor);
     }
     void show_wing(const flow::Airfoil& foil,bool elliptical,const flow::FiniteWing& wing,flow::Air air,double speed,

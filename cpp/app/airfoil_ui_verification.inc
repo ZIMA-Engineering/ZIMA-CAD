@@ -263,6 +263,16 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             owner.findChild<QAction*>("extrusionAction")->isEnabled(),"Restore Part commands");
     require(open(wing_file(sk,"NACA-0012-8m",{},4000.)),"Open 8 m wing");flush();
     button->click();flush();
+    auto* tunnel_action=owner.findChild<QAction*>("windTunnelAction");
+    require(tunnel_action&&tunnel_action->isEnabled(),"Tunnel command");
+    const auto tunnel=[&] {
+        timer.restart();tunnel_action->trigger();flush();
+        dialog=owner.findChild<QDialog*>("windTunnelDialog");
+        auto* panel=dynamic_cast<WindTunnelDialog*>(dialog.data());
+        require(panel&&panel->isVisible(),"Open tunnel");
+        require(panel->findChild<QComboBox*>("tunnelSource")->currentText()=="Wing","Real wing body");
+        return panel;
+    };
     auto* wing_action=owner.findChild<QAction*>("finiteWingAction");
     require(wing_action&&wing_action->isEnabled(),"3D study command");
     for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
@@ -270,6 +280,84 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         cfg.setValue("Application/Language",lang);cfg.sync();
         auto settings=ApplicationSettings::load(tmp.path());
         apply_application_translations(app,settings);
+        {
+            auto* panel=tunnel();
+            auto* azimuth=panel->findChild<QDoubleSpinBox*>("tunnelAzimuth");
+            auto* elevation=panel->findChild<QDoubleSpinBox*>("tunnelElevation");
+            auto* inlet=panel->findChild<QDoubleSpinBox*>("tunnelInlet");
+            auto* reverse=panel->findChild<QCheckBox*>("tunnelReverse");
+            auto* scene=panel->findChild<QWidget*>("tunnelView");
+            require(scene&&scene->isVisible()&&azimuth&&elevation&&inlet&&reverse&&
+                    reverse->text()==settings.qt_translations.value("Reverse direction"),"Tunnel controls");
+            std::cout<<lang<<" tunnel open "<<timer.elapsed()<<" ms"<<std::endl;
+            if(QString(lang)=="en") {
+                require(!panel->domain(),"Preview calculated an air solid");
+                const auto before=scene->grab().toImage();
+                for(QPointF p:{QPointF(90,80),QPointF(130,100)}) {
+                    const bool first=p.x()==90;
+                    QMouseEvent ev(first?QEvent::MouseButtonPress:QEvent::MouseMove,p,scene->mapToGlobal(p),
+                                   first?Qt::LeftButton:Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(scene,&ev);flush();
+                }
+                require(scene->grab().toImage()!=before&&!panel->domain(),"Tunnel camera");
+                azimuth->setValue(0.);
+                inlet->setValue(1500.);
+                reverse->click();
+                timer.restart();
+                panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                require(!dialog,"Reverse tunnel confirmation");
+                std::cout<<"Tunnel computation and OK "<<timer.elapsed()<<" ms"<<std::endl;
+                panel=tunnel();
+                const auto* air=panel->domain();
+                require(air&&air->box.x.x==-1.&&std::abs(air->box.low.x+2500.)<.02&&
+                    std::abs(air->box.high.x-4000.)<.02&&std::abs(air->box.high.z-air->box.low.z-10000.)<.02,
+                    "Reverse tunnel exact limits");
+                panel->findChild<QDoubleSpinBox*>("tunnelElevation")->setValue(35.);
+                require(!panel->domain(),"Invalidate tilted domain");
+                panel->reject();flush();
+                panel=tunnel();
+                require(panel->domain()&&panel->findChild<QDoubleSpinBox*>("tunnelElevation")->value()==0.,
+                        "Tunnel Cancel preserved accepted domain");
+                panel->findChild<QDoubleSpinBox*>("tunnelInlet")->setValue(2000.);
+                panel->findChild<QDoubleSpinBox*>("tunnelAzimuth")->setValue(5.);
+                panel->findChild<QCheckBox*>("tunnelReverse")->click();
+                timer.restart();
+                const auto path=(capture.isEmpty()?tmp.path():capture)+"/NACA-0012-tunnel.step";
+                require(panel->write_step(path)&&QFileInfo(path).size()>10000,"Export tunnel STEP");
+                const auto& d=*panel->domain();
+                const auto& b=d.box;
+                const double material=8.e9*1.2*(.2969/1.5-.126/2.-.3516/3.+.2843/4.-.1036/5.);
+                std::cout<<"Tunnel STEP "<<timer.elapsed()<<" ms, material "<<d.material_mm3<<" mm3, "
+                    <<b.high.x-b.low.x<<" x "<<b.high.z-b.low.z<<" x "<<b.high.y-b.low.y
+                    <<" mm, air "<<d.air_mm3*1.e-9<<" m3"<<std::endl;
+                require(std::abs(d.material_mm3-material)<material*1.e-4&&
+                    std::abs(d.air_mm3+material-b.volume_mm3())<material*1.e-4&&
+                    std::abs(b.x.y-std::sin(5.*std::numbers::pi/180.))<1.e-10,"NACA air volume");
+                const auto shape=d.shape;
+                panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->setValue(30.);
+                require(panel->domain()&&panel->domain()->shape==shape,"Speed reuses tunnel geometry");
+                panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->setValue(20.);
+                const QPointF point(2,2);
+                QMouseEvent click(QEvent::MouseButtonDblClick,point,owner.mapToGlobal(point),
+                                  Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
+                QApplication::sendEvent(&owner,&click);flush();
+                require(!dialog,"Confirm exported tunnel with middle button");
+                panel=tunnel();
+                require(panel->domain()&&panel->domain()->shape==shape,"Reopen reused calculated tunnel");
+            }
+            require(panel->domain()&&panel->findChild<QLabel*>("tunnelDimensions")->text().contains("m³"),"Air domain");
+            if(QString(lang)=="cs") {
+                const auto shape=panel->domain()->shape;
+                settings.theme="light";apply_application_appearance(app,settings);flush();
+                const auto light=scene->grab().toImage();
+                if(!capture.isEmpty())require(panel->grab().save(capture+"/cs-tunnel-light.png"),"Light tunnel");
+                settings.theme="dark";apply_application_appearance(app,settings);flush();
+                require(scene->grab().toImage()!=light&&panel->domain()->shape==shape,"Tunnel palette without rebuild");
+            }
+            if(!capture.isEmpty())require(panel->grab().save(capture+"/"+lang+"-tunnel.png"),"Tunnel capture");
+            panel->reject();flush();
+            require(!dialog,"Close tunnel");
+        }
         timer.restart();wing_action->trigger();flush();
         dialog=owner.findChild<QDialog*>("finiteWingDialog");
         auto* wing=dynamic_cast<FiniteWingDialog*>(dialog.data());
@@ -395,7 +483,26 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     dialog->reject();flush();
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     require(open(wing_file(curved,"Wing-camber-2pct-8m",{},4000.)),"Open 8 m cambered sketch");flush();
-    button->click();flush();wing_action->trigger();flush();
+    button->click();flush();
+    {
+        auto* panel=tunnel();
+        require(!panel->domain(),"New Part inherited previous tunnel");
+        panel->findChild<QDoubleSpinBox*>("tunnelAzimuth")->setValue(0.);
+        panel->findChild<QDoubleSpinBox*>("tunnelElevation")->setValue(12.);
+        panel->findChild<QDoubleSpinBox*>("tunnelSide")->setValue(1300.);
+        panel->findChild<QDoubleSpinBox*>("tunnelVertical")->setValue(1150.);
+        const auto path=(capture.isEmpty()?tmp.path():capture)+"/Wing-camber-2pct-tunnel.step";
+        require(panel->write_step(path),"Export tilted tunnel");
+        const auto& b=panel->domain()->box;
+        const double tilt=12.*std::numbers::pi/180.;
+        require(std::abs(b.x.z-std::sin(tilt))<1.e-9&&
+                std::abs(b.high.z-b.low.z-(8000.*std::cos(tilt)+1000.*std::sin(tilt)+2600.))<.05,
+                "Tilted wing width and lateral clearances");
+        flush();
+        if(!capture.isEmpty())require(panel->grab().save(capture+"/cs-tunnel-camber.png"),"Cambered tunnel");
+        panel->reject();flush();
+    }
+    wing_action->trigger();flush();
     dialog=owner.findChild<QDialog*>("finiteWingDialog");
     require(dialog,"Cambered wing 3D");
     dialog->findChild<QDoubleSpinBox*>("wingAngle")->setValue(0.);
@@ -538,7 +645,51 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     layout->setCurrentIndex(1);
     require(!chart->isHidden()&&std::abs(pressure()-top)<1.e-5,"Assembly profile");
     dialog->reject();flush();
-    std::cout<<"Airfoil GUI, saved wing, assembly, pressure, playback, themes and localization passed\n";
+    tunnel_action->trigger();flush();
+    dialog=owner.findChild<QDialog*>("windTunnelDialog");
+    require(dialog&&!dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),
+            "Sketch-only layout has no wind tunnel solid");
+    dialog->reject();flush();
+
+    auto rig=assembly::AssemblyDocument::create_default();
+    const auto path=std::filesystem::u8path(tmp.filePath("NACA-0012-8m.prtz").toStdString());
+    std::vector<kernel::BodyResult> boundaries;
+    const auto stock=document::PartDocument::load(path,&boundaries);
+    require(!boundaries.empty(),"8 m calculated Part");
+    for(double z:{0.,9500.}) {
+        auto wing=assembly::AssemblyDocument::create_part_occurrence(z?"Right":"Left",stock.document_id,path,boundaries.back());
+        wing.placement.z=z;
+        rig.components.push_back(std::move(wing));
+    }
+    const auto file=tmp.filePath("WingRig.asmz");
+    rig.save(std::filesystem::u8path(file.toStdString()));
+    require(open(file),"Open assembly wing rig");flush();
+    button->click();flush();
+    auto* tree=owner.findChild<QTreeWidget*>("documentTree");
+    require(tree,"Assembly tree");
+    QTreeWidgetItemIterator it(tree);
+    while(*it&&(*it)->data(0,Qt::UserRole).toString().toStdString()!=rig.components[1].occurrence_id)++it;
+    require(*it,"Second wing tree row");
+    tree->setCurrentItem(*it);flush();
+    tunnel_action->trigger();flush();
+    dialog=owner.findChild<QDialog*>("windTunnelDialog");
+    auto* rig_panel=dynamic_cast<WindTunnelDialog*>(dialog.data());
+    require(rig_panel&&!rig_panel->domain(),"Assembly session");
+    auto* solids=rig_panel->findChild<QComboBox*>("tunnelSource");
+    require(solids&&solids->count()==2,"Both placed wing instances available");
+    require(solids->itemText(0)!=solids->itemText(1),"Distinct repeated occurrence labels");
+    const auto row=[&](int i) {
+        const auto key=assembly::InstancePath{}.child(rig.components.at(i).occurrence_id).encoded();
+        return solids->findData(QString::fromStdString(key));
+    };
+    require(row(1)>=0&&solids->currentIndex()==row(1),"Preselect exact occurrence from Tree");
+    require(rig_panel->write_step(tmp.filePath("Right.step")),"Export second occurrence");
+    const auto& rig_box=rig_panel->domain()->box;
+    require(std::abs(rig_box.low.z-4500.)<.02&&std::abs(rig_box.high.z-14500.)<.02,"Assembly frame preserved");
+    solids->setCurrentIndex(row(0));
+    require(solids->currentIndex()>=0&&!rig_panel->domain(),"Assembly instance change invalidates air volume");
+    dialog->reject();flush();
+    std::cout<<"Airfoil GUI, wind tunnel, assembly, pressure, playback, themes and localization passed\n";
     return 0;
 } catch(const std::exception& e) {
     std::cerr<<"Airfoil verification: "<<e.what()<<std::endl;

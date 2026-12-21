@@ -441,18 +441,27 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* airfoil = applications->addAction(resource_icon("cfd"),tr("Create 2D study…"));
     airfoil->setObjectName("airfoilFlowAction");
     connect(airfoil,&QAction::triggered,this,[this]{open_airfoil_study(false);});
-    auto* wing=applications->addAction(resource_icon("cfd"),tr("Create 3D study…"));
-    wing->setObjectName("finiteWingAction");
-    connect(wing,&QAction::triggered,this,[this] {
-        if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
-        const auto* item=tree_->currentItem();
-        auto* dialog=create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
-            application_settings_.translations);
-        properties_dialog_=dialog;
-        connect(dialog,&QDialog::finished,this,[this,dialog] {
-            if(properties_dialog_==dialog)properties_dialog_=nullptr;
+    const auto add_cfd_dialog=[&](const QString& name,const char* id,auto create) {
+        auto* action=applications->addAction(resource_icon("cfd"),name);
+        action->setObjectName(id);
+        connect(action,&QAction::triggered,this,[this,create] {
+            if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+            const auto* item=tree_->currentItem();
+            auto* dialog=create(item);
+            properties_dialog_=dialog;
+            connect(dialog,&QDialog::finished,this,[this,dialog] {
+                if(properties_dialog_==dialog)properties_dialog_=nullptr;
+            });
+            dialog->show();
         });
-        dialog->show();
+    };
+    add_cfd_dialog(tr("Create 3D study…"),"finiteWingAction",[this](const QTreeWidgetItem* item) {
+        return create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+            application_settings_.translations);
+    });
+    add_cfd_dialog(tr("Wind tunnel…"),"windTunnelAction",[this](const QTreeWidgetItem* item) {
+        return create_wind_tunnel_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+            item?item->data(0,Qt::UserRole+1).toString():QString{},application_settings_.translations);
     });
 
     auto* tools = menuBar()->addMenu(t("menu.tools", "Nástroje"));

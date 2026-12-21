@@ -1,5 +1,8 @@
 #include "airfoil_dialog.hpp"
 #include "finite_wing_dialog.hpp"
+#include <zima/flow/wind_tunnel.hpp>
+#include <zima/workspace/calculated_body_source.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/flow/air_properties.hpp>
 #include <zima/flow/finite_wing.hpp>
 #include <QWheelEvent>
@@ -406,7 +409,9 @@ protected:
 };
 
 #include "air_controls.inc"
+#include "flow_solid_view.inc"
 #include "finite_wing_dialog.inc"
+#include "wind_tunnel_dialog.inc"
 
 class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackControls, private AirfoilSource {
     QComboBox* field_;
@@ -858,6 +863,11 @@ public:
     }
 };
 } // namespace
+
+QDialog* create_wind_tunnel_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
+                                  const QString& path,const QMap<QString,QString>& translations) {
+    return new WindTunnelDialog(parent,live,selection,path,translations);
+}
 
 QDialog* create_finite_wing_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
                                   const QMap<QString,QString>& translations) {
