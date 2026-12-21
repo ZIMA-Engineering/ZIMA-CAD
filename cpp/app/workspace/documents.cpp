@@ -346,6 +346,11 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     const bool closing_view=id==workspace_.displayed_document_id()&&viewer_->isVisible()&&viewer_->updatesEnabled();
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     closed=true;
+    // A selected mechanism belongs to the closed runtime instance, while
+    // this mode cache is keyed only by the persistent document id.
+    if(auto mode=document_application_modes_.find(id);
+            mode!=document_application_modes_.end()&&mode->second==ApplicationMode::Mechanisms)
+        document_application_modes_.erase(mode);
     // The viewer still owns the outgoing mesh, but its origin visibility
     // filter already reads the new document. Progress updates pump paints.
     // Keep the last frame until refresh_document_display publishes the next

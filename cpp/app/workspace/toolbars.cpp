@@ -16,6 +16,7 @@
 #include "../documentation.hpp"
 #include "../pdf_preview_tab.hpp"
 #include "../mechanism_motion_controller.hpp"
+#include "../mechanism_player.hpp"
 #include "../flexibility_motion_controller.hpp"
 #include "../flexibility_definition_dialog.hpp"
 #include "../mechanism_definition_dialog.hpp"
@@ -1149,7 +1150,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             connect(reset,&QAction::triggered,this,[this]{if(auto* motion=MechanismMotionController::find(this))motion->reset();});
         }
         reset->setText(tr("Construction position"));const auto* motion=MechanismMotionController::find(this);
-        reset->setEnabled(motion&&motion->active());add_command(reset);
+        reset->setEnabled(motion&&motion->active()&&!properties_dialog_);add_command(reset);
         auto* trace=findChild<QAction*>("traceMechanismPointAction");
         if(!trace) {
             trace=new QAction(resource_icon("point"),tr("Trace point"),this);trace->setObjectName("traceMechanismPointAction");
@@ -1238,35 +1239,39 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             for(const auto& m:owner->session.document().mechanisms)
                 if(m.id==program_id&&m.kinematics==assembly::MechanismKinematics::Spatial)programmable=&m;
         edit_program->setText(tr("Motion program"));edit_program->setEnabled(programmable!=nullptr);add_command(edit_program);
-        auto* run_program=findChild<QAction*>("runMotionProgram");
-        if(!run_program) {
-            run_program=new QAction(this);run_program->setObjectName("runMotionProgram");
-            connect(run_program,&QAction::triggered,this,[this] {
-                if(auto* control=mechanism_controller(selected_mechanism_id())) {
-                    if(control->program_running())control->pause_motor();
-                    else {control->set_part_sources(workspace_);control->start_program();}
-                    refresh_mechanism_motion_tree();
+        auto* player=findChild<QAction*>("mechanismPlayerAction");
+        if(!player) {
+            player=new QAction(resource_icon("media-play"),{},this);player->setObjectName("mechanismPlayerAction");
+            connect(player,&QAction::triggered,this,[this] {
+                const auto id=selected_mechanism_id();
+                const auto* source=workspace_.open_assembly(workspace_.active_document_id());
+                if(!source||properties_dialog_||id.empty())return;
+                const auto& definitions=source->session.document().mechanisms;
+                const auto it=std::ranges::find(definitions,id,&assembly::PlanarMechanismDefinition::id);
+                if(it==definitions.end())return;
+                auto* control=mechanism_controller(id);if(!control)return;
+                control->set_part_sources(workspace_);
+                if(!control->active())control->prepare();
+                if(!control->active())return;
+                const bool program=it->program&&it->kinematics==assembly::MechanismKinematics::Spatial;
+                const bool motor=!it->driven_joint_id.empty();
+                if(!motor&&!program) {
+                    command_guidance_->set_message(tr("Select a driven joint in Motor properties."),false);return;
                 }
+                auto suggested=source->path;
+                if(suggested.empty())suggested=working_directory_/std::filesystem::u8path(source->session.document().name);
+                auto* dialog=new MechanismPlayer(this,*control,motor,program,suggested,application_settings_.translations);
+                properties_dialog_=dialog;
+                connect(dialog,&QDialog::finished,this,[this,dialog]{
+                    if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                    refresh_mechanism_motion_tree();update_application_actions();rebuild_application_toolbar();
+                });
+                update_application_actions();rebuild_application_toolbar();dialog->show();dialog->anchor(viewer_);
             });
         }
-        const bool playing=motion&&motion->program_running();
-        run_program->setText(playing?tr("Pause program"):motion&&motion->program_paused()?tr("Resume program"):tr("Run program"));
-        run_program->setIcon(resource_icon(playing?"media-pause":"media-play"));
-        run_program->setEnabled(programmable&&programmable->program.has_value());add_command(run_program);
-        auto* motor=findChild<QAction*>("runMechanismMotorAction");
-        if(!motor) {
-            motor=new QAction(this);motor->setObjectName("runMechanismMotorAction");
-            connect(motor,&QAction::triggered,this,[this] {
-                if(auto* control=mechanism_controller(selected_mechanism_id())) {
-                    if(control->motor_running())control->pause_motor();
-                    else {control->set_part_sources(workspace_);control->start_motor();refresh_mechanism_motion_tree();}
-                }
-            });
-        }
-        const bool running=motion&&motion->motor_running()&&!playing;
-        motor->setText(running?tr("Pause motor"):tr("Start motor"));
-        motor->setIcon(resource_icon(running?"media-pause":"media-play"));
-        motor->setEnabled(!playing&&!(motion&&motion->program_paused())&&!properties_dialog_&&active_sketch_id_.empty()&&owner&&!selected_mechanism_id().empty());add_command(motor);
+        player->setText(tr("Player"));
+        player->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!program_id.empty());
+        add_command(player);
 #include "../mechanism_definition_command.inc"
         return;
     }

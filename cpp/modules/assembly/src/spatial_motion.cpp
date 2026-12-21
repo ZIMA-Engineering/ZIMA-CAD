@@ -251,6 +251,7 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
             std::array<document::NativePitchCircle,2> circles;
             std::array<Vec3,2> directions;
             std::array<std::size_t,2> carriers;
+            double relative_sign=1.;
             for(unsigned side=0;side<2;++side) {
                 const auto& support=side?definition.second:definition.first;
                 const auto native=std::ranges::find_if(pitch_sources,[&](const auto& entry){return entry.coupling_id==c.id&&entry.second==bool(side);});
@@ -261,20 +262,27 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
                 const auto path=InstancePath::decode(support.reference.instance_path.get());
                 const auto wheel=members.find(path.occurrence_ids.front());
                 const auto& j=d.joints[side?second_joint:first_joint];
-                if(wheel==members.end()||j.fixed||j.kind!=mechanisms::JointKind::Revolute||
-                        rigid_group(wheel->second)!=rigid_group(j.child))fail(MotionPreparationIssue::UnsupportedReference,c.id);
+                if(wheel==members.end()||j.fixed||j.kind!=mechanisms::JointKind::Revolute)
+                    fail(MotionPreparationIssue::UnsupportedReference,c.id);
+                // The two pitch rates must share a carrier. On a grounded
+                // sun gear the shaft is the child and the wheel is the parent.
+                if(rigid_group(wheel->second)==rigid_group(j.child))carriers[side]=rigid_group(j.parent);
+                else if(definition.kind==MechanismPitchTransmissionKind::ParallelGears&&
+                        rigid_group(wheel->second)==rigid_group(j.parent)) {
+                    carriers[side]=rigid_group(j.child);
+                    relative_sign=-relative_sign;
+                }else fail(MotionPreparationIssue::UnsupportedReference,c.id);
                 circles[side]=std::move(resolved.value->circle);
                 const auto axis_point=d.bodies[j.parent].construction.point(j.point);
                 directions[side]=d.bodies[j.parent].construction.direction(j.direction);
                 if(norm(cross(circles[side].axis,directions[side]))>angular_tolerance||
                         norm(cross(sub(circles[side].center,axis_point),directions[side]))>linear_tolerance)
                     fail(MotionPreparationIssue::InvalidFrame,c.id);
-                carriers[side]=rigid_group(j.parent);
             }
             if(carriers[0]!=carriers[1])fail(MotionPreparationIssue::UnsupportedReference,c.id);
             const auto geometry=inspect_pitch_transmission(definition.kind,circles[0],circles[1],linear_tolerance,angular_tolerance);
             if(geometry.issue!=PitchTransmissionIssue::None)fail(MotionPreparationIssue::InvalidFrame,c.id);
-            value=geometry.same_axis_rate_ratio*(dot(directions[0],directions[1])<0?-1.:1.);
+            value=relative_sign*geometry.same_axis_rate_ratio*(dot(directions[0],directions[1])<0?-1.:1.);
         }
         d.couplings.push_back({c.id,c.kind==MechanismCouplingKind::Screw?mechanisms::TransmissionCouplingKind::Screw:
             mechanisms::TransmissionCouplingKind::RotationRatio,first_joint,second_joint,value,c.handedness});

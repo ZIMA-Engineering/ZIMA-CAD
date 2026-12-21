@@ -34,7 +34,7 @@ public:
     void end_input();
     void select_joint(const std::string&);
     void select_member(const std::string&);
-    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed, Motor, Follower };
+    enum class AuthoringCommand { Ground, Revolute, Prismatic, Fixed, Motor, Follower, GearPair };
     void begin_command(AuthoringCommand,const std::vector<std::string>& selected={});
     void edit_joint(const std::string&);
     void edit_anchor(const std::string&);
@@ -77,7 +77,11 @@ private:
     std::string guide_occurrence_;
     std::map<std::pair<std::string,std::string>,int> guide_rows_;
     QWidget* pitch_partner(int,bool,QComboBox*);
-    QString pitch_ratio(const assembly::MechanismCoupling&,double&) const;
+    QString pitch_ratio(const assembly::MechanismCoupling&,double&,assembly::MechanismCoupling* inferred=nullptr) const;
+    assembly::MechanismCoupling gear_pair_;
+    void refresh_gears();
+    void select_gear(const std::string&);
+    QString gear_candidate(assembly::MechanismCoupling&,bool&) const;
     void refresh_couplings();
     void refresh_flexibility();
     void add_flexibility();

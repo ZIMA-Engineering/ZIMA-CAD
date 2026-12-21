@@ -11,8 +11,42 @@ mechanismMode->click();flush();
 check(window.selected_mechanism_id()==definition.id&&session.revision()==revision&&
       kernel::body_calculation_count.load()==calculations,"First mechanism was not activated without recalculation");
 auto* create=window.findChild<QAction*>("createMechanismAction");
-check(create&&create->isEnabled()&&!window.tools_toolbar_->actions().contains(create)&&
-    !window.command_insert_menu_->actions().contains(create),"Create should be available on the group only in this mode");
+check(create&&create->isEnabled()&&window.tools_toolbar_->actions().contains(create)&&
+    window.command_insert_menu_->actions().contains(create),"Missing mechanism creation command");
+if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
+    auto* pick=window.findChild<QAction*>("mechanismGearPairAction");
+    check(pick&&pick->isEnabled()&&window.tools_toolbar_->actions().contains(pick),"Gear picker missing");
+    auto* tree=window.findChild<QTreeWidget*>("documentTree");check(tree,"Missing gear tree");
+    tree->clearSelection();
+    QElapsedTimer clock;clock.start();pick->trigger();flush();
+    auto* d=window.properties_dialog_;
+    check(d&&d->objectName()=="mechanismDefinitionDialog","No gear picker");
+    std::cout<<"Gear command open (ms) "<<clock.elapsed()<<std::endl;
+    auto* gears=d->findChild<QTableWidget*>("mechanismMembers");
+    const auto select=[&](int wheel) {
+        const auto id=session.document().components.at(wheel).occurrence_id;
+        const auto path=QString::fromStdString(assembly::InstancePath{{id}}.encoded());
+        for(QTreeWidgetItemIterator it(tree);*it;++it) {
+            if((*it)->data(0,Qt::UserRole+1).toString()!=path||
+                !(*it)->data(0,Qt::UserRole+3).toString().endsWith("-occurrence"))continue;
+            tree->scrollToItem(*it);flush();
+            const auto pt=tree->visualItemRect(*it).center();
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,pt,tree->viewport()->mapToGlobal(pt),Qt::LeftButton,
+                    type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(tree->viewport(),&event);
+            }
+            flush();return;
+        }
+        check(false,"Gear component unavailable in tree");
+    };
+    select(3);select(2);
+    check(gears&&gears->item(0,5)&&gears->item(0,5)->text()=="40"&&gears->item(1,5)&&gears->item(1,5)->text()=="60","Actual gear selection failed");
+    check(d->grab().save(QString::fromStdWString((directory/"gear-command.png").wstring())),"Gear capture failed");
+    clock.restart();d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    std::cout<<"Gear command unchanged OK (ms) "<<clock.elapsed()<<std::endl;
+    check(!window.properties_dialog_&&session.revision()==revision,"Unchanged Wankel pair caused an edit");
+}
 auto* prepare=window.findChild<QAction*>("prepareMechanismAction");
 check(prepare&&prepare->isEnabled(),"Example Prepare action unavailable");prepare->trigger();flush();
 auto* motion=window.mechanism_controller(definition.id);
@@ -36,11 +70,37 @@ for(int step=1;step<=120;++step) {
 motion->pause_motor();flush();
 check(view->grabFramebuffer()!=frame,"Native gear motor did not visibly move");
 check(window.grab().save(QString::fromStdWString((directory/"gear-moving.png").wstring())),"Motion capture failed");
-auto* run=window.findChild<QAction*>("runMechanismMotorAction");
-check(run&&run->isEnabled(),"Native gear motor toolbar missing");run->trigger();
+auto* run=window.findChild<QAction*>("mechanismPlayerAction");
+check(run&&run->isEnabled(),"Native gear player missing");run->trigger();flush();
+auto* player=dynamic_cast<MechanismPlayer*>(window.properties_dialog_);
+check(player&&!motion->motor_running(),"Gear player did not open paused");
+auto* slider=player->findChild<QSlider*>("mechanismPlayerTimeline");
+auto* play=player->findChild<QToolButton*>("mechanismPlayerPlayButton");
+auto* pause=player->findChild<QToolButton*>("mechanismPlayerPauseButton");
+auto* stop=player->findChild<QToolButton*>("mechanismPlayerStopButton");
+check(slider&&play&&pause&&stop,"Gear player controls missing");
+const double base=*motion->joint_coordinate(definition.joints[0].id);
+play->click();
 QElapsedTimer wait;wait.start();while(wait.elapsed()<150)flush();
-check(motion->motor_running(),"Real gear motor timer did not start");run->trigger();flush();
-check(!motion->motor_running(),"Gear toolbar did not pause the motor");
+check(motion->motor_running()&&slider->value()>0,"Real gear motor timer did not start");pause->click();flush();
+check(!motion->motor_running(),"Gear player did not pause the motor");
+if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
+    for(int tick:{900,125,1000,250}) {
+        slider->setValue(tick);flush();
+        const auto angle=base+std::copysign(6*std::numbers::pi*tick/1000.,definition.drive_speed);
+        check(std::abs(*motion->joint_coordinate(definition.joints[0].id)-angle)<1e-8&&
+            std::abs(*motion->joint_coordinate(definition.joints[1].id)+angle*2/3)<1e-8,"Wankel seek failed");
+    }
+    check(window.grab().save(QString::fromStdWString((directory/"gear-player.png").wstring())),"Player capture failed");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PLAYER_VIDEO")) {
+        player->findChild<QDoubleSpinBox*>("mechanismPlayerSpeed")->setValue(8.);
+        player->export_video(QString::fromStdWString((directory/"gear-player.mp4").wstring()));
+        check(slider->value()==250&&!motion->motor_running(),"Export moved the paused mechanism");
+    }
+}
+stop->click();flush();
+check(std::abs(*motion->joint_coordinate(definition.joints[0].id)-base)<1e-10,"Stop did not rewind");
+player->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
 motion->reset();flush();
 check(std::abs(*motion->joint_coordinate(definition.joints[0].id))<1e-12&&
     std::abs(*motion->joint_coordinate(definition.joints[1].id))<1e-12,"Gear motor Reset drifted");
@@ -50,5 +110,17 @@ window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Assembly
 check(!view->rigid_motion_active(),"Gear motion remained active outside Mechanisms");
 check(session.document().serialized()==native&&session.revision()==revision&&
     kernel::body_calculation_count.load()==calculations,"Gear GUI motion changed native data or calculated geometry");
+if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
+    mechanismMode->click();flush();
+    check(window.selected_mechanism_id()==definition.id,"Mechanism reactivation failed");
+    window.close_document(window.tabs_->currentIndex());flush();
+    check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Gear reopen failed");
+    flush();
+    check(window.active_application_==AssemblyWorkspaceWindow::ApplicationMode::Assembly&&
+        !mechanismMode->isChecked()&&window.selected_mechanism_id().empty()&&
+        !window.tools_toolbar_->actions().contains(run),"Reopened Assembly retained stale mechanism mode");
+    mechanismMode->click();flush();
+    check(mechanismMode->isChecked()&&window.selected_mechanism_id()==definition.id&&run->isEnabled(),"Explicit mechanism reactivation failed");
+}
 std::cout<<"Native gear example: activation, 120 signed ratio steps, visible motion, real timer Start/Pause, Reset, camera, mesh and native-state invariants passed"<<std::endl;
 return 0;

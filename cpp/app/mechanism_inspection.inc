@@ -116,24 +116,14 @@ MechanismMotionController* AssemblyWorkspaceWindow::mechanism_controller(const s
                 current->session.source_geometry_generation()==generation&&
                 (path.empty()||shown->session.data_generation()==display_generation)&&workspace_.active_document_id()==id&&
                 workspace_.displayed_document_id()==top&&workspace_.active_occurrence_path()==path&&
-                active_application_==ApplicationMode::Mechanisms&&!properties_dialog_&&active_sketch_id_.empty()&&
+                active_application_==ApplicationMode::Mechanisms&&active_sketch_id_.empty()&&
+                (!properties_dialog_||properties_dialog_->objectName()=="mechanismPlayerDialog")&&
                 !active_browser_&&!active_file_manager_&&!active_preview_&&!active_render_page_;
         },[this](const QString& text){
             state_->setText(text);command_guidance_->set_message(text,false);
             const auto* current=MechanismMotionController::find(this);
             for(const auto* name:{"resetMechanismAction","traceMechanismPointAction","saveMechanismPathAction"})
                 if(auto* action=findChild<QAction*>(name))action->setEnabled(current&&current->active()&&!properties_dialog_);
-            const bool playing=current&&current->program_running(),paused=current&&current->program_paused();
-            if(auto* run=findChild<QAction*>("runMotionProgram")) {
-                run->setText(playing?tr("Pause program"):paused?tr("Resume program"):tr("Run program"));
-                run->setIcon(resource_icon(playing?"media-pause":"media-play"));
-            }
-            if(auto* motor=findChild<QAction*>("runMechanismMotorAction")) {
-                const bool running=current&&current->motor_running()&&!playing;
-                motor->setEnabled(!playing&&!paused&&!properties_dialog_&&!selected_mechanism_id().empty());
-                motor->setText(running?tr("Pause motor"):tr("Start motor"));
-                motor->setIcon(resource_icon(running?"media-pause":"media-play"));
-            }
         });
     motion->set_part_sources(workspace_);return motion;
 }

@@ -1,8 +1,8 @@
 {
   "cs": {
     "title": "Wankelův motor s vnitřním ozubením",
-    "intro": "Pevné kolo se 40 zuby zabírá do věnce rotoru se 60 zuby. Modul je 1,5 mm a vzdálenost os 15 mm. Pohyb řídí převodová vazba. Model nepočítá síly v zubech.",
-    "run": "Otevřete Wankel-Geared.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Spustit motor. Sledujte malé otvory na čelech. Oranžový hřídel se otočí o 360°, rotor o 120° a modré kolo zůstane stát.",
+    "intro": "Pevné kolo se 40 zuby zabírá do věnce rotoru se 60 zuby. Modul je 1,5 mm a vzdálenost os 15 mm. Při přípravě pohybu ZC odvodí převod z počtu zubů obou kol a polohy rotačních kloubů. Model nepočítá síly v zubech.",
+    "run": "Otevřete Wankel-Geared.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Přehrávač → Start. Sledujte malé otvory na čelech. Oranžový hřídel se otočí o 360°, rotor o 120° a modré kolo zůstane stát.",
     "download": "Stáhnout celou sestavu (ZIP)",
     "files": "Rozbalte všech pět souborů do samostatné složky.",
     "name": "Název",
@@ -15,8 +15,8 @@
   },
   "en": {
     "title": "Wankel engine with internal gearing",
-    "intro": "The stationary 40-tooth pinion meshes with the 60-tooth ring on the rotor. The module is 1.5 mm and the centre distance is 15 mm. A ratio constraint drives the motion. This model does not calculate tooth forces.",
-    "run": "Open Wankel-Geared.asmz. On the Mechanisms tab, choose Evaluate constraints and then Start motor. Watch the small holes on the end faces. The orange shaft turns 360° as the rotor turns 120° and the blue pinion stays still.",
+    "intro": "The stationary 40-tooth pinion meshes with the 60-tooth ring on the rotor. The module is 1.5 mm and the centre distance is 15 mm. When preparing motion, ZC derives the ratio from both tooth counts and the arrangement of the revolute joints. This model does not calculate tooth forces.",
+    "run": "Open Wankel-Geared.asmz. On the Mechanisms tab, choose Evaluate constraints and then Player → Start. Watch the small holes on the end faces. The orange shaft turns 360° as the rotor turns 120° and the blue pinion stays still.",
     "download": "Download the complete assembly (ZIP)",
     "files": "Extract all five files into a separate folder.",
     "name": "Name",
@@ -29,8 +29,8 @@
   },
   "de": {
     "title": "Wankelmotor mit Innenverzahnung",
-    "intro": "Das feststehende Ritzel mit 40 Zähnen greift in den Zahnkranz des Rotors mit 60 Zähnen ein. Der Modul beträgt 1,5 mm und der Achsabstand 15 mm. Eine Übersetzungsbindung steuert die Bewegung. Zahnkräfte werden nicht berechnet.",
-    "run": "Öffnen Sie Wankel-Geared.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Motor starten. Beobachten Sie die kleinen Bohrungen auf den Stirnflächen. Die orangefarbene Welle dreht sich um 360°, der Rotor um 120° und das blaue Ritzel steht still.",
+    "intro": "Das feststehende Ritzel mit 40 Zähnen greift in den Zahnkranz des Rotors mit 60 Zähnen ein. Der Modul beträgt 1,5 mm und der Achsabstand 15 mm. Bei der Bewegungsvorbereitung ermittelt ZC die Übersetzung aus den Zähnezahlen beider Räder und der Anordnung der Drehgelenke. Zahnkräfte werden nicht berechnet.",
+    "run": "Öffnen Sie Wankel-Geared.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Wiedergabe → Start. Beobachten Sie die kleinen Bohrungen auf den Stirnflächen. Die orangefarbene Welle dreht sich um 360°, der Rotor um 120° und das blaue Ritzel steht still.",
     "download": "Gesamte Baugruppe herunterladen (ZIP)",
     "files": "Entpacken Sie alle fünf Dateien in einen eigenen Ordner.",
     "name": "Bezeichnung",
@@ -43,8 +43,8 @@
   },
   "fr": {
     "title": "Moteur Wankel à denture intérieure",
-    "intro": "Le pignon fixe de 40 dents engrène avec la couronne de 60 dents du rotor. Le module est de 1,5 mm et l’entraxe de 15 mm. Une liaison impose le rapport de rotation. Les efforts sur les dents ne sont pas calculés.",
-    "run": "Ouvrez Wankel-Geared.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Démarrer le moteur. Observez les petits trous sur les faces avant. L’arbre orange tourne de 360°, le rotor de 120° et le pignon bleu reste fixe.",
+    "intro": "Le pignon fixe de 40 dents engrène avec la couronne de 60 dents du rotor. Le module est de 1,5 mm et l’entraxe de 15 mm. Lors de la préparation du mouvement, ZC déduit le rapport du nombre de dents des deux roues et de la disposition des liaisons pivot. Les efforts sur les dents ne sont pas calculés.",
+    "run": "Ouvrez Wankel-Geared.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Lecteur → Démarrer. Observez les petits trous sur les faces avant. L’arbre orange tourne de 360°, le rotor de 120° et le pignon bleu reste fixe.",
     "download": "Télécharger l’assemblage complet (ZIP)",
     "files": "Extrayez les cinq fichiers dans un dossier distinct.",
     "name": "Désignation",
@@ -57,8 +57,8 @@
   },
   "ru": {
     "title": "Двигатель Ванкеля с внутренним зацеплением",
-    "intro": "Неподвижная шестерня с 40 зубьями входит в зацепление с венцом ротора с 60 зубьями. Модуль равен 1,5 мм, межосевое расстояние — 15 мм. Движение задаётся связью вращения. Усилия на зубьях не рассчитываются.",
-    "run": "Откройте Wankel-Geared.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Запустить двигатель». Следите за маленькими отверстиями на торцах. Оранжевый вал поворачивается на 360°, ротор на 120°, а синяя шестерня остаётся неподвижной.",
+    "intro": "Неподвижная шестерня с 40 зубьями входит в зацепление с венцом ротора с 60 зубьями. Модуль равен 1,5 мм, межосевое расстояние — 15 мм. При подготовке движения ZC определяет передаточное отношение по числу зубьев обоих колёс и расположению вращательных шарниров. Усилия на зубьях не рассчитываются.",
+    "run": "Откройте Wankel-Geared.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Проигрыватель → Пуск». Следите за маленькими отверстиями на торцах. Оранжевый вал поворачивается на 360°, ротор на 120°, а синяя шестерня остаётся неподвижной.",
     "download": "Скачать сборку целиком (ZIP)",
     "files": "Распакуйте все пять файлов в отдельную папку.",
     "name": "Наименование",
@@ -71,8 +71,8 @@
   },
   "it": {
     "title": "Motore Wankel con dentatura interna",
-    "intro": "Il pignone fisso a 40 denti ingrana con la corona a 60 denti del rotore. Il modulo è di 1,5 mm e l’interasse di 15 mm. Un vincolo di trasmissione regola il moto. Il modello non calcola le forze sui denti.",
-    "run": "Aprire Wankel-Geared.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Avvia motore. Osservate i piccoli fori sulle facce frontali. L’albero arancione ruota di 360°, il rotore di 120° e il pignone blu rimane fermo.",
+    "intro": "Il pignone fisso a 40 denti ingrana con la corona a 60 denti del rotore. Il modulo è di 1,5 mm e l’interasse di 15 mm. Durante la preparazione del moto, ZC ricava il rapporto dal numero di denti delle due ruote e dalla disposizione dei giunti di rotazione. Il modello non calcola le forze sui denti.",
+    "run": "Aprire Wankel-Geared.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Lettore → Inizio. Osservate i piccoli fori sulle facce frontali. L’albero arancione ruota di 360°, il rotore di 120° e il pignone blu rimane fermo.",
     "download": "Scarica l’intero assieme (ZIP)",
     "files": "Estrarre i cinque file in una cartella separata.",
     "name": "Nome",
@@ -85,8 +85,8 @@
   },
   "pl": {
     "title": "Silnik Wankla z uzębieniem wewnętrznym",
-    "intro": "Nieruchome koło o 40 zębach współpracuje z wieńcem wirnika o 60 zębach. Moduł wynosi 1,5 mm, a rozstaw osi 15 mm. Ruchem steruje więz przekładni. Model nie oblicza sił działających na zęby.",
-    "run": "Otwórz Wankel-Geared.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Uruchom napęd. Obserwuj małe otwory na powierzchniach czołowych. Pomarańczowy wał obraca się o 360°, wirnik o 120°, a niebieskie koło pozostaje nieruchome.",
+    "intro": "Nieruchome koło o 40 zębach współpracuje z wieńcem wirnika o 60 zębach. Moduł wynosi 1,5 mm, a rozstaw osi 15 mm. Podczas przygotowania ruchu ZC wyznacza przełożenie na podstawie liczby zębów obu kół i rozmieszczenia przegubów obrotowych. Model nie oblicza sił działających na zęby.",
+    "run": "Otwórz Wankel-Geared.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Odtwarzacz → Uruchom. Obserwuj małe otwory na powierzchniach czołowych. Pomarańczowy wał obraca się o 360°, wirnik o 120°, a niebieskie koło pozostaje nieruchome.",
     "download": "Pobierz całe złożenie (ZIP)",
     "files": "Rozpakuj wszystkie pięć plików do osobnego folderu.",
     "name": "Nazwa",

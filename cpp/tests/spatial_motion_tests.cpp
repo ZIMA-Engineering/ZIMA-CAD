@@ -1,4 +1,6 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/native_pitch_reference.hpp>
+#include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/assembly/motion_program.hpp>
 #include <zima/assembly/component_positions.hpp>
 #include <zima/assembly/spatial_motion_input.hpp>
@@ -111,6 +113,27 @@ void pitch_motion() {
         auto& m=f.doc.mechanisms.front();const auto& c=m.couplings.front();
         document::DocumentSession first(f.first),second(f.second);
         std::array<PitchMotionSource,2> sources{{{c.id,true,&second},{c.id,false,&first}}};
+        auto pitch=*c.pitch_transmission;
+        const auto one=resolve_occurrence_pitch_circle(f.doc,f.first,pitch.first.reference);
+        const auto two=resolve_occurrence_pitch_circle(f.doc,f.second,pitch.second.reference);
+        check(one.value&&two.value,"Pitch fixture resolution failed");
+        std::array circles{one.value->circle,two.value->circle};
+        const auto match=match_gear_joints(f.doc,m,pitch,circles);
+        if(kind==Kind::ParallelGears) {
+            check(match&&match->first==c.first_joint&&match->second==c.second_joint&&!match->reverse_relative_rate,
+                "Gear selection did not identify both revolute joints");
+            std::swap(pitch.first,pitch.second);std::swap(circles[0],circles[1]);
+            auto reversed=m;std::reverse(reversed.joints.begin(),reversed.joints.end());
+            auto swapped=match_gear_joints(f.doc,reversed,pitch,circles);
+            check(swapped&&swapped->second==match->first&&swapped->first==match->second,
+                "Gear selection depends on joint order");
+            auto duplicate=m;duplicate.joints.push_back(duplicate.joints.front());
+            check(!match_gear_joints(f.doc,duplicate,pitch,circles),"Ambiguous bearings accepted");
+            auto disconnected=m;disconnected.joints.pop_back();
+            check(!match_gear_joints(f.doc,disconnected,pitch,circles),"Unattached gear accepted");
+            circles[0].center.x+=1.e-5;
+            check(!match_gear_joints(f.doc,m,pitch,circles),"Off-axis gear accepted");
+        }else check(!match,"Non-gear transmission offered as a gear pair");
         auto manual=f.doc;manual.mechanisms[0].couplings[0].pitch_transmission.reset();
         auto legacy=manual.serialized();legacy["format_version"]=58;legacy.erase("sketch_truss");legacy.erase("welds");legacy["mechanisms"][0].erase("follower");
         legacy["mechanisms"][0]["couplings"][0].erase("pitch_transmission");

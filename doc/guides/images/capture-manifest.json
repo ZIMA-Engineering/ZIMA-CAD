@@ -10587,51 +10587,6 @@
       "enabled": true
     },
     {
-      "path": "commands/cs/runMechanismMotorAction.png",
-      "language": "cs",
-      "kind": "native command",
-      "sha256": "9bd04ff2a34c85052edeff44b3ce9c303de763e509f2f4f1782307dccce746c1",
-      "action": "runMechanismMotorAction",
-      "text": "Spustit motor",
-      "enabled": true
-    },
-    {
-      "path": "commands/en/runMechanismMotorAction.png",
-      "language": "en",
-      "kind": "native command",
-      "sha256": "76772b42d0d8f7c797cb2344cb8897673e9ab4940039e4c5bf2e7da5d4a7a188",
-      "action": "runMechanismMotorAction",
-      "text": "Start motor",
-      "enabled": true
-    },
-    {
-      "path": "commands/de/runMechanismMotorAction.png",
-      "language": "de",
-      "kind": "native command",
-      "sha256": "5dbdd9a76e437cf377ae581120d44e1444fa4d86f6bb2d225a30c82edd0f03ca",
-      "action": "runMechanismMotorAction",
-      "text": "Motor starten",
-      "enabled": true
-    },
-    {
-      "path": "commands/fr/runMechanismMotorAction.png",
-      "language": "fr",
-      "kind": "native command",
-      "sha256": "e517e238fa0664cea719d34510e6861fd06a5f7f9ad68ceb82ad540d844c11df",
-      "action": "runMechanismMotorAction",
-      "text": "Démarrer le moteur",
-      "enabled": true
-    },
-    {
-      "path": "commands/ru/runMechanismMotorAction.png",
-      "language": "ru",
-      "kind": "native command",
-      "sha256": "3745f48b88c0239ce32c3875e54bf515c8d0491d48b64d8d94807b41194c07c7",
-      "action": "runMechanismMotorAction",
-      "text": "Запустить двигатель",
-      "enabled": true
-    },
-    {
       "path": "commands/cs/resetFlexibilityAction.png",
       "language": "cs",
       "kind": "native command",
@@ -12738,15 +12693,6 @@
       "enabled": true
     },
     {
-      "path": "commands/pl/runMechanismMotorAction.png",
-      "language": "pl",
-      "kind": "native command",
-      "sha256": "e344cd7d9497e2afc2570c0c5763692b51b89d78d535612945c925fa75e3a593",
-      "action": "runMechanismMotorAction",
-      "text": "Uruchom napęd",
-      "enabled": true
-    },
-    {
       "path": "commands/pl/resetFlexibilityAction.png",
       "language": "pl",
       "kind": "native command",
@@ -14841,15 +14787,6 @@
       "enabled": true
     },
     {
-      "path": "commands/it/runMechanismMotorAction.png",
-      "language": "it",
-      "kind": "native command",
-      "sha256": "d4f37cff33c1f90c5dac85f0f3327d2c084d5bcee591f19065a0f97af360326f",
-      "action": "runMechanismMotorAction",
-      "text": "Avvia motore",
-      "enabled": true
-    },
-    {
       "path": "commands/it/resetFlexibilityAction.png",
       "language": "it",
       "kind": "native command",
@@ -15164,6 +15101,132 @@
       "kind": "native workspace",
       "sha256": "98ca1e33402610b64c73e34dedbf27422356e4ba835ee50c48b96a089a0b9a66",
       "text": "MES prętowy"
+    },
+    {
+      "path": "commands/cs/mechanismPlayerAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "b97988dc1980f91d02a8df853cfa9d157e3cce5941b76e532b9727d9bfbfa76e",
+      "action": "mechanismPlayerAction",
+      "text": "Přehrávač",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechanismPlayerAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "6d0190252117c4edc4588f0113a419ff48560e9d9512b875b1859eacebcd327b",
+      "action": "mechanismPlayerAction",
+      "text": "Player",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechanismPlayerAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "f8ff2cc811411e38cd143b445bd831a557d540d0a9fee3e4a1d10c1d52744129",
+      "action": "mechanismPlayerAction",
+      "text": "Wiedergabe",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechanismPlayerAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "140785df39737b74718b0e313a36c9b2464fe7a377e0388e2469f09eaec3fc7c",
+      "action": "mechanismPlayerAction",
+      "text": "Lecteur",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechanismPlayerAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "d23f12c5766b99ec06f6442926fa008190f2d7d7e0e19df148cc9328f8485244",
+      "action": "mechanismPlayerAction",
+      "text": "Проигрыватель",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechanismPlayerAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "b481fdb1856fd2311203b2f23941ad4ec5f3d421c60ce1957916779f85a29553",
+      "action": "mechanismPlayerAction",
+      "text": "Odtwarzacz",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechanismPlayerAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "b339d0bae2d6025fcb413e28b4aaecca59425917db37eaf38d4297b23f55d4e3",
+      "action": "mechanismPlayerAction",
+      "text": "Lettore",
+      "enabled": true
+    },
+    {
+      "path": "commands/cs/mechanismGearPairAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "e1df351f90cf8f759a4879ae8171deb1955b08d41cee55dee139ee61199ae86b",
+      "action": "mechanismGearPairAction",
+      "text": "Ozubené soukolí",
+      "enabled": true
+    },
+    {
+      "path": "commands/en/mechanismGearPairAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "ffdd75a22ba3a4f5e766ba60471067a3ef4351ffe1c312e1577308c5f97e1be8",
+      "action": "mechanismGearPairAction",
+      "text": "Gear pair",
+      "enabled": true
+    },
+    {
+      "path": "commands/de/mechanismGearPairAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "6b1d71e90b3d229d8d3fe70494bb9143f30e5da6a7706520faf10fdbaa34d7ba",
+      "action": "mechanismGearPairAction",
+      "text": "Zahnradpaar",
+      "enabled": true
+    },
+    {
+      "path": "commands/fr/mechanismGearPairAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "70fdef4c57149263c25322abea2939b77836120752548f1dc7de17970e4c5773",
+      "action": "mechanismGearPairAction",
+      "text": "Paire d’engrenages",
+      "enabled": true
+    },
+    {
+      "path": "commands/ru/mechanismGearPairAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "3e73dbb81c30944148b3aa50794676df2a43216fe1f43fb8b474aa31c154df7d",
+      "action": "mechanismGearPairAction",
+      "text": "Зубчатая пара",
+      "enabled": true
+    },
+    {
+      "path": "commands/pl/mechanismGearPairAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "627d3440215a291bed47d57a1a3409f4a06fefa4ba03bc3acce7b615a6b528e0",
+      "action": "mechanismGearPairAction",
+      "text": "Para kół zębatych",
+      "enabled": true
+    },
+    {
+      "path": "commands/it/mechanismGearPairAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "5e71a64b52d3de64bf9af8ae0d0ab2f042c7fb0fc56f087bc2637f11b30e3b74",
+      "action": "mechanismGearPairAction",
+      "text": "Coppia di ingranaggi",
+      "enabled": true
     }
   ]
 }

@@ -1,0 +1,209 @@
+#pragma once
+#include "playback_controls.hpp"
+#include "mechanism_motion_controller.hpp"
+#include "fem_video_export.hpp"
+#include "file_dialog.hpp"
+#include <zima/assembly/motion_program.hpp>
+#include <zima/document/file_path.hpp>
+#include <zima/ui/decimal_spin_box.hpp>
+#include <zima/ui/operation_activity.hpp>
+#include <zima/ui/properties_subwindow.hpp>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QTimer>
+#include <cmath>
+#include <numbers>
+
+namespace zima::app {
+// Only a transient pose belongs to the player. The prepared controller owns
+// the clock, the native joint coordinates and publication to the existing View.
+class MechanismPlayer final : public ui::PropertiesSubWindow, private PlaybackControls {
+public:
+    MechanismPlayer(QWidget* parent,MechanismMotionController& control,bool motor,bool program,
+                    std::filesystem::path suggested,const QMap<QString,QString>& translations)
+        : PropertiesSubWindow(tr("Player"),parent),motion_(&control) {
+        setObjectName("mechanismPlayerDialog");setAttribute(Qt::WA_DeleteOnClose);
+        add_playback(this,content_layout(),"mechanismPlayer");
+        auto* form=new QFormLayout;
+        source_=new QComboBox(this);source_->setObjectName("mechanismPlayerSource");
+        if(program)source_->addItem(tr("Motion program"),true);
+        if(motor)source_->addItem(tr("Motor"),false);
+        source_->setEnabled(program&&motor);form->addRow(tr("Motion"),source_);
+        speed_=new ui::DecimalDoubleSpinBox(this);speed_->setObjectName("mechanismPlayerSpeed");
+        speed_->setRange(.01,100.);speed_->setDecimals(2);speed_->setSingleStep(.25);
+        speed_->setValue(1.);speed_->setSuffix(" ×");form->addRow(tr("Playback speed"),speed_);
+        loop_=new QCheckBox(tr("Loop"),this);loop_->setObjectName("mechanismPlayerLoop");form->addRow({},loop_);
+        content_layout()->addLayout(form);
+        save_=new QPushButton(resource_icon("export"),tr("Save video"),this);save_->setObjectName("mechanismSaveVideo");
+        content_layout()->addWidget(save_);
+        status_=new QLabel(this);status_->setObjectName("mechanismPlayerStatus");
+        status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+        status_->setFixedHeight(status_->fontMetrics().lineSpacing()+6);content_layout()->addWidget(status_);
+        control.stop_motor();
+        if(control.input_active())control.finish_input(true);
+        control.view_->set_motion_control_callbacks({},{},{},{});
+        if(control.spatial_)spatial_=control.spatial_->capture_pose();
+        else planar_=control.motion_->capture_pose();
+        trace_=control.trace_;traced_=control.trace_pose_;
+        control.playback_tick_=[this,guard=QPointer<MechanismPlayer>(this)](double seconds){
+            if(!guard||!available()||!motion_->motor_running_)return;
+            const auto time=origin_+seconds*speed_->value();
+            if(time<duration_){seek(time);return;}
+            if(loop_->isChecked()) {
+                origin_=std::fmod(time,duration_);motion_->motor_clock_.restart();
+                seek(origin_);
+            }else {pause();seek(duration_);}
+        };
+        connect(source_,&QComboBox::currentIndexChanged,this,[this]{configure();});
+        connect(play_,&QAction::triggered,this,[this]{
+            if(!available())return;
+            if(elapsed_>=duration_&&!seek(0))return;
+            auto& m=*motion_;
+            origin_=elapsed_;m.motor_running_=true;m.motor_clock_.start();m.motor_timer_->start();
+            m.set_status(program_?tr("Program running."):tr("Motor running."));message({});refresh();
+        });
+        connect(pause_,&QAction::triggered,this,[this]{pause();});
+        connect(stop_,&QAction::triggered,this,[this]{pause();seek(0);});
+        connect(timeline_,&QSlider::sliderPressed,this,[this]{pause();});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int value){pause();seek(duration_*(value/1000.));});
+        connect(speed_,&QDoubleSpinBox::valueChanged,this,[this]{
+            if(available()&&motion_->motor_running_){origin_=elapsed_;motion_->motor_clock_.restart();}
+            refresh();
+        });
+        connect(save_,&QPushButton::clicked,this,[this,suggested,translations]{
+            pause();
+            auto file=suggested;file.replace_extension(".mp4");
+            const auto path=save_file(parentWidget(),tr("Save video"),QString::fromStdString(document::path_to_utf8(file)),
+                tr("MP4 video (*.mp4)"),"mp4",translations);
+            if(path.isEmpty())return;
+            try {export_video(path);message(tr("Video saved: %1").arg(path));}
+            catch(const std::exception& e){message(tr(e.what()));}
+        });
+        connect(this,&QDialog::finished,this,[this](int result){
+            if(!motion_)return;
+            auto& m=*motion_;
+            m.playback_tick_={};m.stop_motor();
+            if(!m.active())return;
+            if(result!=QDialog::Accepted&&!restore())return;
+            m.install_controls();
+            m.set_status(program_?tr("Program paused."):tr("Motor paused."));
+        });
+        configure();set_initial_size({540,0});
+    }
+    void anchor(QWidget* view) {
+        move(view->mapTo(parentWidget(),QPoint(view->width()-width()-12,view->height()-height()-12)));
+    }
+    void export_video(const QString& path) {
+        if(!available()||!ready_)throw std::runtime_error("The source or View changed. Prepare motion again.");
+        auto& m=*motion_;
+        const auto time=elapsed_;
+        const auto recording=m.trace_pose_;m.trace_pose_.reset();
+        const auto restore_frame=qScopeGuard([&]{
+            if(available()) {seek(time);if(available())motion_->trace_pose_=recording;}
+        });
+        ui::OperationActivity::InputBlock input;
+        write_fem_video(path,duration_/speed_->value(),[this](double phase){
+            if(!seek(phase*duration_))throw std::runtime_error("This position or orientation is not reachable. The last valid pose is retained.");
+            return motion_->view_->grabFramebuffer();
+        },[this](int n,int total){message(tr("Saving video: %1 / %2 frames").arg(n).arg(total));});
+    }
+protected:
+    bool submit() override {pause();return true;}
+private:
+    bool available()const{return motion_&&motion_->active();}
+    void message(const QString& text){status_->setText(text);status_->setToolTip(text);}
+    void refresh() {
+        const bool ok=ready_&&available();
+        show_playback(ok&&motion_->motor_running_,elapsed_/duration_,duration_);
+        if(!ok)play_->setEnabled(false);
+        stop_->setEnabled(ok);timeline_->setEnabled(ok);save_->setEnabled(ok);
+    }
+    void pause() {
+        if(available())motion_->pause_motor();
+        refresh();
+    }
+    bool restore() {
+        auto& m=*motion_;
+        m.trace_=trace_;m.trace_pose_=traced_;
+        const bool restored=spatial_?m.spatial_->restore_pose(*m.session_,*spatial_):m.motion_->restore_pose(*m.session_,*planar_);
+        if(!restored||!m.publish()){m.source_changed();return false;}
+        return true;
+    }
+    // A common period of the actual prepared gear ratios, in drive turns.
+    // Aperiodic drives use a finite inspection window and do not auto-loop.
+    int period() const {
+        const auto& m=*motion_;
+        if(!m.spatial_)return m.motion_->definition().joints[m.motor_joint_].kind==mechanisms::JointKind::Revolute?1:0;
+        const auto& d=m.spatial_->definition();
+        if(d.joints[m.motor_joint_].kind!=mechanisms::JointKind::Revolute)return 0;
+        std::vector<std::optional<double>> rates(d.joints.size());
+        rates[m.motor_joint_]=1.;
+        bool changed=true;
+        while(changed) {
+            changed=false;
+            for(const auto& c:d.couplings) {
+                auto& a=rates[c.first];auto& b=rates[c.second];
+                if(a.has_value()==b.has_value())continue;
+                if(c.kind!=mechanisms::TransmissionCouplingKind::RotationRatio)return 0;
+                if(a)b=*a*c.value;else a=*b/c.value;
+                changed=true;
+            }
+        }
+        for(int turns=1;turns<=100;++turns)
+            if(std::ranges::all_of(rates,[&](auto r){return !r||std::abs(*r*turns-std::round(*r*turns))<1e-10;}))return turns;
+        return 0;
+    }
+    void configure() {
+        if(!available())return;
+        auto& m=*motion_;
+        m.stop_motor();
+        if(ready_&&!restore())return;
+        elapsed_=0.;duration_=1.;message({});
+        program_=source_->currentData().toBool();
+        ready_=program_?m.configure_program():m.configure_motor();
+        loop_->setChecked(false);
+        if(ready_&&program_)duration_=m.program_->duration();
+        else if(ready_) {
+            const auto limit=m.motor_speed_>0?m.motor_limits_.upper:m.motor_limits_.lower;
+            const auto turns=limit?0:period();
+            if(limit)duration_=(*limit-m.motor_origin_)/m.motor_speed_;
+            else if(turns)duration_=2*std::numbers::pi*turns/std::abs(m.motor_speed_);
+            else duration_=10.;
+            loop_->setChecked(turns>0);
+        }
+        if(!ready_)message(m.status());
+        if(!std::isfinite(duration_)||duration_<=0) {
+            ready_=false;duration_=1.;message(tr("The drive limit has been reached."));
+        }
+        refresh();
+    }
+    bool seek(double time) {
+        if(!ready_||!available()) {message(tr("The source or View changed. Prepare motion again."));refresh();return false;}
+        auto& m=*motion_;
+        // The program solver integrates forwards. Restart from its authored
+        // origin on rewind instead of reversing a potentially different IK branch.
+        if(program_&&(!m.program_||time<elapsed_)) {
+            const bool running=m.motor_running_;
+            m.program_.reset();
+            if(!m.configure_program()){pause();message(m.status());return false;}
+            if(running){m.motor_running_=true;m.motor_clock_.start();m.motor_timer_->start();origin_=time;}
+        }
+        if(!(program_?m.position_program(time):m.position_motor(time))) {
+            pause();message(m.status());return false;
+        }
+        elapsed_=time;refresh();return true;
+    }
+    QPointer<MechanismMotionController> motion_;
+    std::optional<assembly::PreparedSpatialMotion::PoseCheckpoint> spatial_;
+    std::optional<assembly::PreparedPlanarMotion::PoseCheckpoint> planar_;
+    std::vector<kernel::Vec3> trace_;
+    std::optional<std::size_t> traced_;
+    QComboBox* source_{};QDoubleSpinBox* speed_{};QCheckBox* loop_{};
+    QPushButton* save_{};QLabel* status_{};
+    bool program_{},ready_{};
+    double elapsed_{},origin_{},duration_{1.};
+};
+} // namespace zima::app

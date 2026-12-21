@@ -2,7 +2,7 @@
   "cs": {
     "title": "Vačka s ventilem a pružinou",
     "intro": "Oranžová vačka se otočí za 4 s. Kladka zvedne ventil o 5 mm a pružina se zkrátí ze 40 na 35 mm. Model předpokládá stálý kontakt a nepočítá kontaktní sílu ani prokluz.",
-    "run": "Otevřete Valve-Train.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Spustit motor.",
+    "run": "Otevřete Valve-Train.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Přehrávač → Start.",
     "download": "Stáhnout celou sestavu (ZIP)",
     "files": "Rozbalte sestavu a všech pět dílů do stejné složky.",
     "name": "Název",
@@ -17,7 +17,7 @@
   "en": {
     "title": "Cam, valve and return spring",
     "intro": "The orange cam turns once every 4 s. The roller lifts the valve 5 mm and the spring shortens from 40 to 35 mm. The model assumes continuous contact and does not calculate contact force or slip.",
-    "run": "Open Valve-Train.asmz. On the Mechanisms tab, choose Evaluate constraints and then Start motor.",
+    "run": "Open Valve-Train.asmz. On the Mechanisms tab, choose Evaluate constraints and then Player → Start.",
     "download": "Download the complete assembly (ZIP)",
     "files": "Extract the assembly and all five parts into the same folder.",
     "name": "Name",
@@ -32,7 +32,7 @@
   "de": {
     "title": "Nocken, Ventil und Rückstellfeder",
     "intro": "Der orange Nocken dreht sich einmal in 4 s. Die Rolle hebt das Ventil um 5 mm und die Feder verkürzt sich von 40 auf 35 mm. Das Modell setzt ständigen Kontakt voraus und berechnet weder Kontaktkraft noch Schlupf.",
-    "run": "Öffnen Sie Valve-Train.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Motor starten.",
+    "run": "Öffnen Sie Valve-Train.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Wiedergabe → Start.",
     "download": "Gesamte Baugruppe herunterladen (ZIP)",
     "files": "Entpacken Sie die Baugruppe und alle fünf Teile in denselben Ordner.",
     "name": "Bezeichnung",
@@ -47,7 +47,7 @@
   "fr": {
     "title": "Came, soupape et ressort de rappel",
     "intro": "La came orange fait un tour en 4 s. Le galet soulève la soupape de 5 mm et la longueur du ressort passe de 40 à 35 mm. Le modèle suppose un contact permanent et ne calcule ni la force de contact ni le glissement.",
-    "run": "Ouvrez Valve-Train.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Démarrer le moteur.",
+    "run": "Ouvrez Valve-Train.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Lecteur → Démarrer.",
     "download": "Télécharger l’assemblage complet (ZIP)",
     "files": "Extrayez l’assemblage et les cinq pièces dans le même dossier.",
     "name": "Désignation",
@@ -62,7 +62,7 @@
   "ru": {
     "title": "Кулачок, клапан и возвратная пружина",
     "intro": "Оранжевый кулачок делает оборот за 4 с. Ролик поднимает клапан на 5 мм, и пружина сжимается с 40 до 35 мм. Модель предполагает постоянный контакт без расчёта контактной силы и проскальзывания.",
-    "run": "Откройте Valve-Train.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Запустить двигатель».",
+    "run": "Откройте Valve-Train.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Проигрыватель → Пуск».",
     "download": "Скачать сборку целиком (ZIP)",
     "files": "Распакуйте сборку и все пять деталей в одну папку.",
     "name": "Наименование",
@@ -77,7 +77,7 @@
   "pl": {
     "title": "Krzywka, zawór i sprężyna powrotna",
     "intro": "Pomarańczowa krzywka wykonuje obrót w 4 s. Rolka unosi zawór o 5 mm, a sprężyna skraca się z 40 do 35 mm. Model zakłada stały kontakt i pomija obliczenia siły kontaktu oraz poślizgu.",
-    "run": "Otwórz Valve-Train.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Uruchom napęd.",
+    "run": "Otwórz Valve-Train.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Odtwarzacz → Uruchom.",
     "download": "Pobierz całe złożenie (ZIP)",
     "files": "Rozpakuj złożenie i pięć części do tego samego folderu.",
     "name": "Nazwa",
@@ -92,7 +92,7 @@
   "it": {
     "title": "Camma, valvola e molla di richiamo",
     "intro": "La camma arancione compie un giro in 4 s. Il rullo solleva la valvola di 5 mm e la molla passa da 40 a 35 mm. Il modello presuppone un contatto continuo e non calcola la forza di contatto né lo slittamento.",
-    "run": "Aprire Valve-Train.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Avvia motore.",
+    "run": "Aprire Valve-Train.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Lettore → Inizio.",
     "download": "Scarica l’intero assieme (ZIP)",
     "files": "Estrarre l’assieme e le cinque parti nella stessa cartella.",
     "name": "Nome",

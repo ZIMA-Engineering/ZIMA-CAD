@@ -9,9 +9,13 @@ check(m.flexibility.size()==4&&m.program&&m.program->steps.size()==3,"Missing le
 window.set_active_application(AssemblyWorkspaceWindow::ApplicationMode::Mechanisms);
 window.activate_mechanism(m.id);flush();
 const auto play=[&] {
-    auto* run=window.findChild<QAction*>("runMotionProgram");check(run&&run->isEnabled(),"Run program disabled");
+    auto* run=window.findChild<QAction*>("mechanismPlayerAction");check(run&&run->isEnabled(),"Run program disabled");
     const auto revision=session.revision();const auto calls=kernel::body_calculation_count.load();
-    run->trigger();
+    run->trigger();flush();
+    auto* player=window.properties_dialog_;
+    check(player&&player->findChild<QAction*>("mechanismPlayerPlayAction"),"Missing leaf player");
+    auto* start=player->findChild<QAction*>("mechanismPlayerPlayAction");
+    start->trigger();
     auto* control=MechanismMotionController::find(&window);auto* view=window.viewer_;
     if(control&&!control->program_running())std::cerr<<"Axle program: "<<control->status().toStdString()<<'\n';
     check(control&&control->program_running()&&view->deformation_active(),"Leaf axle playback failed to start");
@@ -35,11 +39,13 @@ const auto play=[&] {
             check(bent,"An outer attachment did not compensate for the lift");
         }
     };
-    step(1.,10);run->trigger();check(control->program_paused(),"Pause failed");
-    run->trigger();step(2.,20);
+    step(1.,10);player->findChild<QAction*>("mechanismPlayerPauseAction")->trigger();check(control->program_paused(),"Pause failed");
+    start->trigger();step(2.,20);
     check(view->grabFramebuffer().save(QString::fromStdWString((directory/"leaf-axle-bump.png").wstring())),"Axle capture failed");
     step(5.,-12);step(7.,0);
-    check(!control->motor_running(),"Program did not finish");control->reset();
+    check(!control->motor_running(),"Program did not finish");
+    player->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    control->reset();
     check(view->mesh().vertices==nominal&&session.revision()==revision&&kernel::body_calculation_count.load()==calls,
         "Playback failed to restore the pose or changed native geometry");
     control->retire();

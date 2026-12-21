@@ -6012,99 +6012,193 @@
       }
     }
   },
-  "runMechanismMotorAction": {
+  "mechanismPlayerAction": {
     "slug": "command-start-motor",
     "group": "assembly",
     "sources": [
       "cpp/app/workspace/toolbars.cpp",
-      "cpp/app/mechanism_definition_command.inc",
-      "cpp/app/mechanism_definition_dialog.cpp",
+      "cpp/app/mechanism_player.hpp",
       "cpp/app/mechanism_motion_controller.cpp"
     ],
     "locales": {
       "cs": {
-        "title": "Spustit motor",
-        "intro": "Vyzkoušejte pohyb s nastaveným motorem.",
-        "prerequisites": "V sestavě vyberte mechanismus ve stromu.",
+        "title": "Přehrávač",
+        "intro": "Ovládejte motor nebo program pohybu na časové ose.",
+        "prerequisites": "V Mechanismech vyberte mechanismus s motorem nebo programem.",
         "steps": [
-          "Ověřte poháněný kloub a rychlost ve vlastnostech motoru.",
-          "Zvolte Spustit motor a sledujte pohyb.",
-          "Stejným tlačítkem motor pozastavte."
+          "Otevřete Přehrávač. Pokud jsou dostupné oba způsoby pohybu, vyberte jeden z nich.",
+          "Klikněte na Start. Rychlost přehrávání lze měnit i za pohybu.",
+          "Klikněte na Pauza nebo posouvejte jezdec oběma směry. Stop vrátí pohyb na začátek."
         ],
-        "result": "Pohyb se zastaví v aktuální poloze.",
-        "note": "Pro návrat na začátek použijte Konstrukční polohu."
+        "result": "OK ponechá aktuální polohu v náhledu. Zrušit obnoví polohu před otevřením.",
+        "note": "Konstrukční poloha vrátí sestavu do výchozího stavu i po ručním posunutí."
       },
       "en": {
-        "title": "Start motor",
-        "intro": "Test motion with a configured drive.",
-        "prerequisites": "Select the mechanism in the Assembly Tree.",
+        "title": "Player",
+        "intro": "Control a motor or motion program on a timeline.",
+        "prerequisites": "Select a mechanism with a motor or motion program.",
         "steps": [
-          "Check the joint and speed in the motor properties.",
-          "Choose Start motor and observe the motion.",
-          "Press the same button to pause."
+          "Open Player. If both motion sources are available, choose one.",
+          "Click Start. You can adjust playback speed while the mechanism moves.",
+          "Click Pause or drag the slider in either direction. Stop rewinds to the start."
         ],
-        "result": "Motion stops at the current pose.",
-        "note": "Use Construction position to return to the start."
+        "result": "OK keeps the current preview pose. Cancel restores the pose from before opening the player.",
+        "note": "Construction position also restores the original assembly pose after manual movement."
       },
       "de": {
-        "title": "Motor starten",
-        "intro": "Prüfen Sie die motorische Bewegung.",
-        "prerequisites": "Wählen Sie den Mechanismus im Baugruppenbaum.",
+        "title": "Wiedergabe",
+        "intro": "Steuern Sie einen Motor oder ein Bewegungsprogramm auf der Zeitachse.",
+        "prerequisites": "Wählen Sie einen Mechanismus mit Motor oder Bewegungsprogramm.",
         "steps": [
-          "Prüfen Sie Gelenk und Geschwindigkeit in den Motoreigenschaften.",
-          "Wählen Sie Motor starten und beobachten Sie die Bewegung.",
-          "Drücken Sie dieselbe Taste zum Pausieren."
+          "Öffnen Sie Wiedergabe. Wenn beide Bewegungsquellen verfügbar sind, wählen Sie eine aus.",
+          "Klicken Sie auf Start. Sie können die Geschwindigkeit während der Wiedergabe ändern.",
+          "Klicken Sie auf Pause oder ziehen Sie den Regler in eine der beiden Richtungen. Stopp springt zum Anfang."
         ],
-        "result": "Die Bewegung hält in der aktuellen Stellung an.",
-        "note": "Die Konstruktionsposition stellt die Ausgangslage wieder her."
+        "result": "OK behält die aktuelle Vorschau bei. Abbrechen stellt die vorherige Position wieder her.",
+        "note": "Mit der Konstruktionsposition stellen Sie die Ausgangslage auch nach manuellem Verschieben wieder her."
       },
       "fr": {
-        "title": "Démarrer le moteur",
-        "intro": "Testez le mouvement motorisé.",
-        "prerequisites": "Sélectionnez le mécanisme dans l’arbre de l’assemblage.",
+        "title": "Lecteur",
+        "intro": "Pilotez un moteur ou un programme de mouvement sur la ligne de temps.",
+        "prerequisites": "Sélectionnez un mécanisme avec un moteur ou un programme.",
         "steps": [
-          "Vérifiez la liaison et la vitesse dans les propriétés du moteur.",
-          "Choisissez Démarrer le moteur et observez le mouvement.",
-          "Appuyez de nouveau sur le bouton pour faire une pause."
+          "Ouvrez le Lecteur. Si les deux sources sont disponibles, choisissez-en une.",
+          "Cliquez sur Démarrer. Vous pouvez ajuster la vitesse pendant la lecture.",
+          "Cliquez sur Pause ou déplacez le curseur dans les deux sens. Arrêter ramène au début."
         ],
-        "result": "Le mouvement s’arrête à la position actuelle.",
-        "note": "Revenez à la position de construction pour repartir du début."
+        "result": "OK conserve la position affichée. Annuler rétablit la position précédente.",
+        "note": "La position de construction rétablit aussi la position initiale après un déplacement manuel."
       },
       "ru": {
-        "title": "Запустить двигатель",
-        "intro": "Проверьте движение с приводом.",
-        "prerequisites": "Выберите механизм в дереве сборки.",
+        "title": "Проигрыватель",
+        "intro": "Управляйте двигателем или программой движения на шкале времени.",
+        "prerequisites": "Выберите механизм с двигателем или программой движения.",
         "steps": [
-          "Проверьте шарнир и скорость в свойствах двигателя.",
-          "Выберите «Запустить двигатель» и наблюдайте за движением.",
-          "Нажмите ту же кнопку для паузы."
+          "Откройте Проигрыватель. Если доступны оба источника движения, выберите один из них.",
+          "Нажмите «Пуск». Скорость можно менять во время воспроизведения.",
+          "Нажмите «Пауза» или перемещайте ползунок в обе стороны. Кнопка «Стоп» возвращает к началу."
         ],
-        "result": "Движение останавливается в текущем положении.",
-        "note": "Верните конструктивное положение для возврата к началу."
+        "result": "ОК сохраняет текущую позу в окне просмотра. Отмена восстанавливает прежнюю позу.",
+        "note": "Команда возврата в исходное положение действует и после ручного перемещения."
       },
       "pl": {
-        "title": "Uruchom napęd",
-        "intro": "Sprawdź ruch pod działaniem napędu.",
-        "prerequisites": "Otwórz złożenie i aktywuj właściwy poziom w drzewie.",
+        "title": "Odtwarzacz",
+        "intro": "Steruj silnikiem lub programem ruchu na osi czasu.",
+        "prerequisites": "Wybierz mechanizm z silnikiem lub programem ruchu.",
         "steps": [
-          "Wybierz skonfigurowany napęd.",
-          "Uruchom ruch.",
-          "Obserwuj przeguby i zatrzymaj podgląd."
+          "Otwórz Odtwarzacz. Jeśli dostępne są oba źródła ruchu, wybierz jedno z nich.",
+          "Kliknij Uruchom. Prędkość odtwarzania można zmieniać w trakcie ruchu.",
+          "Kliknij Pauza lub przeciągnij suwak w obu kierunkach. Zatrzymaj przywraca początek ruchu."
         ],
-        "result": "Sprawdź położenia krańcowe mechanizmu.",
-        "note": "Sprawdź dane wejściowe przed zapisaniem zmian."
+        "result": "OK zachowuje bieżącą pozycję w podglądzie. Anuluj przywraca poprzednią pozycję.",
+        "note": "Powrót do pozycji konstrukcyjnej działa również po ręcznym przesunięciu."
       },
       "it": {
-        "title": "Avvia motore",
-        "intro": "Prova il moto con il motore configurato.",
-        "prerequisites": "Prepara il meccanismo e il motore.",
+        "title": "Lettore",
+        "intro": "Controlla un motore o un programma di movimento sulla linea temporale.",
+        "prerequisites": "Seleziona un meccanismo con un motore o un programma di movimento.",
         "steps": [
-          "Controlla giunto e velocità nelle proprietà del motore.",
-          "Scegli Avvia motore e osserva il movimento.",
-          "Premi di nuovo lo stesso pulsante per mettere in pausa."
+          "Apri il Lettore. Se entrambe le sorgenti sono disponibili, scegline una.",
+          "Fai clic su Inizio. Puoi regolare la velocità durante la riproduzione.",
+          "Fai clic su Pausa o trascina il cursore in entrambe le direzioni. Interrompi riporta all’inizio."
         ],
-        "result": "La vista mostra il movimento azionato.",
-        "note": "Usa Posizione di progetto per tornare alla posa iniziale."
+        "result": "OK mantiene la posizione in anteprima. Annulla ripristina quella precedente.",
+        "note": "Il ritorno alla posizione di costruzione funziona anche dopo uno spostamento manuale."
+      }
+    }
+  },
+  "mechanismGearPairAction": {
+    "slug": "command-gear-pair",
+    "group": "assembly",
+    "sources": [
+      "cpp/app/mechanism_definition_command.inc",
+      "cpp/app/mechanism_gear_pair.inc",
+      "cpp/modules/assembly/src/pitch_transmission_geometry.cpp"
+    ],
+    "locales": {
+      "cs": {
+        "title": "Ozubené soukolí",
+        "intro": "Odvoďte převod ze dvou ozubených kol.",
+        "prerequisites": "V prostorovém mechanismu připravte oba díly a otočné klouby.",
+        "steps": [
+          "Zvolte Ozubené soukolí a vyberte oba díly ve stromu nebo v pohledu.",
+          "Pokud má díl více ozubení, vyberte správné. Zkontrolujte počty zubů a převod mezi klouby.",
+          "Potvrďte tlačítkem OK. Pohyb vyzkoušejte v přehrávači."
+        ],
+        "result": "Vazba odkazuje na obě ozubení. Při vyhodnocení vazeb se převod určí znovu.",
+        "note": "U Wankelu vyberte Pinion a Rotor. Poměr −2/3 platí pro klouby. Vůči skříni se rotor otáčí třetinovou rychlostí hřídele."
+      },
+      "en": {
+        "title": "Gear pair",
+        "intro": "Derive a transmission ratio from two gears.",
+        "prerequisites": "Set up both parts and their revolute joints in a spatial mechanism.",
+        "steps": [
+          "Choose Gear pair and pick both parts in the Tree or View.",
+          "If a part has several gears, choose the relevant one. Check the tooth counts and joint ratio.",
+          "Confirm with OK and test the motion in Player."
+        ],
+        "result": "The coupling references both gears. Evaluating the constraints derives the ratio again.",
+        "note": "On the Wankel example, select Pinion and Rotor. The joint ratio is −2/3. Relative to the housing the rotor turns at one third of shaft speed."
+      },
+      "de": {
+        "title": "Zahnradpaar",
+        "intro": "Ermitteln Sie die Übersetzung aus zwei Zahnrädern.",
+        "prerequisites": "Bereiten Sie beide Teile und die Drehgelenke in einem räumlichen Mechanismus vor.",
+        "steps": [
+          "Wählen Sie Zahnradpaar und dann beide Teile im Baum oder in der Ansicht.",
+          "Bei mehreren Verzahnungen wählen Sie die passende aus. Prüfen Sie Zähnezahlen und Gelenkverhältnis.",
+          "Bestätigen Sie mit OK und testen Sie die Bewegung über Wiedergabe."
+        ],
+        "result": "Die Kopplung verweist auf beide Verzahnungen. Die Auswertung ermittelt die Übersetzung erneut.",
+        "note": "Wählen Sie im Wankelbeispiel Pinion und Rotor. Das Gelenkverhältnis ist −2/3. Relativ zum Gehäuse dreht sich der Rotor mit einem Drittel der Wellendrehzahl."
+      },
+      "fr": {
+        "title": "Paire d’engrenages",
+        "intro": "Déduisez le rapport de transmission de deux roues dentées.",
+        "prerequisites": "Préparez les deux pièces et leurs pivots dans un mécanisme spatial.",
+        "steps": [
+          "Choisissez Paire d’engrenages puis sélectionnez les pièces dans l’arbre ou la vue.",
+          "Si une pièce comporte plusieurs dentures, choisissez celle à utiliser. Vérifiez le nombre de dents et le rapport des pivots.",
+          "Validez avec OK et testez le mouvement dans le Lecteur."
+        ],
+        "result": "La liaison référence les deux dentures. Le rapport est recalculé lors de l’évaluation des contraintes.",
+        "note": "Dans l’exemple Wankel, sélectionnez Pinion et Rotor. Le rapport des pivots vaut −2/3. Par rapport au carter, le rotor tourne au tiers de la vitesse de l’arbre."
+      },
+      "ru": {
+        "title": "Зубчатая пара",
+        "intro": "Определите передаточное отношение по двум зубчатым колёсам.",
+        "prerequisites": "Подготовьте обе детали и вращательные шарниры в пространственном механизме.",
+        "steps": [
+          "Выберите «Зубчатая пара» и укажите обе детали в дереве или в рабочем окне.",
+          "Если у детали несколько венцов, выберите нужный. Проверьте числа зубьев и отношение скоростей шарниров.",
+          "Нажмите ОК и проверьте движение в проигрывателе."
+        ],
+        "result": "Связь ссылается на оба венца. При расчёте связей отношение определяется заново.",
+        "note": "В примере двигателя Ванкеля выберите Pinion и Rotor. Отношение для шарниров равно −2/3. Относительно корпуса ротор вращается втрое медленнее вала."
+      },
+      "pl": {
+        "title": "Para kół zębatych",
+        "intro": "Wyznacz przełożenie na podstawie dwóch kół zębatych.",
+        "prerequisites": "Przygotuj obie części i przeguby obrotowe w mechanizmie przestrzennym.",
+        "steps": [
+          "Wybierz Para kół zębatych i wskaż obie części w drzewie lub w widoku.",
+          "Jeśli część ma kilka uzębień, wybierz właściwe. Sprawdź liczby zębów i przełożenie przegubów.",
+          "Potwierdź przyciskiem OK i sprawdź ruch w odtwarzaczu."
+        ],
+        "result": "Wiązanie odwołuje się do obu uzębień. Sprawdzenie więzów ponownie wyznacza przełożenie.",
+        "note": "W przykładzie silnika Wankla wybierz Pinion i Rotor. Przełożenie przegubów wynosi −2/3. Względem obudowy wirnik obraca się trzy razy wolniej niż wał."
+      },
+      "it": {
+        "title": "Coppia di ingranaggi",
+        "intro": "Ricava il rapporto di trasmissione da due ruote dentate.",
+        "prerequisites": "Prepara le due parti e i giunti rotanti in un meccanismo spaziale.",
+        "steps": [
+          "Scegli Coppia di ingranaggi e seleziona entrambe le parti nell’albero o nella vista.",
+          "Se una parte ha più dentature, scegli quella corretta. Verifica il numero di denti e il rapporto tra i giunti.",
+          "Conferma con OK e prova il movimento nel Lettore."
+        ],
+        "result": "Il vincolo fa riferimento alle due dentature. La verifica dei vincoli ricalcola il rapporto.",
+        "note": "Nell’esempio Wankel seleziona Pinion e Rotor. Il rapporto tra i giunti è −2/3. Rispetto al carter, il rotore gira a un terzo della velocità dell’albero."
       }
     }
   },

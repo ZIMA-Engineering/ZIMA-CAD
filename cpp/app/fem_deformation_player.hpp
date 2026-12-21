@@ -5,7 +5,7 @@
 #include <zima/ui/operation_activity.hpp>
 #include <zima/document/file_path.hpp>
 #include <QScopeGuard>
-#include "tool_button_style.hpp"
+#include "playback_controls.hpp"
 #include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <QAction>
@@ -22,32 +22,14 @@
 #include <numbers>
 
 namespace zima::app {
-class FemDeformationSettingsDialog final : public ui::PropertiesSubWindow {
+class FemDeformationSettingsDialog final : public ui::PropertiesSubWindow, private PlaybackControls {
 public:
     FemDeformationSettingsDialog(double scale,double speed,double suggested,double phase,
             std::function<void(double,double)> preview,std::function<void(double,double)> commit,
             std::function<QString(double)> save_video,QWidget* parent)
         : PropertiesSubWindow(tr("Deformation player"),parent),commit_(std::move(commit)),preview_(std::move(preview)) {
         setObjectName("femDeformationSettingsDialog");setAttribute(Qt::WA_DeleteOnClose);
-        auto* playback=new QHBoxLayout;
-        const auto action=[&](const char* icon,const QString& text,const char* name) {
-            auto* value=new QAction(resource_icon(icon),text,this);
-            value->setObjectName(QString::fromLatin1(name)+"Action");
-            auto* button=new QToolButton(this);button->setDefaultAction(value);
-            button->setObjectName(QString::fromLatin1(name)+"Button");
-            button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            button->setStyleSheet(command_button_style());playback->addWidget(button);
-            return value;
-        };
-        play_=action("media-play",tr("Start playback"),"femPlayerPlay");
-        pause_=action("media-pause",tr("Pause playback"),"femPlayerPause");
-        stop_=action("media-stop",tr("Stop playback"),"femPlayerStop");
-        timeline_=new QSlider(Qt::Horizontal,this);timeline_->setObjectName("femPlayerTimeline");timeline_->setRange(0,1000);
-        timeline_->setAccessibleName(tr("Animation time"));playback->addWidget(timeline_,1);
-        time_=new QLabel(this);time_->setObjectName("femPlayerTime");
-        time_->setFixedWidth(time_->fontMetrics().horizontalAdvance(tr("%1 / %2 s").arg(locale().toString(30.,'f',2),locale().toString(30.,'f',2)))+12);
-        playback->addWidget(time_);
-        content_layout()->addLayout(playback);
+        add_playback(this,content_layout(),"femPlayer");
         auto* settings=new QWidget(this);
         auto* form=new QFormLayout;
         settings->setLayout(form);
@@ -110,15 +92,14 @@ private:
         play_->setEnabled(!running);pause_->setEnabled(running);
     }
     void present(double phase) {
-        const QSignalBlocker blocker(timeline_);timeline_->setValue(qRound(1000*phase));
-        time_->setText(tr("%1 / %2 s").arg(locale().toString(phase*duration_->value(),'f',2),locale().toString(duration_->value(),'f',2)));
+        show_playback(animation_.state()==QAbstractAnimation::Running,phase,duration_->value());
         preview_(scale_->value(),.5-.5*std::cos(phase*2*std::numbers::pi));
     }
     void place_bottom_right() {
         if(anchor_&&parentWidget())move(anchor_->mapTo(parentWidget(),QPoint(anchor_->width()-width()-12,anchor_->height()-height()-12)));
     }
     QDoubleSpinBox *scale_{},*duration_{};std::function<void(double,double)> commit_,preview_;
-    QVariantAnimation animation_;QAction *play_{},*pause_{},*stop_{};QSlider* timeline_{};QLabel *time_{},*status_{};QWidget* anchor_{};
+    QVariantAnimation animation_;QLabel* status_{};QWidget* anchor_{};
 };
 
 inline QString export_deformation_video(QWidget* owner,QDialog* dialog,

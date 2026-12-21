@@ -50,9 +50,9 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MECHANISM_MOTOR_ONLY")) {
         window.activate_mechanism(mechanism_id);flush();
         auto* view=window.viewer_;auto* owner=window.workspace_.open_assembly(native.document_id);
         auto* properties=window.findChild<QAction*>("defineMechanismMotorAction");
-        auto* run=window.findChild<QAction*>("runMechanismMotorAction");
+        auto* run=window.findChild<QAction*>("mechanismPlayerAction");
         check(properties&&run&&properties->isEnabled()&&run->isEnabled(),"Motor toolbar actions unavailable");
-        check(properties->text()==settings.qt_translations.value("Motor properties")&&run->text()==settings.qt_translations.value("Start motor"),"Motor action localization failed");
+        check(properties->text()==settings.qt_translations.value("Motor properties")&&run->text()==settings.qt_translations.value("Player"),"Motor action localization failed");
         const auto revision=owner->session.revision();const auto stored=owner->session.document().serialized();
         const auto camera=view->camera_state();const auto anchor=view->camera_viewport_anchor();
         const auto calculations=kernel::body_calculation_count.load();
@@ -162,11 +162,26 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_MECHANISM_MOTOR_ONLY")) {
         motion->reset();flush();
         check(std::abs(*motion->joint_coordinate(joint_id)-initial)<1e-10&&view->camera_state()==camera,"Motor reset changed construction pose or camera");
         // Exercise the real asynchronous Qt timer and toolbar pause separately.
-        run->trigger();QElapsedTimer wait;wait.start();while(wait.elapsed()<100)flush();
-        check(motion->motor_running()&&run->text()==settings.qt_translations.value("Pause motor"),"Motor timer or Pause action unavailable");
-        run->trigger();flush();check(!motion->motor_running()&&std::abs(*motion->joint_coordinate(joint_id)-initial)>1e-5,"Actual timer did not move mechanism");
+        run->trigger();flush();
+        auto* player=window.properties_dialog_;
+        check(player&&player->windowType()==Qt::SubWindow&&!motion->motor_running(),"Player must open paused");
+        auto* play=player->findChild<QAction*>("mechanismPlayerPlayAction");
+        auto* pause=player->findChild<QAction*>("mechanismPlayerPauseAction");
+        auto* stop=player->findChild<QAction*>("mechanismPlayerStopAction");
+        auto* slider=player->findChild<QSlider*>("mechanismPlayerTimeline");
+        check(play&&pause&&stop&&slider&&play->text()==settings.qt_translations.value("Start playback")&&
+            pause->text()==settings.qt_translations.value("Pause playback")&&stop->text()==settings.qt_translations.value("Stop playback"),"Player controls not localized");
+        slider->setValue(200);const double early=*motion->joint_coordinate(joint_id);
+        slider->setValue(400);slider->setValue(200);
+        check(std::abs(early-initial)>1e-5&&std::abs(*motion->joint_coordinate(joint_id)-early)<1e-8,"Motor seek drifted");
+        stop->trigger();check(std::abs(*motion->joint_coordinate(joint_id)-initial)<1e-8,"Player stop did not rewind");
+        play->trigger();QElapsedTimer wait;wait.start();while(wait.elapsed()<100)flush();
+        check(motion->motor_running()&&pause->isEnabled()&&!play->isEnabled(),"Motor timer or Pause action unavailable");
+        pause->trigger();flush();check(!motion->motor_running()&&std::abs(*motion->joint_coordinate(joint_id)-initial)>1e-5,"Actual timer did not move mechanism");
         const double stopped=*motion->joint_coordinate(joint_id);wait.restart();while(wait.elapsed()<40)flush();
         check(*motion->joint_coordinate(joint_id)==stopped,"Paused motor kept moving");
+        player->reject();flush();
+        check(motion->active()&&std::abs(*motion->joint_coordinate(joint_id)-initial)<1e-8,"Player Cancel lost pose");
         if(variant==0&&sign>0) {
             const auto before_removal=owner->session.document().serialized();const auto before_revision=owner->session.revision();
             dialog=open_properties();dialog->findChild<QComboBox*>("mechanismDrive")->setCurrentIndex(0);

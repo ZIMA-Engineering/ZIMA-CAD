@@ -21,7 +21,7 @@
       ],
       [
         "Tuhá náprava se dvěma listovými pery",
-        "Ponechte všechny tři soubory v jedné složce. Otevřete sestavu a zvolte Mechanismy → Suspension → Spustit program. Náprava postupně najede na +20, −12 a 0 mm. Středy per sledují nápravu, všechny čtyři konce se podélně posouvají ve stálé výšce. Zdvih a časy upravíte v okně Program pohybu."
+        "Ponechte všechny tři soubory v jedné složce. Otevřete sestavu a zvolte Mechanismy → Suspension → Přehrávač → Start. Náprava postupně najede na +20, −12 a 0 mm. Středy per sledují nápravu, všechny čtyři konce se podélně posouvají ve stálé výšce. Zdvih a časy upravíte v okně Program pohybu."
       ]
     ],
     "instructions": [
@@ -52,7 +52,7 @@
       ],
       [
         "Rigid axle with two leaf springs",
-        "Keep all three files together. Open the assembly and choose Mechanisms → Suspension → Run program. The axle travels to +20, −12 and 0 mm in turn. The spring centres follow the axle while all four ends slide lengthwise at a constant height. Edit travel and timing in Motion program."
+        "Keep all three files together. Open the assembly and choose Mechanisms → Suspension → Player → Start. The axle travels to +20, −12 and 0 mm in turn. The spring centres follow the axle while all four ends slide lengthwise at a constant height. Edit travel and timing in Motion program."
       ]
     ],
     "instructions": [
@@ -83,7 +83,7 @@
       ],
       [
         "Starrachse mit zwei Blattfedern",
-        "Legen Sie alle drei Dateien in denselben Ordner. Öffnen Sie die Baugruppe und wählen Sie Mechanismen → Suspension → Programm starten. Die Achse fährt nacheinander auf +20, −12 und 0 mm. Die Federmitten folgen der Achse, alle vier Enden gleiten längs auf gleicher Höhe. Hub und Zeiten ändern Sie unter Bewegungsprogramm."
+        "Legen Sie alle drei Dateien in denselben Ordner. Öffnen Sie die Baugruppe und wählen Sie Mechanismen → Suspension → Wiedergabe → Start. Die Achse fährt nacheinander auf +20, −12 und 0 mm. Die Federmitten folgen der Achse, alle vier Enden gleiten längs auf gleicher Höhe. Hub und Zeiten ändern Sie unter Bewegungsprogramm."
       ]
     ],
     "instructions": [
@@ -114,7 +114,7 @@
       ],
       [
         "Essieu rigide à deux ressorts à lames",
-        "Gardez les trois fichiers dans le même dossier. Ouvrez l’assemblage et choisissez Mécanismes → Suspension → Exécuter le programme. L’essieu passe successivement à +20, −12 et 0 mm. Le centre de chaque ressort suit l’essieu et les quatre extrémités coulissent en longueur à hauteur constante. Réglez la course et les durées dans Programme de mouvement."
+        "Gardez les trois fichiers dans le même dossier. Ouvrez l’assemblage et choisissez Mécanismes → Suspension → Lecteur → Démarrer. L’essieu passe successivement à +20, −12 et 0 mm. Le centre de chaque ressort suit l’essieu et les quatre extrémités coulissent en longueur à hauteur constante. Réglez la course et les durées dans Programme de mouvement."
       ]
     ],
     "instructions": [
@@ -145,7 +145,7 @@
       ],
       [
         "Жёсткий мост с двумя листовыми рессорами",
-        "Поместите все три файла в одну папку. Откройте сборку и выберите Механизмы → Suspension → Запустить программу. Мост последовательно перемещается на отметки +20, −12 и 0 мм. Середины рессор следуют за мостом, а четыре конца скользят вдоль рессор на постоянной высоте. Ход и время можно изменить в окне «Программа движения»."
+        "Поместите все три файла в одну папку. Откройте сборку и выберите Механизмы → Suspension → Проигрыватель → Пуск. Мост последовательно перемещается на отметки +20, −12 и 0 мм. Середины рессор следуют за мостом, а четыре конца скользят вдоль рессор на постоянной высоте. Ход и время можно изменить в окне «Программа движения»."
       ]
     ],
     "instructions": [
@@ -176,7 +176,7 @@
       ],
       [
         "Sztywna oś z dwoma resorami piórowymi",
-        "Umieść wszystkie trzy pliki w jednym folderze. Otwórz złożenie i wybierz Mechanizmy → Suspension → Uruchom program. Oś kolejno osiąga położenia +20, −12 i 0 mm. Środki resorów poruszają się wraz z osią, a cztery końce przesuwają się wzdłużnie na stałej wysokości. Skok i czas można zmienić w oknie Program ruchu."
+        "Umieść wszystkie trzy pliki w jednym folderze. Otwórz złożenie i wybierz Mechanizmy → Suspension → Odtwarzacz → Uruchom. Oś kolejno osiąga położenia +20, −12 i 0 mm. Środki resorów poruszają się wraz z osią, a cztery końce przesuwają się wzdłużnie na stałej wysokości. Skok i czas można zmienić w oknie Program ruchu."
       ]
     ],
     "instructions": [
@@ -207,7 +207,7 @@
       ],
       [
         "Assale rigido con due balestre",
-        "Tenere i tre file nella stessa cartella. Aprire l’assieme e scegliere Meccanismi → Suspension → Avvia programma. L’assale passa in sequenza a +20, −12 e 0 mm. Il centro di ogni balestra segue l’assale e le quattro estremità scorrono longitudinalmente a quota costante. Regolare la corsa e i tempi in Programma di movimento."
+        "Tenere i tre file nella stessa cartella. Aprire l’assieme e scegliere Meccanismi → Suspension → Lettore → Inizio. L’assale passa in sequenza a +20, −12 e 0 mm. Il centro di ogni balestra segue l’assale e le quattro estremità scorrono longitudinalmente a quota costante. Regolare la corsa e i tempi in Programma di movimento."
       ]
     ],
     "instructions": [

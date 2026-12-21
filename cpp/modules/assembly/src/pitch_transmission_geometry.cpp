@@ -3,6 +3,8 @@
 #include <zima/document/sprocket_geometry.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
+#include <map>
+#include <numeric>
 
 namespace zima::assembly {
 namespace {
@@ -26,6 +28,92 @@ FlankInterval flank_interval(const Parameters& p) {
     return {shape.rf,shape.ra,shape.rb,std::min(a,b),std::max(a,b)};
 }
 }
+std::optional<GearJointPair> match_gear_joints(const AssemblyDocument& doc,
+        const PlanarMechanismDefinition& m,const MechanismPitchTransmission& pitch,
+        const std::array<document::NativePitchCircle,2>& circles) {
+    if(pitch.kind!=MechanismPitchTransmissionKind::ParallelGears||m.kinematics!=MechanismKinematics::Spatial)
+        return {};
+    // Collapse rigid links and all grounded members into bearing groups.
+    // Axis selection order is independent of the direction of the joint tree.
+    const std::size_t ground=m.components.size();
+    std::vector<std::size_t> groups(ground+1);
+    std::iota(groups.begin(),groups.end(),0);
+    std::map<std::string,std::size_t> members;
+    for(std::size_t i=0;i<ground;++i) {
+        const auto& c=m.components[i];
+        if(!members.emplace(c.occurrence_id,i).second)return {};
+        if(c.grounded)groups[i]=ground;
+    }
+    const auto group=[&](std::size_t i){while(i!=groups[i])i=groups[i];return i;};
+    const auto body=[&](const MateReference& r) {
+        if(r.instance_path.occurrence_ids.empty())return ground;
+        const auto it=members.find(r.instance_path.occurrence_ids.front());
+        return it==members.end()?ground+1:it->second;
+    };
+    struct Edge {const MechanismJoint* joint;std::size_t a,b;const MateReference *one,*two;};
+    std::vector<Edge> edges;
+    for(const auto& j:m.joints) {
+        const auto* row=j.placement_reference?doc.find_placement_reference(*j.placement_reference):nullptr;
+        if(!row&&!j.references)return {};
+        const auto& a=row?row->component_reference:j.references->first;
+        const auto& b=row?row->target_reference:j.references->second;
+        const auto i=body(a),k=body(b);
+        if(i>ground||k>ground)return {};
+        if(j.kind==MechanismJointKind::Fixed)groups[group(i)]=group(k);
+        else edges.push_back({&j,i,k,&a,&b});
+    }
+    std::array<std::size_t,2> wheels;
+    for(int side=0;side<2;++side) {
+        const auto& support=side?pitch.second:pitch.first;
+        const auto path=InstancePath::decode(support.reference.instance_path.get());
+        if(path.occurrence_ids.size()!=1)return {};
+        const auto it=members.find(path.occurrence_ids.front());
+        if(it==members.end())return {};
+        wheels[side]=group(it->second);
+    }
+    if(wheels[0]==wheels[1])return {};
+    std::vector<std::vector<std::size_t>> links(groups.size());
+    for(std::size_t i=0;i<edges.size();++i) {
+        auto& e=edges[i];e.a=group(e.a);e.b=group(e.b);
+        links[e.a].push_back(i);links[e.b].push_back(i);
+    }
+    struct Bearing {std::string id;std::size_t carrier;bool reversed;};
+    std::array<std::vector<Bearing>,2> found;
+    std::vector<std::size_t> queue{group(ground)};
+    std::vector<bool> reached(groups.size()),used(edges.size());
+    reached[queue.front()]=true;
+    for(std::size_t n=0;n<queue.size();++n)for(const auto i:links[queue[n]]) {
+        if(used[i])continue;
+        used[i]=true;
+        const auto& edge=edges[i];
+        const auto parent=queue[n],child=edge.a==parent?edge.b:edge.a;
+        if(reached[child])return {};
+        reached[child]=true;queue.push_back(child);
+        if(edge.joint->kind!=MechanismJointKind::Revolute)continue;
+        for(int side=0;side<2;++side) {
+            if(wheels[side]!=child&&wheels[side]!=parent)continue;
+            const auto coaxial=[&](const MateReference& r) {
+                const auto resolved=doc.resolve_axis(r);
+                if(resolved.status!=MateStatus::Valid)return false;
+                const auto& axis=resolved.axis;
+                const auto& c=circles[side];
+                return norm(axis.direction)>1.e-12&&
+                    norm(kernel::dimension_cross(axis.direction,c.axis))<=1.e-10*norm(axis.direction)&&
+                    norm(kernel::dimension_cross(kernel::dimension_sub(axis.point,c.center),c.axis))<=1.e-8;
+            };
+            if(coaxial(*edge.one)&&coaxial(*edge.two))
+                found[side].push_back({edge.joint->id,wheels[side]==parent?child:parent,wheels[side]==parent});
+        }
+    }
+    std::optional<GearJointPair> result;
+    for(const auto& a:found[0])for(const auto& b:found[1]) {
+        if(a.carrier!=b.carrier||a.id==b.id)continue;
+        if(result)return {}; // Never guess between ambiguous bearings.
+        result=GearJointPair{a.id,b.id,a.reversed!=b.reversed};
+    }
+    return result;
+}
+
 PitchTransmissionGeometry inspect_pitch_transmission(MechanismPitchTransmissionKind kind,
         const document::NativePitchCircle& first,const document::NativePitchCircle& second,double linear,double angular) {
     const auto fail=[](PitchTransmissionIssue issue,document::gear_geometry::PairPitchIssue gear=PairPitchIssue::None) {

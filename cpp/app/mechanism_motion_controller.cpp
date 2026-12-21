@@ -47,6 +47,7 @@ MechanismMotionController::MechanismMotionController(QObject* owner,viewer::Mesh
     });timer->start();
     motor_timer_=new QTimer(this);motor_timer_->setTimerType(Qt::PreciseTimer);motor_timer_->setInterval(16);
     connect(motor_timer_,&QTimer::timeout,this,[this]{
+        if(playback_tick_) {playback_tick_(double(motor_clock_.nsecsElapsed())*1e-9);return;}
         if(program_running())static_cast<void>(advance_program(program_resume_time_+double(motor_clock_.nsecsElapsed())*1e-9));
         else if(motor_running_)static_cast<void>(advance_motor(double(motor_clock_.nsecsElapsed())*1e-9));
     });
@@ -271,7 +272,7 @@ void MechanismMotionController::pause_motor() {
     }
     stop_motor();set_status(tr("Motor paused."));
 }
-bool MechanismMotionController::start_program() {
+bool MechanismMotionController::configure_program() {
     if(input_active())return false;
     if(!active())prepare();
     if(!active()||!spatial_)return false;
@@ -288,6 +289,10 @@ bool MechanismMotionController::start_program() {
         motor_elapsed_=0.;
         if(!publish()){source_changed();return false;}
     }
+    return true;
+}
+bool MechanismMotionController::start_program() {
+    if(!configure_program())return false;
     program_resume_time_=motor_elapsed_;
     motor_running_=true;
     motor_clock_.start();
@@ -297,7 +302,10 @@ bool MechanismMotionController::start_program() {
 }
 
 bool MechanismMotionController::advance_program(double seconds) {
-    if(!program_running())return false;
+    return program_running()&&position_program(seconds);
+}
+bool MechanismMotionController::position_program(double seconds) {
+    if(!program_)return false;
     if(!active()){source_changed();return false;}
     bool ok=false;
     try {ok=program_->advance(seconds);}catch(const std::exception&){}
@@ -313,7 +321,7 @@ bool MechanismMotionController::advance_program(double seconds) {
     return true;
 }
 
-bool MechanismMotionController::start_motor() {
+bool MechanismMotionController::configure_motor() {
     stop_motor();
     if(!active())prepare();
     if(!active())return false;
@@ -344,7 +352,12 @@ bool MechanismMotionController::start_motor() {
         if(prepared.id!=joint->id) {source_changed();return false;}
         motor_origin_=motion_->input();motor_limits_={prepared.lower,prepared.upper};
     }
-    motor_speed_=found->drive_speed;motor_elapsed_=0.;motor_running_=true;
+    motor_speed_=found->drive_speed;motor_elapsed_=0.;
+    return true;
+}
+bool MechanismMotionController::start_motor() {
+    if(!configure_motor())return false;
+    motor_running_=true;
     motor_clock_.start();motor_timer_->start();set_status(tr("Motor running."));return true;
 }
 bool MechanismMotionController::advance_motor(double elapsed_seconds) {
@@ -353,6 +366,10 @@ bool MechanismMotionController::advance_motor(double elapsed_seconds) {
     if(!std::isfinite(elapsed_seconds)||elapsed_seconds<motor_elapsed_) {
         stop_motor();set_status(tr("The motor time or coordinate is invalid."));return false;
     }
+    return position_motor(elapsed_seconds);
+}
+bool MechanismMotionController::position_motor(double elapsed_seconds) {
+    if(!active()){source_changed();return false;}
     const double requested=std::fma(motor_speed_,elapsed_seconds,motor_origin_);
     if(!std::isfinite(requested)) {
         stop_motor();set_status(tr("The motor time or coordinate is invalid."));return false;

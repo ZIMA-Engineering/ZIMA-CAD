@@ -144,11 +144,11 @@ if(!define) {
     });
 }
 define->setText(tr("Define mechanism"));define->setEnabled(!properties_dialog_&&active_sketch_id_.empty());
-for(int command:{0,3,1,2,4,5}) {
-    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction","defineMechanismMotorAction","mechanismFollowerAction"};
-    const char* icons[]={"mechanism-ground","new","axis","assembly","mechanism-motor","point"};
+for(int command:{0,3,1,2,6,4,5}) {
+    const char* names[]={"groundMechanismComponentAction","addMechanismRevoluteAction","addMechanismPrismaticAction","fixMechanismComponentsAction","defineMechanismMotorAction","mechanismFollowerAction","mechanismGearPairAction"};
+    const char* icons[]={"mechanism-ground","new","axis","assembly","mechanism-motor","point","mech"};
     const QString label=command==0?tr("Fix to Assembly"):command==1?tr("Add revolute joint"):
-        command==2?tr("Add sliding joint"):command==3?tr("Fix parts together"):command==4?tr("Motor properties"):tr("Point on path");
+        command==2?tr("Add sliding joint"):command==3?tr("Fix parts together"):command==4?tr("Motor properties"):command==6?tr("Gear pair"):tr("Point on path");
     auto* action=findChild<QAction*>(names[command]);
     if(!action) {
         action=new QAction(resource_icon(icons[command]),label,this);action->setObjectName(names[command]);
@@ -168,7 +168,7 @@ for(int command:{0,3,1,2,4,5}) {
         });
     }
     bool enabled=define->isEnabled()&&!selected_mechanism_id().empty();
-    if(command==5&&enabled) {
+    if((command==5||command==6)&&enabled) {
         const auto* owner=workspace_.open_assembly(workspace_.active_document_id());
         enabled=owner&&std::ranges::any_of(owner->session.document().mechanisms,[&](const auto& m){
             return m.id==selected_mechanism_id()&&m.kinematics==assembly::MechanismKinematics::Spatial;

@@ -33,6 +33,7 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include "mechanism_player.hpp"
 #include <zima/viewer/shading.hpp>
 #include "../tests/shading_reference.hpp"
 #include "../tests/placement_index_reference.hpp"
@@ -209,7 +210,10 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         });modal_errors.start(100);
         window.resize(1300,qEnvironmentVariableIsSet("ZIMA_VERIFY_TALL_FEATURE_WINDOW")?1700:900);
         window.show();window.showNormal();window.raise();flush();
-        check(window.windowHandle()&&window.windowHandle()->isExposed(),
+        // The isolated gear check captures the framebuffer directly and
+        // returns before any navigation timing. Keep real exposure mandatory for timing.
+        if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")||!window.testAttribute(Qt::WA_DontShowOnScreen))
+            check(window.windowHandle()&&window.windowHandle()->isExposed(),
             "Navigation timing requires an exposed window; a hidden repaint is not a rendered frame");
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Assembly navigation View is missing");
         const QSize requested_viewport(qEnvironmentVariableIntValue("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_WIDTH"),

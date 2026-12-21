@@ -1,4 +1,7 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/native_pitch_reference.hpp>
+#include <zima/assembly/pitch_transmission_geometry.hpp>
+#include <zima/document/document_session.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
@@ -66,6 +69,31 @@ void rotor(sketcher::Sketch& s,bool geared) {
         (void)s.add_circle(port.x,port.y,12.);
     }
     (void)s.add_circle(0.,0.,32.);
+}
+
+void bind_gears(AssemblyDocument& doc,const fs::path& dir) {
+    auto& motion=doc.mechanisms.front();
+    auto& pair=motion.couplings.front();
+    auto& pitch=pair.pitch_transmission.emplace();
+    std::array<NativePitchCircle,2> circles;
+    for(int i=0;i<2;++i) {
+        const auto& member=doc.components[i?2:3];
+        const auto part=PartDocument::load(dir/(i?"Rotor.prtz":"Pinion.prtz"));
+        const auto gear=std::ranges::find_if(part.history,[](const auto& f){return f.feature_kind==FeatureKind::MechGear;});
+        check(gear!=part.history.end(),"Missing native gear");
+        auto& support=i?pitch.second:pitch.first;
+        support={part.document_id,{gear->id,std::string(gear_pitch_centerline_key),InstancePath{{member.occurrence_id}}.encoded()}};
+        const auto resolved=resolve_occurrence_pitch_circle(doc,part,support.reference);
+        check(bool(resolved.value),"Unavailable Wankel pitch circle");
+        circles[i]=resolved.value->circle;
+    }
+    const auto geometry=inspect_pitch_transmission(pitch.kind,circles[0],circles[1]);
+    check(geometry.issue==PitchTransmissionIssue::None,"Wankel gears cannot mesh");
+    const auto match=match_gear_joints(doc,motion,pitch,circles);
+    check(match&&match->reverse_relative_rate,"Cannot infer shaft and rotor from Wankel gears");
+    pair.first_joint=match->first;
+    pair.second_joint=match->second;
+    pair.value=-geometry.same_axis_rate_ratio;
 }
 
 // Write only into a new directory. The regular regression reads committed files.
@@ -183,9 +211,10 @@ void write(const fs::path& dir,bool geared) {
     pair.first_joint=motion.driven_joint_id=motion.joints[0].id;
     pair.second_joint=motion.joints[1].id;
     // The second pivot rides on the shaft. Its coordinate is relative to that shaft.
-    pair.value=-2./3.;
+    if(!geared)pair.value=-2./3.;
     motion.couplings.push_back(pair);
     doc.mechanisms={motion};
+    if(geared)bind_gears(doc,dir);
     doc.synchronize_history();
     doc.save(dir/(doc.name+".asmz"));
 }
@@ -249,8 +278,37 @@ void verify(const fs::path& dir,bool geared) {
     const auto surface=sketcher::sketch_curve_geometry(s,s.bsplines.front().id);
     const auto doc=AssemblyDocument::load(dir/(geared?"Wankel-Geared.asmz":"Wankel.asmz"));
     check(doc.components.size()==(geared?4:3)&&doc.mechanisms.size()==1,"Missing components");
+    const auto& m=doc.mechanisms.front();
+    const auto& pair=m.couplings.at(0);
+    check(bool(pair.pitch_transmission)==geared,"Wrong drive type");
+    std::optional<DocumentSession> pinion,ring;
+    std::vector<PitchMotionSource> sources;
+    if(geared) {
+        auto matched=doc;
+        bind_gears(matched,dir);
+        check(matched.mechanisms==doc.mechanisms,"Persisted pitch references or bearing identities changed");
+        pinion.emplace(PartDocument::load(dir/"Pinion.prtz"));
+        ring.emplace(PartDocument::load(dir/"Rotor.prtz"));
+        sources={{pair.id,false,&*pinion},{pair.id,true,&*ring}};
+        auto stale=doc;
+        stale.mechanisms.front().couplings.front().value=123.;
+        AssemblySession old(stale);
+        PreparedSpatialMotion current(old,m.id,{},false,sources);
+        check(current.move_to(old,.6).valid()&&std::abs(current.coordinate(1)+.4)<1.e-10,"Cached ratio drove the rotor");
+        auto reversed=stale;
+        auto& c=reversed.mechanisms.front().couplings.front();
+        std::swap(c.first_joint,c.second_joint);
+        std::swap(c.pitch_transmission->first,c.pitch_transmission->second);
+        AssemblySession swapped(reversed);
+        std::array<PitchMotionSource,2> opposite{{{pair.id,true,&*pinion},{pair.id,false,&*ring}}};
+        PreparedSpatialMotion inverse(swapped,m.id,{},false,opposite);
+        check(inverse.move_joint(swapped,1,-.4).valid()&&std::abs(inverse.coordinate(0)-.6)<1.e-10,"Reverse gear order failed");
+        bool missing=false;
+        try {PreparedSpatialMotion broken(old,m.id);}catch(const MotionPreparationError&){missing=true;}
+        check(missing,"Missing Wankel gear source was ignored");
+    }
     AssemblySession session(doc);
-    PreparedSpatialMotion player(session,doc.mechanisms.front().id);
+    PreparedSpatialMotion player(session,m.id,{},false,sources);
     if(geared)check_engagement(dir,session,player);
     for(int n=-36;n<=1080;++n) {
         const auto theta=n*pi/180.;

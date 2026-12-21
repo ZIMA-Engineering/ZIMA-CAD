@@ -2,7 +2,7 @@
   "cs": {
     "title": "Sférický čtyřčlen",
     "intro": "Oranžová klika se otočí jednou za šest sekund. Přes tyrkysové táhlo rozhýbe modré vahadlo. Osy všech čtyř kloubů se protínají v jednom bodě.",
-    "run": "Otevřete Spherical-4R.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Spustit motor.",
+    "run": "Otevřete Spherical-4R.asmz a na kartě Mechanismy zvolte Vyhodnotit vazby a Přehrávač → Start.",
     "download": "Stáhnout celou sestavu (ZIP)",
     "files": "Při stažení z webu rozbalte sestavu a všech osm dílů do jedné složky.",
     "name": "Název",
@@ -20,7 +20,7 @@
   "en": {
     "title": "Spherical four-bar linkage",
     "intro": "The orange crank turns once every six seconds. The turquoise coupler drives the blue rocker. All four joint axes intersect at a single point.",
-    "run": "Open Spherical-4R.asmz. On the Mechanisms tab, choose Evaluate constraints and then Start motor.",
+    "run": "Open Spherical-4R.asmz. On the Mechanisms tab, choose Evaluate constraints and then Player → Start.",
     "download": "Download the complete assembly (ZIP)",
     "files": "If you download the example, extract the assembly and all eight parts into the same folder.",
     "name": "Name",
@@ -38,7 +38,7 @@
   "de": {
     "title": "Sphärisches Viergelenk",
     "intro": "Die orangefarbene Kurbel dreht sich einmal in sechs Sekunden. Die türkisfarbene Koppel treibt die blaue Schwinge an. Alle vier Gelenkachsen schneiden sich in einem Punkt.",
-    "run": "Öffnen Sie Spherical-4R.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Motor starten.",
+    "run": "Öffnen Sie Spherical-4R.asmz. Wählen Sie auf der Registerkarte Mechanismen zuerst Bindungen auswerten und dann Wiedergabe → Start.",
     "download": "Gesamte Baugruppe herunterladen (ZIP)",
     "files": "Entpacken Sie nach dem Download die Baugruppe und alle acht Teile in denselben Ordner.",
     "name": "Bezeichnung",
@@ -56,7 +56,7 @@
   "fr": {
     "title": "Quadrilatère sphérique articulé",
     "intro": "La manivelle orange fait un tour en six secondes. La bielle turquoise entraîne le balancier bleu. Les axes des quatre articulations se coupent en un même point.",
-    "run": "Ouvrez Spherical-4R.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Démarrer le moteur.",
+    "run": "Ouvrez Spherical-4R.asmz. Dans l’onglet Mécanismes, choisissez Évaluer les liaisons, puis Lecteur → Démarrer.",
     "download": "Télécharger l’assemblage complet (ZIP)",
     "files": "Après le téléchargement, extrayez l’assemblage et les huit pièces dans le même dossier.",
     "name": "Désignation",
@@ -74,7 +74,7 @@
   "ru": {
     "title": "Сферический четырёхзвенник",
     "intro": "Оранжевый кривошип совершает один оборот за шесть секунд. Бирюзовый шатун приводит в движение синее коромысло. Оси всех четырёх шарниров пересекаются в одной точке.",
-    "run": "Откройте Spherical-4R.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Запустить двигатель».",
+    "run": "Откройте Spherical-4R.asmz. На вкладке «Механизмы» выберите «Рассчитать связи», затем «Проигрыватель → Пуск».",
     "download": "Скачать сборку целиком (ZIP)",
     "files": "После загрузки распакуйте сборку и все восемь деталей в одну папку.",
     "name": "Наименование",
@@ -92,7 +92,7 @@
   "pl": {
     "title": "Czworobok sferyczny",
     "intro": "Pomarańczowa korba wykonuje jeden obrót w sześć sekund. Turkusowy łącznik napędza niebieski wahacz. Osie wszystkich czterech przegubów przecinają się w jednym punkcie.",
-    "run": "Otwórz Spherical-4R.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Uruchom napęd.",
+    "run": "Otwórz Spherical-4R.asmz. Na karcie Mechanizmy wybierz Sprawdź więzy, a następnie Odtwarzacz → Uruchom.",
     "download": "Pobierz całe złożenie (ZIP)",
     "files": "Po pobraniu rozpakuj złożenie i wszystkie osiem części do jednego folderu.",
     "name": "Nazwa",
@@ -110,7 +110,7 @@
   "it": {
     "title": "Quadrilatero articolato sferico",
     "intro": "La manovella arancione compie un giro ogni sei secondi. La biella turchese aziona il bilanciere blu. Gli assi delle quattro cerniere si intersecano in un unico punto.",
-    "run": "Aprire Spherical-4R.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Avvia motore.",
+    "run": "Aprire Spherical-4R.asmz. Nella scheda Meccanismi selezionare Valuta vincoli e poi Lettore → Inizio.",
     "download": "Scarica l’intero assieme (ZIP)",
     "files": "Dopo il download, estrarre l’assieme e tutte e otto le parti nella stessa cartella.",
     "name": "Nome",

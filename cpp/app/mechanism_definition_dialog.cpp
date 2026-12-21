@@ -290,6 +290,13 @@ void MechanismDefinitionDialog::select_member(const std::string& id) {
 }
 void MechanismDefinitionDialog::begin_command(AuthoringCommand command,const std::vector<std::string>& selected) {
     command_=command;initial_members_=pending.components;
+    if(command==AuthoringCommand::GearPair) {
+        gear_pair_.pitch_transmission.emplace();
+        guided_supports_=ground_member_=false;input_=Input::Member;member_row_=0;
+        refresh_command();
+        if(selected.size()<=2)for(const auto& id:selected)if(accepts_member(id))select_gear(id);
+        return;
+    }
     if(command==AuthoringCommand::Motor||command==AuthoringCommand::Follower) {
         input_=command==AuthoringCommand::Follower&&pending.follower?Input::Guide:Input::None;
         guided_supports_=ground_member_=false;refresh_motor();refresh_command();
@@ -329,8 +336,15 @@ void MechanismDefinitionDialog::edit_anchor(const std::string& id) {
     command_=AuthoringCommand::Ground;initial_members_=pending.components;ground_target_=id;edited_anchor_=id;ground_member_=true;input_=Input::None;refresh();
 }
 void MechanismDefinitionDialog::arm(Input input,int row){status_->clear();input_=input;member_row_=row;refresh();notify();}
-void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_&&command_!=AuthoringCommand::Motor&&command_!=AuthoringCommand::Follower;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
+void MechanismDefinitionDialog::end_input(){input_=Input::None;ground_member_=command_==AuthoringCommand::Ground;guided_supports_=command_&& !ground_member_&&command_!=AuthoringCommand::Motor&&command_!=AuthoringCommand::Follower&&command_!=AuthoringCommand::GearPair;inspected_members_.clear();inspected_supports_.clear();inspect_plane_=false;refresh();notify();}
 bool MechanismDefinitionDialog::accepts_member(const std::string& id) const {
+    if(command_==AuthoringCommand::GearPair) {
+        const auto* component=source_.find_occurrence(id);
+        if(!component||component->source_kind!=ComponentSourceKind::Part||component->derived_copy||
+                source_.owns_component_result(id)||std::ranges::find(pending.components,id,&MechanismComponent::occurrence_id)==pending.components.end())return false;
+        const auto& pitch=*gear_pair_.pitch_transmission;
+        if((member_row_?pitch.first:pitch.second).reference.instance_path.get()==InstancePath{{id}}.encoded())return false;
+    }
     const auto* c=source_.find_occurrence(id);return input_==Input::Member&&c&&!c->source_missing&&!source_.effectively_suppressed_occurrences().contains(id);
 }
 bool MechanismDefinitionDialog::accepts_partner(const std::string& id) const {
@@ -349,6 +363,7 @@ void MechanismDefinitionDialog::set_partner(const std::string& id) {
 }
 void MechanismDefinitionDialog::set_member(const std::string& id) {
     if(!accepts_member(id))return;
+    if(command_==AuthoringCommand::GearPair){select_gear(id);return;}
     if(ground_member_) {
         if(command_==AuthoringCommand::Ground) {
             pending.components=initial_members_;ground_target_=id;inspected_members_.clear();
@@ -443,6 +458,7 @@ std::vector<MateReference> MechanismDefinitionDialog::inspected_references() con
     }return refs;
 }
 void MechanismDefinitionDialog::refresh() {
+    if(command_==AuthoringCommand::GearPair){refresh_gears();return;}
     members_->setHorizontalHeaderLabels({"#",{},tr("Component"),{},tr("Fixed"),tr("Release grounding")});
     rows(members_,int(pending.components.size()+1));
     for(int row=0;row<=int(pending.components.size());++row) {
@@ -506,6 +522,12 @@ void MechanismDefinitionDialog::refresh() {
 void MechanismDefinitionDialog::refresh_command() {
     if(!command_)return;
     for(auto* control:overview_controls_)control->hide();
+    if(*command_==AuthoringCommand::GearPair) {
+        set_internal_title(tr("Gear pair"));joint_->hide();
+        for(auto* control:joint_controls_)control->hide();
+        members_->show();members_->setColumnWidth(4,195);members_->setColumnWidth(5,100);
+        refresh_gears();set_initial_size({660,252});return;
+    }
     if(*command_==AuthoringCommand::Follower) {
         set_internal_title(tr("Point on path"));members_->hide();joint_->hide();
         for(auto* control:joint_controls_)control->hide();
@@ -654,9 +676,10 @@ void MechanismDefinitionDialog::set_pitch_source(PitchSource provider) {
         refresh_couplings();
 }
 
-QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling,double& ratio) const {
+#include "mechanism_gear_pair.inc"
+QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling,double& ratio,MechanismCoupling* inferred) const {
     const auto& pitch=*coupling.pitch_transmission;
-    if(coupling.first_joint.empty()||coupling.second_joint.empty()||coupling.first_joint==coupling.second_joint)
+    if(!inferred&&(coupling.first_joint.empty()||coupling.second_joint.empty()||coupling.first_joint==coupling.second_joint))
         return tr("Select two different revolute joints.");
     std::array<document::NativePitchCircle,2> circles;
     for(int side=0;side<2;++side) {
@@ -673,7 +696,16 @@ QString MechanismDefinitionDialog::pitch_ratio(const MechanismCoupling& coupling
     if(pitch.kind==MechanismPitchTransmissionKind::RollerChain&&geometry.issue!=PitchTransmissionIssue::None)
         return tr("Check chain size, sprocket spacing, parallel axes and pitch planes.");
     switch(geometry.issue) {
-    case PitchTransmissionIssue::None:ratio=geometry.same_axis_rate_ratio;return {};
+    case PitchTransmissionIssue::None:
+        ratio=geometry.same_axis_rate_ratio;
+        if(pitch.kind==MechanismPitchTransmissionKind::ParallelGears) {
+            const auto match=match_gear_joints(source_,pending,pitch,circles);
+            if(!match||(!inferred&&(match->first!=coupling.first_joint||match->second!=coupling.second_joint)))
+                return tr("Check the two revolute joints and their common carrier.");
+            if(inferred){inferred->first_joint=match->first;inferred->second_joint=match->second;}
+            if(match->reverse_relative_rate)ratio=-ratio;
+        }
+        return {};
     case PitchTransmissionIssue::NonparallelAxes:return tr("The wheel axes must be parallel.");
     case PitchTransmissionIssue::NoncoplanarGrooves:return tr("Select grooves in the same plane.");
     case PitchTransmissionIssue::ProfileMismatch:return tr("The belt profiles must match.");
@@ -691,9 +723,11 @@ QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox*
     auto* layout=new QVBoxLayout(box);layout->setContentsMargins(0,0,0,0);layout->setSpacing(1);layout->addWidget(joint);
     auto* member=new QComboBox(box);member->setObjectName("pitchMember");layout->addWidget(member);
     member->addItem(tr("Component"),QString{});
-    for(const auto& item:pending.components) {
+    // Append grounded gears after the ordinary choices to preserve existing row order.
+    for(bool fixed:{false,true})for(const auto& item:pending.components) {
+        if(item.grounded!=fixed||(fixed&&pitch.kind!=MechanismPitchTransmissionKind::ParallelGears))continue;
         const auto* part=source_.find_occurrence(item.occurrence_id);
-        if(part&&part->source_kind==ComponentSourceKind::Part&&!item.grounded&&!part->derived_copy&&!source_.owns_component_result(item.occurrence_id))
+        if(part&&part->source_kind==ComponentSourceKind::Part&&!part->derived_copy&&!source_.owns_component_result(item.occurrence_id))
             member->addItem(member_label(item.occurrence_id),QString::fromStdString(InstancePath{{item.occurrence_id}}.encoded()));
     }
     const auto selected=QString::fromStdString(support.reference.instance_path.get());
@@ -736,6 +770,10 @@ QWidget* MechanismDefinitionDialog::pitch_partner(int row,bool second,QComboBox*
         if(index<0)return;
         auto& current=*pending.couplings[row].pitch_transmission;
         (second?current.second:current.first)=choices.at(index);
+        if(current.kind==MechanismPitchTransmissionKind::ParallelGears) {
+            auto& c=pending.couplings[row];double ratio{};
+            (void)pitch_ratio(c,ratio,&c);
+        }
         status_->clear();refresh_couplings();notify();
     });
     return box;
@@ -849,6 +887,17 @@ void MechanismDefinitionDialog::refresh_motor() {
     motor_speed_->setValue(pending.drive_speed*(angular?degrees:1.));motor_speed_->setEnabled(supported);
 }
 bool MechanismDefinitionDialog::submit() {
+    if(command_==AuthoringCommand::GearPair) {
+        auto candidate=gear_pair_;bool replace=false;
+        const auto error=gear_candidate(candidate,replace);
+        if(!error.isEmpty()){status_->setText(error);return false;}
+        auto next=pending;
+        auto found=std::ranges::find(next.couplings,candidate.id,&MechanismCoupling::id);
+        if(found==next.couplings.end())next.couplings.push_back(candidate);
+        else *found=candidate;
+        try {if(next!=pending)commit_(next);pending=std::move(next);return true;}
+        catch(const std::exception&){status_->setText(tr("The mechanism definition is incomplete or inconsistent."));return false;}
+    }
     if(pending.follower&&(!command_||command_==AuthoringCommand::Follower)) {
         const auto* point=findChild<QComboBox*>("followerPoint");
         const auto* path=findChild<QComboBox*>("followerPath");

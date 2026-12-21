@@ -63,6 +63,12 @@ public:
     // projected handle, which may be foreshortened by the camera.
     [[nodiscard]] std::optional<double> joint_coordinate(const std::string&) const;
 private:
+    friend class MechanismPlayer;
+    bool configure_motor();
+    bool position_motor(double seconds);
+    bool configure_program();
+    bool position_program(double seconds);
+    std::function<void(double)> playback_tick_;
     bool publish();
     void sample_trace();
     std::optional<std::size_t> trace_pose_;

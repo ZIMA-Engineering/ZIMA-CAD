@@ -10,6 +10,7 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
+#include <QSlider>
 #include <QTabBar>
 #include <QComboBox>
 #include <QCheckBox>
@@ -272,12 +273,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             prepare->trigger();flush();
             auto* motion=window.mechanism_controller(m.id);
             check(motion&&motion->active(),"Spherical motion did not prepare");
-            auto* motor=window.findChild<QAction*>("runMechanismMotorAction");
+            auto* motor=window.findChild<QAction*>("mechanismPlayerAction");
             check(motor&&motor->isEnabled(),"Spherical motor unavailable");
             window.viewer_->set_camera_frame({220,-440,270},{-155,465,-210},{0,0,1},
                                                viewer::ProjectionMode::Orthographic,270,45);flush();
             const auto frame=window.viewer_->grabFramebuffer();
-            motor->trigger();
+            motor->trigger();flush();
+            auto* player=window.properties_dialog_;
+            check(player&&player->findChild<QAction*>("mechanismPlayerPlayAction"),"Missing spherical player");
+            player->findChild<QAction*>("mechanismPlayerPlayAction")->trigger();
             check(motion->motor_running(),"Spherical motor did not start");
             const auto coordinate=[&](int i){return motion->joint_coordinate(m.joints.at(i).id).value();};
             const auto prefix=qEnvironmentVariable("ZIMA_SPHERICAL_CAPTURE");
@@ -292,7 +296,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     check(window.grab().save(prefix+QString::number(i)+".png"),"Capture failed");
                 }
             }
-            motion->pause_motor();flush();
+            player->findChild<QAction*>("mechanismPlayerPauseAction")->trigger();
+            player->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             check(travel>.3&&std::abs(coordinate(3))<1e-8,"Rocker did not return");
             motion->reset();flush();
             check(std::abs(coordinate(0))<1e-10,"Crank did not reset");
@@ -462,6 +467,45 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 choose(0,nullptr,0);
                 editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
                 check(!editor&&session.revision()==revision&&session.document().mechanisms.front().couplings.front()==value,"Pitch Cancel mutated state");
+                if(kind==Kind::ParallelGears) {
+                    const auto a=f.doc.components[1].occurrence_id,b=f.doc.components[3].occurrence_id;
+                    check(session.undo(),"Cannot return to the uncoupled gears");
+                    const auto before=session.revision();
+                    const auto start=[&](std::vector<std::string> ids) {
+                        auto* d=open();
+                        d->begin_command(MechanismDefinitionDialog::AuthoringCommand::GearPair,ids);flush();
+                        return d;
+                    };
+                    editor=start({});
+                    auto* gears=editor->findChild<QTableWidget*>("mechanismMembers");
+                    check(gears&&gears->rowCount()==2&&gears->isVisible(),"Missing gear reference table");
+                    editor->set_member(a);flush();
+                    check(!editor->accepts_member(a)&&editor->accepts_member(b),"Gear selection filter");
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(editor&&session.revision()==before,"Single wheel committed");
+                    editor->set_member(b);flush();
+                    check(gears->item(0,5)&&gears->item(0,5)->text()=="20"&&gears->item(1,5)&&gears->item(1,5)->text()=="40","Automatic tooth counts");
+                    editor->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                    check(!editor&&session.revision()==before,"Gear selection Cancel changed the model");
+                    editor=start({a,b});
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!editor&&session.document().mechanisms[0].couplings.size()==1,"Automatic gear pair did not commit");
+                    const auto auto_pair=session.document().mechanisms[0].couplings[0];
+                    check(auto_pair.pitch_transmission==expected&&auto_pair.value==-.5&&
+                        auto_pair.first_joint==value.first_joint&&auto_pair.second_joint==value.second_joint,"Incorrect automatic bearing or ratio");
+                    check(session.undo()&&session.document().mechanisms[0].couplings.empty()&&session.redo(),"Gear pair undo/redo");
+                    const auto unchanged=session.revision();
+                    editor=start({b,a});
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!editor&&session.revision()==unchanged,"Reversed picks duplicated the pair");
+                    auto draft=session.document();
+                    draft.mechanisms[0].couplings[0].pitch_transmission.reset();
+                    draft.mechanisms[0].couplings[0].value=42;
+                    session.commit(std::move(draft));
+                    editor=start({b,a});
+                    editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!editor&&session.document().mechanisms[0].couplings==std::vector{auto_pair},"Manual ratio was not replaced in place");
+                }
                 if(kind==Kind::RollerChain) {
                     auto tip=document::PartDocument::create_construction(document::ConstructionKind::Point);
                     tip.name="Moving tip";f.first.constructions.push_back(tip);
@@ -742,22 +786,33 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(session().revision()==revision,"Position inspection modified the document");
             window.activate_mechanism(m.id);flush();
             auto* edit=window.findChild<QAction*>("editMotionProgram");
-            auto* play=window.findChild<QAction*>("runMotionProgram");
+            auto* play=window.findChild<QAction*>("mechanismPlayerAction");
             check(edit&&play&&edit->isEnabled()&&play->isEnabled(),"Missing Program commands");
             edit->trigger();flush();
             auto* editor=window.findChild<QDialog*>("motionProgramDialog");
             check(editor,"Program command did not open");
             editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             check(session().revision()==revision,"Unchanged program created a transaction");
-            play->trigger();
+            play->trigger();flush();
+            auto* player=window.properties_dialog_;
+            check(player&&player->findChild<QSlider*>("mechanismPlayerTimeline"),"Program player missing");
+            auto* timeline=player->findChild<QSlider*>("mechanismPlayerTimeline");
             auto* controller=MechanismMotionController::find(&window);
+            check(controller&&controller->program_paused(),"Program ran on opening");
+            timeline->setValue(500);
+            const auto middle=controller->joint_coordinate(m.joints.front().id);
+            timeline->setValue(900);timeline->setValue(500);
+            check(middle&&std::abs(*middle-controller->joint_coordinate(m.joints.front().id).value())<1e-7,"Program rewind changed branch");
+            player->findChild<QAction*>("mechanismPlayerStopAction")->trigger();
+            auto* start=player->findChild<QAction*>("mechanismPlayerPlayAction");start->trigger();
             check(controller&&controller->program_running(),"Program did not start");
             check(controller->advance_program(1.),"Program midpoint rejected");
-            play->trigger();check(controller->program_paused(),"Pause lost program");
-            play->trigger();check(controller->program_running(),"Program did not resume");
+            player->findChild<QAction*>("mechanismPlayerPauseAction")->trigger();check(controller->program_paused(),"Pause lost program");
+            start->trigger();check(controller->program_running(),"Program did not resume");
             check(controller->advance_program(2.)&&!controller->motor_running(),"Program did not finish");
             const auto end=controller->joint_coordinate(m.joints.front().id);
             check(end&&std::abs(std::abs(*end)-4)<1e-6,"Program did not reach named target");
+            player->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             controller->reset();
             check(session().revision()==revision&&session().document().serialized()==initial,"Motion modified assembly");
             std::cout<<"Program toolbar, View position menu, Family Table, playback, pause, resume and reset passed\n";
@@ -926,9 +981,10 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(component>=2&&commands[component-1]->isSeparator()&&commands[component-2]==window.selection_action_,
                 "Assembly component tools must follow Selection and a separator");
             const auto inserted=window.command_insert_menu_->actions();
+            auto* wire=window.findChild<QAction*>("wireFemCreateAction");
             const QList<QAction*> shortcuts{window.section_action_,window.findChild<QAction*>("createMechanismAction"),
-                window.create_fem_action_,window.create_render_action_};
-            check(inserted.size()>5&&inserted.mid(0,4)==shortcuts&&inserted[4]->isSeparator()&&inserted[5]==commands[component],
+                window.create_fem_action_,wire,window.create_render_action_};
+            check(inserted.size()>6&&inserted.mid(0,5)==shortcuts&&inserted[5]->isSeparator()&&inserted[6]==commands[component],
                 "Assembly Insert shortcuts are missing or out of order");
             for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),
                 "Assembly shortcut disabled or duplicated on the panel");
@@ -947,8 +1003,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 button->click();flush();check_modes();
                 check(!prototype->isEnabled(),"Analysis workspace retained a modeling shortcut");
                 auto* create=button==window.fem_mode_button_?window.create_fem_action_:window.create_render_action_;
+                const auto expected=button==window.fem_mode_button_?QList<QAction*>{create,wire}:QList<QAction*>{create};
                 check(button->isChecked()&&create&&create->isEnabled()&&toolbar->actions().contains(create)&&
-                    window.command_insert_menu_->actions()==QList<QAction*>{create}&&!window.properties_dialog_,
+                    window.command_insert_menu_->actions()==expected&&!window.properties_dialog_,
                     "Empty FEM or Render mode did not expose its creation command");
                 check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
                     window.viewer_->mesh().triangles.data()==triangles,"Empty mode change edited or rebuilt the Assembly");
@@ -980,9 +1037,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 !toolbar->actions().contains(window.findChild<QAction*>("defineMechanismAction"))&&
                 window.command_insert_menu_->actions()==QList<QAction*>{window.findChild<QAction*>("createMechanismAction"),prepare_action,window.findChild<QAction*>("createManipulationPointAction"),reset_action,
                     window.findChild<QAction*>("traceMechanismPointAction"),window.findChild<QAction*>("saveMechanismPathAction"),
-                    window.findChild<QAction*>("editMotionProgram"),window.findChild<QAction*>("runMotionProgram"),window.findChild<QAction*>("runMechanismMotorAction"),
+                    window.findChild<QAction*>("editMotionProgram"),window.findChild<QAction*>("mechanismPlayerAction"),
                     window.findChild<QAction*>("groundMechanismComponentAction"),window.findChild<QAction*>("fixMechanismComponentsAction"),
-                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("defineMechanismMotorAction"),
+                    window.findChild<QAction*>("addMechanismRevoluteAction"),window.findChild<QAction*>("addMechanismPrismaticAction"),window.findChild<QAction*>("mechanismGearPairAction"),window.findChild<QAction*>("defineMechanismMotorAction"),
                     window.findChild<QAction*>("mechanismFollowerAction")},"Mechanisms command scope is incorrect");
             check(prepare_action->text()==settings.qt_translations.value("Evaluate constraints")&&reset_action->text()==settings.qt_translations.value("Construction position"),"Direct motion actions are not localized");
             prepare_action->trigger();flush();
