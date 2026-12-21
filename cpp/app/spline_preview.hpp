@@ -28,8 +28,7 @@ class SplinePreview final : public QWidget {
     }
 public:
     std::function<void(int,QPointF)> move;
-    bool tangent{},interpolating{},loop{};
-    QPolygonF fitPoints;
+    bool interpolating{},loop{};
     explicit SplinePreview(QWidget* parent):QWidget(parent) {
         setMinimumSize(320,196);
         setObjectName("splinePreview");
@@ -66,25 +65,11 @@ protected:
             if(loop&&polygon.size()>1)p.drawLine(polygon.front(),polygon.back());
         }
         p.setPen(Qt::NoPen);p.setBrush(QColor("#ed922d"));
-        for(auto point:fitPoints)p.drawEllipse(project(point),4,4);
-        for(int i=0;i<polygon.size();++i) {
-            auto v=polygon[i];
-            if(interpolating){
-                p.drawEllipse(v,4,4);
-            } else if(tangent) {
-                if(i==1)continue;
-                p.setBrush(QColor("#b779e9"));
-                p.drawPolygon(QPolygonF{v+QPointF(-6,0),v+QPointF(0,-6),v+QPointF(6,0),v+QPointF(0,6)});
-            } else {
-                p.setPen(QPen(QColor("#71afdb"),2));p.setBrush(Qt::NoBrush);
-                p.drawRect(QRectF(v-QPointF(4,4),QSizeF(8,8)));
-            }
-        }
+        for(auto point:polygon)p.drawEllipse(point,4,4);
     }
     void mousePressEvent(QMouseEvent* e) override {
         if(e->button()!=Qt::LeftButton||!move)return;
         for(int i=0;i<controls_.size();++i) {
-            if(tangent&&i==1)continue;
             if(QLineF(project(controls_[i]),e->position()).length()<9) {drag_=i;press_=e->position();moved_=false;offset_=project(controls_[i])-e->position();return;}
         }
     }

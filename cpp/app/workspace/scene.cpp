@@ -565,7 +565,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     zima::viewer::MeshView::SplineMarkers markers;
     if(!active_sketch_id_.empty())if(const auto* s=active_sketch())for(const auto& curve:s->bsplines) {
         if(s->bspline_properties_read_only(curve.id)||curve.control_point_ids.empty())continue;
-        auto& keys=curve.interpolating?markers.fit_points:markers.polygons.emplace_back();
+        auto& keys=curve.interpolating?markers.fit_points:markers.polygons.emplace_back("bspline:"+curve.id).points;
         for(const auto& point:curve.control_point_ids)keys.push_back("point:"+point);
         if(!curve.interpolating&&curve.closed)keys.push_back(keys.front());
     }

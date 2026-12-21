@@ -92,6 +92,70 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_WANKEL_GEARS")) {
             std::abs(*motion->joint_coordinate(definition.joints[1].id)+angle*2/3)<1e-8,"Wankel seek failed");
     }
     check(window.grab().save(QString::fromStdWString((directory/"gear-player.png").wstring())),"Player capture failed");
+    auto* graphs=player->findChild<QPushButton*>("mechanismGraphs");
+    auto* chart=dynamic_cast<MechanismChart*>(player->findChild<QWidget*>("mechanismChart"));
+    auto* quantity=player->findChild<QComboBox*>("mechanismQuantity");
+    auto* signal=player->findChild<QComboBox*>("mechanismSignal");
+    auto* toggle=player->findChild<QPushButton*>("mechanismToggleCurve");
+    check(graphs&&chart&&quantity&&signal&&toggle&&window.tools_toolbar_->actions().last()==run,
+          "Graph controls missing or player out of order");
+    check(graphs->text()==QObject::tr("Graphs"),"Graphs button not translated");
+    const auto paused=motion->joint_coordinate(definition.joints[0].id);
+    QElapsedTimer sample;sample.start();graphs->click();flush();
+    std::cerr<<"Graph open and paint: "<<sample.elapsed()<<" ms, channels: "<<chart->lines.size()<<std::endl;
+    check(graphs->isChecked()&&chart->isVisible()&&chart->lines.size()==2&&
+          motion->joint_coordinate(definition.joints[0].id)==paused&&slider->value()==250,"Graph sampling changed pose or failed");
+    const auto sign=std::copysign(1.,definition.drive_speed);
+    const auto verify_series=[&](int row,double end,bool linear,double tolerance) {
+        const auto& values=chart->lines.at(row).y;
+        for(std::size_t i=0;i<values.size();++i)
+            check(std::abs(values[i]-(linear?end*i/(values.size()-1):end))<tolerance,"Wankel plot samples diverged");
+    };
+    check(quantity->currentText()==QObject::tr("Angle change")&&toggle->text()==QObject::tr("Remove curve"),
+        "Graph selector localization");
+    verify_series(0,sign*1080,true,1.e-7);verify_series(1,sign*360,true,1.e-7);
+    check(player->grab().save(QString::fromStdWString((directory/"gear-graph.png").wstring())),"Graph capture failed");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GRAPH_THEME")) {
+        const auto initial=ApplicationSettings::load(QDir::currentPath());
+        auto palette=initial;
+        for(const auto* theme:{"light","dark","light"}) {
+            palette.theme=theme;
+            apply_application_appearance(application,palette);flush();
+            const auto background=chart->grab().toImage().pixelColor(1,1);
+            check((background.lightness()>128)==(palette.theme=="light")&&
+                paused==motion->joint_coordinate(definition.joints[0].id),"Graph theme or pose changed incorrectly");
+        }
+        apply_application_appearance(application,initial);flush();
+    }
+    const auto choose=[&](int q){quantity->setCurrentIndex(quantity->findData(q));flush();};
+    choose(MechanismSamples::AngularSpeed);
+    const auto speed=definition.drive_speed;
+    verify_series(0,speed*180/std::numbers::pi,false,1.e-7);
+    verify_series(1,speed*60/std::numbers::pi,false,1.e-7);
+    choose(MechanismSamples::AngularAcceleration);
+    verify_series(0,0,false,1.e-6);verify_series(1,0,false,1.e-6);
+    choose(MechanismSamples::Speed);
+    signal->setCurrentIndex(1);toggle->click();flush();
+    check(chart->lines.size()==2,"Adding rotor origin failed");
+    verify_series(1,15*std::abs(speed),false,5.e-5);
+    choose(MechanismSamples::Acceleration);
+    verify_series(1,15*speed*speed,false,5.e-4);
+    choose(MechanismSamples::Distance);
+    verify_series(1,90*std::numbers::pi,true,1.e-4);
+    toggle->click();flush();check(chart->lines.size()==1,"Removing graph line failed");
+    choose(MechanismSamples::Rotation);
+    const auto scrub=[&](QEvent::Type type,double phase) {
+        const auto pos=QPointF(chart->plot.left()+phase*chart->plot.width(),chart->plot.center().y());
+        QMouseEvent e(type,pos,chart->mapToGlobal(pos),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+            type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+        QApplication::sendEvent(chart,&e);flush();
+        check(!motion->motor_running()&&slider->value()==qRound(phase*1000)&&
+            std::abs(*motion->joint_coordinate(definition.joints[0].id)-base-sign*6*std::numbers::pi*phase)<1e-8&&
+            std::abs(chart->value(chart->lines.at(1))-sign*360*phase)<1e-7,"Chart seek lost synchronisation");
+    };
+    scrub(QEvent::MouseButtonPress,.71);scrub(QEvent::MouseMove,.3456);scrub(QEvent::MouseButtonRelease,.25);
+    graphs->click();flush();
+    check(!chart->isVisible()&&slider->value()==250,"Closing graphs changed time");
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PLAYER_VIDEO")) {
         player->findChild<QDoubleSpinBox*>("mechanismPlayerSpeed")->setValue(8.);
         player->export_video(QString::fromStdWString((directory/"gear-player.mp4").wstring()));

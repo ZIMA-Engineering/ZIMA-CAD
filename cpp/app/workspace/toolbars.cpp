@@ -1271,8 +1271,9 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         player->setText(tr("Player"));
         player->setEnabled(!properties_dialog_&&active_sketch_id_.empty()&&owner&&!program_id.empty());
-        add_command(player);
 #include "../mechanism_definition_command.inc"
+        add_group_separator();
+        add_command(player);
         return;
     }
     if (active_application_ == ApplicationMode::Assembly) {

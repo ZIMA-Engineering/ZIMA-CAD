@@ -12,6 +12,7 @@
 #include <QTableWidget>
 #include <QSlider>
 #include <QTabBar>
+#include "mechanism_graph.hpp"
 #include <QComboBox>
 #include <QCheckBox>
 #include "../tests/planar_motion_fixture.hpp"
@@ -801,6 +802,24 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(controller&&controller->program_paused(),"Program ran on opening");
             timeline->setValue(500);
             const auto middle=controller->joint_coordinate(m.joints.front().id);
+            auto* graphs=player->findChild<QPushButton*>("mechanismGraphs");
+            auto* plot=dynamic_cast<MechanismChart*>(player->findChild<QWidget*>("mechanismChart"));
+            auto* measure=player->findChild<QComboBox*>("mechanismQuantity");
+            auto* signal=player->findChild<QComboBox*>("mechanismSignal");
+            auto* toggle=player->findChild<QPushButton*>("mechanismToggleCurve");
+            check(graphs&&plot&&measure&&signal&&toggle,"Program graphs missing");
+            graphs->click();flush();
+            check(graphs->isChecked()&&plot->isVisible()&&controller->program_paused()&&
+                timeline->value()==500&&middle==controller->joint_coordinate(m.joints.front().id),
+                "Sampling changed the program pose");
+            measure->setCurrentIndex(measure->findData(MechanismSamples::Slide));
+            check(plot->lines.size()==1&&std::abs(std::abs(plot->lines[0].y.back())-4)<1.e-6&&
+                std::abs(plot->time-1.)<1.e-8,"Program slide graph disagrees with the solver");
+            measure->setCurrentIndex(measure->findData(MechanismSamples::X));
+            check(signal->count()==2,"Program point channel missing");
+            signal->setCurrentIndex(1);toggle->click();
+            check(plot->lines.size()==2&&std::abs(plot->lines[1].y.front()-17.)<1.e-6&&
+                std::abs(plot->lines[1].y.back()-21.)<1.e-6,"Tracked point in wrong frame");
             timeline->setValue(900);timeline->setValue(500);
             check(middle&&std::abs(*middle-controller->joint_coordinate(m.joints.front().id).value())<1e-7,"Program rewind changed branch");
             player->findChild<QAction*>("mechanismPlayerStopAction")->trigger();

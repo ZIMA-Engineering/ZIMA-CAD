@@ -1133,7 +1133,7 @@ void AssemblyWorkspaceWindow::show_sketch_equation(const std::string& id) {
         if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
             sketcher::set_equation(pending,id,value);
         }))throw std::runtime_error("Sketch no longer exists");
-    });
+    },false,application_settings_.translations);
     properties_dialog_=dialog;
     connect(dialog,&QObject::destroyed,this,[this] {
         properties_dialog_=nullptr;
@@ -1154,7 +1154,7 @@ void AssemblyWorkspaceWindow::edit_spline_handle(const std::string& id,const std
         if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
             sketcher::set_spline_handle(pending,id,point,handle);
         }))throw std::runtime_error("Sketch no longer exists");
-    });
+    },*viewer_,[this](auto o,auto d){return active_part_local_ray(o,d);});
     properties_dialog_=dialog;
     connect(dialog,&QObject::destroyed,this,[this] {
         properties_dialog_=nullptr;
@@ -1196,8 +1196,10 @@ void AssemblyWorkspaceWindow::show_sketch_bspline_properties(
         dialog->set_exact_geometry(sketch->bspline_properties_read_only(bspline_id));
     }
     dialog->set_preview(*sketch,*spline);
+    if(!spline->interpolating)viewer_->set_editing_control_polygon("bspline:"+bspline_id);
     properties_dialog_ = dialog;
     connect(dialog, &QObject::destroyed, this, [this] {
+        viewer_->set_editing_control_polygon({});
         properties_dialog_ = nullptr;
         preserve_view_on_refresh_ = true;
         refresh_tabs();

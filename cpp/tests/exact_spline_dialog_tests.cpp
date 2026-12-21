@@ -19,6 +19,7 @@
 #include <QSpinBox>
 #include <QCheckBox>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 class ImportCatalog final:public QTranslator {
 public:
@@ -79,6 +80,74 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  const auto commitEquation=[&](const auto& e){equationId=zima::sketcher::set_equation(equationSketch,equationId,e);};
  auto* create=new zima::app::EquationCurveDialog(&owner,formula,commitEquation);
  create->show();app.processEvents();
+ QTemporaryDir libraryDir;
+ const auto path=libraryDir.filePath("curve.txt");
+ auto* library=create->findChild<QComboBox*>("equationLibrary");
+ if(!library||library->count()<13)throw std::runtime_error("No equation library");
+ std::set<QByteArray> examples;
+ for(int i=library->count()-1;i>=0;--i) {
+    library->activated(i);
+    if(!create->save_equation(path))throw std::runtime_error("Example did not fit");
+    QFile saved(path);
+    if(!saved.open(QIODevice::ReadOnly))throw std::runtime_error("Missing equation file");
+    const auto bytes=saved.readAll();saved.close();
+    if(!examples.insert(bytes).second)throw std::runtime_error("Duplicate or unusable library example "+std::to_string(i));
+    auto crlf=bytes;crlf.replace("\n","\r\n");
+    const auto parsed=zima::app::parse_curve_equation(crlf);
+    if(!parsed||zima::app::curve_equation_text(*parsed)!=bytes)throw std::runtime_error("CRLF round trip");
+    const auto curve=zima::sketcher::equation_geometry(*parsed);
+    if((curve.poles.front()==curve.poles.back())!=(i==0||i==5||i==6||i==7||i==9))
+        throw std::runtime_error("Wrong open or closed topology");
+    if(i>=8) {
+        if(!create->grab().save(QString("example-%1.png").arg(i)))throw std::runtime_error("Missing profile preview");
+        for(int j=0;j<=96;++j) {
+            const double u=j/96.;
+            const auto p=zima::kernel::bspline_value(curve,u);
+            const auto near=[&](double x,double y){
+                if(!(std::abs(x-y)<1.e-8)) {
+                    std::cerr<<i<<' '<<j<<" error "<<x-y<<'\n';
+                    throw std::runtime_error("Curve library equation mismatch");
+                }
+            };
+            switch(i) {
+            case 8: near(p.x,120*u-60);near(p.y,55*(std::cosh(p.x/55)-1));break;
+            case 9: near(std::pow(p.x/55,4)+std::pow(p.y/32,4),1.);break;
+            case 10:
+                near(p.x,100*u-25);
+                if(j==0)near(p.y,25.);
+                if(j==24)near(p.y,10.);
+                if(j==96)near(p.y,45.);
+                if(j>0) {
+                    const auto prev=zima::kernel::bspline_value(curve,(j-1)/96.);
+                    if(j<=24?p.y>=prev.y:p.y<=prev.y)throw std::runtime_error("Extra throat");
+                }
+                break;
+            case 11:
+                near(p.y,100*u-50);
+                near(std::hypot(p.x-45,p.y),p.x+45);break;
+            case 12: {
+                near(p.y,80*u-40);
+                const double sag=p.x-1.e-6*std::pow(p.y,4);
+                near(sag,110-std::sqrt(110.*110-2*p.y*p.y));break;
+            }
+            }
+        }
+    }
+    const auto x=create->findChild<QLineEdit*>("equationX")->text();
+    create->findChild<QLineEdit*>("equationX")->setText("0");
+    if(!create->load_equation(path)||create->findChild<QLineEdit*>("equationX")->text()!=x)
+        throw std::runtime_error("File did not restore equation");
+    if(!create->save_equation(path)||!saved.open(QIODevice::ReadOnly)||saved.readAll()!=bytes)
+        throw std::runtime_error("Curve equation changed during a text round trip");
+    saved.close();
+    QFile malformed(path);
+    if(!malformed.open(QIODevice::WriteOnly))throw std::runtime_error("Cannot write test equation");
+    malformed.write("x(t) = 2");malformed.close();
+    if(create->load_equation(path)||create->findChild<QLineEdit*>("equationX")->text()!=x||!equationId.empty())
+        throw std::runtime_error("Bad equation changed the draft or committed it");
+ }
+ library->activated(0);app.processEvents();
+ if(!create->grab().save("curve-library.png"))throw std::runtime_error("Missing equation preview");
  create->findChild<QLineEdit*>("equationEnd")->setText("0");
  create->buttons()->button(QDialogButtonBox::Ok)->click();
  if(!create->isVisible()||!equationId.empty())throw std::runtime_error("Invalid equation confirmed");
@@ -95,22 +164,28 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
  const auto fid=fit.add_bspline({{0,0},{6,0},{12,0},{18,0}},3,false,false,0.,true);
  const auto key=fit.bsplines.front().control_point_ids[1];
  const auto commitTangent=[&](auto v){zima::sketcher::set_spline_handle(fit,fid,key,v);};
+ zima::viewer::MeshView view(&owner);
+ view.resize(680,520);
+ owner.show();view.show();app.processEvents();
+ zima::viewer::MeshView::SplineMarkers markers;
+ for(const auto& id:fit.bsplines.front().control_point_ids)markers.fit_points.push_back("point:"+id);
+ view.set_active_sketch_owner(fit.id,false,std::move(markers));
+ view.set_mesh(fit.viewer_mesh());
+ auto camera=view.camera_state();
+ camera[0]=1;camera[1]=camera[2]=camera[3]=0;view.set_camera_state(camera);
+ view.fit_all();
  const auto openTangent=[&] {
-    auto* dialog=new zima::app::SketchTangentDialog(&owner,fit,fit.bsplines.front(),key,commitTangent);
+    view.set_mesh(fit.viewer_mesh(),false);
+    auto* dialog=new zima::app::SketchTangentDialog(&owner,fit,fit.bsplines.front(),key,commitTangent,view);
     dialog->show();app.processEvents();return dialog;
  };
  for(int side:{1,-1}) {
     auto* d=openTangent();
-    auto* canvas=d->findChild<QWidget*>("splinePreview");
-    const auto image=canvas->grab().toImage();
-    const auto purple=QColor("#b779e9");
-    QPoint hit(-1,-1);
-    for(int y=0;y<image.height()&&hit.x()<0;++y)for(int x=0;x<image.width();++x) {
-        const int col=side>0?image.width()-x-1:x;
-        if(image.pixelColor(col,y)==purple){hit=QPoint(col,y);break;}
-    }
-    if(hit.x()<0)throw std::runtime_error("Tangent handle absent");
-    const auto from=QPointF(hit)/image.devicePixelRatio();
+    if(d->findChild<QWidget*>("splinePreview"))throw std::runtime_error("Tangent editor still owns a miniature");
+    auto* canvas=&view;
+    const auto grips=view.tangent_grip_positions();
+    if(!grips[0]||!grips[1])throw std::runtime_error("Tangent grips missing from the View");
+    const auto from=*grips[side>0?1:0];
     const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
         QMouseEvent event(type,p,canvas->mapToGlobal(p),button,buttons,Qt::NoModifier);
         QApplication::sendEvent(canvas,&event);
@@ -122,19 +197,74 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
     mouse(QEvent::MouseMove,from+QPointF(0,-20),Qt::NoButton,Qt::LeftButton);
     mouse(QEvent::MouseButtonRelease,from+QPointF(0,-36),Qt::LeftButton,Qt::NoButton);
     if(!fit.bsplines.front().handles.empty())throw std::runtime_error("Tangent draft leaked");
+    const auto updated=view.tangent_grip_positions();
+    if(!updated[0]||!updated[1]||QLineF(*updated[side>0?1:0],from+QPointF(0,-36)).length()>.02||
+       QLineF(*updated[0]+*updated[1],*grips[0]+*grips[1]).length()>.02)
+        throw std::runtime_error("View tangent did not follow the cursor or moved its center");
+    if(!view.grabFramebuffer().save("tangent-view.png"))throw std::runtime_error("No tangent frame");
     d->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
+    if(view.tangent_grip_positions()[0])throw std::runtime_error("Grip survived OK");
     if(fit.bsplines.front().handles.at(key)[1]*side<=0)throw std::runtime_error("Tangent drag direction reversed");
     d=openTangent();
     d->findChild<QCheckBox*>()->setChecked(true);
     d->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
     if(!fit.bsplines.front().handles.empty())throw std::runtime_error("Automatic tangent reset failed");
  }
+ auto* discard=openTangent();
+ discard->findChild<QDoubleSpinBox*>("tangentAngle")->setValue(-37.);
+ discard->reject();app.processEvents();
+ if(!fit.bsplines.front().handles.empty()||view.tangent_grip_positions()[1])
+    throw std::runtime_error("Tangent Cancel left a draft");
  auto* numeric=openTangent();
  numeric->findChild<QDoubleSpinBox*>("tangentAngle")->setValue(90);
  numeric->findChild<QDoubleSpinBox*>("tangentLength")->setValue(3);
  numeric->buttons()->button(QDialogButtonBox::Ok)->click();app.processEvents();
  const auto manual=fit.bsplines.front().handles.at(key);
  if(std::hypot(manual[0],manual[1]-3.)>1e-9)throw std::runtime_error("Tangent numeric direction or length");
+ {
+    using Kind=zima::viewer::CandidateKind;
+    zima::viewer::MeshView::SplineMarkers controls;
+    const auto curve="bspline:"+spline_id;
+    auto& polygon=controls.polygons.emplace_back(curve).points;
+    for(const auto& id:pole_ids)polygon.push_back("point:"+id);
+    view.set_active_sketch_owner(sketch.id,false,std::move(controls));
+    view.set_mesh(sketch.viewer_mesh());view.fit_all();
+    view.set_selection_contract({Kind::SketchCurve,Kind::SketchPoint});
+    const auto pixels=[&](bool selected,const char* name) {
+        app.processEvents();
+        const auto img=view.grabFramebuffer();
+        if(!img.save(name))throw std::runtime_error("Missing control polygon frame");
+        int orange=0,blue=0;
+        for(int y=0;y<img.height();++y)for(int x=0;x<img.width();++x) {
+            const auto c=img.pixelColor(x,y);
+            if(c==QColor("#ed922d"))++orange;
+            if(c.blue()>145&&c.blue()-c.red()>60&&c.green()>c.red()+30&&c.blue()>c.green()+20)++blue;
+        }
+        std::cout<<name<<" orange "<<orange<<" blue "<<blue<<std::endl;
+        if(orange<30||selected!=(blue>50))throw std::runtime_error("Incorrect B-spline markers or control polygon");
+    };
+    pixels(false,"poles-idle.png");
+    view.confirm_reference(sketch.id,curve,{},Kind::SketchCurve);
+    pixels(true,"poles-curve.png");
+    view.clear_selection();
+    view.confirm_reference(sketch.id,"point:"+pole_ids[1],{},Kind::SketchPoint);
+    pixels(true,"poles-point.png");
+    view.clear_selection();
+    view.set_editing_control_polygon(curve);
+    pixels(true,"poles-edit.png");
+    const auto originalPalette=view.palette();
+    for(bool light:{true,false,true}) {
+        auto palette=originalPalette;
+        palette.setColor(QPalette::Window,light?Qt::white:Qt::black);
+        palette.setColor(QPalette::Base,light?Qt::white:Qt::black);
+        palette.setColor(QPalette::Text,light?Qt::black:Qt::white);
+        view.setPalette(palette);
+        pixels(true,light?"poles-light.png":"poles-dark.png");
+    }
+    view.setPalette(originalPalette);
+    view.set_editing_control_polygon({});
+    pixels(false,"poles-cleared.png");
+ }
  bool offset_committed=false;
  auto* offset=new zima::app::SketchOffsetDialog({},[&](auto value,bool free){
   if(value.source_id!="own-curve"||value.distance!=2.5||!value.flipped||free)throw std::runtime_error("Wrong offset parameters");offset_committed=true;
@@ -209,6 +339,15 @@ int main(int argc,char** argv){QApplication app(argc,argv);try{
   ImportCatalog translator;translator.messages=QJsonDocument::fromJson(catalog.readAll()).object();
   app.installTranslator(&translator);
   auto* curveDialog=new zima::app::EquationCurveDialog(&owner,formula,commitEquation,true);
+  auto* list=curveDialog->findChild<QComboBox*>("equationLibrary");
+  if(!list||list->placeholderText()!=translator.messages.value("Curve library").toString()||
+     list->itemText(0)!=translator.messages.value("Wankel housing").toString())
+      throw std::runtime_error("Library not localized");
+  for(auto label:{"Save equation…","Load equation…"}) {
+      const auto translated=translator.messages.value(label).toString();
+      if(translated.isEmpty()||!std::ranges::any_of(curveDialog->findChildren<QPushButton*>(),
+          [&](auto* b){return b->text()==translated;}))throw std::runtime_error("File action not localized");
+  }
   auto* tangentDialog=openTangent();
   for(auto [dialog,title]:std::initializer_list<std::pair<QDialog*,QString>>{
         {curveDialog,"Curve by equation"},{tangentDialog,"Edit tangent"}}) {

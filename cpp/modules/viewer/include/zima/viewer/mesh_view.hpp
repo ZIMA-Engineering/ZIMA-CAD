@@ -306,8 +306,18 @@ public:
     void set_sketch_hv_changed_callback(std::function<void()> callback);
     struct SplineMarkers {
         std::vector<std::string> fit_points;
-        std::vector<std::vector<std::string>> polygons;
+        struct Polygon { std::string curve; std::vector<std::string> points; };
+        std::vector<Polygon> polygons;
     };
+    // The pending curve and grips are in the same local frame as transient Sketch edges.
+    struct TangentPreview {
+        std::string owner,curve;
+        std::vector<kernel::Vec3> wire;
+        std::array<kernel::Vec3,2> grips;
+    };
+    void set_tangent_preview(std::optional<TangentPreview> preview);
+    [[nodiscard]] std::array<std::optional<QPointF>,2> tangent_grip_positions() const;
+    void set_editing_control_polygon(std::string curve);
     void set_active_sketch_owner(std::string owner_id, bool reference_entry = false,
                                  SplineMarkers markers = {});
     void set_geometry_editing_presentation(bool editing,

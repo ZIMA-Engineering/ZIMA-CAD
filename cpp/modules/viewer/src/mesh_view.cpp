@@ -602,7 +602,9 @@ struct MeshView::Impl {
 
     std::string active_sketch_owner_id;
     std::set<std::string> fit_points,control_points;
-    std::vector<std::vector<std::string>> control_polygons;
+    std::vector<SplineMarkers::Polygon> control_polygons;
+    std::optional<TangentPreview> tangent;
+    std::string editing_polygon;
     bool geometry_editing_presentation{};
     std::string editing_curve_owner;
     std::string editing_curve_path;
@@ -2720,13 +2722,37 @@ void MeshView::set_sketch_hv_changed_callback(std::function<void()> callback) {
     impl_->sketch_hv_changed=std::move(callback);
 }
 
+void MeshView::set_editing_control_polygon(std::string curve) {
+    impl_->editing_polygon=std::move(curve);
+    update();
+}
+
+void MeshView::set_tangent_preview(std::optional<TangentPreview> preview) {
+    if(preview&&impl_->transient_point_transform) {
+        for(auto& p:preview->wire)p=impl_->transient_point_transform(p);
+        for(auto& p:preview->grips)p=impl_->transient_point_transform(p);
+    }
+    impl_->tangent=std::move(preview);
+    update();
+}
+
+std::array<std::optional<QPointF>,2> MeshView::tangent_grip_positions() const {
+    if(!impl_->tangent||impl_->tangent->owner!=impl_->active_sketch_owner_id)return {};
+    return {project_motion_control_point(impl_->tangent->grips[0]),
+            project_motion_control_point(impl_->tangent->grips[1])};
+}
+
 void MeshView::set_active_sketch_owner(std::string owner_id,bool reference_entry,SplineMarkers markers) {
     impl_->fit_points.clear();
     impl_->fit_points.insert(markers.fit_points.begin(),markers.fit_points.end());
     impl_->control_points.clear();
     impl_->control_polygons=std::move(markers.polygons);
-    for(const auto& ids:impl_->control_polygons)
-        impl_->control_points.insert(ids.begin(),ids.end());
+    for(const auto& polygon:impl_->control_polygons)
+        impl_->control_points.insert(polygon.points.begin(),polygon.points.end());
+    if(owner_id!=impl_->active_sketch_owner_id) {
+        impl_->tangent.reset();
+        impl_->editing_polygon.clear();
+    }
     if(owner_id.empty()||!reference_entry)set_sketch_reference_edges({});
     if (impl_->active_sketch_owner_id == owner_id&&impl_->sketch_reference_entry==reference_entry) return;
     impl_->active_sketch_owner_id = std::move(owner_id);
@@ -7875,6 +7901,17 @@ void MeshView::paintGL() {
                 if ((external || external_face) != reference_pass) continue;
                 if (sketch_edges == &impl_->transient_context_mesh.edges)
                     ++painted_transient_sketch_edges;
+                if(impl_->tangent&&impl_->active_sketch_geometry(edge.reference)&&
+                   impl_->tangent->owner==edge.reference.owner_id&&
+                   impl_->tangent->curve==edge.reference.semantic_key) {
+                    painter.save();
+                    painter.setPen(QPen(interaction::selected,2.,edge.construction?Qt::DashLine:Qt::SolidLine));
+                    QPolygonF path;
+                    for(const auto& p:impl_->tangent->wire)path<<project(p);
+                    painter.drawPolyline(path);
+                    painter.restore();
+                    continue;
+                }
                 const bool candidate_match=highlighted&&candidate_recolors_wire_edge(*highlighted,edge);
                 const bool direct_profile=direct_sketch&&candidate_match&&sketch_edges==&impl_->mesh.edges&&
                     !edge.display_owner_id.empty()&&!external&&!external_face;
@@ -8332,7 +8369,7 @@ void MeshView::paintGL() {
             const auto& ref=point.reference;
             const bool loft_anchor=ref.semantic_key.starts_with("loft:input:from:")||ref.semantic_key.starts_with("sweep2d:profile-point:");
             const bool inspected=impl_->constraint_reference_edges.contains(EdgeKey{ref.owner_id,ref.semantic_key,ref.instance_path});
-            const auto color=(loft_anchor||ref.semantic_key.starts_with("sweep2d:path-node:"))?interaction::hover:inspected?interaction::selected:
+            const auto color=ref.semantic_key=="spline:input"?QColor("#ed922d"):(loft_anchor||ref.semantic_key.starts_with("sweep2d:path-node:"))?interaction::hover:inspected?interaction::selected:
                 !ref.semantic_key.starts_with("point:")&&!ref.semantic_key.starts_with("projection:preview:")?interaction::axis:theme.foreground;
             const auto screen=project(point.position);
             draw_circular_marker(painter,screen,color);
@@ -8676,14 +8713,7 @@ void MeshView::paintGL() {
                         if(pole)pole_centers[point.reference.semantic_key]=center;
                         if(ordinary_sketch_point)ordinary_sketch_markers.push_back(center);
                         else if((pole||fit)&&!selected&&!hovered&&!referenced&&!creation_preview) {
-                            painter.save();
-                            if(pole) {
-                                painter.setPen(QPen(QColor("#71afdb"),1.5));
-                                painter.setBrush(Qt::NoBrush);
-                                painter.drawRect(QRectF(center-QPointF(4,4),QSizeF(8,8)));
-                            }
-                            if(fit)draw_circular_marker(painter,center,QColor("#ed922d"));
-                            painter.restore();
+                            draw_circular_marker(painter,center,QColor("#ed922d"));
                         } else draw_circular_marker(painter, center, marker_color);
                     }
                     if (!point.label.empty()) {
@@ -8700,13 +8730,32 @@ void MeshView::paintGL() {
         if(!pole_centers.empty()) {
             painter.save();
             painter.setPen(QPen(QColor("#71afdb"),1.,Qt::DashLine));
-            for(const auto& polygon:impl_->control_polygons)for(std::size_t i=1;i<polygon.size();++i) {
-                const auto a=pole_centers.find(polygon[i-1]),b=pole_centers.find(polygon[i]);
-                if(a==pole_centers.end()||b==pole_centers.end())continue;
-                QLineF segment(a->second,b->second);
-                const auto len=segment.length();
-                if(len>13.)painter.drawLine(segment.pointAt(6./len),segment.pointAt(1.-6./len));
+            const auto selected=sketch_selection();
+            for(const auto& control:impl_->control_polygons) {
+                const auto& polygon=control.points;
+                if(control.curve!=impl_->editing_polygon&&!std::ranges::any_of(selected,[&](const auto& item) {
+                    return impl_->active_sketch_geometry(item)&&(item.semantic_key==control.curve||
+                        std::ranges::find(polygon,item.semantic_key)!=polygon.end());
+                }))continue;
+                for(std::size_t i=1;i<polygon.size();++i) {
+                    const auto a=pole_centers.find(polygon[i-1]),b=pole_centers.find(polygon[i]);
+                    if(a==pole_centers.end()||b==pole_centers.end())continue;
+                    QLineF segment(a->second,b->second);
+                    const auto len=segment.length();
+                    if(len>13.)painter.drawLine(segment.pointAt(6./len),segment.pointAt(1.-6./len));
+                }
             }
+            painter.restore();
+        }
+        if(impl_->tangent) {
+            const auto grips=tangent_grip_positions();
+            painter.save();
+            painter.setPen(QPen(QColor("#71afdb"),1.5,Qt::DashLine));
+            if(grips[0]&&grips[1])painter.drawLine(*grips[0],*grips[1]);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor("#b779e9"));
+            for(const auto& p:grips)if(p)
+                painter.drawPolygon(QPolygonF{*p+QPointF(-6,0),*p+QPointF(0,-6),*p+QPointF(6,0),*p+QPointF(0,6)});
             painter.restore();
         }
         if (property("paintedActiveSketchPointCount").toULongLong() !=

@@ -1,5 +1,6 @@
 #pragma once
 #include "playback_controls.hpp"
+#include "mechanism_graph.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "fem_video_export.hpp"
 #include "file_dialog.hpp"
@@ -38,7 +39,31 @@ public:
         loop_=new QCheckBox(tr("Loop"),this);loop_->setObjectName("mechanismPlayerLoop");form->addRow({},loop_);
         content_layout()->addLayout(form);
         save_=new QPushButton(resource_icon("export"),tr("Save video"),this);save_->setObjectName("mechanismSaveVideo");
-        content_layout()->addWidget(save_);
+        graphs_=new QPushButton(resource_foreground_icon("sketch-spline"),tr("Graphs"),this);
+        graphs_->setObjectName("mechanismGraphs");graphs_->setCheckable(true);
+        auto* actions=new QHBoxLayout;
+        actions->addWidget(graphs_);actions->addWidget(save_);content_layout()->addLayout(actions);
+        graph_=new MechanismGraph(this);graph_->hide();
+        content_layout()->addWidget(graph_);
+        connect(graphs_,&QPushButton::toggled,this,[this](bool show){
+            if(show&&!graph_->ready()) {
+                pause();
+                if(!sample_motion()) {
+                    graphs_->setChecked(false);refresh();
+                    message(tr("Cannot plot the full motion. Check the drive limits and program."));
+                    return;
+                }
+                message({});
+            }
+            const auto corner=geometry().bottomRight();
+            if(show)collapsed_=size();
+            graph_->setVisible(show);
+            const auto size=show?QSize(std::max(610,collapsed_.width()),collapsed_.height()+graph_->sizeHint().height()+12):collapsed_;
+            if(size.isValid()) {
+                resize(size.boundedTo(parentWidget()->size()));
+                move(corner-QPoint(width()-1,height()-1));
+            }
+        });
         status_=new QLabel(this);status_->setObjectName("mechanismPlayerStatus");
         status_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
         status_->setFixedHeight(status_->fontMetrics().lineSpacing()+6);content_layout()->addWidget(status_);
@@ -118,7 +143,9 @@ private:
     void refresh() {
         const bool ok=ready_&&available();
         show_playback(ok&&motion_->motor_running_,elapsed_/duration_,duration_);
-        if(!ok)play_->setEnabled(false);
+        graphs_->setEnabled(ok);
+        graph_->set_time(elapsed_);
+        if(!ok){play_->setEnabled(false);graphs_->setChecked(false);graph_->reset();}
         stop_->setEnabled(ok);timeline_->setEnabled(ok);save_->setEnabled(ok);
     }
     void pause() {
@@ -161,6 +188,7 @@ private:
         auto& m=*motion_;
         m.stop_motor();
         if(ready_&&!restore())return;
+        graphs_->setChecked(false);graph_->reset();
         elapsed_=0.;duration_=1.;message({});
         program_=source_->currentData().toBool();
         ready_=program_?m.configure_program():m.configure_motor();
@@ -179,6 +207,53 @@ private:
             ready_=false;duration_=1.;message(tr("The drive limit has been reached."));
         }
         refresh();
+    }
+    bool sample_motion() {
+        if(!ready_||!available())return false;
+        auto& m=*motion_;
+        const auto& doc=m.session_->document();
+        const auto def=std::ranges::find(doc.mechanisms,m.mechanism_id_,&assembly::PlanarMechanismDefinition::id);
+        if(def==doc.mechanisms.end()||(program_&&!def->program))return false;
+        MechanismSamples data;
+        data.duration=duration_;
+        try {
+            data.prepare(doc,*def,m.spatial_.get(),m.motion_.get());
+            if(data.channels.empty())return false;
+            constexpr int steps=500;
+            for(auto& channel:data.channels)channel.values.reserve(steps+1);
+            // Borrow only the prepared equations. No Qt events, View updates,
+            // trace samples or edits to the player's program while sampling.
+            // Restore the exact paused branch on every exit, including failure.
+            const auto spatial=m.spatial_?std::optional(m.spatial_->capture_pose()):std::nullopt;
+            const auto planar=m.motion_?std::optional(m.motion_->capture_pose()):std::nullopt;
+            const auto restore_pose=qScopeGuard([&]{
+                if(!(spatial?m.spatial_->restore_pose(*m.session_,*spatial):m.motion_->restore_pose(*m.session_,*planar)))
+                    m.source_changed();
+            });
+            std::optional<assembly::MotionProgramPlayer> program;
+            if(program_)program.emplace(*m.session_,*m.spatial_,*def->program);
+            else if(!(spatial_?m.spatial_->restore_pose(*m.session_,*spatial_):m.motion_->restore_pose(*m.session_,*planar_)))return false;
+            for(int i=0;i<=steps;++i) {
+                const auto t=duration_*(double(i)/steps);
+                if(program) {
+                    if(!program->advance(t))return false;
+                }else {
+                    auto target=std::fma(m.motor_speed_,t,m.motor_origin_);
+                    if(m.motor_limits_.upper)target=std::min(target,*m.motor_limits_.upper);
+                    if(m.motor_limits_.lower)target=std::max(target,*m.motor_limits_.lower);
+                    const auto result=m.spatial_?m.spatial_->move_joint(*m.session_,m.motor_joint_,target):m.motion_->move_to(*m.session_,target);
+                    if(!result.valid())return false;
+                }
+                if(!data.record(m.spatial_.get(),m.motion_.get()))return false;
+            }
+        }catch(const std::exception&){return false;}
+        if(!available())return false;
+        graph_->set_samples(std::move(data),[this](double time){
+            pause();
+            if(time!=elapsed_)seek(time);
+        });
+        graph_->set_time(elapsed_);
+        return true;
     }
     bool seek(double time) {
         if(!ready_||!available()) {message(tr("The source or View changed. Prepare motion again."));refresh();return false;}
@@ -202,7 +277,9 @@ private:
     std::vector<kernel::Vec3> trace_;
     std::optional<std::size_t> traced_;
     QComboBox* source_{};QDoubleSpinBox* speed_{};QCheckBox* loop_{};
-    QPushButton* save_{};QLabel* status_{};
+    QPushButton *save_{},*graphs_{};QLabel* status_{};
+    MechanismGraph* graph_{};
+    QSize collapsed_;
     bool program_{},ready_{};
     double elapsed_{},origin_{},duration_{1.};
 };

@@ -1292,16 +1292,29 @@ void AssemblyWorkspaceWindow::preview_sketch_bspline_ray(
     const auto& last=preview_points.back();
     if (std::hypot((*position)[0]-last[0],(*position)[1]-last[1])>1.0e-6)
         preview_points.push_back(*position);
-    if (preview_points.size() < 3) {
-        zima::kernel::ViewerEdge preview;
-        for (const auto& point : preview_points) {
-            preview.points.push_back(sketch->world_point(point[0], point[1]));
+    const auto publish=[&](std::vector<kernel::ViewerEdge> edges) {
+        if(!sketch_bspline_interpolating_&&preview_points.size()>1) {
+            auto& guide=edges.emplace_back();
+            guide.color="#71afdb";
+            guide.preview_terminal_dashed=true;
+            for(const auto& p:preview_points)guide.points.push_back(sketch->world_point(p[0],p[1]));
         }
-        viewer_->set_transient_edges({std::move(preview)});
-        std::vector<zima::kernel::Vec3> accepted;
-        for (const auto& point : pending_bspline_points_)
-            accepted.push_back(sketch->world_point(point[0], point[1]));
-        viewer_->set_transient_points(std::move(accepted));
+        viewer_->set_transient_edges(std::move(edges));
+        std::vector<kernel::ViewerPoint> markers;
+        for(const auto& p:pending_bspline_points_) {
+            auto& marker=markers.emplace_back();
+            marker.reference.semantic_key="spline:input";
+            marker.position=sketch->world_point(p[0],p[1]);
+        }
+        viewer_->set_transient_model_points(std::move(markers));
+    };
+    if (preview_points.size() < 3) {
+        std::vector<kernel::ViewerEdge> edges;
+        if(sketch_bspline_interpolating_) {
+            auto& edge=edges.emplace_back();
+            for(const auto& p:preview_points)edge.points.push_back(sketch->world_point(p[0],p[1]));
+        }
+        publish(std::move(edges));
         return;
     }
     try {
@@ -1316,19 +1329,15 @@ void AssemblyWorkspaceWindow::preview_sketch_bspline_ray(
             [&](const auto& value) {
                 return value.reference.semantic_key == "bspline:" + preview_id;
             });
-        viewer_->set_transient_edges(edge == mesh.edges.rend()
+        publish(edge == mesh.edges.rend()
             ? std::vector<zima::kernel::ViewerEdge>{}
             : std::vector<zima::kernel::ViewerEdge>{*edge});
     } catch (const std::exception& error) {
         // Preview is transient; a temporarily invalid shape must never let
         // an exception escape into Qt's mouse-event dispatch.
-        viewer_->set_transient_edges({});
+        publish({});
         state_->setText(tr("Náhled spliny: %1").arg(QObject::tr(error.what())));
     }
-    std::vector<zima::kernel::Vec3> accepted;
-    for (const auto& point : pending_bspline_points_)
-        accepted.push_back(sketch->world_point(point[0], point[1]));
-    viewer_->set_transient_points(std::move(accepted));
 }
 
 void AssemblyWorkspaceWindow::show_sketch_constraints() {

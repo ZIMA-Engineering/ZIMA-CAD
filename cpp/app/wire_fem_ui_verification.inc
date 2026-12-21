@@ -479,6 +479,9 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         check(!s->original&&std::ranges::none_of(view->mesh().edges,[](const auto& e){
             return e.reference.semantic_key=="fem:region:wire:original";}),"Original not hidden");
         action("wireFemOriginal");
+        const auto result_actions=w.tools_toolbar_->actions();
+        check(result_actions.size()>=2&&result_actions.last()->objectName()=="wireFemExit"&&
+            result_actions.at(result_actions.size()-2)->objectName()=="wireFemPlayer","Player must follow all result tools");
         action("wireFemPlayer");
         check(s->player&&s->playing,"Player unavailable");
         auto* timeline=s->player->findChild<QSlider*>("femPlayerTimeline");

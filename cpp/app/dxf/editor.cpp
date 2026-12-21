@@ -1776,7 +1776,7 @@ public:
                 for(auto p:curve.poles)s.points<<QPointF(p.x,p.y);
                 for(double k:curve.knots)s.knots<<k;
                 commit({{doc.next++,s}},{},false);
-            },true));
+            },true,prefs.translations));
         }
         if(mechanicalBlock())generateBlock();
     }

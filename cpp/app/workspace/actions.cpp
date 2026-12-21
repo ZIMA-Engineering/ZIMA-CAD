@@ -521,8 +521,6 @@ void AssemblyWorkspaceWindow::create_actions() {
     temperature->setIcon(resource_icon("fem-heat"));
     for(auto* action:{displacement,stress,temperature}){action->setCheckable(true);results_group->addAction(action);}
     fem_results_menu_->addSeparator();
-    fem_results_menu_->addAction(resource_icon("media-play"),tr("Deformation player"),this,[this]{show_fem_deformation_settings();})
-        ->setObjectName("femDeformationSettingsAction");
     auto* original=fem_results_menu_->addAction(tr("Transparent original"));
     original->setObjectName("femOriginalAction");original->setCheckable(true);
     original->setIcon(resource_icon("display-hidden"));
@@ -535,6 +533,8 @@ void AssemblyWorkspaceWindow::create_actions() {
     probe->setObjectName("femProbeAction");probe->setCheckable(true);
     probe->setIcon(resource_icon("point"));
     connect(probe,&QAction::triggered,this,[this](bool show){fem_probe_enabled_=show;select_fem_result(fem_result_quantity_);});
+    fem_results_menu_->addAction(resource_icon("media-play"),tr("Deformation player"),this,[this]{show_fem_deformation_settings();})
+        ->setObjectName("femDeformationSettingsAction");
 #endif
     auto* window_menu = menuBar()->addMenu(t("menu.window", "Okno"));
     window_menu->setObjectName("windowMenu");

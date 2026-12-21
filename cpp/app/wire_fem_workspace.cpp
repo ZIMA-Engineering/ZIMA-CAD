@@ -1802,12 +1802,12 @@ void WireFemWorkspace::toolbar(AssemblyWorkspaceWindow& w,const std::function<vo
             s.deformed=!s.deformed;s.draw();s.rebuild();
         });
         show->setCheckable(true);show->setChecked(state.deformed);
-        action("wireFemPlayer",tr("Deformation player"),"media-play",[](State& s){s.play();});
         auto* base=action("wireFemOriginal",tr("Original shape"),"display-hidden",[](State& s){
             s.original=!s.original;s.draw();
         });
         base->setCheckable(true);base->setChecked(state.original);
         base->setEnabled(state.deformed&&!w.properties_dialog_);
+        action("wireFemPlayer",tr("Deformation player"),"media-play",[](State& s){s.play();});
     }
     action("wireFemExit",tr("Back to model"),"close",[](State& s){leave(s.w,true);});
 }

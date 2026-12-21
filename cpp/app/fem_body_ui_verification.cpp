@@ -1076,6 +1076,8 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             auto* extrema=window.findChild<QAction*>("femExtremaAction");
             auto* probe=window.findChild<QAction*>("femProbeAction");
             auto* settings_action=window.findChild<QAction*>("femDeformationSettingsAction");
+            check(settings_action&&!window.tools_toolbar_->actions().empty()&&
+                window.tools_toolbar_->actions().last()==settings_action,"The deformation player must be the last result tool");
             for(const auto* language:{"cs","en","de","fr","ru"}) {
                 auto localized=localized_settings(language);
                 apply_application_translations(application,localized);window.update_fem_result_presentation();
