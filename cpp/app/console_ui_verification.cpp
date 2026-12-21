@@ -248,7 +248,11 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
             static_cast<void>(view->grabFramebuffer());flush();
             return view->property("paintedActiveSketchPointCount").toULongLong();
         };
-        check(visible_points()==sketch.points.size(),"Profile Sketch points are not all visible");
+        view->fit_all();flush();
+        // A full ellipse has two solver-only cardinal handles which are
+        // intentionally absent from the editable point overlay.
+        const auto visible_count=sketch.points.size()-sketcher::hidden_derived_control_points(sketch).size();
+        check(visible_points()==visible_count,"Profile Sketch points are not all visible");
         const auto context=[&](const std::string& id,const char* action_name,bool expect_both){
             auto* item=find_row(id);check(item,"Geometry row missing");tree->setCurrentItem(item);tree->scrollToItem(item);flush();
             bool found=false,both=false;
@@ -274,6 +278,36 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
         mouse(QEvent::MouseButtonRelease,{double(view->width()-2),double(view->height()-2)},Qt::LeftButton,Qt::NoButton);
         check(view->sketch_selection().size()>=6,"Rectangle did not select the fixture curves");
         const auto initial=*window.active_sketch_for_test();
+        // Inspect the actual selected stroke before any deselect or mouse movement.
+        const auto check_selected_stroke=[&](SketchGeometryRole role) {
+            const auto image=view->grabFramebuffer();
+            const auto local=[&](QPointF at){
+                const auto ray=view->ray_at(at);
+                check(ray.has_value(),"Missing Sketch role ray");
+                return sketch.intersect_ray(ray->first,ray->second).value();
+            };
+            const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+            const double ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1];
+            const auto screen=[&](double x){
+                return QPointF((x-a[0])*vy-(5-a[1])*vx,ux*(5-a[1])-uy*(x-a[0]))*(100./(ux*vy-uy*vx));
+            };
+            const auto p=screen(5),q=screen(25);
+            const auto ratio=view->devicePixelRatioF();
+            const int length=int(QLineF(p,q).length()*ratio);
+            int ink=0,gap=0;
+            for(int i=8;i<length-8;++i) {
+                const auto at=((p+(q-p)*(double(i)/length))*ratio).toPoint();
+                if(!image.rect().adjusted(2,2,-2,-2).contains(at))continue;
+                bool selected=false;
+                for(int y=-2;y<=2;++y)for(int x=-2;x<=2;++x) {
+                    const auto color=image.pixelColor(at+QPoint(x,y));
+                    selected|=color.red()<100&&color.green()>140&&color.blue()>175;
+                }
+                if(selected)++ink;else ++gap;
+            }
+            check(ink>6&&(role==SketchGeometryRole::Profile?gap==0:gap>0),
+                "Selected Sketch role was painted with the wrong stroke before deselection");
+        };
         const auto batch=[&](const char* action_name,SketchGeometryRole role) {
             bool found=false;QTimer::singleShot(0,&window,[&]{
                 auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());if(!menu)return;
@@ -285,6 +319,7 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
             for(const auto& id:{line,circle,arc,ellipse,elliptical_arc,spline})
                 check(sketch_geometry_role(*window.active_sketch_for_test(),id)==role,"Batch conversion omitted a selected curve");
             check(view->sketch_selection().size()>=6,"Batch conversion lost the View selection");
+            check_selected_stroke(role);
         };
         batch("sketchAuxiliaryRoleAction",SketchGeometryRole::Construction);
         const auto auxiliary=*window.active_sketch_for_test();
@@ -342,13 +377,14 @@ Q_NEVER_INLINE static int verify_sketch_roles(QApplication& application, Assembl
         undo->trigger();flush();view->clear_selection();tree->clearSelection();flush();
         const auto verify_roles=[&](const std::string& geometry,const char* kind) {
             context(geometry,"sketchAuxiliaryRoleAction",true);
-            check(visible_points()==sketch.points.size(),
+            if(geometry==line)check_selected_stroke(SketchGeometryRole::Construction);
+            check(visible_points()==visible_count,
                 (std::string(kind)+" points disappeared after conversion to auxiliary geometry").c_str());
             context(geometry,"sketchProfileRoleAction",false);
-            check(visible_points()==sketch.points.size(),
+            check(visible_points()==visible_count,
                 (std::string(kind)+" points disappeared after returning to profile geometry").c_str());
             context(geometry,"sketchConstructionRoleAction",true);
-            check(visible_points()==sketch.points.size(),
+            check(visible_points()==visible_count,
                 (std::string(kind)+" points disappeared after conversion to construction geometry").c_str());
         };
         verify_roles(line,"Segment");

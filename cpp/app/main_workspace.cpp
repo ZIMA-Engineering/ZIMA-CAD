@@ -8088,8 +8088,10 @@ int verify_rectangle_external_contact_ui(QApplication& application,const std::fi
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
+        enum class OnAxis { Neither, First, Second };
+        for(auto on_axis:{OnAxis::Neither,OnAxis::First,OnAxis::Second})
         for(bool corner_contact:{false,true})for(bool axis_symmetry:{false,true})for(bool vertical:{false,true})for(bool midpoint:{false,true}) {
-            if(corner_contact&&axis_symmetry)continue;
+            if((corner_contact&&axis_symmetry)||(!axis_symmetry&&on_axis!=OnAxis::Neither))continue;
             auto part=document::PartDocument::create_default();
             auto feature=document::PartDocument::create_sketch_container();
             auto sketch=sketcher::Sketch::create_default();sketch.owner_container_id=feature.id;
@@ -8123,10 +8125,20 @@ int verify_rectangle_external_contact_ui(QApplication& application,const std::fi
             auto* rectangle=window.findChild<QAction*>("sketchRectangleAction");check(rectangle&&rectangle->isEnabled(),"Rectangle unavailable");rectangle->trigger();flush();
             const auto click=[&](std::array<double,2> p){const auto at=screen(p);mouse(at,QEvent::MouseMove,Qt::NoButton);mouse(at,QEvent::MouseButtonPress,Qt::LeftButton);mouse(at,QEvent::MouseButtonRelease,Qt::LeftButton);};
             const double sign=midpoint?1.:-1.;
-            click(axis_symmetry?(vertical?std::array{-4*sign,-8.}:std::array{-8.,-4*sign}):std::array{0.,0.});
+            auto start=axis_symmetry?(vertical?std::array{-4*sign,-8.}:std::array{-8.,-4*sign}):std::array{0.,0.};
             const double length=corner_contact?5.1:midpoint?10.1:18.;
-            const auto opposite=axis_symmetry?(vertical?std::array{4.1*sign,13.}:std::array{13.,4.1*sign}):(vertical?std::array{corner_contact?13.*sign:13.,length}:std::array{length,corner_contact?13.*sign:13.});
+            auto opposite=axis_symmetry?(vertical?std::array{4.1*sign,13.}:std::array{13.,4.1*sign}):(vertical?std::array{corner_contact?13.*sign:13.,length}:std::array{length,corner_contact?13.*sign:13.});
+            const auto across=vertical?1u:0u;
+            if(on_axis==OnAxis::First)start[across]=0.;
+            if(on_axis==OnAxis::Second) {
+                start[across]=13.;
+                opposite[across]=midpoint?0.:10.*std::hypot(ux,uy);
+            }
+            click(start);
             mouse(screen(opposite),QEvent::MouseMove,Qt::NoButton);
+            if(on_axis!=OnAxis::Neither)
+                check(std::ranges::any_of(view->transient_labels(),[](const auto& label){return label.second=="S";}),
+                    "Missing rectangle symmetry preview with a corner on the perpendicular axis");
             if(corner_contact) {
                 const auto anchored=vertical?std::array{0.,5.}:std::array{5.,0.};
                 check(std::ranges::any_of(view->transient_labels(),[&](const auto& label){
@@ -8144,6 +8156,14 @@ int verify_rectangle_external_contact_ui(QApplication& application,const std::fi
             const auto saved=document::PartDocument::load(path);const auto& result=saved.sketches.front();
             check(result.segments.size()==4,"Rectangle did not create four sides");
             if(axis_symmetry) {
+                if(on_axis!=OnAxis::Neither) {
+                    const auto& edge=result.segments[on_axis==OnAxis::First?0:2];
+                    const auto* anchor=result.find_point(edge.first_point_id);
+                    check(anchor&&std::abs(vertical?anchor->y:anchor->x)<1e-8&&
+                        std::ranges::any_of(result.constraints,[&](const auto& c){
+                            return c.kind==sketcher::ConstraintKind::PointOnLine&&c.geometry_id==(vertical?"sketch_axis:x":"sketch_axis:y");
+                        }),"Rectangle lost its perpendicular contact when symmetry was inferred");
+                }
                 check(std::ranges::any_of(result.constraints,[&](const auto& c){return c.kind==sketcher::ConstraintKind::Symmetric && c.geometry_id==(vertical?"sketch_axis:y":"sketch_axis:x");}),
                     "Rectangle did not commit offered corner symmetry to its axis");
                 check(std::ranges::none_of(result.constraints,[](const auto& c){return c.kind==sketcher::ConstraintKind::MidpointOnLine;}),

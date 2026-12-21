@@ -4818,8 +4818,14 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
     // that unsuccessful gesture atomically instead of committing numerical
     // normalization of unrelated geometry as a drag transaction.
     const auto* moved_point=next.find_point(point_id);
-    if (std::hypot(cursor_x-original_x,cursor_y-original_y)>1e-12 &&
-        std::hypot(moved_point->x-original_x,moved_point->y-original_y)<1e-9) return false;
+    const double request=std::hypot(cursor_x-original_x,cursor_y-original_y);
+    const double dx=moved_point->x-original_x,dy=moved_point->y-original_y;
+    const double displacement=std::hypot(dx,dy);
+    // Projection onto a locked distance can leave roundoff in the free,
+    // perpendicular coordinate even when the requested motion is blocked.
+    if(request>1e-12 && (displacement<1e-9 ||
+        (displacement<1e-7 && std::abs(dx*(cursor_x-original_x)+dy*(cursor_y-original_y))<1e-9*request)))
+        return false;
     *this = std::move(next);
     return true;
 }

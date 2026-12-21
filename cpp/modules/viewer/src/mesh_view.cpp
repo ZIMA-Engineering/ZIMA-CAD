@@ -2861,12 +2861,6 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     const auto& [ray_origin, ray_direction] = *ray;
     if(impl_->command_snap_point_provider)
         impl_->command_snap_points=impl_->command_snap_point_provider(ray_origin,ray_direction);
-    // Python parity: point/topology picking uses a 9 px radius scaled by the
-    // Wayland device pixel ratio. Keep this expressed through the camera's
-    // world-per-pixel conversion so the visible marker and its hit area stay
-    // consistent at every zoom and DPI.
-    const double world_tolerance =
-        world_tolerance_for_pixels(9.0 * devicePixelRatioF());
     const auto sketch_owned_kind = [](CandidateKind kind) {
         return kind == CandidateKind::SketchPoint ||
             kind == CandidateKind::SketchSegment ||
@@ -2883,6 +2877,9 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             return sketch_owned_kind(kind)||(impl_->sketch_interaction_covers_annotations&&
                 (kind==CandidateKind::Symbol||kind==CandidateKind::TemplateImage||kind==CandidateKind::TemplateRegion));
         });
+    // Use logical pixels so the Sketcher's capture radius follows zoom and DPI.
+    const double world_tolerance =
+        world_tolerance_for_pixels((sketch_only ? 11.0 : 9.0) * devicePixelRatioF());
     if(!sketch_only&&!impl_->display_picking_index)impl_->display_picking_index.emplace(impl_->mesh);
     std::optional<ReferencePickQuery> reference_query;
     if(impl_->visible_reference_selection&&!sketch_only) {
@@ -8843,6 +8840,28 @@ void MeshView::paintGL() {
             for (std::size_t i=1;i<edge.points.size();++i)
                 draw_reference_segment(project(edge.points[i-1]),project(edge.points[i]),
                     interaction::selected,1.5);
+        const auto draw_dashed_sketch_selection = [&](const kernel::ViewerEdge& edge,const QColor& color) {
+            painter.save();
+            QPen pen(color,1.5,Qt::CustomDashLine,Qt::FlatCap);
+            pen.setDashPattern(edge.dash_dot
+                ? QList<qreal>{9.0,4.0,2.0,4.0}
+                : QList<qreal>{10.0,7.0});
+            painter.setPen(pen);painter.setBrush(Qt::NoBrush);
+            if(edge.infinite&&edge.points.size()>=2) {
+                painter.drawLine(screen_infinite_line(
+                    project(edge.points.front()),project(edge.points.back())));
+            } else if(!edge.points.empty()) {
+                const auto overhang=edge.construction
+                    ?kernel::axis_curve_overhang(edge):std::nullopt;
+                QPainterPath path(project(overhang?(*overhang)[0]:edge.points.front()));
+                if(overhang)path.lineTo(project(edge.points.front()));
+                for(std::size_t index=1;index<edge.points.size();++index)
+                    path.lineTo(project(edge.points[index]));
+                if(overhang)path.lineTo(project((*overhang)[1]));
+                painter.drawPath(path);
+            }
+            painter.restore();
+        };
         if (highlighted) {
             const QColor color = impl_->confirmed_candidate
                 ? interaction::selected : interaction::hover;
@@ -9125,24 +9144,7 @@ void MeshView::paintGL() {
                 // styled Sketch pass. Repaint only the selected/hovered dashed
                 // wire in the final layer, retaining its exact dash rhythm.
                 const auto& edge=selectable_edges[highlighted->geometry_index];
-                QPen pen(color,1.5,Qt::CustomDashLine,Qt::FlatCap);
-                pen.setDashPattern(edge.dash_dot
-                    ? QList<qreal>{9.0,4.0,2.0,4.0}
-                    : QList<qreal>{10.0,7.0});
-                painter.setPen(pen);painter.setBrush(Qt::NoBrush);
-                if(edge.infinite&&edge.points.size()>=2) {
-                    painter.drawLine(screen_infinite_line(
-                        project(edge.points.front()),project(edge.points.back())));
-                } else if(!edge.points.empty()) {
-                    const auto overhang=edge.construction
-                        ?kernel::axis_curve_overhang(edge):std::nullopt;
-                    QPainterPath path(project(overhang?(*overhang)[0]:edge.points.front()));
-                    if(overhang)path.lineTo(project(edge.points.front()));
-                    for(std::size_t index=1;index<edge.points.size();++index)
-                        path.lineTo(project(edge.points[index]));
-                    if(overhang)path.lineTo(project((*overhang)[1]));
-                    painter.drawPath(path);
-                }
+                draw_dashed_sketch_selection(edge,color);
             } else if (selectable_wire) {
                 painter.setPen(QPen(color, wire_width, Qt::SolidLine, Qt::RoundCap));
                 if (highlighted->kind == CandidateKind::SketchText || highlighted->kind == CandidateKind::Symbol ||
@@ -9293,6 +9295,13 @@ void MeshView::paintGL() {
                             painter.drawEllipse(project(point.position),5.0,5.0);
                 }
                 const auto& edge = impl_->mesh.edges[selected.geometry_index];
+                // Role changes restore even a single curve through the box-selection path.
+                // Keep one continuous dash pattern along the complete selected curve.
+                if (sketch_geometry_visible && is_sketch_wire_edge(edge) &&
+                    (edge.construction || edge.dash_dot) && !edge.filled_text) {
+                    draw_dashed_sketch_selection(edge,interaction::selected);
+                    continue;
+                }
                 for (std::size_t index = 1; index < edge.points.size(); ++index) {
                     draw_reference_segment(project(edge.points[index - 1]),
                         project(edge.points[index]), interaction::selected, 2.0);

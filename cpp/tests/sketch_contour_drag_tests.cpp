@@ -447,6 +447,76 @@ void ellipse_contours() {
     session.document().save(path);const auto loaded=document::PartDocument::load(path);std::filesystem::remove(path);
     check(loaded.sketches.front().serialized()==expected,"Ellipse Part reopen changed native geometry");
 }
+void axis_rectangle_edits() {
+    for(bool vertical:{false,true})for(bool on_first:{false,true})for(double side:{-1.,1.}) {
+        Sketch base=Sketch::create_default();
+        const double a=on_first?0.:13.,b=on_first?13.:0.;
+        static_cast<void>(vertical?base.add_rectangle(-4*side,a,4*side,b):base.add_rectangle(a,-4*side,b,4*side));
+        const auto anchor=base.segments[on_first?0:2].first_point_id;
+        static_cast<void>(base.add_point_on_line_constraint(anchor,vertical?"sketch_axis:x":"sketch_axis:y"));
+        for(unsigned i:{0u,2u}) {
+            const auto e=base.segments[i+(vertical?0:1)];
+            try{static_cast<void>(base.add_symmetric_constraint(e.first_point_id,e.second_point_id,
+                    vertical?"sketch_axis:y":"sketch_axis:x"));}
+            catch(const RedundantConstraint&) {}
+        }
+        const auto verify=[&](const Sketch& s) {
+            near(point(s,anchor)[vertical?1:0],0.,"Lost rectangle axis contact");
+            for(unsigned i=0;i<4;++i) {
+                const auto& edge=base.segments[i];
+                const auto p=point(s,edge.first_point_id),q=point(s,edge.second_point_id);
+                near(p[(i+1)%2],q[(i+1)%2],"Rectangle side lost alignment");
+                if((i%2==0)==vertical)near(p[i%2]+q[i%2],0.,"Rectangle lost symmetry");
+            }
+        };
+        verify(base);
+        for(unsigned i:{0u,1u})for(int order:{0,1,2})for(bool projected:{false,true})
+        for(bool driving:{false,true})for(bool locked:{false,true}) {
+            ++cases;
+            auto s=base;
+            const auto& edge=base.segments[i];
+            const auto kind=!projected?DimensionKind::Distance:i?DimensionKind::DistanceY:DimensionKind::DistanceX;
+            auto dim=!order?s.create_segment_dimension(edge.id,kind):s.create_point_dimension(
+                order==1?edge.first_point_id:edge.second_point_id,order==1?edge.second_point_id:edge.first_point_id,kind);
+            dim.locked=locked;dim.driving=driving;
+            if(locked&&!driving) {
+                const auto before=s.serialized();bool rejected=false;
+                try{s.apply_dimension(dim);}catch(const std::runtime_error&){rejected=true;}
+                check(rejected&&s.serialized()==before,"Locked reference changed axis rectangle");
+                continue;
+            }
+            s.apply_dimension(dim);verify(s);
+            if(driving)for(double target:{12.,18.,14.}) {
+                check(s.set_dimension_value(dim.id,target),"Axis rectangle dimension edit failed");++edits;
+                verify(s);near(length(s,edge),target,"Axis rectangle dimension drift");
+            }
+            const auto grip_id=base.segments[on_first?2:0].first_point_id;
+            for(double delta:{1.,-.5}) {
+                const auto before=s.serialized();const auto p=point(s,grip_id);
+                const bool moved=s.move_point(grip_id,p[0]+(i?0:delta),p[1]+(i?delta:0));++point_drags;
+                if(locked&&(moved||s.serialized()!=before)) {
+                    const auto q=point(s,grip_id);
+                    std::cerr<<"vertical="<<vertical<<" on_first="<<on_first<<" side="<<side<<" i="<<i<<" order="<<order
+                        <<" projected="<<projected<<" delta="<<delta<<" moved="<<moved<<" drift="<<(q[0]-p[0])<<","<<(q[1]-p[1])
+                        <<" length="<<length(s,edge)<<" changed="<<(s.serialized()!=before)<<std::endl;
+                    throw std::runtime_error("Locked rectangle escaped or mutated");
+                }
+                if(!locked)check(moved&&std::abs(point(s,grip_id)[i]-p[i])>.01,"Free rectangle corner did not move");
+                verify(s);
+            }
+            if(locked) {
+                auto other=s.create_segment_dimension(base.segments[1-i].id,DimensionKind::Distance);
+                other.driving=other.locked=true;s.apply_dimension(other);verify(s);
+                for(const auto& e:base.segments) {
+                    const auto p=point(s,e.first_point_id);const auto before=s.serialized();
+                    check(!s.move_point(e.first_point_id,p[0]+2,p[1]+1)&&s.serialized()==before,
+                          "Fully locked rectangle moved");++point_drags;verify(s);
+                }
+            }
+            verify(Sketch::from_serialized(s.serialized()));
+        }
+    }
+}
 void benchmark() {
     for(unsigned count:{1u,200u}) {
         auto source=Sketch::create_default();const auto line=source.add_segment(0,0,20,0);
@@ -459,7 +529,7 @@ void benchmark() {
 }
 int main() {
     try {
-        const auto start=std::chrono::steady_clock::now();ellipse_contours();lines();constrained_lines();circles();circle_relations();mechanism_contour_cases();circular_contacts();dependencies();structural_dimensions();benchmark();
+        const auto start=std::chrono::steady_clock::now();ellipse_contours();lines();constrained_lines();circles();circle_relations();mechanism_contour_cases();circular_contacts();dependencies();structural_dimensions();axis_rectangle_edits();benchmark();
         std::cout<<"Contour matrix: "<<cases<<" cases, "<<gestures<<" gestures, "<<point_drags<<" point drags, "<<edits<<" dimension edits, "<<checks<<" checks, "
             <<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" s\n";
     } catch(const std::exception& e) {std::cerr<<"Contour regression: "<<e.what()<<'\n';return 1;}

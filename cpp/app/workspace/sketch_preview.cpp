@@ -1152,12 +1152,17 @@ AssemblyWorkspaceWindow::inferred_sketch_rectangle_midpoint_snap(
     const auto second_snap_kind=current_snap_kind
         ? current_snap_kind : pending_sketch_snap_kind_;
     const double tolerance = viewer_->world_tolerance_for_pixels(
-        10.0 * viewer_->devicePixelRatioF());
+        11.0 * viewer_->devicePixelRatioF());
     // A rectangle spanning two parallel straight references may still be
     // centred on the perpendicular Sketch axis.  The two PointOnLine contacts
     // remain independent; symmetry belongs to the rectangle's opposite sides,
     // never to the read-only references themselves.
     std::optional<std::size_t> reference_span_symmetry_coordinate;
+    // A second corner on X still has a free x coordinate (similarly for Y).
+    // Only mirror that coordinate. Never displace the explicit axis contact.
+    const bool axis_contact=second_snap_kind==zima::sketcher::ConstraintKind::PointOnLine&&
+        (second_snap_geometry_id=="sketch_axis:x"||second_snap_geometry_id=="sketch_axis:y");
+    if(axis_contact)reference_span_symmetry_coordinate=second_snap_geometry_id=="sketch_axis:x"?0u:1u;
     if(pending_rectangle_corner_snap_kind_==zima::sketcher::ConstraintKind::PointOnLine&&
        second_snap_kind==zima::sketcher::ConstraintKind::PointOnLine&&
        !pending_rectangle_corner_snap_geometry_id_.empty()&&
@@ -1201,7 +1206,7 @@ AssemblyWorkspaceWindow::inferred_sketch_rectangle_midpoint_snap(
     }
     // Intermediate corners, rather than the pointer, meet a sheet endpoint.
     // C outranks cursor H/V to the same endpoint; the first corner stays fixed.
-    if(contact_enabled&&!sketch_skip_candidate_snap_&&!circular_contact) {
+    if(contact_enabled&&!sketch_skip_candidate_snap_&&!circular_contact&&!axis_contact) {
         std::optional<SketchRectangleMidpointSnap> chosen;double best_distance=tolerance;
         const auto offer=[&](const std::string& id,const std::array<double,2>& p,bool external) {
             for(const std::size_t side:{1u,3u}) {
@@ -1227,7 +1232,7 @@ AssemblyWorkspaceWindow::inferred_sketch_rectangle_midpoint_snap(
         if(chosen)return chosen;
     }
     if(second_snap_kind&&!reference_span_symmetry_coordinate&&!circular_contact)return std::nullopt;
-    if(!circular_contact&&zima::viewer::matches_selection_filter(
+    if(!circular_contact&&!axis_contact&&zima::viewer::matches_selection_filter(
         {zima::viewer::CandidateKind::SketchExternalReference,0,0,active_sketch_id_,"external_point:contact"},viewer_->selection_filter())) {
         for(bool midpoint:{true,false}) {
             if(midpoint?!midpoint_enabled:!contact_enabled)continue;
