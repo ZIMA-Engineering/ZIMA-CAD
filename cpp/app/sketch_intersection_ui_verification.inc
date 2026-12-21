@@ -110,7 +110,20 @@ int verify_sketch_intersections_ui(QApplication& application,const std::filesyst
                         const auto p=screen(point.position.x,point.position.y);
                         const auto candidates=view->selection_candidates_at(p);
                         if(candidates.empty())continue;
-                        for(const auto& candidate:candidates)check(candidate.geometry==viewer::CandidateGeometry::OriginalReference,"External Point command offered a result-body point");
+                        // A visible vertex is eligible if the same exact point exists
+                        // in the original packet. Check identity independently of picking.
+                        for(const auto& c:candidates){
+                            const auto matches=[&](const auto& source){
+                                const auto& ref=source.reference;
+                                return ref.owner_id==c.owner_id&&ref.semantic_key==c.semantic_key&&ref.instance_path==c.instance_path;
+                            };
+                            check((c.kind==viewer::CandidateKind::Vertex||c.kind==viewer::CandidateKind::SketchPoint)&&
+                                std::ranges::any_of(view->mesh().original_references.points,matches),
+                                "External point lacks an authored identity");
+                            if(c.geometry==viewer::CandidateGeometry::Display)
+                                check(c.geometry_index<view->mesh().points.size()&&matches(view->mesh().points[c.geometry_index]),
+                                      "External point differs from the visible vertex");
+                        }
                         hit=p;break;
                     }
                 } else {
@@ -121,7 +134,14 @@ int verify_sketch_intersections_ui(QApplication& application,const std::filesyst
                         const auto p=screen((a.x+b.x)*.5,(a.y+b.y)*.5);
                         const auto candidates=view->selection_candidates_at(p);
                         if(candidates.empty())continue;
-                        for(const auto& candidate:candidates)check(candidate.geometry==viewer::CandidateGeometry::Display,"External Geometry command offered an original edge");
+                        // The source sketch segment can also be in the cycle behind
+                        // this projected edge. The first click must pick the solid.
+                        const auto& first=candidates.front();
+                        check(first.kind==viewer::CandidateKind::Edge&&first.owner_id==source_feature.id&&
+                              first.geometry==viewer::CandidateGeometry::Display,"Body edge lost first-click priority");
+                        for(const auto& candidate:candidates)check(candidate.geometry==viewer::CandidateGeometry::Display||
+                            (candidate.kind==viewer::CandidateKind::SketchSegment&&candidate.owner_id!=source_feature.id&&
+                             candidate.semantic_key.starts_with("segment:")),"External Geometry command offered an original body edge");
                         hit=p;break;
                     }
                 }
