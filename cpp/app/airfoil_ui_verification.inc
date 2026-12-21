@@ -58,35 +58,41 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     d->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
     require(dialog.isNull(),"Cancel flow");
 
-    auto part=document::PartDocument::create_default();
-    document::BodyHistoryGraph graph;
-    (void)graph.create_body("Wing");
+    const auto wing_file=[&](sketcher::Sketch sk,const QString& name) {
+        auto part=document::PartDocument::create_default();
+        part.physical_parameters["YOUNG_MODULUS"]="72.5";
+        part.physical_parameter_units["YOUNG_MODULUS"]="GPa";
+        part.physical_parameters["POISSON_RATIO"]="0.32";
+        document::BodyHistoryGraph graph;
+        (void)graph.create_body("Wing");
+        auto feature=document::PartDocument::create_extrusion_container(sk.id);
+        feature.name="Wing";
+        feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
+        feature.extrusion.length_forward=250.;
+        sk.owner_container_id=feature.id;
+        graph.insert({document::PartHistoryKind::Feature,feature.id});
+        part.sketches.push_back(sk);
+        part.history.push_back(feature);
+        part.set_body_history(graph);
+        part.resolve_constructions();
+        auto section=document::create_section();
+        section.placement.rotation_x=-90.;
+        section.placement.absolute_rotation_x=-90.;
+        document::reframe_section(section);
+        (void)section.sketch.add_segment(-100.,0.,1100.,0.);
+        part.sections.push_back(section);
+        auto calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+        require(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Wing extrusion");
+        const auto file=tmp.filePath(name+".prtz");
+        part.save(std::filesystem::u8path(file.toStdString()),calculated);
+        if(!capture.isEmpty())QFile::copy(file,capture+"/"+name+".prtz");
+        return file;
+    };
     auto sk=sketcher::Sketch::create_default();
     sketcher::set_equation(sk,{},flow::naca0012());
     sk.name="NACA 0012";
-    auto feature=document::PartDocument::create_extrusion_container(sk.id);
-    feature.name="Wing";
-    feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
-    feature.extrusion.length_forward=250.;
-    sk.owner_container_id=feature.id;
-    graph.insert({document::PartHistoryKind::Feature,feature.id});
-    part.sketches.push_back(sk);
-    part.history.push_back(feature);
-    part.set_body_history(graph);
-    part.resolve_constructions();
-    auto section=document::create_section();
-    section.placement.rotation_x=-90.;
-    section.placement.absolute_rotation_x=-90.;
-    document::reframe_section(section);
-    (void)section.sketch.add_segment(-100.,0.,1100.,0.);
-    part.sections.push_back(section);
-    auto calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
-    require(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Wing extrusion");
-    const auto file=tmp.filePath("NACA-0012.prtz");
-    part.save(std::filesystem::u8path(file.toStdString()),calculated);
-    require(open(file),"Open wing");flush();
+    require(open(wing_file(sk,"NACA-0012")),"Open wing");flush();
     if(!capture.isEmpty()) {
-        QFile::copy(file,capture+"/NACA-0012.prtz");
         QFile txt(capture+"/NACA-0012.txt");
         require(txt.open(QIODevice::WriteOnly|QIODevice::Truncate),"Write equation");
         txt.write(curve_equation_text(flow::naca0012()));
@@ -147,6 +153,63 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             field->setCurrentIndex(1);flush();
             require(dialog->grab().save(capture+"/"+lang+"-speed.png"),"Speed capture");
         }
+        auto* transfer=dialog->findChild<QPushButton*>("airfoilFem");
+        auto* solve=dialog->findChild<QPushButton*>("airfoilSolve");
+        auto* vtu=dialog->findChild<QPushButton*>("airfoilVtu");
+        auto* span=dialog->findChild<QDoubleSpinBox*>("airfoilSpan");
+        auto* young=dialog->findChild<QDoubleSpinBox*>("airfoilYoung");
+        auto* nu=dialog->findChild<QDoubleSpinBox*>("airfoilPoisson");
+        auto* grid=dialog->findChild<QComboBox*>("airfoilResolution");
+        auto* balance=dialog->findChild<QLabel*>("airfoilBalance");
+        auto* assumptions=dialog->findChild<QLabel*>("airfoilAssumptions");
+        auto* graph=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("airfoilDeflection"));
+        require(transfer&&solve&&vtu&&span&&young&&nu&&grid&&balance&&assumptions&&graph,"FEM controls");
+        transfer->click();flush();
+        require(solve->isVisible()&&solve->isEnabled()&&!vtu->isEnabled()&&field->currentIndex()==2,"Pressure transfer");
+        require(young->value()==72500.&&nu->value()==.32&&span->value()==500.,"Part elasticity and span");
+        require(assumptions->text().contains(settings.qt_translations.value("Part material"))&&
+            solve->text()==settings.qt_translations.value("Solve FEM"),"FEM localization");
+        if(QString(lang)=="cs") {
+            QTimer::singleShot(20,solve,&QPushButton::click);
+            solve->click();flush();
+            require(solve->isEnabled()&&!vtu->isEnabled()&&graph->isHidden(),"Cancel FEM solve");
+        }
+        timer.restart();
+        solve->click();flush();
+        std::cout<<lang<<" FEM "<<timer.elapsed()<<" ms, "<<balance->text().toStdString()<<std::endl;
+        require(vtu->isEnabled()&&!solve->isEnabled()&&graph->isVisible()&&chart->isHidden(),"Solve wing FEM");
+        require(graph->lines.size()==2&&graph->lines[0].y.size()==17&&graph->duration==500.&&
+            graph->value(graph->lines[0])>0.&&graph->lines[0].name==settings.qt_translations.value("Leading edge – Y displacement"),
+            "Span graph and translation");
+        graph->seek(0.);
+        require(graph->value(graph->lines[0])==0.&&graph->value(graph->lines[1])==0.,"Fixed root");
+        graph->seek(500.);
+        for(const auto* theme:{"light","dark"}) {
+            settings.theme=theme;
+            apply_application_appearance(app,settings);flush();
+            if(!capture.isEmpty()) require(dialog->grab().save(capture+"/"+lang+"-fem-"+theme+".png"),"FEM capture");
+        }
+        auto* active=dynamic_cast<AirfoilDialog*>(dialog.data());
+        if(QString(lang)=="cs") {
+            const auto vtu_path=capture.isEmpty()?tmp.filePath("wing.vtu"):capture+"/NACA-0012.vtu";
+            require(active->write_vtu(vtu_path)&&QFileInfo(vtu_path).size()>10000,"VTU output");
+        }
+        transfer->click();flush();
+        require(chart->isVisible()&&graph->isHidden(),"Return to CFD plot");
+        field->setCurrentIndex(0);
+        transfer->click();flush();
+        require(graph->isVisible()&&vtu->isEnabled()&&!solve->isEnabled(),"Display change keeps FEM");
+        switch(lang[0]) {
+        case 'c':source->setCurrentIndex(0);break;
+        case 'e':dialog->findChild<QDoubleSpinBox*>("airfoilSpeed")->setValue(12.);break;
+        case 'd':dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->setValue(-5.);break;
+        case 'f':span->setValue(420.);break;
+        case 'i':young->setValue(69000.);break;
+        case 'p':nu->setValue(.27);break;
+        case 'r':grid->setCurrentIndex(1);break;
+        }
+        require(graph->isHidden()&&solve->isEnabled()&&!vtu->isEnabled()&&!active->write_vtu(tmp.filePath("stale.vtu")),
+            "Changed input left stale FEM results");
         const QPointF pt(2,2);
         QMouseEvent click(QEvent::MouseButtonDblClick,pt,owner.mapToGlobal(pt),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
         QApplication::sendEvent(&owner,&click);flush();
@@ -155,6 +218,44 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     require(owner.findChild<QAction*>("sketchAction")->isEnabled()&&
             owner.findChild<QAction*>("extrusionAction")->isEnabled(),"Restore Part commands");
+    // Keep the 0012 vertical thickness and shift both sides by the
+    // same parabolic mean line. Only camber changes in this comparison.
+    auto equation=flow::naca0012();
+    equation.parameters+="\ncamber = 0.02";
+    equation.y+="+4*camber*chord*t*t*(1-t*t)";
+    auto curved=sketcher::Sketch::create_default();
+    sketcher::set_equation(curved,{},equation);
+    curved.name="Parabolic camber 2%";
+    const auto section_profile=flow::sketch_airfoil(curved,1.);
+    const auto& middle=section_profile.stations.at(48);
+    require(std::abs(.5*(middle.upper+middle.lower)-.02)<1.e-7,"Camber at midchord");
+    require(open(wing_file(curved,"Wing-camber-2pct")),"Open cambered wing");flush();
+    QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
+    cfg.setValue("Application/Language","cs");cfg.sync();
+    apply_application_translations(app,ApplicationSettings::load(tmp.path()));
+    button->click();flush();action->trigger();flush();
+    dialog=owner.findChild<QDialog*>("airfoilDialog");
+    require(dialog,"Cambered wing study");
+    auto* profile=dialog->findChild<QComboBox*>("airfoilSource");
+    require(profile&&profile->count()==3,"Cambered section missing");
+    profile->setCurrentIndex(2);
+    dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->setValue(0.);
+    dialog->findChild<QPushButton*>("airfoilFem")->click();
+    dialog->findChild<QPushButton*>("airfoilSolve")->click();flush();
+    auto* edge=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("airfoilDeflection"));
+    require(edge&&edge->isVisible()&&edge->value(edge->lines[0])>0.,"Camber produced no deflection");
+    std::cout<<"Cambered wing at zero: "<<dialog->findChild<QLabel*>("airfoilSummary")->text().toStdString()
+        <<"  "<<dialog->findChild<QLabel*>("airfoilBalance")->text().toStdString()<<std::endl;
+    if(!capture.isEmpty()) {
+        const auto path=capture+"/Wing-camber-2pct";
+        auto* active=dynamic_cast<AirfoilDialog*>(dialog.data());
+        require(dialog->grab().save(path+".png")&&active->write_vtu(path+".vtu")&&active->write_loads(path+".csv"),"Cambered output");
+        QFile txt(path+".txt");
+        require(txt.open(QIODevice::WriteOnly|QIODevice::Truncate),"Cambered equation");
+        txt.write(curve_equation_text(equation));
+    }
+    dialog->reject();flush();
+    owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     auto assembly=assembly::AssemblyDocument::create_default();
     sk.owner_container_id.clear();
     assembly.insert_sketch(sk);

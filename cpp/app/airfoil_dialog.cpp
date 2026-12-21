@@ -1,4 +1,9 @@
 #include "airfoil_dialog.hpp"
+#include "airfoil_fem.hpp"
+#include "fem_task_progress.hpp"
+#include <zima/ui/background_task.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
+#include <atomic>
 #include "application_settings.hpp"
 #include "equation_curve_dialog.hpp"
 #include "playback_controls.hpp"
@@ -273,13 +278,58 @@ void visit_sections(const document::DocumentSession& session,Callback accept) {
     }
 }
 
+// Export the local FEM coordinates and fields together so the loaded mesh
+// can be inspected independently (e.g. Warp By Vector in ParaView).
+bool save_airfoil_vtu(const AirfoilFemResult& r,const QString& path) {
+    QSaveFile file(path);
+    if(!file.open(QIODevice::WriteOnly))return false;
+    QTextStream out(&file);
+    out.setLocale(QLocale::c());
+    out.setRealNumberPrecision(17);
+    out<<"<?xml version=\"1.0\"?>\n<VTKFile type=\"UnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n"
+        "<UnstructuredGrid>\n<Piece NumberOfPoints=\""<<r.nodes_mm.size()<<"\" NumberOfCells=\""<<r.tetrahedra.size()<<"\">\n";
+    const auto vectors=[&](const char* name,const std::vector<kernel::Vec3>& values) {
+        out<<"<DataArray type=\"Float64\" Name=\""<<name<<"\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+        for(auto p:values)out<<p.x<<' '<<p.y<<' '<<p.z<<'\n';
+        out<<"</DataArray>\n";
+    };
+    out<<"<PointData Vectors=\"displacement_mm\">\n";
+    vectors("displacement_mm",r.solution.displacement);
+    vectors("pressure_load_N",r.loads_N);
+    vectors("reaction_N",r.solution.reaction);
+    out<<"</PointData>\n<CellData Scalars=\"von_Mises_MPa\">\n"
+        "<DataArray type=\"Float64\" Name=\"von_Mises_MPa\" format=\"ascii\">\n";
+    for(double stress:r.solution.element_von_mises_MPa)out<<stress<<'\n';
+    out<<"</DataArray>\n</CellData>\n<Points>\n";
+    vectors("coordinates_mm",r.nodes_mm);
+    out<<"</Points>\n<Cells>\n<DataArray type=\"Int32\" Name=\"connectivity\" format=\"ascii\">\n";
+    for(const auto& t:r.tetrahedra)out<<t[0]<<' '<<t[1]<<' '<<t[2]<<' '<<t[3]<<'\n';
+    out<<"</DataArray>\n<DataArray type=\"Int32\" Name=\"offsets\" format=\"ascii\">\n";
+    for(std::size_t i=1;i<=r.tetrahedra.size();++i)out<<4*i<<'\n';
+    out<<"</DataArray>\n<DataArray type=\"UInt8\" Name=\"types\" format=\"ascii\">\n";
+    for(std::size_t i=0;i<r.tetrahedra.size();++i)out<<"10\n";
+    out<<"</DataArray>\n</Cells>\n</Piece>\n</UnstructuredGrid>\n</VTKFile>\n";
+    out.flush();
+    return out.status()==QTextStream::Ok&&file.commit();
+}
+
 class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackControls {
     QComboBox *source_,*field_;
     QDoubleSpinBox *speed_,*angle_;
     WingView* view_;
     TimeSeriesChart* chart_;
     QLabel* summary_;
-    QPushButton *save_,*export_;
+    QPushButton *save_,*export_,*fem_,*solve_,*vtu_;
+    QWidget *playback_,*structure_;
+    QDoubleSpinBox *span_,*young_,*poisson_;
+    QComboBox* resolution_;
+    QLabel *note_,*balance_,*assumptions_;
+    TimeSeriesChart* deflection_;
+    std::optional<AirfoilFemResult> response_;
+    std::atomic_bool stop_solve_{};
+    bool solving_{};
+    std::optional<FemElasticMaterial> part_material_;
+    bool manual_material_{};
     std::optional<PanelFlow> flow_;
     std::optional<AirfoilResult> result_;
     QTimer tick_;
@@ -331,7 +381,78 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         if(const auto* assembly=live_.open_assembly(owner_))return read(assembly->session.document());
         throw std::invalid_argument("Missing source");
     }
-    void refresh(bool geometry=false,bool direction=false) {
+    void show_fem() {
+        const bool active=fem_->isChecked();
+        const bool ready=active&&response_.has_value();
+        const bool ok=export_->isEnabled();
+        structure_->setVisible(active);
+        playback_->setVisible(!active);
+        note_->setVisible(!active);
+        solve_->setEnabled(ok&&!ready);
+        vtu_->setEnabled(ready);
+        auto policy=chart_->sizePolicy();policy.setRetainSizeWhenHidden(!ready);chart_->setSizePolicy(policy);
+        chart_->setVisible(ok&&!ready);
+        deflection_->setVisible(ready);
+        view_->setFixedHeight(active?226:302);
+    }
+    void invalidate_fem() {
+        response_.reset();
+        deflection_->lines.clear();
+        const auto origin=manual_material_?tr("Custom material"):part_material_?tr("Part material"):tr("Example material");
+        assumptions_->setText(tr("Constant solid section, fixed at z = 0. The pressure profile repeats along +Z. %1.").arg(origin));
+        balance_->setText(tr("Solve FEM to see root reactions and edge displacements. The temporary mesh is separate from the CAD model."));
+        show_fem();
+    }
+    void solve_wing() {
+        if(solving_) {stop_solve_=true;return;}
+        if(!result_||!export_->isEnabled()||response_)return;
+        pause();
+        const auto speed=speed_->value(),span=span_->value();
+        const unsigned layers=2+resolution_->currentIndex();
+        const auto material=part_material_&&!manual_material_?*part_material_:FemElasticMaterial{young_->value(),poisson_->value()};
+        solving_=true;
+        stop_solve_=false;
+        solve_->setText(tr("Stop"));
+        balance_->setText(tr("FEM: assembling the system…"));
+        try {
+            FemTaskProgress progress([this](const FemProgress& p){balance_->setText(FemTaskProgress::message(p));});
+            response_=ui::run_background_task([flow=*result_,speed,span,material,layers,report=progress.callback(),stop=&stop_solve_] {
+                return solve_airfoil_fem(flow,density,speed,span,material,8*layers,layers,
+                    [&](const FemProgress& p) {
+                        if(stop->load())throw std::runtime_error("Cancelled");
+                        report(p);
+                    });
+            },nullptr,solve_);
+        }catch(const std::exception& e) {
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AIRFOIL"))std::cerr<<"Airfoil FEM: "<<e.what()<<std::endl;
+            balance_->setText(tr("FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads."));
+        }
+        solving_=false;
+        solve_->setText(tr("Solve FEM"));
+        if(stop_solve_) {invalidate_fem();return;}
+        if(!response_)return;
+        const auto& r=*response_;
+        const auto& s=r.solution;
+        const auto num=[&](double v){return locale().toString(std::abs(v)<1.e-9?0.:v,'g',5);};
+        balance_->setText(tr("Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m")
+            .arg(num(r.reaction_N.x),num(r.reaction_N.y),num(r.reaction_moment_Nm.x),
+                num(r.reaction_moment_Nm.y),num(r.reaction_moment_Nm.z))+"\n"+
+            tr("%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.")
+                .arg(locale().toString(qulonglong(r.tetrahedra.size())),num(s.maximum_displacement_mm*1000.),num(s.maximum_von_mises_MPa)));
+        deflection_->lines={{0,tr("Leading edge – Y displacement"),{}},{1,tr("Trailing edge – Y displacement"),{}}};
+        deflection_->unit="µm";
+        deflection_->axis_label="z [mm]";
+        deflection_->duration=span;
+        deflection_->time=span;
+        const auto stride=r.nodes_per_section;
+        for(std::size_t i=0;i<r.nodes_mm.size();i+=stride) {
+            deflection_->lines[0].y.push_back(s.displacement[i].y*1000.);
+            deflection_->lines[1].y.push_back(s.displacement[i+stride-1].y*1000.);
+        }
+        deflection_->scale();
+        show_fem();
+    }
+    void refresh(bool geometry=false,bool direction=false,bool display_only=false) {
         pause();
         const auto speed=speed_->value();
         const bool pressure=field_->currentIndex()!=1;
@@ -360,7 +481,21 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         for(auto* a:{play_,stop_})a->setEnabled(ok);
         timeline_->setEnabled(ok);
         export_->setEnabled(ok);
-        view_->setVisible(ok);chart_->setVisible(ok);
+        view_->setVisible(ok);
+        if(geometry) {
+            part_material_.reset();
+            manual_material_=false;
+            if(source_->currentIndex()>0&&live_.open_part(owner_)) {
+                const auto m=fem_elastic_material(workspace::material_data(live_,owner_));
+                if(m.young_MPa>=young_->minimum()&&m.young_MPa<=young_->maximum()&&
+                   m.poisson>=poisson_->minimum()&&m.poisson<=poisson_->maximum())part_material_=m;
+            }
+            const QSignalBlocker e(young_),nu(poisson_);
+            young_->setValue(part_material_?part_material_->young_MPa:70000.);
+            poisson_->setValue(part_material_?part_material_->poisson:.33);
+        }
+        if(display_only)show_fem();
+        else invalidate_fem();
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(ok);
         if(!ok) {
             summary_->setText(error);
@@ -389,6 +524,9 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         frame(0.);
     }
 public:
+    bool write_vtu(const QString& path) const {
+        return response_&&save_airfoil_vtu(*response_,path);
+    }
     bool write_loads(const QString& path) const {
         if(!result_||!export_->isEnabled())return false;
         QSaveFile file(path);
@@ -456,7 +594,11 @@ public:
         export_->setObjectName("airfoilExport");
         export_->setToolTip(tr("Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge."));
         auto* files=new QHBoxLayout;
-        files->addWidget(save_);files->addWidget(export_);
+        fem_=new QPushButton(tr("CFD → FEM"),this);
+        fem_->setObjectName("airfoilFem");
+        fem_->setCheckable(true);fem_->setAutoDefault(false);
+        fem_->setToolTip(tr("Transfer the current pressure to a temporary solid cantilever with this section. The CAD model stays unchanged."));
+        files->addWidget(save_);files->addWidget(export_);files->addWidget(fem_);
         inputs->addLayout(files,0,4,1,2);
         connect(export_,&QPushButton::clicked,this,[this,translations] {
             pause();
@@ -498,11 +640,74 @@ public:
         for(QWidget* plot:std::array<QWidget*,2>{view_,chart_}) {
             auto policy=plot->sizePolicy();policy.setRetainSizeWhenHidden(true);plot->setSizePolicy(policy);
         }
-        auto* note=new QLabel(tr("Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.").arg(locale().toString(density)),this);
-        note->setWordWrap(true);body->addWidget(note);
-        add_playback(this,body,"airfoil");
+        deflection_=new TimeSeriesChart(this);
+        deflection_->setObjectName("airfoilDeflection");
+        deflection_->setFixedHeight(chart_->height());
+        deflection_->seek=[this](double station){deflection_->time=station;deflection_->update();};
+        body->addWidget(deflection_);
+        note_=new QLabel(tr("Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.").arg(locale().toString(density)),this);
+        note_->setWordWrap(true);body->addWidget(note_);
+        playback_=new QWidget(this);
+        auto* transport=new QVBoxLayout(playback_);
+        transport->setContentsMargins(0,0,0,0);
+        add_playback(playback_,transport,"airfoil");
+        body->addWidget(playback_);
+        structure_=new QWidget(this);
+        auto* panel=new QVBoxLayout(structure_);
+        panel->setContentsMargins(0,0,0,0);
+        auto* row=new QHBoxLayout;
+        const auto add_field=[&](const QString& name,QWidget* box,const QString& hint) {
+            auto* label=new QLabel(name,structure_);
+            label->setBuddy(box);
+            label->setToolTip(hint);box->setToolTip(hint);
+            row->addWidget(label);row->addWidget(box,1);
+        };
+        span_=spin("airfoilSpan",500.,.01,1000000.," mm");
+        young_=spin("airfoilYoung",70000.,.01,10000000.," MPa");
+        young_->setDecimals(4);
+        poisson_=spin("airfoilPoisson",.33,-1.,.5,{});
+        poisson_->setDecimals(5);poisson_->setRange(-.99999,.49999);poisson_->setSingleStep(.01);
+        resolution_=new QComboBox(structure_);
+        resolution_->setObjectName("airfoilResolution");
+        resolution_->addItems({"16 × 4","24 × 6","32 × 8"});
+        add_field(tr("Span"),span_,tr("Distance from the fixed root to the free tip along local +Z."));
+        add_field("E",young_,tr("Young’s modulus"));
+        add_field("ν",poisson_,tr("Poisson’s ratio"));
+        add_field(tr("Mesh"),resolution_,tr("Divisions along the span × maximum layers through the thickness."));
+        solve_=new QPushButton(tr("Solve FEM"),structure_);
+        solve_->setObjectName("airfoilSolve");
+        solve_->setAutoDefault(false);
+        vtu_=new QPushButton(tr("Export VTU…"),structure_);
+        vtu_->setObjectName("airfoilVtu");vtu_->setAutoDefault(false);
+        row->addWidget(solve_);row->addWidget(vtu_);
+        assumptions_=new QLabel(structure_);
+        assumptions_->setObjectName("airfoilAssumptions");
+        assumptions_->setWordWrap(true);
+        panel->addWidget(assumptions_);
+        panel->addLayout(row);
+        balance_=new QLabel(structure_);
+        balance_->setObjectName("airfoilBalance");
+        balance_->setWordWrap(true);
+        balance_->setMinimumHeight(2*fontMetrics().lineSpacing()+4);
+        panel->addWidget(balance_);
+        body->addWidget(structure_);
+        connect(fem_,&QPushButton::toggled,this,[this](bool on) {
+            pause();
+            if(on)field_->setCurrentIndex(2);
+            show_fem();
+        });
+        connect(solve_,&QPushButton::clicked,this,[this]{solve_wing();});
+        connect(vtu_,&QPushButton::clicked,this,[this,translations] {
+            const auto working=parentWidget()->property("instanceWorkingDirectory").toString();
+            const auto path=save_file(this,tr("Export VTU…"),QDir(working).filePath("CFD-FEM.vtu"),tr("ParaView mesh (*.vtu)"),"vtu",translations);
+            if(!path.isEmpty()&&!write_vtu(path))show_submission_error(tr("Cannot save FEM results."));
+        });
+        connect(span_,&QDoubleSpinBox::valueChanged,this,[this]{invalidate_fem();});
+        for(auto* s:{young_,poisson_})
+            connect(s,&QDoubleSpinBox::valueChanged,this,[this]{manual_material_=true;invalidate_fem();});
+        connect(resolution_,&QComboBox::currentIndexChanged,this,[this]{invalidate_fem();});
         connect(source_,&QComboBox::currentIndexChanged,this,[this]{refresh(true);});
-        connect(field_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+        connect(field_,&QComboBox::currentIndexChanged,this,[this]{refresh(false,false,true);});
         connect(speed_,&QDoubleSpinBox::valueChanged,this,[this]{refresh();});
         connect(angle_,&QDoubleSpinBox::valueChanged,this,[this]{refresh(false,true);});
         connect(play_,&QAction::triggered,this,[this] {
