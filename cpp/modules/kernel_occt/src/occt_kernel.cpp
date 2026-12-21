@@ -7375,6 +7375,12 @@ BodyResult make_result(
     // The shape constructor already performs meshing. A second Perform
     // would repeat preparation with unchanged inputs.
     BRepMesh_IncrementalMesh mesher(shape, linear_deflection, false, 0.5, true);
+    // Meshing can invalidate Checked on Sweep faces. Original reference
+    // inspection updates their UV endpoints lazily, but a reused reference
+    // mesh skips that pass. Finish the same update before capturing either
+    // the end caps or the body, without rebuilding the reference mesh.
+    for(const auto& face:owned_faces)
+        if(face.reference.semantic_key.starts_with("sweep:"))BRepTools::Update(face.shape);
     profile("meshing");
     BodyResult result;
     const auto reference_requested=[&](const auto& reference) {

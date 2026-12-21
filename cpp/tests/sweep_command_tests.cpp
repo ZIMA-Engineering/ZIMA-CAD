@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <numbers>
 
@@ -56,6 +58,50 @@ struct Fixture {
             "Rejected Sweep command changed the document, history or calculated geometry");
     }
 };
+void verify_rounded_sweep_replay(const kernel::OcctKernel& kernel, const fs::path& directory, bool thin) {
+    Fixture f(kernel,directory);
+    const std::string name=thin?"rounded-thin":"rounded-solid";
+    f.run("new",{{"type","part"},{"name",name}});
+    auto feature=test_support::sweep_fixture(document::FeatureKind::Sweep3D);
+    auto& sweep=feature.sweep3d;
+    if(thin) {
+        sweep.result_type=document::ProfileResultType::Thin;
+        sweep.thin_mode=document::ThinMode::Symmetric;
+        sweep.thickness=1;
+    }
+    auto& path=sweep.path;
+    path.curve_rounding_enabled=true;
+    auto point=document::create_owned_point(path.id);
+    point.origin={15,0,10};
+    point.curve_radius=5;
+    path.curve_points.insert(path.curve_points.begin()+1,point);
+    workspace::commit_sweep(f.live,kernel,f.live.active_document_id(),feature,workspace::SweepEditMode::Create);
+    const auto file=directory/(name+".prtz");
+    const auto replay=[&] {
+        f.run("sweep3d.set",{{"container",feature.id},{"path",{{"points",Json::array({
+            Json{{"construction",path.curve_points.front().id}},
+            Json{{"construction",point.id},{"radius_mm",6}},
+            Json{{"construction",path.curve_points.back().id}}
+        })}}}});
+        f.run("save");
+        std::vector<kernel::BodyResult> bodies;
+        const auto saved=document::PartDocument::load(file,&bodies);
+        const auto& middle=saved.history.at(0).sweep3d.path.curve_points.at(1);
+        require(middle.id==point.id&&middle.curve_radius==6&&!bodies.empty(),"Rounded Sweep lost its path point");
+        // Trim both tangents by R tan(turn/2), then add the arc. The
+        // symmetric annulus and solid disk both have area 4 pi.
+        const double length=2*std::hypot(15.,10.)-2*6*1.5+2*6*std::atan(1.5);
+        near(measured_volume(kernel,bodies.back()),4*std::numbers::pi*length,1e-5);
+        std::ifstream input(file,std::ios::binary);
+        require(input.good(),"Missing rounded Sweep file");
+        return std::string(std::istreambuf_iterator<char>(input),{});
+    };
+    const auto cold=replay();
+    f.run("undo");
+    require(f.state().session.document().find_container(feature.id)->sweep3d.path.curve_points.at(1).curve_radius==5,
+        "Rounded Sweep Undo did not restore the radius");
+    require(replay()==cold,"Reference mesh reuse changed the rounded Sweep native file");
+}
 void verify_sweep_references(const kernel::OcctKernel& kernel,const fs::path& directory,document::FeatureKind kind) {
     const bool helical=kind==document::FeatureKind::HelicalSweep;
     const std::string prefix=helical?"helical":kind==document::FeatureKind::Sweep2D?"sweep2d":"sweep3d";
@@ -1192,6 +1238,7 @@ int main(int argc,char** argv) {
             std::cout<<"3D/Helical whole-route Point conversion, native reopen and Undo/Redo passed\n";
             return 0;
         }
+        for(bool thin:{true,false})verify_rounded_sweep_replay(kernel,directory,thin);
         for (const auto kind : {document::FeatureKind::Sweep2D, document::FeatureKind::Sweep3D, document::FeatureKind::HelicalSweep}) verify_sweep_commands(kernel, directory, kind);
         for(const auto kind:{document::FeatureKind::Sweep2D,document::FeatureKind::Sweep3D,document::FeatureKind::HelicalSweep})verify_sweep_references(kernel,directory,kind);
         verify_creation(kernel, directory);
