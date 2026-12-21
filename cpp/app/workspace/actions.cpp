@@ -15,7 +15,6 @@
 #include "../command_button_paint.hpp"
 #include "../documentation.hpp"
 #include "../venturi_dialog.hpp"
-#include "../airfoil_dialog.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -440,17 +439,7 @@ void AssemblyWorkspaceWindow::create_actions() {
 
     auto* airfoil = applications->addAction(resource_icon("cfd"),tr("Create 2D study…"));
     airfoil->setObjectName("airfoilFlowAction");
-    connect(airfoil,&QAction::triggered,this,[this] {
-        if (properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty()) return;
-        const auto* item=tree_->currentItem();
-        auto* dialog=create_airfoil_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
-            application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"));
-        properties_dialog_=dialog;
-        connect(dialog,&QDialog::finished,this,[this,dialog] {
-            if(properties_dialog_==dialog)properties_dialog_=nullptr;
-        });
-        dialog->show();
-    });
+    connect(airfoil,&QAction::triggered,this,[this]{open_airfoil_study(false);});
 
     auto* tools = menuBar()->addMenu(t("menu.tools", "Nástroje"));
     material_action_ = tools->addAction(t("menu.tools.material", "Materiál..."));
@@ -536,6 +525,10 @@ void AssemblyWorkspaceWindow::create_actions() {
         refresh_scene();
         rebuild_application_toolbar();
     });
+    fem_solution_menu_->addAction(resource_icon("cfd"),tr("CFD → FEM"),this,[this]{open_airfoil_study(true);})
+        ->setObjectName("femAirfoilAction");
+    fem_solution_menu_->addAction(resource_icon("delete"),tr("Remove CFD pressure"),this,[this]{clear_fem_airfoil();})
+        ->setObjectName("femClearAirfoilAction");
     fem_results_menu_=new QMenu(tr("Results"),this);
     fem_results_menu_->setIcon(resource_icon("display-shaded"));
     fem_results_menu_->setObjectName("femResultsMenu");

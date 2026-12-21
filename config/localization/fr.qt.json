@@ -5584,5 +5584,11 @@
   "Cannot save FEM results.": "Impossible d’enregistrer les résultats FEM.",
   "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.": "Échec du calcul FEM. Vérifiez la section, l’envergure et le matériau. Le calcul doit converger et les réactions équilibrer les charges de pression.",
   "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m": "Réactions à l’encastrement   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m",
-  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 tétraèdres   ·   Déplacement max. %2 µm   ·   Von Mises max. %3 MPa   ·   Vérifiez l’effet du maillage."
+  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 tétraèdres   ·   Déplacement max. %2 µm   ·   Von Mises max. %3 MPa   ·   Vérifiez l’effet du maillage.",
+  "Remove CFD pressure": "Retirer la pression CFD",
+  "Use existing FEM mesh – %1": "Utiliser le maillage FEM existant – %1",
+  "Select a sketch or section of the meshed Body in a millimetre Part.": "Sélectionnez une esquisse ou une coupe du corps maillé dans une pièce en millimètres.",
+  "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.": "Échec du transfert de pression. Le maillage doit correspondre à une aile droite pleine de section constante avec des extrémités planes.",
+  "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.": "La pression 2D est uniforme le long de l’envergure. OK remplace la charge CFD et lance le calcul avec les appuis et les autres charges existants.",
+  "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part.": "La pression reste active jusqu’à son retrait ou au remaillage. Elle n’est pas enregistrée dans la pièce."
 }

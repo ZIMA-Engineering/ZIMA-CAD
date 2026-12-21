@@ -389,9 +389,25 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             fem_solution_menu_->menuAction()->setVisible(fem_active);
             fem_solution_menu_->setEnabled(fem_active&&!properties_dialog_);
             for(auto* action:fem_solution_menu_->actions())action->setEnabled(fem_active&&!properties_dialog_);
-            fem_solution_menu_->findChild<QAction*>("femLinearStaticsAction")->setText(
+            const bool linear_part=fem_active&&workspace_.active_occurrence_path().empty()&&
+                workspace_.open_part(workspace_.active_document_id())&&fem_analysis_kind()==document::FemAnalysisKind::LinearElasticStatic;
+            const bool transfer=linear_part&&part_fem_mesh_current(active_fem_id());
+            const auto pressure=transfer?fem_airfoil_label():QString{};
+            auto* attach=fem_solution_menu_->findChild<QAction*>("femAirfoilAction");
+            attach->setText(tr("CFD → FEM"));
+            attach->setVisible(linear_part);
+            attach->setEnabled(transfer&&!properties_dialog_);
+            attach->setToolTip(transfer?tr("CFD → FEM"):tr("Generate the FEM mesh before solving."));
+            auto* remove=fem_solution_menu_->findChild<QAction*>("femClearAirfoilAction");
+            remove->setText(tr("Remove CFD pressure"));
+            remove->setVisible(!pressure.isEmpty());
+            remove->setEnabled(!pressure.isEmpty()&&!properties_dialog_);
+            auto* statics=fem_solution_menu_->findChild<QAction*>("femLinearStaticsAction");
+            statics->setText(
                 fem_analysis_kind()==document::FemAnalysisKind::ThermalMechanical?tr("Thermal-mechanical analysis"):
-                fem_thermal_analysis()?tr("Steady-state thermal analysis"):tr("Linear statics"));
+                fem_thermal_analysis()?tr("Steady-state thermal analysis"):tr("Linear statics")+(pressure.isEmpty()?QString{}:QStringLiteral(" + CFD")));
+            statics->setToolTip(pressure.isEmpty()?statics->text():statics->text()+" · "+pressure);
+            if(!pressure.isEmpty())attach->setToolTip(pressure);
             auto* show=fem_solution_menu_->findChild<QAction*>("femShowDeformationAction");
             show->setText(fem_thermal_analysis()?tr("Show temperatures"):tr("Show deformation"));
             const bool available=fem_active&&active_fem_deformation();

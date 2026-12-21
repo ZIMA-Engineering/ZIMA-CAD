@@ -5584,5 +5584,11 @@
   "Cannot save FEM results.": "Не удалось сохранить результаты FEM.",
   "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.": "Ошибка расчёта FEM. Проверьте сечение, размах и материал. Решение должно сходиться, а реакции уравновешивать нагрузки от давления.",
   "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m": "Реакции в заделке   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m",
-  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "Тетраэдров %1   ·   Макс. перемещение %2 µm   ·   Макс. по Мизесу %3 MPa   ·   Проверьте влияние сетки."
+  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "Тетраэдров %1   ·   Макс. перемещение %2 µm   ·   Макс. по Мизесу %3 MPa   ·   Проверьте влияние сетки.",
+  "Remove CFD pressure": "Удалить давление из CFD",
+  "Use existing FEM mesh – %1": "Использовать существующую сетку FEM – %1",
+  "Select a sketch or section of the meshed Body in a millimetre Part.": "Выберите эскиз или сечение тела с сеткой в детали с единицами длины в миллиметрах.",
+  "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.": "Не удалось перенести давление. Сетка должна соответствовать прямому сплошному крылу постоянного сечения с плоскими торцами.",
+  "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.": "Распределение давления из 2D-сечения повторяется по размаху. ОК заменяет нагрузку CFD и запускает расчёт с имеющимися опорами и остальными нагрузками.",
+  "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part.": "Давление действует до удаления или создания новой сетки. Оно не сохраняется в детали."
 }

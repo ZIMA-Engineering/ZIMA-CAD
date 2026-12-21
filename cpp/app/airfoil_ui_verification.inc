@@ -58,13 +58,13 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     d->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
     require(dialog.isNull(),"Cancel flow");
 
-    const auto wing_file=[&](sketcher::Sketch sk,const QString& name) {
+    const auto wing_file=[&](sketcher::Sketch sk,const QString& name,std::optional<document::FemElementOrder> order={}) {
         auto part=document::PartDocument::create_default();
         part.physical_parameters["YOUNG_MODULUS"]="72.5";
         part.physical_parameter_units["YOUNG_MODULUS"]="GPa";
         part.physical_parameters["POISSON_RATIO"]="0.32";
         document::BodyHistoryGraph graph;
-        (void)graph.create_body("Wing");
+        const auto stock=graph.create_body("Wing");
         auto feature=document::PartDocument::create_extrusion_container(sk.id);
         feature.name="Wing";
         feature.extrusion.extent_mode=document::ProfileExtentMode::Symmetric;
@@ -83,6 +83,32 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         part.sections.push_back(section);
         auto calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
         require(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Wing extrusion");
+        if(order) {
+            const auto& surface=calculated.back().body_outputs.at(stock).get().mesh;
+            const auto root=std::ranges::min(surface.vertices,{},&kernel::Vec3::z).z;
+            document::FemCondition clamp;
+            clamp.id="wing-clamp";clamp.name="Root";
+            clamp.region=document::FemRegionKind::Surface;
+            clamp.placement.reference_valid=true;
+            for(std::size_t i=0;i<surface.triangle_references.size();++i) {
+                const auto on_root=[&](unsigned j) {return std::abs(surface.vertices[surface.triangles[3*i+j]].z-root)<1.e-7;};
+                if(!on_root(0)||!on_root(1)||!on_root(2))continue;
+                const auto& face=surface.triangle_references[i];
+                clamp.references={{face.owner_id,face.semantic_key,face.instance_path}};
+                break;
+            }
+            require(!clamp.references.empty(),"Wing root");
+            document::BodyHistory study;
+            study.scope.id="wing-fem";study.name="Wing FEM";
+            auto& def=study.fem.emplace();
+            def.source_id=stock;def.conditions={clamp};
+            def.mesh.maximum_size_mm=55.;def.mesh.minimum_size_mm=1.;
+            def.mesh.order=*order;
+            (void)graph.create_fem(study);
+            graph.activate({});
+            part.set_body_history(graph);
+            calculated=kernel::OcctKernel{}.evaluate_history(part.kernel_operations());
+        }
         const auto file=tmp.filePath(name+".prtz");
         part.save(std::filesystem::u8path(file.toStdString()),calculated);
         if(!capture.isEmpty())QFile::copy(file,capture+"/"+name+".prtz");
@@ -101,7 +127,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     require(button&&button->isVisible()&&button->isEnabled(),"CFD mode");
     button->click();flush();
     require(button->isChecked(),"Switch to CFD");
-    for(const auto* lang:{"cs","en","de","fr","it","pl","ru"}) {
+    for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
         QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
         cfg.setValue("Application/Language",lang);
         cfg.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));
@@ -256,6 +282,99 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     }
     dialog->reject();flush();
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
+    if(auto* generate=owner.findChild<QAction*>("femGenerateMeshAction")) {
+        auto* attach=owner.findChild<QAction*>("femAirfoilAction");
+        auto* clear=owner.findChild<QAction*>("femClearAirfoilAction");
+        auto* solve=owner.findChild<QAction*>("femLinearStaticsAction");
+        auto* result=owner.findChild<QAction*>("femShowDeformationAction");
+        const auto mesh_wing=[&](const QString& name,document::FemElementOrder order) {
+            require(open(wing_file(sk,name,order)),"Open FEM wing");flush();
+            if(!generate->isEnabled()) {
+                auto* tree=owner.findChild<QTreeWidget*>("documentTree");
+                QTreeWidgetItem* item{};
+                for(QTreeWidgetItemIterator it(tree);*it&&!item;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="part-body"&&(*it)->data(0,Qt::UserRole)=="wing-fem")item=*it;
+                require(item,"Wing FEM row");
+                for(auto* p=item->parent();p;p=p->parent())tree->expandItem(p);
+                tree->scrollToItem(item);
+                QTimer::singleShot(0,&owner,[&owner] {
+                    auto* menu=owner.findChild<QMenu*>("partActivationMenu");
+                    if(!menu)return;
+                    auto* cmd=menu->findChild<QAction*>("activateBodyAction");
+                    if(!cmd||!cmd->isEnabled()){menu->close();return;}
+                    menu->setActiveAction(cmd);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&enter);
+                });
+                tree->customContextMenuRequested(tree->visualItemRect(item).center());flush();
+            }
+            require(generate->isEnabled()&&attach&&clear&&solve&&result&&!attach->isEnabled(),"Mesh required first");
+            timer.restart();generate->trigger();flush();
+            std::cout<<"Wing mesh "<<timer.elapsed()<<" ms"<<std::endl;
+            require(attach->isEnabled()&&!clear->isVisible(),"Generated mesh target");
+        };
+        mesh_wing("NACA-0012-FEM",document::FemElementOrder::Linear);
+        if(!capture.isEmpty())owner.grab().save(capture+"/generated.png");
+        for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
+            cfg.setValue("Application/Language",lang);cfg.sync();
+            const auto settings=ApplicationSettings::load(tmp.path());
+            apply_application_translations(app,settings);
+            attach->trigger();flush();
+            dialog=owner.findChild<QDialog*>("airfoilDialog");
+            require(dialog&&dialog->findChild<QCheckBox*>("airfoilExistingMesh")->isChecked(),"Study mesh choice");
+            require(dialog->findChild<QCheckBox*>("airfoilExistingMesh")->text()==
+                settings.qt_translations.value("Use existing FEM mesh – %1").arg("Wing FEM"),"Translated existing mesh");
+            require(dialog->findChild<QLabel*>("airfoilBalance")->text()==settings.qt_translations.value(
+                "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part."),"Translated transient pressure");
+            if(QString(lang)!="cs"){dialog->reject();flush();}
+        }
+        auto* src=dialog->findChild<QComboBox*>("airfoilSource");
+        require(src->currentIndex()==2,"Select wing section");
+        src->setCurrentIndex(0);
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        require(dialog&&!clear->isVisible(),"Reject example on real mesh");
+        src->setCurrentIndex(2);flush();
+        require(dialog->findChild<QLabel*>("propertiesSubmitError")->isHidden(),"Stale profile error");
+        if(!capture.isEmpty())require(dialog->grab().save(capture+"/mesh-cs.png"),"Mesh capture");
+        timer.restart();
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        std::cout<<"Transfer through section and solve "<<timer.elapsed()<<" ms"<<std::endl;
+
+        require(!dialog&&clear->isVisible()&&solve->text().contains("CFD")&&result->isChecked(),"Solve generated mesh");
+        if(!capture.isEmpty())require(owner.grab().save(capture+"/deformation-cs.png"),"Deformation capture");
+        attach->trigger();flush();
+        dialog=owner.findChild<QDialog*>("airfoilDialog");
+        require(dialog,"Reopen transfer");
+        dialog->reject();flush();
+        require(clear->isVisible()&&result->isChecked(),"Cancel keeps load and solution");
+        button->click();flush();action->trigger();flush();
+        dialog=owner.findChild<QDialog*>("airfoilDialog");
+        require(dialog,"Open CFD on generated mesh");
+        dialog->findChild<QPushButton*>("airfoilFem")->click();
+        dialog->findChild<QCheckBox*>("airfoilExistingMesh")->click();
+        dialog->findChild<QComboBox*>("airfoilSource")->setCurrentIndex(1);
+        dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->setValue(-5.);
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        require(!dialog&&result->isChecked()&&clear->isVisible()&&solve->toolTip().contains("-5"),"Replace from CFD sketch");
+        attach->trigger();flush();
+        dialog=owner.findChild<QDialog*>("airfoilDialog");
+        require(dialog&&dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->value()==-5.&&
+                dialog->findChild<QComboBox*>("airfoilSource")->currentIndex()==1,"Reopen actual load");
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        require(!dialog&&result->isChecked(),"Reapply existing pressure");
+        clear->trigger();flush();
+        require(!clear->isVisible()&&!result->isEnabled()&&attach->isEnabled()&&!solve->text().contains("CFD"),"Remove and retain mesh");
+
+        mesh_wing("NACA-0012-T10",document::FemElementOrder::Quadratic);
+        attach->trigger();flush();
+        dialog=owner.findChild<QDialog*>("airfoilDialog");
+        require(dialog,"Quadratic target");
+        timer.restart();
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        std::cout<<"Quadratic transfer and solve "<<timer.elapsed()<<" ms"<<std::endl;
+        require(!dialog&&result->isChecked()&&clear->isVisible(),"Solve T10 wing");
+        if(!capture.isEmpty())require(owner.grab().save(capture+"/quadratic.png"),"T10 capture");
+    }
     auto assembly=assembly::AssemblyDocument::create_default();
     sk.owner_container_id.clear();
     assembly.insert_sketch(sk);

@@ -49,10 +49,11 @@ struct FemElementStress {
     const FemThermalStrain* thermal=nullptr);
 [[nodiscard]] FemStaticResult solve_fem_linear_statics_materials(const FemVolumeMesh&,
     const document::FemDefinition&,std::span<const FemElasticMaterial>,
-    const FemProgressCallback& progress = {},const FemThermalStrain* thermal=nullptr);
+    const FemProgressCallback& progress = {},const FemThermalStrain* thermal=nullptr,
+    std::span<const kernel::Vec3> nodal_forces_N = {});
 
 [[nodiscard]] FemStaticResult solve_fem_linear_statics(const FemVolumeMesh&,
     const document::FemDefinition&, FemElasticMaterial, const FemProgressCallback& progress = {},
-    const FemThermalStrain* thermal=nullptr);
+    const FemThermalStrain* thermal=nullptr, std::span<const kernel::Vec3> nodal_forces_N = {});
 [[nodiscard]] kernel::ViewerMesh fem_deformed_mesh(const FemVolumeMesh&,const FemStaticResult&);
 }

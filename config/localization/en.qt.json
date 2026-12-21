@@ -5584,5 +5584,11 @@
   "Cannot save FEM results.": "Cannot save FEM results.",
   "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.": "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.",
   "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m": "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m",
-  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity."
+  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.",
+  "Remove CFD pressure": "Remove CFD pressure",
+  "Use existing FEM mesh – %1": "Use existing FEM mesh – %1",
+  "Select a sketch or section of the meshed Body in a millimetre Part.": "Select a sketch or section of the meshed Body in a millimetre Part.",
+  "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.": "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.",
+  "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.": "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.",
+  "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part.": "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part."
 }

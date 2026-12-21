@@ -14,7 +14,51 @@ The steady, incompressible potential-flow solver uses a [linear vortex panel met
 
 Gauge pressure is Δp = ½ρU²(1 − (Vt/U)²), with ρ = 1.225 kg/m³. The CSV runs counterclockwise from the upper trailing edge to the nose and back along the lower surface. Coordinates are in millimetres relative to the leading edge. Positive pressure acts inward and negative pressure represents suction. For a panel increment (dx, dy) **in metres**, its force per metre of span is Δp(−dy, dx). Mz per metre is x·Fy − y·Fx at the panel midpoint in metres, positive counterclockwise. Pressure is exported in Pa and MPa.
 
-## Transfer to linear static FEM
+## Transfer to an existing solid FEM mesh
+
+In a standalone Part in millimetres, activate a linear static FEM Body, set up
+its material and supports, and generate the volume mesh. Select **CFD → FEM**
+on the FEM sidebar. The study preselects the Body's section when available.
+The same target is available from the CFD workspace via **CFD → FEM** and
+**Use existing FEM mesh**. Select the matching Sketch or straight section,
+set the incidence and speed and confirm with **OK**. The regular statics
+solver receives the extra nodal force vector on that mesh. It retains the
+existing supports, material and other loads. The FEM sidebar shows **+ CFD**.
+Hover over the command to inspect speed and incidence. **Remove CFD pressure**
+clears this load and its result while keeping the mesh.
+
+The pressure is a snapshot tied to one in-memory mesh. Repeating the transfer
+replaces that snapshot. Cancel leaves it intact. Replacing the mesh or reopening
+the Part requires another transfer. A document, source or mesh change during
+entry prevents committing the pending load. There are no new document fields.
+
+This path supports straight solid wings with a constant section and planar
+ends perpendicular to the span. It repeats a two-dimensional pressure profile
+along the actual span. No tip pressure, spanwise flow, taper, twist, internal
+cavities, assembly transfer or thermal coupling is represented. The built-in
+example cannot load an unrelated mesh.
+
+### Transfer calculation
+
+- Resolve the source frame and recover the original leading edge before
+  converting forces into Part axes. Identify exterior faces from T4 or T10
+  volume connectivity. Exclude both end caps. Match lateral nodes to the
+  sampled pressure contour with an allowance of 0.015% of chord for panel
+  approximation and check orientation and full coverage of each strip.
+- Develop each face using its corners in contour distance and span. Split
+  at CFD panel boundaries, retaining the parent barycentric coordinates.
+  Integrate signed strip forces using the three-point triangle rule and
+  linear or quadratic face shape functions. For T10 this is a linear
+  development of the face with quadratic nodal force interpolation.
+- Differences between the pressure contour and the actual FE interpolation
+  generate a small moment residual. Apply an equal-and-opposite system of
+  in-plane forces on that face to recover the pressure moment. Check the
+  total force and all three moments about the section leading edge before
+  publishing anything. The tolerance is 1e-8 times the sum of panel force
+  magnitudes (at least 1 N), scaled for moments by chord plus span (at least
+  1 m). Coarse meshes still require a structural convergence study.
+
+## Transfer to a temporary cantilever
 
 Select **CFD → FEM**, set the distance from the fixed root to the free tip, check E and ν and choose **Solve FEM**. The temporary, homogeneous, solid cantilever has a constant section. Local (0, 0, 0) is the leading edge at the root, +X points to the trailing edge, +Y points up in the section and +Z runs along the span. The distance is an independent input in mm, even for a section taken from a CAD solid. The model repeats the same pressure profile along the span. It excludes tip flow, structural feedback into CFD, shell cavities, ribs, spars, weight and other independent loads.
 
@@ -37,3 +81,21 @@ The graph shows signed Y displacement in µm at the leading and trailing edges v
 - The Windows Release build ran the native test zima_airfoil_fem_tests. It checks signed tetrahedron volumes against the integrated section, force and moment equilibrium, the fixed root, symmetry, pressure reversal, speed and stiffness scaling, camber, invalid inputs and mesh refinement. For the 1 m chord at +5°, 20 m/s and 500 mm span with E = 70 GPa and ν = 0.33, the maximum displacement was 0.230 µm on the 16 × 4 grid and 0.264 µm on the 24 × 6 grid. This difference is significant. The check establishes conservative transfer, not mesh convergence.
 - The GUI fixture uses E = 72.5 GPa and ν = 0.32 from the reopened Part. It checks cancellation, display-only switching, all seven input invalidations and the two themes in seven languages. A Czech 16 × 4 solve including the graph and UI event flush took 2.32 s in this run. The test also opens a second native Part with the same vertical thickness distribution and parabolic mean line y/c = 0.08(x/c)(1 − x/c), giving 2% camber. At 0° it produced 34.099 N lift over 500 mm against approximately zero for the symmetric profile. This example does not model a NACA 2412.
 - An independent meshio / NumPy check read both VTU outputs (6,103 nodes, 25,152 T4 elements, 6,144 loaded skin triangles). All volumes were positive. The relative nodal equilibrium residual from the displacement gradients and isotropic stress was below 1.1 × 10⁻⁸. The maximum absolute difference in von Mises stress was below 10⁻¹⁰ MPa. At +5° the symmetric example gave 73.498 N lift and 19.201 N·m about the root leading edge along Z. These are engineering software regression checks. They do not validate aerodynamic or structural accuracy for a real wing.
+
+### Existing mesh verification on Windows
+
+- A rotated, translated diamond wing with an off-centre cut exercised
+  nonmatching panels, pressure scaling, T4 and T10 shape functions, three
+  incidences (−5°, 0°, +5°), an additional 17 N point force and fixed-root
+  reactions. The largest force and moment residuals were below 4e-8 N and
+  1.1e-8 N·m. The tests reject a displaced profile node, a missing tetrahedron,
+  an out-of-span cut and invalid nodal loads.
+- The GUI test reopens the NACA 0012 Part, activates its FEM Body in the
+  Tree and generates the mesh before opening CFD. The 500 mm span at
+  20 m/s and +5° produced (−6.12822, 73.2425, 0) N and 19.2009 N·m
+  about the span axis at the leading edge for both T4 (624 nodes) and
+  T10 (3,672 nodes), each with 1,848 tetrahedra. In one Windows Release
+  run the transfer, solve and display took 84 ms and 526 ms respectively.
+  The fixture also tests section and Sketch entry, refusal of the unlinked
+  example, replacement, repeated transfer, Cancel, removal and seven catalogs.
+  Matching resultants do not establish displacement or stress convergence.

@@ -5584,5 +5584,11 @@
   "Cannot save FEM results.": "Nie można zapisać wyników FEM.",
   "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.": "Obliczenia FEM nie powiodły się. Sprawdź przekrój, rozpiętość i materiał. Rozwiązanie musi być zbieżne i równoważyć obciążenie ciśnieniem.",
   "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m": "Reakcje w utwierdzeniu   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m",
-  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 czworościanów   ·   Maks. przemieszczenie %2 µm   ·   Maks. von Mises %3 MPa   ·   Sprawdź wpływ siatki."
+  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 czworościanów   ·   Maks. przemieszczenie %2 µm   ·   Maks. von Mises %3 MPa   ·   Sprawdź wpływ siatki.",
+  "Remove CFD pressure": "Usuń ciśnienie z CFD",
+  "Use existing FEM mesh – %1": "Użyj istniejącej siatki FEM – %1",
+  "Select a sketch or section of the meshed Body in a millimetre Part.": "Wybierz szkic lub przekrój bryły z siatką w części z jednostkami w milimetrach.",
+  "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.": "Nie udało się przenieść ciśnienia. Siatka musi odpowiadać prostemu, pełnemu skrzydłu o stałym przekroju i płaskich końcach.",
+  "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.": "Ciśnienie 2D powtarza się wzdłuż rozpiętości. OK zastępuje obciążenie CFD i uruchamia obliczenia z istniejącymi podporami i pozostałymi obciążeniami.",
+  "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part.": "Ciśnienie obowiązuje do usunięcia lub wygenerowania nowej siatki. Nie jest zapisywane w części."
 }

@@ -1,5 +1,9 @@
 #include "airfoil_dialog.hpp"
 #include "airfoil_fem.hpp"
+#include "airfoil_mesh.hpp"
+#include <QCheckBox>
+#include <QTreeWidget>
+#include <QMenu>
 #include "fem_task_progress.hpp"
 #include <zima/ui/background_task.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
@@ -338,7 +342,51 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
     const workspace::Workspace& live_;
     const std::string owner_;
 
-    bool submit() override { return result_.has_value()&&!view_->isHidden(); }
+    std::shared_ptr<AirfoilMeshTarget> target_;
+    QCheckBox* existing_{};
+    QWidget* temporary_{};
+    std::optional<document::SectionFrame> source_frame_;
+    bool use_mesh() const {return fem_->isChecked()&&existing_->isChecked();}
+    bool submit() override {
+        if(!result_||view_->isHidden()||solving_)return false;
+        if(!use_mesh())return true;
+        if(!target_->current()) {
+            show_submission_error(tr("FEM inputs changed. Repeat the operation."));
+            return false;
+        }
+        if(!source_frame_) {
+            show_submission_error(tr("Select a sketch or section of the meshed Body in a millimetre Part."));
+            return false;
+        }
+        auto frame=*source_frame_;
+        const auto [u,v]=flow_->profile().leading_edge_mm;
+        const auto& h=frame.horizontal;
+        const auto& y=frame.vertical;
+        frame.origin.x+=u*h.x+v*y.x;
+        frame.origin.y+=u*h.y+v*y.y;
+        frame.origin.z+=u*h.z+v*y.z;
+        try {
+            auto load=ui::run_background_task([mesh=target_->mesh,frame,result=*result_,speed=speed_->value()] {
+                return map_airfoil_pressure(*mesh,frame,result,density,speed);
+            });
+            if(!target_->current()) {
+                show_submission_error(tr("FEM inputs changed. Repeat the operation."));
+                return false;
+            }
+            load.angle=angle_->value();
+            load.profile_id=source_->currentData().toString().toStdString();
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AIRFOIL"))
+                std::cout<<"Mapped "<<load.forces_N.size()<<" nodes, "<<target_->mesh->tetrahedra.size()<<" cells, "
+                         <<load.span_mm<<" mm at "<<load.angle<<" deg, F (N) "<<load.force_N.x<<", "<<load.force_N.y
+                         <<", "<<load.force_N.z<<", M (Nm) "<<load.moment_Nm.x<<", "<<load.moment_Nm.y<<", "<<load.moment_Nm.z<<std::endl;
+            target_->pending=std::move(load);
+            return true;
+        }catch(const std::exception& e) {
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AIRFOIL"))std::cerr<<"Pressure transfer: "<<e.what()<<std::endl;
+            show_submission_error(tr("Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends."));
+            return false;
+        }
+    }
     void frame(double phase) {
         view_->phase=phase;
         view_->update();
@@ -353,7 +401,8 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         chart_->time=chart_->duration*fraction;
         view_->update();chart_->update();
     }
-    flow::Airfoil read_profile() const {
+    flow::Airfoil read_profile() {
+        source_frame_.reset();
         if(!source_->currentIndex()) {
             auto sk=sketcher::Sketch::create_default();
             sketcher::set_equation(sk,{},flow::naca0012());
@@ -367,10 +416,20 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         };
         if(const auto* part=live_.open_part(owner_)) {
             const auto body_id=source_->currentData(Qt::UserRole+1).toString().toStdString();
-            if(body_id.empty())return read(part->session.document());
+            const auto& doc=part->session.document();
+            const bool compatible=target_&&document::length_unit_mm(doc.document_units.at("Length"))==1.;
+            if(body_id.empty()) {
+                auto foil=read(doc);
+                if(compatible&&source_->currentData(Qt::UserRole+2).toBool()) {
+                    const auto sk=std::ranges::find(doc.sketches,id,&sketcher::Sketch::id);
+                    source_frame_=document::SectionFrame{sk->world_point(0.,0.),sk->x_axis(),sk->y_axis(),sk->normal()};
+                }
+                return foil;
+            }
             std::optional<flow::Airfoil> cut;
             visit_sections(part->session,[&](const auto& body,const auto& section,const auto& frame,const auto& output) {
                 if(body.scope.id!=body_id||section.id!=id)return;
+                if(compatible&&body_id==target_->source_id)source_frame_=frame;
                 auto curves=kernel::planar_profile(output,frame.origin,frame.horizontal,frame.vertical,frame.normal);
                 const auto units=part->session.document().document_units.at("Length");
                 cut=flow::section_airfoil(std::move(curves),document::length_unit_mm(units));
@@ -383,7 +442,8 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
     }
     void show_fem() {
         const bool active=fem_->isChecked();
-        const bool ready=active&&response_.has_value();
+        const bool ready=active&&!use_mesh()&&response_.has_value();
+        temporary_->setVisible(!use_mesh());
         const bool ok=export_->isEnabled();
         structure_->setVisible(active);
         playback_->setVisible(!active);
@@ -396,11 +456,17 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         view_->setFixedHeight(active?226:302);
     }
     void invalidate_fem() {
+        show_submission_error({});
         response_.reset();
         deflection_->lines.clear();
         const auto origin=manual_material_?tr("Custom material"):part_material_?tr("Part material"):tr("Example material");
         assumptions_->setText(tr("Constant solid section, fixed at z = 0. The pressure profile repeats along +Z. %1.").arg(origin));
         balance_->setText(tr("Solve FEM to see root reactions and edge displacements. The temporary mesh is separate from the CAD model."));
+        if(use_mesh()) {
+            assumptions_->setText(tr("The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads."));
+            balance_->setText(source_frame_?tr("Pressure stays on this mesh until removed or remeshed. It is not saved in the Part."):
+                tr("Select a sketch or section of the meshed Body in a millimetre Part."));
+        }
         show_fem();
     }
     void solve_wing() {
@@ -546,8 +612,8 @@ public:
         return out.status()==QTextStream::Ok&&file.commit();
     }
     AirfoilDialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
-                  const QMap<QString,QString>& translations,const QString& directory)
-        :PropertiesSubWindow(tr("CFD – 2D airfoil study"),parent),live_(live),owner_(live.active_document_id()) {
+                  const QMap<QString,QString>& translations,const QString& directory,std::shared_ptr<AirfoilMeshTarget> target)
+        :PropertiesSubWindow(tr("CFD – 2D airfoil study"),parent),live_(live),owner_(live.active_document_id()),target_(std::move(target)) {
         setObjectName("airfoilDialog");
         setAttribute(Qt::WA_DeleteOnClose);
         set_initial_size({898,0});set_centered_on_show();
@@ -577,7 +643,17 @@ public:
             }
         };
         if(const auto* part=live.open_part(owner_)) {
-            add(part->session.document());
+            const auto& doc=part->session.document();
+            add(doc);
+            if(const auto* stock=target_?doc.body_history.find(target_->source_id):nullptr) {
+                for(int i=1;i<source_->count();++i) {
+                    const auto id=source_->itemData(i).toString().toStdString();
+                    const auto sk=std::ranges::find(doc.sketches,id,&sketcher::Sketch::id);
+                    if(sk!=doc.sketches.end()&&std::ranges::any_of(stock->entries,[&](const auto& entry) {
+                        return entry.id==id||entry.id==sk->owner_container_id;
+                    }))source_->setItemData(i,true,Qt::UserRole+2);
+                }
+            }
             visit_sections(part->session,[&](const auto& body,const auto& section,const auto&,const auto&) {
                 source_->addItem(QString::fromStdString(body.name+" / "+section.name),QString::fromStdString(section.id));
                 const int item=source_->count()-1;
@@ -597,7 +673,8 @@ public:
         fem_=new QPushButton(tr("CFD → FEM"),this);
         fem_->setObjectName("airfoilFem");
         fem_->setCheckable(true);fem_->setAutoDefault(false);
-        fem_->setToolTip(tr("Transfer the current pressure to a temporary solid cantilever with this section. The CAD model stays unchanged."));
+        fem_->setToolTip(target_?tr("Use existing FEM mesh – %1").arg(QString::fromStdString(target_->name)):
+            tr("Transfer the current pressure to a temporary solid cantilever with this section. The CAD model stays unchanged."));
         files->addWidget(save_);files->addWidget(export_);files->addWidget(fem_);
         inputs->addLayout(files,0,4,1,2);
         connect(export_,&QPushButton::clicked,this,[this,translations] {
@@ -654,6 +731,12 @@ public:
         body->addWidget(playback_);
         structure_=new QWidget(this);
         auto* panel=new QVBoxLayout(structure_);
+        existing_=new QCheckBox(structure_);
+        existing_->setObjectName("airfoilExistingMesh");
+        existing_->setVisible(bool(target_));
+        if(target_)existing_->setText(tr("Use existing FEM mesh – %1").arg(QString::fromStdString(target_->name)));
+        panel->addWidget(existing_);
+        temporary_=new QWidget(structure_);
         panel->setContentsMargins(0,0,0,0);
         auto* row=new QHBoxLayout;
         const auto add_field=[&](const QString& name,QWidget* box,const QString& hint) {
@@ -684,17 +767,28 @@ public:
         assumptions_->setObjectName("airfoilAssumptions");
         assumptions_->setWordWrap(true);
         panel->addWidget(assumptions_);
-        panel->addLayout(row);
+        temporary_->setLayout(row);
+        row->setContentsMargins(0,0,0,0);
+        panel->addWidget(temporary_);
         balance_=new QLabel(structure_);
         balance_->setObjectName("airfoilBalance");
         balance_->setWordWrap(true);
         balance_->setMinimumHeight(2*fontMetrics().lineSpacing()+4);
         panel->addWidget(balance_);
         body->addWidget(structure_);
+        connect(existing_,&QCheckBox::toggled,this,[this](bool on) {
+            if(on&&!source_frame_) {
+                int i=source_->findData(QString::fromStdString(target_->source_id),Qt::UserRole+1);
+                if(i<0)i=source_->findData(true,Qt::UserRole+2);
+                if(i>0)source_->setCurrentIndex(i);
+            }
+            invalidate_fem();
+        });
         connect(fem_,&QPushButton::toggled,this,[this](bool on) {
             pause();
             if(on)field_->setCurrentIndex(2);
-            show_fem();
+            if(existing_->isChecked())invalidate_fem();
+            else show_fem();
         });
         connect(solve_,&QPushButton::clicked,this,[this]{solve_wing();});
         connect(vtu_,&QPushButton::clicked,this,[this,translations] {
@@ -718,13 +812,29 @@ public:
         connect(stop_,&QAction::triggered,this,[this]{tick_.stop();frame(0.);});
         connect(timeline_,&QSlider::valueChanged,this,[this](int v){tick_.stop();frame(v/1000.);});
         refresh(true);
+        if(target_&&target_->from_fem) {
+            if(const auto& previous=target_->previous) {
+                speed_->setValue(previous->speed);
+                angle_->setValue(previous->angle);
+                for(int i=1;i<source_->count();++i)
+                    if(source_->itemData(i).toString().toStdString()==previous->profile_id&&
+                        (source_->itemData(i,Qt::UserRole+2).toBool()||
+                         source_->itemData(i,Qt::UserRole+1).toString().toStdString()==target_->source_id)) {
+                        source_->setCurrentIndex(i);
+                        break;
+                    }
+            }
+            fem_->setChecked(true);
+            existing_->setChecked(true);
+        }
     }
 };
 } // namespace
 
 QDialog* create_airfoil_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
-                               const QMap<QString,QString>& translations,const QString& directory) {
-    return new AirfoilDialog(parent,live,selection,translations,directory);
+                               const QMap<QString,QString>& translations,const QString& directory,
+                               std::shared_ptr<AirfoilMeshTarget> target) {
+    return new AirfoilDialog(parent,live,selection,translations,directory,std::move(target));
 }
 
 #include "airfoil_ui_verification.inc"

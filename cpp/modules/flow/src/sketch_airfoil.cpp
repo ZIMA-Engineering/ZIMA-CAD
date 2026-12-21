@@ -107,7 +107,7 @@ Airfoil finish(const Boundary& boundary,double mm_per_unit,int count) {
         if((s.q.x>s.p.x)!=(next.q.x>next.p.x))++turns;
     }
     check(turns==2);
-    Airfoil foil{chord*mm_per_unit*.001,{}};
+    Airfoil foil{chord*mm_per_unit*.001,{}, {nose.x*mm_per_unit,nose.y*mm_per_unit}};
     foil.stations.push_back({0,0,0});
     bool rising_upper=false;
     for(int i=1;i<count;++i) {

@@ -1,6 +1,8 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include "assembly_workspace_window.hpp"
 #include "fem_body_dialog.hpp"
+#include "airfoil_dialog.hpp"
+#include "airfoil_mesh.hpp"
 #include "fem_deformation_player.hpp"
 #include "fem_source_identity.hpp"
 #include "fem_video_export.hpp"
@@ -67,6 +69,22 @@ auto calculation_conditions(const document::FemDefinition& definition) {
     return definition.conditions|std::views::filter([analysis=definition.analysis,expansion=document::fem_thermal_expansion(definition)](const auto& condition){
         return document::fem_condition_applies_to_analysis(condition.kind,analysis,expansion);
     });
+}
+bool same_mesh_definition(const document::FemDefinition& current,const document::FemDefinition& generated) {
+    const auto same_region=[](const auto& a,const auto& b) {
+        return a.id==b.id&&a.region==b.region&&a.references==b.references&&a.projected_sketch==b.projected_sketch&&
+            a.cylindrical_region==b.cylindrical_region&&
+            a.calculation_error==b.calculation_error&&
+            a.placement.reference_valid==b.placement.reference_valid&&
+            (!a.projected_sketch||
+                std::tie(a.placement.x,a.placement.y,a.placement.z,a.placement.rotation_x,a.placement.rotation_y,a.placement.rotation_z)==
+                std::tie(b.placement.x,b.placement.y,b.placement.z,b.placement.rotation_x,b.placement.rotation_y,b.placement.rotation_z))&&
+            (!a.references.empty()||a.region!=document::FemRegionKind::Point||
+                std::tie(a.placement.x,a.placement.y,a.placement.z)==
+                std::tie(b.placement.x,b.placement.y,b.placement.z));
+    };
+    return current.mesh==generated.mesh&&current.source_id==generated.source_id&&
+        std::ranges::equal(calculation_conditions(current),calculation_conditions(generated),same_region);
 }
 bool same_calculation_definition(const document::FemDefinition& a,const document::FemDefinition& b) {
     return a.source_id==b.source_id&&a.analysis==b.analysis&&a.mesh==b.mesh&&a.thermal==b.thermal&&
@@ -182,6 +200,7 @@ struct AssemblyWorkspaceWindow::GeneratedFemMesh {
         std::map<std::string,Measurement> measurements;
     };
     std::optional<Solution> solution;
+    std::optional<AirfoilMeshLoad> airfoil;
 };
 #endif
 
@@ -258,7 +277,9 @@ void AssemblyWorkspaceWindow::solve_fem_statics() {
                 }
                 const FemThermalStrain strain{expansion_material,calculated.thermal?
                     std::span<const double>(calculated.thermal->temperature_C):std::span<const double>{}};
-                const auto result=element_materials.empty()?solve_fem_linear_statics(mesh->mesh,definition,material,report,calculated.expansion_material?&strain:nullptr):
+                const auto result=element_materials.empty()?solve_fem_linear_statics(mesh->mesh,definition,material,report,calculated.expansion_material?&strain:nullptr,
+                    mesh->airfoil&&definition.analysis==document::FemAnalysisKind::LinearElasticStatic?
+                        std::span<const kernel::Vec3>(mesh->airfoil->forces_N):std::span<const kernel::Vec3>{}):
                     solve_fem_linear_statics_materials(mesh->mesh,definition,std::span<const FemElasticMaterial>(element_materials),report);
                 report_fem_progress(report,FemProgressPhase::PreparingDisplay);
                 calculated.deformation=fem_deformed_mesh(mesh->mesh,result);calculated.maximum_mm=result.maximum_displacement_mm;
@@ -553,26 +574,118 @@ void AssemblyWorkspaceWindow::select_fem_result(FemResultQuantity quantity) {
     rebuild_application_toolbar();
 }
 
+bool AssemblyWorkspaceWindow::part_fem_mesh_current(const std::string& id) const {
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    if(!generated_fem_mesh_||generated_fem_mesh_->document_id!=workspace_.active_document_id()||
+       generated_fem_mesh_->body_id!=id||generated_fem_mesh_->assembly_sources)return false;
+    const auto* part=workspace_.open_part(workspace_.active_document_id());
+    const auto* body=part?part->session.document().body_history.find(id):nullptr;
+    if(!body||body->suppressed||!body->fem||!same_mesh_definition(*body->fem,generated_fem_mesh_->definition))return false;
+    try {
+        const auto current=workspace::read_fem_source(part->session,id);
+        if(same_fem_source_geometry(generated_fem_mesh_->source,current)) {
+            // Future hot-path checks are pointer comparisons again. This only
+            // adopts equivalent derived metadata, never a new geometric input.
+            generated_fem_mesh_->source=current;
+            return true;
+        }
+    }catch(const std::invalid_argument&) {}
+#endif
+    return false;
+}
+
+QString AssemblyWorkspaceWindow::fem_airfoil_label() const {
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    if(generated_fem_mesh_&&generated_fem_mesh_->airfoil) {
+        const auto& load=*generated_fem_mesh_->airfoil;
+        return QStringLiteral("CFD (%1 m/s, %2°)").arg(locale().toString(load.speed)).arg(locale().toString(load.angle));
+    }
+#endif
+    return {};
+}
+
+void AssemblyWorkspaceWindow::clear_fem_airfoil() {
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    if(properties_dialog_||!part_fem_mesh_current(active_fem_id())||!generated_fem_mesh_->airfoil)return;
+    generated_fem_mesh_->airfoil.reset();
+    generated_fem_mesh_->solution.reset();
+    fem_probe_selection_.reset();
+    show_fem_deformation_=false;
+    preserve_view_on_refresh_=true;
+    refresh_scene();
+    rebuild_application_toolbar();
+#endif
+}
+
+void AssemblyWorkspaceWindow::open_airfoil_study(bool from_fem) {
+    if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+    std::shared_ptr<AirfoilMeshTarget> target;
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    const auto mesh=generated_fem_mesh_;
+    if(mesh&&workspace_.active_occurrence_path().empty()&&(!from_fem||mesh->body_id==active_fem_id())&&
+       part_fem_mesh_current(mesh->body_id)) {
+        const auto* part=workspace_.open_part(mesh->document_id);
+        const auto* body=part->session.document().body_history.find(mesh->body_id);
+        if(body->fem->analysis==document::FemAnalysisKind::LinearElasticStatic) {
+            target=std::make_shared<AirfoilMeshTarget>();
+            target->mesh=std::shared_ptr<const FemVolumeMesh>(mesh,&mesh->mesh);
+            target->source_id=body->fem->source_id;
+            target->name=body->name;
+            target->from_fem=from_fem;
+            if(mesh->airfoil)target->previous=*mesh->airfoil;
+            target->current=[this,mesh,identity=part->runtime_identity,revision=part->session.revision()] {
+                const auto* live=workspace_.open_part(mesh->document_id);
+                return live&&live->runtime_identity==identity&&live->session.revision()==revision&&
+                    workspace_.active_occurrence_path().empty()&&generated_fem_mesh_==mesh&&part_fem_mesh_current(mesh->body_id);
+            };
+        }
+    }
+#endif
+    if(from_fem&&!target)return;
+    const auto* item=tree_->currentItem();
+    auto* dialog=create_airfoil_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+        application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"),target);
+    properties_dialog_=dialog;
+    connect(dialog,&QDialog::finished,this,[this,dialog,target](int code) {
+        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        if(code!=QDialog::Accepted||!target||!target->pending||!target->current())return;
+        const auto mesh=generated_fem_mesh_;
+        if(!mesh->airfoil||mesh->airfoil->forces_N!=target->pending->forces_N) {
+            mesh->solution.reset();
+            fem_probe_selection_.reset();
+            show_fem_deformation_=false;
+        }
+        mesh->airfoil=std::move(target->pending);
+        if(active_fem_id()!=mesh->body_id) {
+            // Use the same transient activation as the FEM workspace button.
+            auto* part=workspace_.open_part(mesh->document_id);
+            document_application_modes_[mesh->document_id]=ApplicationMode::Fem;
+            part->session.activate_body(mesh->body_id);
+            viewer_->clear_selection();
+            refresh_tabs();
+        }
+        rebuild_application_toolbar();
+        solve_fem_statics();
+        if(!active_fem_deformation()) {
+            const auto error=state_->text();
+            preserve_view_on_refresh_=true;
+            refresh_scene();
+            rebuild_application_toolbar();
+            state_->setText(error);
+        }
+#endif
+    });
+    dialog->show();
+}
+
 const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() const {
 #ifdef ZIMA_ENABLE_FEM_MESHER
     if(!generated_fem_mesh_||generated_fem_mesh_->document_id!=workspace_.active_document_id())return nullptr;
     const auto* part=workspace_.open_part(workspace_.active_document_id());
+    if(part)return part_fem_mesh_current(active_fem_id())?&generated_fem_mesh_->mesh.surface:nullptr;
     std::optional<document::FemDefinition> converted;const auto* definition=current_fem_definition(converted);
-    if(!definition||active_fem_id()!=generated_fem_mesh_->body_id||definition->mesh!=generated_fem_mesh_->definition.mesh||definition->source_id!=generated_fem_mesh_->definition.source_id)return nullptr;
-    const auto same_region=[](const auto& a,const auto& b) {
-        return a.id==b.id&&a.region==b.region&&a.references==b.references&&a.projected_sketch==b.projected_sketch&&
-            a.cylindrical_region==b.cylindrical_region&&
-            a.calculation_error==b.calculation_error&&
-            a.placement.reference_valid==b.placement.reference_valid&&
-            (!a.projected_sketch||
-                std::tie(a.placement.x,a.placement.y,a.placement.z,a.placement.rotation_x,a.placement.rotation_y,a.placement.rotation_z)==
-                std::tie(b.placement.x,b.placement.y,b.placement.z,b.placement.rotation_x,b.placement.rotation_y,b.placement.rotation_z))&&
-            (!a.references.empty()||a.region!=document::FemRegionKind::Point||
-                std::tie(a.placement.x,a.placement.y,a.placement.z)==
-                std::tie(b.placement.x,b.placement.y,b.placement.z));
-    };
-    if(!std::ranges::equal(calculation_conditions(*definition),
-        calculation_conditions(generated_fem_mesh_->definition),same_region))return nullptr;
+    if(!definition||active_fem_id()!=generated_fem_mesh_->body_id||!same_mesh_definition(*definition,generated_fem_mesh_->definition))return nullptr;
     if(!part) {
         const auto* study=active_assembly_fem_study();
         if(!study||!generated_fem_mesh_->assembly_sources||!generated_fem_mesh_->assembly_study)return nullptr;
@@ -585,15 +698,6 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_generated_fem_mesh() c
         }
         return workspace::assembly_fem_sources_current(workspace_,workspace_.active_document_id(),*study,*generated_fem_mesh_->assembly_sources)?&generated_fem_mesh_->mesh.surface:nullptr;
     }
-    try {
-        const auto current=workspace::read_fem_source(part->session,active_fem_id());
-        if(same_fem_source_geometry(generated_fem_mesh_->source,current)) {
-            // Future hot-path checks are pointer comparisons again. This only
-            // adopts equivalent derived metadata, never a new geometric input.
-            generated_fem_mesh_->source=current;
-            return &generated_fem_mesh_->mesh.surface;
-        }
-    }catch(const std::invalid_argument&) {}
 #endif
     return nullptr;
 }

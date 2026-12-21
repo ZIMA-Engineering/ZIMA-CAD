@@ -13,6 +13,8 @@ struct Airfoil {
     double chord_m{};
     std::vector<Station> stations;
     double height(double x, bool upper) const;
+    // Location before normalization in the source Sketch or section frame.
+    std::array<double,2> leading_edge_mm{};
 };
 
 struct Velocity {

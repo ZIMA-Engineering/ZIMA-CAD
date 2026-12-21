@@ -471,7 +471,11 @@ int verify_fem_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         for(auto* action:mesh_menu->actions())sidebar_action(action);
         check(!window.tools_toolbar_->widgetForAction(mesh_menu->menuAction()),"FEM still exposes the Mesh popup");
 #ifdef ZIMA_ENABLE_FEM_MESHER
-        for(auto* action:window.findChild<QMenu*>("femCalculationMenu")->actions())sidebar_action(action);
+        for(auto* action:window.findChild<QMenu*>("femCalculationMenu")->actions()) {
+            if(action->objectName()=="femClearAirfoilAction")
+                check(!action->isVisible()&&!action->isEnabled(),"Remove CFD pressure without a load");
+            else sidebar_action(action);
+        }
         auto* results_menu=window.findChild<QMenu*>("femResultsMenu");
         check(results_menu&&!window.tools_toolbar_->widgetForAction(results_menu->menuAction()),"FEM still exposes the Results popup");
         int previous_result=sidebar_actions.indexOf(current_sidebar_action("femShowDeformationAction"));

@@ -550,6 +550,10 @@ private:
     void show_fem_mesh_settings();
     void generate_fem_mesh();
     void solve_fem_statics();
+    void open_airfoil_study(bool from_fem);
+    void clear_fem_airfoil();
+    QString fem_airfoil_label() const;
+    bool part_fem_mesh_current(const std::string&) const;
     [[nodiscard]] const zima::kernel::ViewerMesh* active_fem_deformation() const;
     [[nodiscard]] const zima::kernel::ViewerMesh* active_generated_fem_mesh() const;
     bool accept_fem_tree_reference(QTreeWidgetItem* item);

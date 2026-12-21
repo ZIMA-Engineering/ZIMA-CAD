@@ -5584,5 +5584,11 @@
   "Cannot save FEM results.": "FEM-Ergebnisse können nicht gespeichert werden.",
   "FEM failed. Check the section, span and material. A solution must converge and balance the pressure loads.": "FEM-Berechnung fehlgeschlagen. Querschnitt, Spannweite und Werkstoff prüfen. Die Lösung muss konvergieren und die Drucklasten ausgleichen.",
   "Root reactions   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m": "Auflagerreaktionen   Fx %1 N   Fy %2 N   Mx %3 N·m   My %4 N·m   Mz %5 N·m",
-  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 Tetraeder   ·   Max. Verschiebung %2 µm   ·   Max. von Mises %3 MPa   ·   Netzeinfluss prüfen."
+  "%1 tetrahedra   ·   Max displacement %2 µm   ·   Max von Mises %3 MPa   ·   Check mesh sensitivity.": "%1 Tetraeder   ·   Max. Verschiebung %2 µm   ·   Max. von Mises %3 MPa   ·   Netzeinfluss prüfen.",
+  "Remove CFD pressure": "CFD-Druck entfernen",
+  "Use existing FEM mesh – %1": "Vorhandenes FEM-Netz verwenden – %1",
+  "Select a sketch or section of the meshed Body in a millimetre Part.": "Wählen Sie eine Skizze oder einen Schnitt des vernetzten Körpers in einem Bauteil mit der Einheit Millimeter.",
+  "Pressure transfer failed. The mesh must match a straight solid wing of constant section with flat ends.": "Druckübertragung fehlgeschlagen. Das Netz muss einem geraden Vollflügel mit konstantem Querschnitt und ebenen Stirnflächen entsprechen.",
+  "The 2D pressure repeats along the span. OK replaces the CFD load and solves with the existing supports and other loads.": "Der 2D-Druck gilt über die gesamte Spannweite. OK ersetzt die CFD-Last und startet die Berechnung mit den vorhandenen Lagern und übrigen Lasten.",
+  "Pressure stays on this mesh until removed or remeshed. It is not saved in the Part.": "Der Druck gilt bis zum Entfernen oder zur Neuvernetzung. Er wird nicht im Bauteil gespeichert."
 }

@@ -392,13 +392,13 @@ std::vector<FemElementStress> fem_element_stresses_materials(const FemVolumeMesh
 
 FemStaticResult solve_fem_linear_statics(const FemVolumeMesh& mesh,
         const document::FemDefinition& definition,FemElasticMaterial material,
-        const FemProgressCallback& progress,const FemThermalStrain* thermal){
-    return solve_fem_linear_statics_materials(mesh,definition,std::span(&material,1),progress,thermal);
+        const FemProgressCallback& progress,const FemThermalStrain* thermal,std::span<const kernel::Vec3> nodal_forces_N){
+    return solve_fem_linear_statics_materials(mesh,definition,std::span(&material,1),progress,thermal,nodal_forces_N);
 }
 
 FemStaticResult solve_fem_linear_statics_materials(const FemVolumeMesh& mesh,
         const document::FemDefinition& definition,std::span<const FemElasticMaterial> values,
-        const FemProgressCallback& progress,const FemThermalStrain* thermal){
+        const FemProgressCallback& progress,const FemThermalStrain* thermal,std::span<const kernel::Vec3> nodal_forces_N){
     document::require_resolved_fem_conditions(definition);
     const ElasticMaterials materials(values,mesh.tetrahedra.size());
     if(definition.analysis==document::FemAnalysisKind::ThermalMechanical&&!thermal)
@@ -409,6 +409,18 @@ FemStaticResult solve_fem_linear_statics_materials(const FemVolumeMesh& mesh,
     const auto size=3*mesh.surface.vertices.size();
     if(mesh.tetrahedra.empty())throw std::runtime_error("Generate the FEM mesh before solving.");
     std::vector<double> load(size),diagonal(size);
+    if(!nodal_forces_N.empty()) {
+        if(definition.analysis!=document::FemAnalysisKind::LinearElasticStatic||thermal||
+           nodal_forces_N.size()!=mesh.surface.vertices.size())
+            throw std::invalid_argument("Invalid FEM condition definition.");
+        for(std::size_t i=0;i<nodal_forces_N.size();++i) {
+            const auto v=array(nodal_forces_N[i]);
+            for(unsigned d=0;d<3;++d) {
+                if(!std::isfinite(v[d]))throw std::invalid_argument("Invalid FEM condition value.");
+                load[3*i+d]=v[d];
+            }
+        }
+    }
     std::vector<NodeRestraint> restraints(mesh.surface.vertices.size());
     std::vector<Element> elements;
     elements.reserve(mesh.tetrahedra.size());
