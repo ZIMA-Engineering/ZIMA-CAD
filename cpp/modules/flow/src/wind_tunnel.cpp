@@ -19,6 +19,11 @@
 namespace zima::flow {
 struct TunnelShape { TopoDS_Shape air; };
 
+const TopoDS_Shape& tunnel_air_shape(const TunnelDomain& domain) {
+    if(!domain.shape)throw std::invalid_argument("Missing air domain");
+    return domain.shape->air;
+}
+
 Vec3 TunnelBox::local(Vec3 p) const {
     const auto dot=[p](Vec3 a){return a.x*p.x+a.y*p.y+a.z*p.z;};
     return {dot(x),dot(y),dot(z)};

@@ -256,9 +256,8 @@ trapped air pockets is rejected. Camera, air speed, temperature and altitude
 changes do not require a new Boolean operation.
 
 The arrows specify inlet direction. The displayed thermodynamic quantities
-describe the freestream. The exported STEP carries geometry only. There
-is no fluid mesh, wall treatment, pressure field or heat transfer solution
-in this tool. Clearances are editable example values. Establish boundary
+describe the freestream. The exported STEP carries geometry only.
+Clearances are editable example values. Establish boundary
 distance and grid independence separately before interpreting a CFD run.
 
 ### Geometry checks on Windows
@@ -287,3 +286,101 @@ distance and grid independence separately before interpreting a CFD run.
   flow confirmation took 42 ms and preparation plus STEP export took
   83 ms. These are local observations. Linux and macOS verification is
   pending.
+
+## Volume flow in the model View
+
+The Gmsh-enabled build offers **Solve 3D flow** in **CFD → Wind tunnel**.
+Set target edge lengths in millimetres near the selected Body and in the
+outer region. The interior cut follows the local streamwise and up axes.
+Position is a percentage of the full tunnel width, from local −Z to +Z.
+Use **OK** to show the selected result on the normal model viewer. Reopen
+the tunnel to change the section or switch to surface pressure. **Geometry
+only** or leaving CFD restores the ordinary scene. The result belongs to
+the open document session. Export the entire air mesh and fields to VTU
+before closing the document. VTU point coordinates are world millimetres.
+Cell arrays contain velocity and speed in m/s, relative pressure in Pa and
+dimensionless Cp.
+
+The input is one connected volume of air around the selected exact solid.
+Gmsh uses the existing FEM meshing session on an independent topology copy.
+Size increases as 0.38 times the distance outside the oriented bounding
+box plus the near size, capped at the outer size. Linear tetrahedra
+approximate curved walls. Check the displaced volume against the CAD
+volume. A discrepancy above 8% blocks display. This gross error check
+does not certify local resolution. A sizing budget limits the requested
+work and the solver rejects grids above 700,000 cells.
+
+### Discrete model
+
+For unit inlet velocity e, solve for a perturbation potential φ. In each
+tetrahedron the velocity is e + ∇φ. Crouzeix–Raviart linear elements use
+one unknown per triangular face. For opposite face i, basis function
+1 − 3λᵢ has gradient Aᵢ/V, where Aᵢ is the outward area vector. Assemble
+Aᵢ·Aⱼ/V. The inlet imposes unit normal inflow, walls and Body impose zero
+normal velocity, and the outlet fixes the mean perturbation potential to
+zero. Interior faces balance normal flux. Tangential components can jump.
+The symmetric Gauss–Seidel preconditioned conjugate gradient solve targets
+a relative residual of 10⁻⁷ and checks the recomputed residual and integrated
+inlet/outlet balance. A failed or interrupted solve publishes no new field.
+
+Scale the unit solution by inlet speed U. With freestream density ρ and
+local speed v, Δp = ρ(U² − v²)/2. This is relative to the nominal
+freestream Bernoulli reference. The slice intersects each tetrahedron and
+uses its constant value. A quadrilateral intersection is displayed as
+two triangles. Surface pressure uses the cell immediately adjacent to
+each Body triangle. These are transient results without CAD references.
+Camera, slice, speed and air state changes reuse the calculated field.
+Changes to the solid, direction, clearance or mesh sizes invalidate it.
+
+This model is steady, incompressible, inviscid and irrotational with zero
+circulation. It has no wake sheet, Kutta condition, boundary layer,
+turbulence, separation, compressibility correction or heat transfer.
+Sharp edges can produce mesh-dependent peaks. Keep this exploratory
+pressure field separate from lift, drag and structural design loads.
+The finite-wing study and 2D pressure transfer retain their own models.
+
+### Volume flow checks on Windows
+
+The empty unit cube (six tetrahedra) retains uniform velocity and zero
+relative pressure. Tests integrate a transverse section and a diagonal
+section on shared faces and reject a duplicate cell. For a sphere of
+100 mm radius in a 1.5 m cube, compare the computed velocity at cell
+centres within three radii with the unbounded
+[analytic sphere solution](https://jupiter.astr.tohoku.ac.jp/~hidekazu/lecture/astrophys_fluid_dyn_en.pdf#page=10).
+The unweighted RMS vector difference is 0.04588 times inlet speed for
+12,534 cells. This includes finite-wall effects and discretization error.
+
+The straight 8 m NACA 0012 wing used the example geometry settings above
+at 20 m/s. The outer target was 480 mm. These individual measurements
+include meshing and solving after preparation of the air volume.
+
+| Near size (mm) | Cells | Iterations | Seconds | Displaced volume / CAD volume |
+| ---: | ---: | ---: | ---: | ---: |
+| 80 | 41,942 | 218 | 2.83 | 0.97322 |
+| 55 | 81,572 | 265 | 5.93 | 0.99093 |
+| 40 | 150,561 | 319 | 12.01 | 0.99531 |
+| 30 | 273,137 | 381 | 28.07 | 0.99730 |
+
+Inlet and outlet both rounded to 427.58364 m³/s at every size. The
+2% cambered wing with the same +5° direction and 55 mm target used
+81,940 cells, took 5.80 s and gave 427.96378 m³/s at both ends.
+These checks establish geometry and flux consistency. They do not
+establish pressure convergence or experimental agreement.
+
+An independent meshio and NumPy read of the 55 mm VTU found 17,253
+nodes, 81,572 positive tetrahedra and 148.92649 m³ of air. Recomputing
+speed from the velocity vectors and pressure from the squared speed
+agreed with the exported arrays. Summing signed flux across every shared
+face gave a maximum absolute mismatch of 2.20 × 10⁻⁹ m³/s or less.
+The largest absolute flux on any individual wall or Body face was below
+7.2 × 10⁻¹⁰ m³/s. The inlet and outlet totals were 427.58364341 and
+427.58364349 m³/s. These values refer to the unrounded cell vectors.
+
+The Windows UI regression exercises the solved 8 m wing in the real
+model View, light and dark themes, all seven translation catalogs, a
+moved slice, mesh invalidation, reuse after a speed change, cancellation
+during a solve, geometry-only display and return to Modeling. It also
+solves a translated occurrence in an Assembly and checks that switching
+to another occurrence invalidates the displayed solution in the dialog.
+Linux and macOS builds and experimental aerodynamic validation remain
+unverified.

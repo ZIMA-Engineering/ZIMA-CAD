@@ -449,8 +449,13 @@ void AssemblyWorkspaceWindow::create_actions() {
             const auto* item=tree_->currentItem();
             auto* dialog=create(item);
             properties_dialog_=dialog;
-            connect(dialog,&QDialog::finished,this,[this,dialog] {
+            connect(dialog,&QDialog::finished,this,[this,dialog](int code) {
                 if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                if(code!=QDialog::Accepted||!viewer_||dialog->objectName()!="windTunnelDialog")return;
+                if(tunnel_result_requested(dialog)) {
+                    if(active_application_!=ApplicationMode::Cfd)set_active_application(ApplicationMode::Cfd);
+                    if(active_application_==ApplicationMode::Cfd)display_tunnel_result(dialog,*viewer_);
+                } else if(viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
             });
             dialog->show();
         });

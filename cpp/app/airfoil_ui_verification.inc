@@ -282,6 +282,11 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         apply_application_translations(app,settings);
         {
             auto* panel=tunnel();
+#ifdef ZIMA_ENABLE_FEM_MESHER
+            require(panel->findChild<QPushButton*>("tunnelSolve")->text()==settings.qt_translations.value("Solve 3D flow")&&
+                    panel->findChild<QComboBox*>("tunnelDisplay")->itemText(1)==settings.qt_translations.value("Speed section"),
+                    "Tunnel solver localization");
+#endif
             auto* azimuth=panel->findChild<QDoubleSpinBox*>("tunnelAzimuth");
             auto* elevation=panel->findChild<QDoubleSpinBox*>("tunnelElevation");
             auto* inlet=panel->findChild<QDoubleSpinBox*>("tunnelInlet");
@@ -443,7 +448,97 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         QApplication::sendEvent(&owner,&click);flush();
         require(!dialog,"3D middle button");
     }
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    auto* viewport=dynamic_cast<viewer::MeshView*>(owner.findChild<QWidget*>("modelWorkspace"));
+    require(viewport,"Model viewer");
+    const auto cad_count=viewport->mesh().triangles.size();
+    const auto cad_mode=viewport->display_mode();
+    {
+        auto* panel=tunnel();
+        auto* solve=panel->findChild<QPushButton*>("tunnelSolve");
+        auto* fine=panel->findChild<QDoubleSpinBox*>("tunnelFine");
+        auto* file=panel->findChild<QPushButton*>("tunnelExport");
+        require(!file->isEnabled()&&solve->isEnabled(),"No field before solve");
+        fine->setValue(550.);solve->click();
+        require(!panel->solution()&&!file->isEnabled(),"Reject inverted sizing");
+        fine->setValue(55.);
+        QTimer::singleShot(0,solve,&QPushButton::click);
+        solve->click();flush();
+        require(!panel->solution()&&solve->isEnabled()&&!file->isEnabled(),"Stop discards draft computation");
+        timer.restart();solve->click();flush();
+        const auto data=panel->solution();
+        require(data&&!solve->isEnabled()&&file->isEnabled(),"Solve air on 8 m wing");
+        std::cout<<"3D UI solve "<<timer.elapsed()<<" ms, "<<data->mesh.cells.size()<<" cells, "
+                 <<panel->findChild<QLabel*>("tunnelBalance")->text().toStdString()<<std::endl;
+        if(!capture.isEmpty())require(panel->grab().save(capture+"/cs-flow-dialog.png"),"3D controls");
+        fine->setValue(65.);
+        require(!panel->solution()&&!file->isEnabled(),"Stale mesh disabled");
+        fine->setValue(55.);
+        auto* speed=panel->findChild<QDoubleSpinBox*>("tunnelSpeed");
+        speed->setValue(25.);
+        require(panel->solution()==data,"Speed reuses 3D solution");
+        speed->setValue(20.);
+        const auto path=(capture.isEmpty()?tmp.path():capture)+"/NACA-0012-8m-air.vtu";
+        require(panel->write_vtu(path)&&QFileInfo(path).size()>100000,"Export 3D cells");
+        const auto confirm=[&] {
+            panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            require(!dialog&&viewport->property("tunnelDisplayMode").isValid()&&
+                !viewport->triangle_scalar_field().empty(),"Normal model view field");
+        };
+        confirm();
+        if(!capture.isEmpty()) {
+            require(owner.grab().save(capture+"/cs-flow3d.png"),"3D speed view");
+            require(viewport->grab().save(capture+"/NACA-0012-speed.png"),"Speed section");
+        }
+        const auto count=viewport->triangle_scalar_field().size();
+        const auto before=viewport->triangle_scalar_field();
+        const auto section_camera=viewport->camera_state();
+        auto appearance=ApplicationSettings::load(tmp.path());
+        for(const auto* theme:{"light","dark","light","dark"}) {
+            appearance.theme=theme;apply_application_appearance(app,appearance);flush();
+            require(viewport->triangle_scalar_field()==before,"Field survives theme change");
+            if(!capture.isEmpty()&&appearance.theme=="light")
+                require(owner.grab().save(capture+"/cs-flow3d-light.png"),"Light speed view");
+        }
+        require(count>100&&viewport->result_mesh_range().first_triangle>0,"Body and slice");
+        for(auto mode:{AirDisplay::Pressure,AirDisplay::Grid,AirDisplay::Surface}) {
+            panel=tunnel();
+            require(panel->solution()==data,"Reopen retained unit-speed field");
+            panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(mode));
+            confirm();
+            if(mode==AirDisplay::Surface)require(viewport->triangle_scalar_field().size()==data->field.skin.size(),
+                                              "Body skin pressure");
+            else require(viewport->triangle_scalar_field().size()==count&&viewport->camera_state()==section_camera,
+                         "Consistent slice and camera");
+            if(!capture.isEmpty())require(viewport->grab().save(capture+"/cs-flow-"+QString::number(int(mode))+".png"),
+                                          "3D result view");
+        }
+        panel=tunnel();
+        panel->findChild<QDoubleSpinBox*>("tunnelAzimuth")->setValue(10.);
+        require(!panel->solution(),"Changed angle invalidates solution");
+        panel->reject();flush();
+        require(viewport->triangle_scalar_field().size()==data->field.skin.size(),"Cancel preserves result");
+        panel=tunnel();
+        panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(AirDisplay::None));
+        panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        require(!dialog&&viewport->triangle_scalar_field().empty()&&viewport->mesh().triangles.size()==cad_count,
+                "Geometry only restores the CAD scene");
+        panel=tunnel();
+        require(panel->solution()==data,"Geometry only retains the solved field");
+        panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(AirDisplay::Pressure));
+        panel->findChild<QDoubleSpinBox*>("tunnelAcross")->setValue(70.);
+        confirm();
+        require(std::abs(viewport->mesh().vertices.back().z-2000.)<.01,"Moved section");
+        const auto initial=viewport->camera_state();
+        viewport->fit_all();flush();
+        require(viewport->camera_state()!=initial&&viewport->triangle_scalar_field().size()>100,"Navigate 3D result");
+    }
+#endif
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    require(!viewport->property("tunnelDisplayMode").isValid()&&viewport->triangle_scalar_field().empty()&&
+            viewport->mesh().triangles.size()==cad_count&&viewport->display_mode()==cad_mode,"Restore model view");
+#endif
     // Keep the 0012 vertical thickness and shift both sides by the
     // same parabolic mean line. Only camber changes in this comparison.
     auto equation=flow::naca0012();
@@ -686,7 +781,15 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     require(rig_panel->write_step(tmp.filePath("Right.step")),"Export second occurrence");
     const auto& rig_box=rig_panel->domain()->box;
     require(std::abs(rig_box.low.z-4500.)<.02&&std::abs(rig_box.high.z-14500.)<.02,"Assembly frame preserved");
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    rig_panel->findChild<QDoubleSpinBox*>("tunnelFine")->setValue(80.);
+    rig_panel->findChild<QPushButton*>("tunnelSolve")->click();flush();
+    require(rig_panel->solution()&&rig_panel->solution()->field.inlet_m2>20.,"Assembly occurrence solve");
+#endif
     solids->setCurrentIndex(row(0));
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    require(!rig_panel->solution(),"Other occurrence invalidates flow");
+#endif
     require(solids->currentIndex()>=0&&!rig_panel->domain(),"Assembly instance change invalidates air volume");
     dialog->reject();flush();
     std::cout<<"Airfoil GUI, wind tunnel, assembly, pressure, playback, themes and localization passed\n";

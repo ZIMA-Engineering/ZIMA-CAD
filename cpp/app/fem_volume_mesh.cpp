@@ -1,4 +1,4 @@
-#include "fem_volume_mesh.hpp"
+#include "graded_volume_mesh.hpp"
 #include <numbers>
 #include "fem_mesh_domains.hpp"
 
@@ -45,7 +45,8 @@ public:
 static FemVolumeMesh generate_mesh(
         const kernel::BodyResult& source,const document::FemDefinition& authored_definition,
         const FemProgressCallback& progress,const FemAssemblyMeshDefinition* assembly,
-        std::vector<std::size_t>* element_bodies) {
+        std::vector<std::size_t>* element_bodies,const TopoDS_Shape* volume=nullptr,
+        const std::function<double(kernel::Vec3)>& sizing={}) {
     document::require_resolved_fem_conditions(authored_definition);
     // Only the selected analysis binds regions. Inspection points sample the
     // solution, while loads for another analysis must not partition its mesh.
@@ -76,7 +77,8 @@ static FemVolumeMesh generate_mesh(
         }
         // Gmsh can modify imported topology caches. The exact source snapshot
         // continues to belong to CAD and is reused unchanged by other views.
-        auto native=kernel::read_calculated_body_topology(source,references);
+        auto native=volume?kernel::CalculatedBodyTopology{*volume,{}}:
+                          kernel::read_calculated_body_topology(source,references);
         std::vector<TopoDS_Shape> bodies;
         FemMeshDomains domains;
         if(assembly) {
@@ -330,6 +332,13 @@ static FemVolumeMesh generate_mesh(
             embeddings.clear();
         }
         gmsh::model::occ::synchronize();
+        if(sizing) {
+            gmsh::option::setNumber("Mesh.MeshSizeExtendFromBoundary",0);
+            gmsh::option::setNumber("Mesh.MeshSizeFromPoints",0);
+            gmsh::model::mesh::setSizeCallback([sizing](int,int,double x,double y,double z,double) {
+                return sizing({x,y,z});
+            });
+        }
         // Refine only circular contact rims. Respect requests for a finer
         // mesh and leave all other curves under ordinary mesh size control.
         for(std::size_t i=0;i<spot_tags.size();++i)for(int tag:spot_tags[i]) {
@@ -474,6 +483,7 @@ static FemVolumeMesh generate_mesh(
             }
         }
         if(result.tetrahedra.empty())invalid_mesh();
+        if(volume)return result;
         std::set<std::array<std::uint32_t,3>> unbound_faces;
         std::set<std::array<std::uint32_t,2>> unbound_edges;
         std::set<std::uint32_t> unbound_nodes;
@@ -561,6 +571,15 @@ static FemVolumeMesh generate_mesh(
     }catch(...) {
         throw std::runtime_error("FEM mesh generation failed.");
     }
+}
+
+FemVolumeMesh graded_volume_mesh(const TopoDS_Shape& volume,double minimum,double maximum,
+        const std::function<double(kernel::Vec3)>& sizing,const FemProgressCallback& progress) {
+    document::FemDefinition definition;
+    definition.mesh.order=document::FemElementOrder::Linear;
+    definition.mesh.minimum_size_mm=minimum;
+    definition.mesh.maximum_size_mm=maximum;
+    return generate_mesh({},definition,progress,nullptr,nullptr,&volume,sizing);
 }
 
 FemVolumeMesh generate_fem_volume_mesh(const kernel::BodyResult& source,

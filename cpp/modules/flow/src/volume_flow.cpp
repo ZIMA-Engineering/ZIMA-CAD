@@ -1,0 +1,298 @@
+#include <zima/flow/volume_flow.hpp>
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <numeric>
+#include <ostream>
+#include <stdexcept>
+#include <unordered_map>
+
+namespace zima::flow {
+namespace {
+Vec3 operator+(Vec3 a,Vec3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
+Vec3 operator-(Vec3 a,Vec3 b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
+Vec3 operator*(Vec3 a,double f){return {a.x*f,a.y*f,a.z*f};}
+double dot(Vec3 a,Vec3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+Vec3 cross(Vec3 a,Vec3 b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+double norm(Vec3 a){return std::sqrt(dot(a,a));}
+void require(bool ok){if(!ok)throw std::runtime_error("Invalid air mesh or unconverged potential");}
+using Index=std::uint32_t;
+struct Hash {
+    std::size_t operator()(const AirFace& f) const noexcept {
+        return f[0]*73856093u ^ f[1]*19349663u ^ f[2]*83492791u;
+    }
+};
+enum class Patch { Interior, Inlet, Outlet, Wall, Body };
+struct Face {
+    AirFace nodes;
+    Vec3 area;
+    Index cell;
+    bool shared{};
+    Patch patch=Patch::Interior;
+};
+struct Cell {
+    Tetra faces;
+    std::array<Vec3,4> area;
+    double volume;
+};
+struct Row {
+    double diag{};
+    std::array<double,6> value;
+    std::array<Index,6> column;
+    int count{};
+    void add(Index j,double k) {
+        require(count<6);
+        value[count]=k;column[count++]=j;
+    }
+};
+using Field=std::vector<double>;
+double product(const Field& x,const Field& y) {
+    return std::inner_product(x.begin(),x.end(),y.begin(),0.);
+}
+
+// Symmetric Gauss-Seidel preconditioned CG. Each face has at most three
+// neighbours per adjacent tetrahedron. Store the lower triangle only.
+Field solve(const std::vector<Row>& rows,const Field& b,VolumeFlow& out,const Iteration& report) {
+    const auto n=rows.size();
+    Field x(n),r=b,d(n),q(n),z(n);
+    const double b2=product(b,b);
+    if(b2==0.)return x;
+    const auto multiply=[&](const Field& v) {
+        for(Index i=0;i<n;++i) {
+            const auto& row=rows[i];
+            double t=row.diag*v[i];
+            for(int j=0;j<row.count;++j) {
+                t+=row.value[j]*v[row.column[j]];
+                q[row.column[j]]+=row.value[j]*v[i];
+            }
+            q[i]=t;
+        }
+    };
+    Field inverse(n);
+    for(Index i=0;i<n;++i) {
+        require(rows[i].diag>0.);
+        inverse[i]=1./rows[i].diag;
+    }
+    const auto precondition=[&] {
+        for(Index i=0;i<n;++i) {
+            const auto& row=rows[i];
+            double t=r[i];
+            for(int j=0;j<row.count;++j)t-=row.value[j]*z[row.column[j]];
+            z[i]=t*inverse[i];
+        }
+        for(Index i=Index(n);i-->0;) {
+            const auto& row=rows[i];
+            for(int j=0;j<row.count;++j)
+                z[row.column[j]]-=row.value[j]*z[i]*inverse[row.column[j]];
+        }
+    };
+    precondition();d=z;
+    double rho=product(r,z);
+    for(unsigned iter=1;iter<=6000;++iter) {
+        multiply(d);
+        const auto denom=product(q,d);
+        require(denom>0.&&rho>0.);
+        const auto step=rho/denom;
+        double r2=0.;
+        for(Index i=0;i<n;++i) {
+            x[i]+=step*d[i];r[i]-=step*q[i];r2+=r[i]*r[i];
+        }
+        if(report&&(iter==1||iter%8==0))report(iter,std::sqrt(r2/b2));
+        if(r2<=b2*1.e-14) {
+            multiply(x);
+            for(Index i=0;i<n;++i)r[i]=b[i]-q[i];
+            out.residual=std::sqrt(product(r,r)/b2);
+            out.iterations=iter;
+            require(out.residual<=1.1e-7);
+            return x;
+        }
+        precondition();
+        const auto next=product(r,z);
+        const double beta=next/rho;
+        for(Index i=0;i<n;++i)d[i]=z[i]+beta*d[i];
+        rho=next;
+    }
+    throw std::runtime_error("Air potential iteration limit");
+}
+}
+
+VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& report) {
+    VolumeFlow out;
+    require(!mesh.cells.empty()&&mesh.cells.size()<=700000&&box.volume_mm3()>0.);
+    std::vector<Vec3> local;
+    const auto l=box.low,h=box.high;
+    const double tol=std::max(1.e-6,norm(h-l)*1.e-10);
+    for(auto p:mesh.nodes_mm) {
+        const auto v=box.local(p);
+        require(v.x>=l.x-tol&&v.y>=l.y-tol&&v.z>=l.z-tol&&v.x<=h.x+tol&&v.y<=h.y+tol&&v.z<=h.z+tol);
+        local.push_back(v);
+    }
+    std::vector<Cell> cells(mesh.cells.size());
+    std::vector<Face> faces;
+    faces.reserve(2*mesh.cells.size()+100);
+    {
+        std::unordered_map<AirFace,Index,Hash> index;
+        index.reserve(2*mesh.cells.size());
+        for(Index c=0;c<cells.size();++c) {
+            auto& cell=cells[c];
+            const auto& t=mesh.cells[c];
+            const auto p=[&](Index j) {return mesh.nodes_mm.at(t[j]);};
+            cell.volume=dot(cross(p(1)-p(0),p(2)-p(0)),p(3)-p(0))/6.;
+            require(cell.volume>0.&&std::isfinite(cell.volume));
+            out.air_mm3+=cell.volume;
+            for(Index i=0;i<4;++i) {
+                AirFace tri{t[(i+1)%4],t[(i+2)%4],t[(i+3)%4]};
+                if(i%2)std::swap(tri[1],tri[2]);
+                const auto a=mesh.nodes_mm[tri[0]];
+                const auto area=cross(mesh.nodes_mm[tri[1]]-a,mesh.nodes_mm[tri[2]]-a)*.5;
+                auto key=tri;
+                std::sort(key.begin(),key.end());
+                const auto [it,added]=index.emplace(key,Index(faces.size()));
+                if(added)faces.push_back({tri,area,c});
+                else {
+                    auto& face=faces[it->second];
+                    require(!face.shared&&dot(face.area,area)<0.);
+                    face.shared=true;
+                }
+                cell.area[i]=area;
+                cell.faces[i]=it->second;
+            }
+        }
+    }
+    const double section=(h.y-l.y)*(h.z-l.z);
+    double inlet=0.,outlet=0.,walls=0.;
+    for(auto& f:faces)if(!f.shared) {
+        const auto on=[&](double Vec3::*axis,double value) {
+            for(auto i:f.nodes)if(std::abs(local[i].*axis-value)>tol)return false;
+            return true;
+        };
+        if(on(&Vec3::x,l.x)){f.patch=Patch::Inlet;inlet-=dot(f.area,box.x);}
+        else if(on(&Vec3::x,h.x)){f.patch=Patch::Outlet;outlet+=dot(f.area,box.x);}
+        else if(on(&Vec3::y,l.y)||on(&Vec3::y,h.y)||on(&Vec3::z,l.z)||on(&Vec3::z,h.z)) {
+            f.patch=Patch::Wall;walls+=norm(f.area);
+        } else {
+            f.patch=Patch::Body;out.skin.push_back({f.nodes,f.cell});
+        }
+    }
+    require(std::abs(inlet-section)<1.e-7*section&&std::abs(outlet-section)<1.e-7*section&&
+            std::abs(walls-2.*(h.x-l.x)*(h.y-l.y+h.z-l.z))<1.e-7*walls);
+    // Crouzeix-Raviart P1 unknowns are face mean perturbation potentials.
+    // grad(1-3 lambda_i) = outward area vector / V. Interior rows enforce
+    // normal flux continuity. Zero perturbation potential on the outlet.
+    std::vector<Row> rows(faces.size());
+    Field rhs(faces.size());
+    for(Index i=0;i<faces.size();++i) {
+        const auto& f=faces[i];
+        if(f.patch==Patch::Outlet)rows[i].diag=1.;
+        if(f.patch==Patch::Body||f.patch==Patch::Wall)rhs[i]=-dot(f.area,box.x);
+    }
+    for(const auto& t:cells)for(int i=0;i<4;++i) {
+        const auto a=t.faces[i];
+        if(faces[a].patch==Patch::Outlet)continue;
+        rows[a].diag+=dot(t.area[i],t.area[i])/t.volume;
+        for(int j=0;j<4;++j) {
+            const auto b=t.faces[j];
+            if(b<a&&faces[b].patch!=Patch::Outlet)rows[a].add(b,dot(t.area[i],t.area[j])/t.volume);
+        }
+    }
+    auto phi=solve(rows,rhs,out,report);
+    out.velocity.reserve(cells.size());
+    for(const auto& t:cells) {
+        Vec3 v{};
+        for(int i=0;i<4;++i)v=v+t.area[i]*phi[t.faces[i]];
+        v=box.x+v*(1./t.volume);
+        require(std::isfinite(dot(v,v)));
+        out.velocity.push_back(v);
+    }
+    for(Index c=0;c<cells.size();++c)for(int i=0;i<4;++i) {
+        const auto& f=faces[cells[c].faces[i]];
+        double error=dot(f.area,out.velocity[c]);
+        if(f.shared)error-=dot(f.area,out.velocity[f.cell]);
+        else if(f.patch==Patch::Outlet){out.outlet_m2+=error*1.e-6;continue;}
+        else if(f.patch==Patch::Inlet){out.inlet_m2-=error*1.e-6;error-=dot(f.area,box.x);}
+        out.max_flux_error_mm2=std::max(out.max_flux_error_mm2,std::abs(error));
+    }
+    require(out.inlet_m2>0.&&std::abs(out.outlet_m2-out.inlet_m2)<1.e-6*out.inlet_m2);
+    return out;
+}
+
+double relative_pressure(Vec3 v,double speed,double density) {
+    return .5*density*speed*speed*(1.-dot(v,v));
+}
+
+AirSlice cut_air(const AirMesh& mesh,Vec3 normal,double offset) {
+    require(std::isfinite(offset)&&std::abs(norm(normal)-1.)<1.e-9);
+    AirSlice out;
+    Field distances;
+    distances.reserve(mesh.nodes_mm.size());
+    for(const auto p:mesh.nodes_mm) {
+        const double d=dot(p,normal)-offset;
+        require(std::isfinite(d));
+        distances.push_back(d);
+    }
+    for(Index owner=0;owner<mesh.cells.size();++owner) {
+        // Count a coincident internal face only on the positive side.
+        Tetra below{},above{};
+        unsigned lo=0,hi=0;
+        for(auto i:mesh.cells[owner]) {
+            if(distances.at(i)<=0.)below[lo++]=i;
+            else above[hi++]=i;
+        }
+        if(!lo||!hi)continue;
+        const auto edge=[&](Index i,Index j) {
+            if(distances[i]==0.)return mesh.nodes_mm[i];
+            const auto t=distances[i]/(distances[i]-distances[j]);
+            return mesh.nodes_mm[i]*(1.-t)+mesh.nodes_mm[j]*t;
+        };
+        const auto add=[&](Vec3 a,Vec3 b,Vec3 c) {
+            const double area=dot(cross(b-a,c-a),normal);
+            if(area==0.)return;
+            if(area<0.)std::swap(b,c);
+            const auto first=Index(out.vertices.size());
+            out.vertices.insert(out.vertices.end(),{a,b,c});
+            out.triangles.insert(out.triangles.end(),{first,first+1,first+2});
+            out.owners.push_back(owner);
+        };
+        if(lo==2) {
+            const auto a=edge(below[0],above[0]),b=edge(below[0],above[1]);
+            const auto c=edge(below[1],above[1]),d=edge(below[1],above[0]);
+            add(a,b,c);add(a,c,d);
+        } else if(lo==1) {
+            add(edge(below[0],above[0]),edge(below[0],above[1]),edge(below[0],above[2]));
+        } else {
+            add(edge(below[0],above[0]),edge(below[1],above[0]),edge(below[2],above[0]));
+        }
+    }
+    return out;
+}
+
+void write_air_vtu(std::ostream& out,const AirMesh& mesh,const VolumeFlow& field,double speed,double density) {
+    require(!mesh.cells.empty()&&field.velocity.size()==mesh.cells.size()&&
+            speed>0.&&density>0.&&std::isfinite(speed*speed*density));
+    out.imbue(std::locale::classic());
+    out<<std::setprecision(std::numeric_limits<double>::max_digits10)
+       <<"<?xml version=\"1.0\"?>\n<VTKFile type=\"UnstructuredGrid\" version=\"0.1\" byte_order=\"LittleEndian\">\n"
+       <<"<UnstructuredGrid><Piece NumberOfPoints=\""<<mesh.nodes_mm.size()<<"\" NumberOfCells=\""
+       <<mesh.cells.size()<<"\">\n<Points><DataArray type=\"Float64\" Name=\"Position_mm\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+    for(auto p:mesh.nodes_mm)out<<p.x<<' '<<p.y<<' '<<p.z<<'\n';
+    out<<"</DataArray></Points>\n<Cells><DataArray type=\"Int32\" Name=\"connectivity\" format=\"ascii\">\n";
+    for(auto t:mesh.cells)out<<t[0]<<' '<<t[1]<<' '<<t[2]<<' '<<t[3]<<'\n';
+    out<<"</DataArray><DataArray type=\"Int32\" Name=\"offsets\" format=\"ascii\">\n";
+    for(std::size_t i=1;i<=mesh.cells.size();++i)out<<4*i<<' ';
+    out<<"\n</DataArray><DataArray type=\"UInt8\" Name=\"types\" format=\"ascii\">\n";
+    for(std::size_t i=0;i<mesh.cells.size();++i)out<<"10 ";
+    out<<"\n</DataArray></Cells>\n<CellData Scalars=\"Speed_m_s\" Vectors=\"Velocity_m_s\">\n"
+       <<"<DataArray type=\"Float64\" Name=\"Velocity_m_s\" NumberOfComponents=\"3\" format=\"ascii\">\n";
+    for(auto v:field.velocity)out<<speed*v.x<<' '<<speed*v.y<<' '<<speed*v.z<<'\n';
+    out<<"</DataArray><DataArray type=\"Float64\" Name=\"Speed_m_s\" format=\"ascii\">\n";
+    for(auto v:field.velocity)out<<speed*norm(v)<<'\n';
+    out<<"</DataArray><DataArray type=\"Float64\" Name=\"RelativePressure_Pa\" format=\"ascii\">\n";
+    for(auto v:field.velocity)out<<relative_pressure(v,speed,density)<<'\n';
+    out<<"</DataArray><DataArray type=\"Float64\" Name=\"Cp\" format=\"ascii\">\n";
+    for(auto v:field.velocity)out<<1.-dot(v,v)<<'\n';
+    out<<"</DataArray></CellData>\n</Piece></UnstructuredGrid></VTKFile>\n";
+    if(!out)throw std::runtime_error("VTU write failed");
+}
+} // namespace zima::flow

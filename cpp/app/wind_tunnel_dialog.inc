@@ -103,7 +103,7 @@ class TunnelView final:public FlowSolidView {
     }
 public:
     explicit TunnelView(QWidget* parent):FlowSolidView(parent,-.51,.49) {
-        setObjectName("tunnelView");setMinimumHeight(355);setCursor(Qt::OpenHandCursor);
+        setObjectName("tunnelView");setMinimumHeight(275);setCursor(Qt::OpenHandCursor);
     }
     void display(const kernel::ViewerMesh& mesh,double mm,const flow::TunnelBox& box) {
         if(mesh_==&mesh&&mm==mm_&&box.low==box_.low&&box.high==box_.high&&
@@ -121,6 +121,7 @@ struct PreparedTunnel {
     double mm;
     flow::TunnelSettings settings;
     flow::TunnelDomain domain;
+    std::shared_ptr<const TunnelSolution> solution;
     bool matches(const TunnelSource& other,double scale,const flow::TunnelSettings& request) const {
         if(mm!=scale||settings!=request||source.key!=other.key)return false;
         if(source.solid.shares_with(other.solid))return true;
@@ -137,6 +138,8 @@ struct TunnelSession:QObject {
     explicit TunnelSession(QWidget* owner):QObject(owner){}
     std::weak_ptr<const int> document;
     AirfoilLoadSettings air;
+    TunnelDisplay display;
+    std::weak_ptr<const TunnelSolution> displayed;
     std::optional<PreparedTunnel> accepted;
     static TunnelSession* for_document(QWidget* parent,const std::shared_ptr<const int>& key) {
         for(auto* obj:parent->children())if(auto* session=dynamic_cast<TunnelSession*>(obj)) {
@@ -163,6 +166,14 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     AirControls* air_;
     TunnelView* view_;
     QLabel* report_;
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    QDoubleSpinBox *near_,*far_,*across_;
+    QComboBox* display_;
+    QPushButton *solve_,*vtu_;
+    QLabel* balance_;
+    bool running_{};
+    std::atomic_bool stop_{};
+#endif
     bool ready_{};
     std::optional<PreparedTunnel> draft_;
 
@@ -232,12 +243,89 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
             if(*saved&&(*saved)->matches(selected(),mm_,request))return &**saved;
         return nullptr;
     }
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    void refresh_solution(bool ok) {
+        const auto data=ok?solution():nullptr;
+        vtu_->setEnabled(bool(data));
+        solve_->setEnabled(ok&&!data);
+        display_->setEnabled(ok);
+        const auto field=AirDisplay(display_->currentIndex());
+        across_->setEnabled(ok&&field!=AirDisplay::None&&field!=AirDisplay::Surface);
+        if(!data) {
+            balance_->setText(tr("Solve to display results in the 3D view after OK."));
+            return;
+        }
+        const auto& f=data->field;
+        const double speed=speed_->value();
+        QString text=tr("%1 cells   ·   %2 iterations   ·   residual %3   ·   in / out %4 / %5 m³/s")
+            .arg(locale().toString(qulonglong(data->mesh.cells.size())),locale().toString(f.iterations),
+                 locale().toString(f.residual,'g',3),locale().toString(speed*f.inlet_m2,'g',8),
+                 locale().toString(speed*f.outlet_m2,'g',8));
+        if(speed*data->peak>=.3*air_->state().sound_speed())
+            text+="   "+tr("Local Mach ≥ 0.3. Check compressibility.");
+        balance_->setText(text);
+    }
+    void solve_flow() {
+        if(running_){stop_=true;return;}
+        if(!prepare()||solution())return;
+        const auto fine=near_->value(),coarse=far_->value();
+        if(fine>coarse) {
+            show_submission_error(tr("The near-body size must not exceed the outer size."));
+            return;
+        }
+        auto data=*result();
+        running_=true;stop_=false;
+        solve_->setText(tr("Stop"));
+        balance_->setText(tr("Generating the air mesh…"));
+        QString error;
+        try {
+            FemTaskProgress progress([this](const FemProgress& p){
+                if(p.phase==FemProgressPhase::SolvingSystem)
+                    balance_->setText(tr("Solving 3D flow · iteration %1").arg(qulonglong(p.completed)));
+            });
+            data.solution=ui::run_background_task([domain=data.domain,settings=data.settings,fine,coarse,
+                                                  report=progress.callback(),stop=&stop_] {
+                const auto check=[&](const FemProgress& p) {
+                    if(stop->load())throw std::runtime_error("Cancelled");
+                    report(p);
+                };
+                auto r=std::make_shared<TunnelSolution>();
+                r->near_mm=fine;r->far_mm=coarse;
+                r->mesh=mesh_tunnel(domain,settings,fine,coarse,check);
+                check({FemProgressPhase::SolvingSystem});
+                r->field=flow::solve_air(r->mesh,domain.box,[&](unsigned i,double){
+                    check({FemProgressPhase::SolvingSystem,i});
+                });
+                const auto ratio=(domain.box.volume_mm3()-r->field.air_mm3)/domain.material_mm3;
+                if(r->field.skin.empty()||!std::isfinite(ratio)||std::abs(ratio-1.)>.08)
+                    throw std::domain_error("Insufficient body resolution");
+                for(auto v:r->field.velocity)r->peak=std::max(r->peak,std::hypot(v.x,v.y,v.z));
+                return r;
+            },nullptr,solve_);
+            if(current()&&!stop_&&data.matches(selected(),mm_,inputs()))draft_=std::move(data);
+        } catch(const std::length_error&) {
+            error=tr("Too many air cells. Increase the mesh sizes or shorten the tunnel.");
+        } catch(const std::domain_error&) {
+            error=tr("The air mesh does not resolve the solid. Reduce the near-body size.");
+        } catch(const std::exception& e) {
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AIRFOIL"))std::cerr<<"3D flow: "<<e.what()<<std::endl;
+            error=tr("Air mesh or 3D solve failed. Check the body and mesh sizes.");
+        }
+        running_=false;
+        solve_->setText(tr("Solve 3D flow"));
+        refresh();
+        if(!stop_&&!error.isEmpty())show_submission_error(error);
+    }
+#endif
     void refresh() {
         if(!ready_)return;
         show_submission_error({});
         air_->report(speed_->value(),std::nullopt);
         const auto ok=source_->currentIndex()>=0&&current();
         export_->setEnabled(ok);
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        refresh_solution(ok);
+#endif
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(ok);
         view_->setVisible(ok);
         if(!ok) {
@@ -264,7 +352,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
             auto domain=ui::run_background_task([body=source.solid,mm=mm_,request] {
                 return flow::calculate_tunnel(body.get(),mm,request);
             });
-            draft_=PreparedTunnel{source,mm_,request,std::move(domain)};
+            draft_=PreparedTunnel{source,mm_,request,std::move(domain),{}};
             refresh();
             return current()&&result();
         } catch(const std::exception& e) {
@@ -276,12 +364,52 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     bool submit() override {
         if(!prepare())return false;
         const auto* calculated=result();
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        const bool valid_solution=bool(solution());
+#endif
         if(draft_&&calculated==&*draft_)session_->accepted=std::move(draft_);
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        if(!valid_solution)session_->accepted->solution.reset();
+        session_->display={AirDisplay(display_->currentIndex()),across_->value()};
+        setProperty("publishFlow",bool(session_->accepted->solution)&&session_->display.field!=AirDisplay::None);
+#endif
         session_->air.speed=speed_->value();
         air_->store(session_->air);
         return true;
     }
 public:
+    void publish(viewer::MeshView& view) const {
+        if(!current()||!session_->accepted||!session_->accepted->solution)return;
+        const auto& data=*session_->accepted;
+        publish_air(view,*data.solution,data.domain.box,data.settings,data.source.solid.get().mesh,data.mm,session_->display,
+                    session_->air.speed,air_->state().density(),session_->displayed.lock()!=data.solution);
+        session_->displayed=data.solution;
+    }
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    std::shared_ptr<const TunnelSolution> solution() const {
+        const auto* data=result();
+        const auto r=data?data->solution:nullptr;
+        return r&&r->near_mm==near_->value()&&r->far_mm==far_->value()?r:nullptr;
+    }
+    bool write_vtu(const QString& path) {
+        const auto data=solution();
+        if(!data||!current())return false;
+        try {
+            const auto bytes=ui::run_background_task([data,speed=speed_->value(),density=air_->state().density()] {
+                std::ostringstream stream;
+                flow::write_air_vtu(stream,data->mesh,data->field,speed,density);
+                return std::move(stream).str();
+            });
+            if(current()) {
+                QSaveFile file(path);
+                const auto size=qint64(bytes.size());
+                if(file.open(QIODevice::WriteOnly)&&file.write(bytes.data(),size)==size&&file.commit())return true;
+            }
+        } catch(const std::exception&) {}
+        show_submission_error(tr("Cannot save the 3D flow field."));
+        return false;
+    }
+#endif
     const flow::TunnelDomain* domain() const {
         const auto* calculated=result();
         return calculated?&calculated->domain:nullptr;
@@ -344,12 +472,43 @@ public:
         side_=gap("tunnelSide",initial.side_mm);vertical_=gap("tunnelVertical",initial.vertical_mm);
         field(2,0,tr("Upstream"),inlet_);field(2,1,tr("Downstream"),outlet_);
         field(2,2,tr("Each side"),side_);field(2,3,tr("Above and below"),vertical_);
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        const auto initial_solution=saved?saved->solution:nullptr;
+        near_=gap("tunnelFine",initial_solution?initial_solution->near_mm:55.);
+        far_=gap("tunnelCoarse",initial_solution?initial_solution->far_mm:480.);
+        field(3,0,tr("Near body"),near_);field(3,1,tr("Outer mesh"),far_);
+        solve_=new QPushButton(tr("Solve 3D flow"),this);solve_->setObjectName("tunnelSolve");
+        grid->addWidget(solve_,3,4,1,2);
+        connect(solve_,&QPushButton::clicked,this,[this]{solve_flow();});
+        vtu_=new QPushButton(tr("Export flow…"),this);vtu_->setObjectName("tunnelExport");
+        grid->addWidget(vtu_,3,6,1,2);
+        connect(vtu_,&QPushButton::clicked,this,[this,translations] {
+            const auto directory=parentWidget()->property("instanceWorkingDirectory").toString();
+            const auto file=save_file(this,tr("Export flow…"),QDir(directory).filePath("Air.vtu"),
+                                     tr("ParaView mesh (*.vtu)"),"vtu",translations);
+            if(!file.isEmpty())write_vtu(file);
+        });
+        display_=new QComboBox(this);display_->setObjectName("tunnelDisplay");
+        display_->addItems({tr("Geometry only"),tr("Speed section"),tr("Pressure section"),
+                            tr("Mesh section"),tr("Surface pressure")});
+        display_->setCurrentIndex(int(saved?session_->display.field:AirDisplay::Speed));
+        connect(display_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
+        field(4,0,tr("3D view"),display_,3);
+        across_=spin("tunnelAcross",saved?session_->display.across:50.,.01,99.99," %");
+        field(4,2,tr("Across tunnel"),across_);
+#endif
         air_=new AirControls(this,[this]{refresh();});layout->addWidget(air_);
         if(saved)air_->restore(session_->air);
         report_=new QLabel(this);report_->setObjectName("tunnelDimensions");report_->setWordWrap(true);
         view_=new TunnelView(this);layout->addWidget(view_,1);
         layout->addWidget(report_);
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        balance_=new QLabel(this);balance_->setWordWrap(true);balance_->setObjectName("tunnelBalance");
+        layout->addWidget(balance_);
+        auto* note=new QLabel(tr("Steady incompressible potential flow without circulation or viscosity. No lift or drag prediction. Session only."),this);
+#else
         auto* note=new QLabel(tr("OK prepares the air volume for this session. Arrows show the inlet direction. STEP contains geometry only."),this);
+#endif
         note->setWordWrap(true);layout->addWidget(note);
         connect(source_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         connect(reverse_,&QCheckBox::toggled,this,[this]{refresh();});

@@ -268,7 +268,9 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     // hover/cycling list while preserving an existing View/Tree selection.
     if(viewer_&&!viewer_->confirmed_candidate())viewer_->set_candidate_filter(viewer_->candidate_filter(),
         viewer_->advances_selection_on_hover());
-    if(workspace_.open_assembly(workspace_.active_document_id())&&(was_render!=active_render_body()||was_fem!=active_fem_body())) {
+    if(viewer_&&mode!=ApplicationMode::Cfd&&viewer_->property("tunnelDisplayMode").isValid()) {
+        refresh_scene();
+    } else if(workspace_.open_assembly(workspace_.active_document_id())&&(was_render!=active_render_body()||was_fem!=active_fem_body())) {
         preserve_view_on_refresh_=true;refresh_scene();
     }
 }

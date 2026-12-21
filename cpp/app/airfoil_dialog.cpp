@@ -1,11 +1,15 @@
 #include "airfoil_dialog.hpp"
 #include "finite_wing_dialog.hpp"
+#include "tunnel_air_mesh.hpp"
+#include <zima/viewer/mesh_view.hpp>
+#include <sstream>
 #include <zima/flow/wind_tunnel.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
 #include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/flow/air_properties.hpp>
 #include <zima/flow/finite_wing.hpp>
 #include <QWheelEvent>
+#include <QQuaternion>
 #include "airfoil_fem.hpp"
 #include "airfoil_mesh.hpp"
 #include <QCheckBox>
@@ -411,6 +415,7 @@ protected:
 #include "air_controls.inc"
 #include "flow_solid_view.inc"
 #include "finite_wing_dialog.inc"
+#include "tunnel_flow_view.inc"
 #include "wind_tunnel_dialog.inc"
 
 class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackControls, private AirfoilSource {
@@ -863,6 +868,14 @@ public:
     }
 };
 } // namespace
+
+bool tunnel_result_requested(QDialog* dialog) {
+    return dynamic_cast<WindTunnelDialog*>(dialog)&&dialog->property("publishFlow").toBool();
+}
+
+void display_tunnel_result(QDialog* dialog,viewer::MeshView& view) {
+    if(auto* tunnel=dynamic_cast<WindTunnelDialog*>(dialog))tunnel->publish(view);
+}
 
 QDialog* create_wind_tunnel_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
                                   const QString& path,const QMap<QString,QString>& translations) {

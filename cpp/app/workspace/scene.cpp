@@ -313,6 +313,12 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                                             bool retain_parameter_dimensions,
                                             bool staging_component) {
     delete FlexibilityMotionController::find(this);
+    if(viewer_&&viewer_->property("tunnelDisplayMode").isValid()) {
+        viewer_->set_display_mode(static_cast<viewer::DisplayMode>(viewer_->property("tunnelDisplayMode").toInt()));
+        viewer_->setProperty("tunnelDisplayMode",QVariant{});
+        viewer_->set_result_caption({});
+        viewer_->set_analysis_mesh_edges(false);
+    }
     if(wire_fem_&&WireFemWorkspace::scene(*this))return;
     if(retain_parameter_dimensions)viewer_->set_transient_dimensions({});
     // Reopening the exact command consumes this entry before refreshing.

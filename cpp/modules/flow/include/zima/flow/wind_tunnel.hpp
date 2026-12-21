@@ -3,6 +3,7 @@
 #include <array>
 #include <span>
 
+class TopoDS_Shape;
 namespace zima::flow {
 using kernel::Vec3;
 // The right-handed tunnel frame has X downstream, Y up, Z across.
@@ -29,5 +30,6 @@ struct TunnelDomain {
 // Approximate, for immediate display only. Never used as the calculation input.
 [[nodiscard]] TunnelBox preview_tunnel(std::span<const Vec3>,double mm_per_unit,const TunnelSettings&);
 [[nodiscard]] TunnelDomain calculate_tunnel(const kernel::BodyResult&,double mm_per_unit,const TunnelSettings&);
+[[nodiscard]] const TopoDS_Shape& tunnel_air_shape(const TunnelDomain&);
 [[nodiscard]] std::string tunnel_step(const TunnelDomain&);
 }
