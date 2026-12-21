@@ -15,33 +15,44 @@ namespace zima::viewer {
 // This display-only representation never enters a document or dimension value.
 // Only generated deviation text is split; user text overrides stay literal.
 inline QString dimension_render_text(const kernel::DimensionTextStyle& style, QString text) {
-    if(!QCoreApplication::instance() || !QCoreApplication::instance()->property("zimaStackedTolerances").toBool()
-        || style.tolerance_mode!="deviations" || !style.text_override.empty())return text;
-    auto upper=QString::fromStdString(kernel::dimension_decimal_text(style.upper_tolerance));
-    auto lower=QString::fromStdString(kernel::dimension_decimal_text(style.lower_tolerance));
-    const auto tail_text=[](const QString& upper,const QString& lower){
+    const auto* app=QCoreApplication::instance();
+    if(!app || !style.text_override.empty())return text;
+    const bool bracket=app->property("zimaToleranceParentheses").toBool();
+    const bool pair=style.tolerance_mode=="deviations";
+    const bool stacked=pair&&app->property("zimaStackedTolerances").toBool();
+    if(!stacked&&!bracket)return text;
+    const bool symmetric=style.tolerance_mode=="symmetric";
+    if(!pair&&!symmetric&&style.tolerance_mode!="single_deviation")return text;
+    QString upper,lower;
+    const auto suffix=[&](bool inch) {
+        const auto numeric=[&](const std::string& raw) {
+            auto value=QString::fromStdString(kernel::dimension_decimal_text(raw));
+            if(inch) {
+                value.replace(',','.');
+                if(value.startsWith("0."))value.remove(0,1);
+                else if(value.startsWith("+0.")||value.startsWith("-0."))value.remove(1,1);
+            }
+            return value;
+        };
+        if(!pair)return (symmetric?QStringLiteral(" ±"):QStringLiteral(" "))+
+            numeric(symmetric?style.symmetric_tolerance:style.single_tolerance);
+        upper=numeric(style.upper_tolerance);lower=numeric(style.lower_tolerance);
         return " "+QString::fromStdString(kernel::dimension_signed_deviation(upper.toStdString(),'+'))+
             " /"+QString::fromStdString(kernel::dimension_signed_deviation(lower.toStdString(),'-'));
     };
-    auto tail=tail_text(upper,lower);
-    if(style.value_unit=="in"&&!text.endsWith(tail)) {
-        const auto inch=[](QString value) {
-            value.replace(',','.');
-            if(value.startsWith("0."))value.remove(0,1);
-            else if(value.startsWith("+0.")||value.startsWith("-0."))value.remove(1,1);
-            return value;
-        };
-        upper=inch(upper);lower=inch(lower);tail=tail_text(upper,lower);
-    }
-    if(!text.endsWith(tail))return text;
+    auto tail=suffix(false);
+    if(style.value_unit=="in"&&!text.endsWith(tail))tail=suffix(true);
+    if(!text.endsWith(tail)||tail.trimmed().isEmpty())return text;
     text.chop(tail.size());
+    if(!stacked)return text+" ("+tail.mid(1)+")";
     const auto deviation=[&](QString value,QChar sign) {
         bool ok=false;const auto number=QString(value).replace(',','.').toDouble(&ok);
         if(ok&&number==0&&style.value_unit!="in")return QStringLiteral("0");
         if(value.startsWith('+')||value.startsWith('-'))return value;
         return sign+value;
     };
-    return text+QChar(0x1f)+deviation(upper,'+')+QChar(0x1f)+deviation(lower,'-');
+    const auto rows=text+QChar(0x1f)+deviation(upper,'+')+QChar(0x1f)+deviation(lower,'-');
+    return bracket?rows+QChar(0x1f)+"()":rows;
 }
 inline QString dimension_render_text(const kernel::ViewerDimension& d,QString text) {
     return d.source_text_style?dimension_render_text(*d.source_text_style,std::move(text)):text;
@@ -58,18 +69,43 @@ inline QString dimension_primary_text(const QString& text) {
 inline double dimension_frame_padding(const QFont& font) {
     return .2 * QFontMetricsF(font).capHeight();
 }
-struct DimensionTextRun {QString text;QPointF baseline;double scale{1};};
+struct DimensionTextRun {
+    QString text;
+    QPointF baseline;
+    double scale{1};
+    double height_scale{scale};
+};
 inline std::vector<DimensionTextRun> dimension_text_runs(const QFont& font,const QString& text,bool basic=false) {
     const auto sections=text.split(QChar(0x1e));
     const auto primary=sections.size()==2?sections.front():text;
     const auto parts=primary.split(QChar(0x1f));
     const QFontMetricsF metrics(font);
     std::vector<DimensionTextRun> runs{{primary,{}}};
-    if(parts.size()==3) {
+    const bool enclosed=parts.size()==4&&parts[3]=="()";
+    if(parts.size()==3||enclosed) {
         constexpr double tolerance_scale=.75;
         const auto decimal=[&](const QString& value){auto index=value.indexOf(',');if(index<0)index=value.indexOf('.');return tolerance_scale*metrics.horizontalAdvance(index<0?value:value.left(index));};
         const double left=metrics.horizontalAdvance(parts[0]+" "),align=std::max(decimal(parts[1]),decimal(parts[2]));
         runs={{parts[0],{}},{parts[1],{left+align-decimal(parts[1]),-metrics.height()*tolerance_scale},tolerance_scale},{parts[2],{left+align-decimal(parts[2]),0},tolerance_scale}};
+        if(enclosed) {
+            // Use one pair around the deviation column. Fit the glyphs to
+            // both rows while preserving their baselines and decimal stops.
+            QRectF ink;
+            for(int i:{1,2}) {
+                const auto box=metrics.tightBoundingRect(runs[i].text);
+                ink=ink.united(QRectF(runs[i].baseline+box.topLeft()*tolerance_scale,box.size()*tolerance_scale));
+            }
+            const auto open=metrics.tightBoundingRect("(");
+            const double scale=ink.height()/std::max(1.,open.height());
+            const double y=ink.center().y()-scale*open.center().y();
+            const double gap=.12*metrics.capHeight();
+            // Stretch just the height to keep the bracket stroke weight
+            // consistent with the nominal, also in vector output.
+            const double shift=left+open.right()+gap-ink.left();
+            for(int i:{1,2})runs[i].baseline.rx()+=shift;
+            runs.push_back({"(",{left,y},1.,scale});
+            runs.push_back({")",{ink.right()+shift+gap-metrics.tightBoundingRect(")").left(),y},1.,scale});
+        }
     }
     if(sections.size()==2) {
         double right=0;
@@ -96,7 +132,7 @@ inline QRectF dimension_text_box(const QFont& font, const QString& text, double 
     const QFontMetricsF metrics(font);
     QRectF bounds;
     for(const auto& run:dimension_text_runs(font,text,basic)){
-        QTransform transform;transform.translate(run.baseline.x(),run.baseline.y());transform.scale(run.scale,run.scale);
+        QTransform transform;transform.translate(run.baseline.x(),run.baseline.y());transform.scale(run.scale,run.height_scale);
         bounds=bounds.united(transform.mapRect(metrics.tightBoundingRect(run.text)));
     }
     bounds.setLeft(std::min(0., bounds.left()));
@@ -146,7 +182,7 @@ void paint_dimension_text_layer(QPainter& painter, std::span<const DimensionText
         painter.setFont(label.font);
         painter.setPen(label.color);
         for(const auto& run:dimension_text_runs(label.font,label.text,label.basic)){
-            painter.save();painter.translate(run.baseline);painter.scale(run.scale,run.scale);painter.drawText(QPointF{},run.text);painter.restore();
+            painter.save();painter.translate(run.baseline);painter.scale(run.scale,run.height_scale);painter.drawText(QPointF{},run.text);painter.restore();
         }
         if(label.basic) {
             painter.setBrush(Qt::NoBrush);

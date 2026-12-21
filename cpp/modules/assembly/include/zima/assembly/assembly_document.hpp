@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/family_document.hpp>
+#include <zima/document/cfd_study.hpp>
 #include <zima/document/measurement_record.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/appearance.hpp>
@@ -492,6 +493,7 @@ public:
         {"linear_tolerance", "0.001"}, {"angular_tolerance", "0.001"},
         {"mesh_deflection", "0.1"}, {"decimal_places", "3"}};
     zima::document::FamilyDocument family;
+    std::vector<zima::document::CfdStudy> cfd_studies;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     std::string named_views{"[]"};
     zima::document::SketchViewStates sketch_views;

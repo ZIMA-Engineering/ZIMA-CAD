@@ -3200,9 +3200,15 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
     std::map<std::pair<int, int>, int> constraint_slots;
     // Member result badges are centred circles. Support and load labels use
     // the actual text bounds. Neither uses the Sketcher's relation corridor.
-    std::erase_if(candidates,[](const auto& c){
-        return c.kind==CandidateKind::SketchConstraint&&
-            (c.semantic_key=="fem:wire-sign"||c.semantic_key=="fem:label"||c.owner_id.starts_with("wire:condition:"));
+    std::erase_if(candidates,[&](const auto& c){
+        if(c.kind!=CandidateKind::SketchConstraint)return false;
+        if(c.semantic_key=="fem:wire-sign"||c.semantic_key=="fem:label"||c.owner_id.starts_with("wire:condition:"))return true;
+        // The broad-phase ray also hits relations at twice the geometry
+        // radius. Keep this fallback local to the shared anchor. Farther
+        // away, only the painted individual label slots below should win.
+        return sketch_only&&c.owner_id==impl_->active_sketch_owner_id&&
+            c.geometry_index<impl_->mesh.constraint_markers.size()&&
+            QLineF(project(impl_->mesh.constraint_markers[c.geometry_index].position),position).length()>hit_radius;
     });
     for (std::size_t index = 0;
          index < impl_->mesh.constraint_markers.size(); ++index) {

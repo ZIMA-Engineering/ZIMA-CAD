@@ -1,15 +1,21 @@
 # Smooth transition tab on a rolled sheet
 
-This is a geometry experiment in `cpp/research/transition_tab.hpp`. The prototype
-does not register a modeling command or change the native Part schema. The
-proposed icon is `resources/icons/sheet-transition-tab.svg`. The icon has no text.
-The research target adds no application messages or translation keys.
+The Sheet Metal toolbar uses the shared kernel transition strip in
+cpp/modules/kernel_api/include/zima/kernel/transition_tab.hpp. The icon is
+resources/icons/sheet-transition-tab.svg. The feature stores its source
+cylinder, axial end, neutral arc offset from the middle, width and height in
+Part 70, payload 93. The Properties dialog accepts an open cylindrical Sheet
+Revolution from the Tree or the View. The second-end switch changes the
+axial end. Width and height start at 8 mm. The neutral arc offset locates
+the middle of the inlet. A preview uses the same strip as the solid.
 
 ## Geometry
 
 The strip extends out of the axial end of an open cylinder. Its width is
-symmetric about the selected station on the neutral arc. The caller must pass
-the surviving limits of that arc, including any previous cuts. The strip
+symmetric about the selected station on the neutral arc. The analytic limits come
+from the generating sheet. At calculation time the kernel subtracts the
+upstream solid from the entire inlet face to detect a missing part of the
+attachment. The strip
 retains the parent material frame, thickness and neutral radius. It rejects
 a width crossing either limit or spanning a half-turn or more.
 
@@ -49,18 +55,15 @@ The Windows native checks cover 10, 50 and 500 mm radii, widths and heights
 of 5 and 10 mm, both axial ends, material orientations, K factors 0.32 and
 0.5, trimmed limits and invalid dimensions. For both skins the tests resolve
 the standard Bend references at the first endpoint, midpoint and last
-endpoint and verify the joining direction. They do not create an actual
-downstream Bend on a persisted tab.
+endpoint and verify the joining direction. The native history test creates an actual 90° Bend
+on the terminal edge at both ends of a cylinder. It checks Unbend, the
+flat blank, a cold reopen, Bend Back, placement identity and Undo/Redo.
+The dedicated GUI test creates and edits a tab and exercises the preview
+and cancellation. Cuts attributed to the transition material are rejected.
+Tests do not cover every intersection of a tool with several sheet branches.
 
-The remaining integration needs an exact station and tangent at an arbitrary
-point of a circular rim. The shared straight-edge entry must stay unchanged.
-Pending work includes the history operation, explicit format conversion and
-factory verification if needed, localized Properties, downstream edits, GUI
-selection, Undo/Redo, Unbend and Bend Back. Sheet cuts through the tab have
-not been validated. Linux and macOS have not been tested.
-
-The Windows Release run on 2026-12-21 passed the prototype test and all
-19 existing sheet-branch gates, including the three GUI contracts.
-The full run took 1304.66 seconds, of which the prototype took 1.31 seconds.
-Those GUI contracts exercise the existing sheet commands only. An additional
-run with the optional output directory verified the STEP round trip.
+The original Windows Release experiment on 2026-12-21 passed the prototype
+test and all 19 existing sheet-branch gates, including the three existing
+GUI contracts. The full run took 1304.66 seconds, of which the prototype
+took 1.31 seconds. An additional run verified the STEP round trip.
+Linux and macOS have not been tested.

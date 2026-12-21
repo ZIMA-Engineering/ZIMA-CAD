@@ -14,6 +14,7 @@
 #include <zima/interchange/dxf.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include "../sheet_state_dialog.hpp"
+#include "../sheet_tab_dialog.hpp"
 #include "../sheet_transition_dialog.hpp"
 #include <zima/workspace/sheet_transition_operations.hpp>
 #include "../sheet_state_selection.hpp"
@@ -385,6 +386,108 @@ void AssemblyWorkspaceWindow::export_sheet_dxf() {
 void AssemblyWorkspaceWindow::show_sheet_transition_properties(const std::string& container_id,bool rectangular) {
     show_sweep_properties(document::FeatureKind::SheetTransition,container_id,rectangular);
 }
+
+void AssemblyWorkspaceWindow::show_sheet_tab_properties(const std::string& container_id) {
+    if(properties_dialog_)return;
+    auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
+    std::function<bool()> retain_creation_scene;
+    if(container_id.empty()&&active_sketch_id_.empty()&&construction_dimension_object_id_.empty()&&
+            has_only_native_assembly_dimensions(*viewer_)&&!part_rollback_&&!assembly_cut_rollback_&&
+            !construction_parameter_preview_&&visible_local_origin_ids_.empty()&&
+            part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
+            std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;}))
+        retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
+    try {
+        const auto document_id=workspace_.active_document_id();
+        const auto occurrence=resolve_active_occurrence(document_id);
+        if(!occurrence)throw std::invalid_argument("Activate the exact Part occurrence first.");
+        const auto* input=workspace::calculated_operation_input(part->session,container_id);
+        if(!input)throw std::invalid_argument("Sheet state requires a calculated input body.");
+        const auto* stored=part->session.document().find_container(container_id);
+        auto feature=stored?*stored:document::PartDocument::create_sketch_container();
+        feature.feature_kind=document::FeatureKind::SheetTab;
+        if(!stored)feature.name=part->session.document().next_numbered_name(tr("Transition tab").toStdString(),feature.id);
+        std::map<std::string,QString> available;
+        std::map<std::string,kernel::SheetMaterialDefinition> cylinders;
+        const auto& doc=part->session.document();
+        for(const auto& region:workspace::sheet_state_regions(doc,container_id)) {
+            const auto* source=doc.find_container(region.owner_id);
+            if(!source||source->feature_kind!=document::FeatureKind::Revolution||!source->revolution.sheet_metal||
+               region.unfolded||region.kind!=kernel::SheetMaterialDefinition::Kind::Cylinder||
+               region.angle>=2*std::numbers::pi-1e-7)continue;
+            available.emplace(region.owner_id,QString::fromStdString(source->name));
+            cylinders.emplace(region.owner_id,region);
+        }
+        if(!stored&&available.empty())throw std::invalid_argument("Select an open cylindrical sheet.");
+        if(!stored&&tree_->currentItem()) {
+            auto id=tree_->currentItem()->data(0,Qt::UserRole).toString().toStdString();
+            if(available.contains(id))feature.sheet_tab.source_id=id;
+        }
+        const auto rollback=stored?part_history_rollback_boundary(container_id):std::optional<document::HistoryRollbackBoundary>{};
+        if(stored&&!rollback)throw std::invalid_argument("Regenerate the Part before editing this feature.");
+        auto* dialog=new SheetTabDialog(feature,available,[this,document_id](auto pending){
+            static_cast<void>(workspace::commit_sheet_tab(workspace_,kernel_,document_id,std::move(pending)));
+        },this);
+        properties_dialog_=dialog;properties_dialog_instance_path_=*occurrence;track_tree_edit(dialog);
+        if(rollback)part_rollback_=PartRollbackContext{document_id,*occurrence,rollback->history_index,rollback->input_body};
+        tree_->setProperty("commandSelectionActive",true);
+        const auto selection=std::make_shared<SheetStateSelection>(input->mesh);
+        const auto update=[this,dialog,selection,path=*occurrence,cylinders=std::move(cylinders),document_id] {
+            viewer_->set_original_container_selection(false);
+            viewer_->set_result_face_selection(true);
+            viewer_->set_selection_contract({viewer::CandidateKind::Container,viewer::CandidateKind::Face,viewer::CandidateKind::Edge});
+            viewer_->set_candidate_filter([dialog,selection,path](const auto& candidate){return dialog->selecting()&&
+                candidate.instance_path==path&&dialog->available(selection->resolve(candidate));},false);
+            viewer_->set_feature_selected_edges(selection->wire(dialog->highlighted(),path));
+            std::vector<kernel::ViewerEdge> edges;
+            const auto& draft=dialog->definition();
+            auto* current=workspace_.open_part(document_id);
+            const auto entry=cylinders.find(draft.sheet_tab.source_id);
+            if(current&&entry!=cylinders.end())try {
+                const auto& doc=current->session.document();
+                const auto strip=document::sheet_tab_strip(doc,draft.sheet_tab,entry->second);
+                auto stroke=[&](auto curve){
+                    auto& edge=edges.emplace_back();
+                    edge.reference.owner_id=draft.id;edge.reference.instance_path=path;
+                    edge.reference.semantic_key="tab:preview:"+std::to_string(edges.size());
+                    for(unsigned i=0;i<=24;++i) {
+                        auto point=curve(double(i)/24.);
+                        if(!path.empty())point=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),
+                            assembly::InstancePath::decode(path),point);
+                        edge.points.push_back(point);
+                    }
+                };
+                for(int sign:{-1,1})for(int face:{-1,1}) {
+                    stroke([&](double t){return strip.point(sign*.5*strip.width,t*strip.height,face*.5*strip.thickness);});
+                    stroke([&](double t){return strip.point((t-.5)*strip.width,sign>0?strip.height:0.,face*.5*strip.thickness);});
+                    stroke([&](double t){return strip.point(sign*.5*strip.width,face>0?strip.height:0.,(t-.5)*strip.thickness);});
+                }
+            }catch(const std::invalid_argument&){edges.clear();}
+            viewer_->set_transient_edges(std::move(edges));
+        };
+        feature_reference_pick_=[this,dialog,selection,path=*occurrence](const auto& candidate) {
+            if(!dialog->selecting()||candidate.instance_path!=path||
+                !viewer::matches_selection_filter(candidate,viewer_->selection_filter()))return;
+            auto region=selection->resolve(candidate);
+            // Tree rows address source features directly; View candidates
+            // have already passed the calculated-input candidate filter.
+            if(region.empty()&&candidate.kind==viewer::CandidateKind::Container&&dialog->available(candidate.owner_id))region=candidate.owner_id;
+            if(!dialog->available(region))return;
+            dialog->toggle(region);viewer_->clear_selection();
+        };
+        feature_reference_end_=[dialog]{dialog->end_entry();};
+        dialog->selection_changed=update;
+        connect(dialog,&QDialog::finished,this,[this,dialog,retain_creation_scene] {
+            viewer_->set_transient_edges({});dialog->selection_changed={};feature_reference_pick_={};feature_reference_end_={};properties_dialog_=nullptr;
+            part_rollback_.reset();properties_dialog_instance_path_.clear();
+            viewer_->set_original_container_selection(false);viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
+            viewer_->set_result_face_selection(false);viewer_->set_feature_selected_edges({});viewer_->clear_selection();
+            tree_->setProperty("commandSelectionActive",false);preserve_view_on_refresh_=true;refresh_tabs();refresh_scene({},true,retain_creation_scene);
+        });
+        preserve_view_on_refresh_=true;refresh_scene({},true,retain_creation_scene);dialog->show();update();
+    }catch(const std::exception& error){state_->setText(tr(error.what()));}
+}
+
 
 void AssemblyWorkspaceWindow::show_sheet_state_properties(bool unfold,const std::string& container_id) {
     if(properties_dialog_)return;

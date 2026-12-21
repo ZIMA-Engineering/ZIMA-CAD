@@ -1,3 +1,4 @@
+#include <zima/document/cfd_study_storage.hpp>
 #include <zima/document/placement_drag.hpp>
 #include <zima/document/mech_gear.hpp>
 #include <zima/document/face_milled_gear_parameters.hpp>
@@ -32,6 +33,7 @@
 #include <zima/document/sheet_profile.hpp>
 #include <zima/document/sheet_state.hpp>
 #include <zima/document/sheet_transition.hpp>
+#include <zima/document/sheet_tab.hpp>
 #include <zima/document/boundary_surface.hpp>
 #include <zima/document/surface_sewing.hpp>
 #include <zima/document/surface_thicken.hpp>
@@ -1118,6 +1120,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     };
     if(payload_version>=85)root["calculated_scope"]=nlohmann::json::parse(
         ini_required(ini,"Document","calculated_scope"));
+    if(payload_version>=93)root["cfd_studies"]=nlohmann::json::parse(ini_required(ini,"Document","cfd_studies"));
     if(payload_version>=86)root["sketch_truss"]=nlohmann::json::parse(ini_required(ini,"Document","sketch_truss"));
     const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
     if(!tooling.is_null())root["bending_tool_default"]=tooling;
@@ -1277,7 +1280,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "69"},
+        {"format_version", "70"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -1285,6 +1288,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"document_id", root.at("document_id").get<std::string>()},
         {"name", root.at("name").get<std::string>()},
         {"family", root.at("family").dump()},
+        {"cfd_studies",root.at("cfd_studies").dump()},
         {"family_table", root.at("family_table").get<std::string>()},
         {"named_views", root.value("named_views", std::string("[]"))},
         {"sketch_views", root.value("sketch_views", std::string("{}"))},
@@ -12366,6 +12370,17 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
         if (container.feature_kind == FeatureKind::Sketch ||
             container.feature_kind == FeatureKind::SheetProfile ||
             is_mechanics_compound(container.feature_kind)) continue;
+        if (container.feature_kind==FeatureKind::SheetTab) {
+            operations.push_back(sheet_tab_operation(*this,container,operations,boolean_tolerance,mesh_deflection));
+            continue;
+        }
+        if (container.feature_kind==FeatureKind::Block) {
+            kernel::FeatureGroupRequest marker;
+            marker.allow_empty=true;
+            operations.push_back({container.id,std::move(marker),kernel::BooleanOperation::Add,
+                container.suppressed,boolean_tolerance,mesh_deflection});
+            continue;
+        }
         if (container.feature_kind == FeatureKind::SheetFromBody) {
             kernel::FeatureGroupRequest marker;
             marker.allow_empty = true;
@@ -13680,6 +13695,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                         parent->feature_kind==FeatureKind::Bend||
                         parent->feature_kind==FeatureKind::LineBend||
                         parent->feature_kind==FeatureKind::TwistedSheet||
+                        parent->feature_kind==FeatureKind::SheetTab||
                         (parent->feature_kind==FeatureKind::Revolution&&parent->revolution.sheet_metal))) {
                     material.parent_owner_id=parent->id;break;
                 }
@@ -14431,6 +14447,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.physical_parameter_units = root.at("physical_parameter_units").get<decltype(document.physical_parameter_units)>();
     document.material_parameter_descriptions = root.at("material_parameter_descriptions").get<decltype(document.material_parameter_descriptions)>();
     document.family=family_document_from_json(root.at("family"));
+    document.cfd_studies=zima::document::read_cfd_studies(root,conversion.source_version>=93);
     document.family_table = root.at("family_table").get<std::string>();
     document.named_views = root.value("named_views", std::string("[]"));
     document.sketch_views = parse_sketch_views(root.value("sketch_views", std::string("{}")));
@@ -14466,7 +14483,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "fillet" && type != "chamfer" &&
             type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
-            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear" && type != "mech_v_pulley") {
+            type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear" && type != "block" && type != "sheet_tab" && type != "mech_v_pulley") {
             throw std::runtime_error("Unsupported history feature type");
         }
         HistoryContainer container;
@@ -14498,6 +14515,8 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "mech_v_pulley" ? FeatureKind::MechVPulley
             : type == "mech_groove" ? FeatureKind::MechGroove
             : type == "mech_spline" ? FeatureKind::MechSpline
+            : type == "sheet_tab" ? FeatureKind::SheetTab
+            : type == "block" ? FeatureKind::Block
             : type == "mech_gear" ? FeatureKind::MechGear
             : type == "unbend" ? FeatureKind::Unbend
             : type == "straighten" ? FeatureKind::Straighten
@@ -14678,6 +14697,28 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                container.sheet_from_body.thickness>1000000)
                 throw std::runtime_error(
                     "Invalid Sheet from Body definition");
+        } else if (container.feature_kind==FeatureKind::SheetTab) {
+            const auto& data=source.at("sheet_tab");
+            auto& tab=container.sheet_tab;
+            data.at("source").get_to(tab.source_id);
+            data.at("second_end").get_to(tab.second_end);
+            data.at("offset").get_to(tab.offset);
+            data.at("width").get_to(tab.width);
+            data.at("height").get_to(tab.height);
+        } else if (container.feature_kind==FeatureKind::Block) {
+            const auto& data=source.at("block");
+            if(!data.is_null()) {
+                auto& b=container.block.emplace();
+                data.at("document").get_to(b.source_document);
+                data.at("body").get_to(b.source_body);
+                data.at("path").get_to(b.source_path);
+                data.at("linked").get_to(b.linked);
+                data.at("cut_tool").get_to(b.cut_tool);
+                data.at("members").get_to(b.members);
+                data.at("identities").get_to(b.identities);
+                if(b.members.empty()||(b.linked&&(b.source_document.empty()||b.source_body.empty()||b.source_path.empty())))
+                    throw std::runtime_error("Invalid Part document");
+            }
         } else if (is_mechanics_compound(container.feature_kind) || container.feature_kind == FeatureKind::MechGroove || container.feature_kind == FeatureKind::MechVPulley) {
             // The typed MECH codec above owns this compound definition.
         } else if (container.feature_kind == FeatureKind::SheetProfile) {
@@ -16068,6 +16109,17 @@ nlohmann::json PartDocument::serialized(
             validate_feature_parameters(container.feature);
             if(container.combine_mode!=CombineMode::Subtract)
                 throw std::invalid_argument("Spline must subtract material");
+        } else if (container.feature_kind == FeatureKind::SheetTab) {
+            const auto& tab=container.sheet_tab;
+            if(tab.source_id.empty()||tab.source_id==container.id||!std::isfinite(tab.offset)||
+               !std::isfinite(tab.width)||!std::isfinite(tab.height)||tab.width<=0||tab.height<=0||
+               container.combine_mode!=CombineMode::Add)throw std::runtime_error("Invalid transition tab dimensions");
+        } else if (container.feature_kind == FeatureKind::Block) {
+            if(container.block) {
+                const auto& b=*container.block;
+                if(b.members.empty()||(b.linked&&(b.source_document.empty()||b.source_body.empty()||b.source_path.empty())))
+                    throw std::runtime_error("Invalid Part document");
+            }
         } else if (container.feature_kind == FeatureKind::MechGear) {
             validate_mech_gear(container.mech_gear);
             validate_feature_parameters(container.feature);
@@ -16113,6 +16165,8 @@ nlohmann::json PartDocument::serialized(
                 : container.feature_kind == FeatureKind::MechVPulley ? "mech_v_pulley"
                 : container.feature_kind == FeatureKind::MechGroove ? "mech_groove"
                 : container.feature_kind == FeatureKind::MechSpline ? "mech_spline"
+                : container.feature_kind == FeatureKind::SheetTab ? "sheet_tab"
+                : container.feature_kind == FeatureKind::Block ? "block"
                 : container.feature_kind == FeatureKind::MechGear ? "mech_gear"
                 : container.feature_kind == FeatureKind::Bend ? "bend"
                 : container.feature_kind == FeatureKind::LineBend ? "line_bend"
@@ -16243,6 +16297,18 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind == FeatureKind::MechSpline) {
             serialized["mech_spline"]=serialize_mech_spline(container.mech_spline);
             serialized["spline_tool"]=serialize_feature_parameters(container.feature);
+        } else if (container.feature_kind==FeatureKind::SheetTab) {
+            const auto& tab=container.sheet_tab;
+            serialized["sheet_tab"]={{"source",tab.source_id},{"second_end",tab.second_end},
+                {"offset",tab.offset},{"width",tab.width},{"height",tab.height}};
+        } else if (container.feature_kind==FeatureKind::Block) {
+            serialized["block"]=nullptr;
+            if(container.block) {
+                const auto& b=*container.block;
+                serialized["block"]={{"document",b.source_document},{"body",b.source_body},
+                    {"path",b.source_path},{"linked",b.linked},{"cut_tool",b.cut_tool},
+                    {"members",b.members},{"identities",b.identities}};
+            }
         } else if (container.feature_kind == FeatureKind::MechGear) {
             serialized["mech_gear"]=serialize_mech_gear(container.mech_gear);
             serialized["gear_widths"]=serialize_feature_parameters(container.feature);
@@ -16893,7 +16959,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 92},
+        {"format_version", 93},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
@@ -16915,6 +16981,7 @@ nlohmann::json PartDocument::serialized(
         {"physical_parameter_units", physical_parameter_units},
         {"material_parameter_descriptions", material_parameter_descriptions},
         {"family", family_document_json(family)},
+        {"cfd_studies", zima::document::store_cfd_studies(cfd_studies)},
         {"family_table", family_table},
         {"named_views", named_views},
         {"sketch_views", serialize_sketch_views(sketch_views)},

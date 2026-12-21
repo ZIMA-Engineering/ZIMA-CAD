@@ -1,4 +1,4 @@
-#include "../research/transition_tab.hpp"
+#include <zima/kernel/transition_tab.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/kernel/sheet_attachment_reference.hpp>
 #include <filesystem>

@@ -8,6 +8,7 @@
 #include <zima/document/mech_groove.hpp>
 #include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
+#include <zima/document/cfd_study.hpp>
 #include <zima/document/truss_definition.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
@@ -58,7 +59,7 @@ enum class NativeCalculatedCacheReuse {
 };
 
 enum class CombineMode { Add, Subtract };
-enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley };
+enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley, Block, SheetTab };
 inline bool is_mechanics_compound(FeatureKind kind) {
     return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline||kind==FeatureKind::MechGear;
 }
@@ -912,6 +913,13 @@ struct SolidStateParameters {
     std::vector<std::string> owners;
     bool operator==(const SolidStateParameters&) const = default;
 };
+struct SheetTabParameters {
+    std::string source_id;
+    bool second_end{true};
+    double offset{},width{8},height{8};
+    bool operator==(const SheetTabParameters&) const = default;
+};
+
 struct SheetTransitionParameters {
     std::array<std::string,2> sketches; // Owned serialized Sketches, not external inputs.
     std::string end_origin_id;
@@ -993,6 +1001,17 @@ struct GeneralSurfaceParameters {
     std::vector<GeneralSurfaceBoundary> boundaries;
     bool operator==(const GeneralSurfaceParameters&)const=default;
 };
+// Block members are native entries of this Body. Their order is significant:
+// a subtractive member also cuts the material preceding the insertion.
+// After Explode the retained placement is an independent local Origin.
+struct PartBlockParameters {
+    std::string source_document, source_body, source_path;
+    std::vector<std::string> members;
+    std::map<std::string,std::string> identities;
+    bool linked{};
+    bool cut_tool{};
+    bool operator==(const PartBlockParameters&) const = default;
+};
 struct HistoryContainer {
     std::string id;
     std::string feature_id;
@@ -1041,6 +1060,7 @@ struct HistoryContainer {
     SheetStateParameters sheet_state;
     SolidStateParameters solid_state;
     SheetTransitionParameters sheet_transition;
+    SheetTabParameters sheet_tab;
     BoundarySurfaceParameters boundary_surface;
     SurfaceSewingParameters surface_sewing;
     SurfaceThickenParameters surface_thicken;
@@ -1052,6 +1072,7 @@ struct HistoryContainer {
     ThreadParameters thread;
     ShaftThreadParameters shaft_thread;
     DrillPointParameters drill_point;
+    std::optional<PartBlockParameters> block;
     bool suppressed{};
     std::set<std::string> value_locks;
     [[nodiscard]] bool is_surface_result() const {
@@ -1115,6 +1136,7 @@ public:
     std::map<std::string, std::map<std::string, std::string>>
         material_parameter_descriptions;
     zima::document::FamilyDocument family;
+    std::vector<zima::document::CfdStudy> cfd_studies;
     TrussStudies sketch_trusses;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     // JSON-encoded array of custom named camera views saved from the

@@ -224,6 +224,7 @@
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
 #include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/transition_tab.hpp>
 #include <zima/kernel/sheet_branch.hpp>
 #include <GeomConvert_SurfToAnaSurf.hxx>
 #include <GeomAdaptor_Surface.hxx>
@@ -14275,6 +14276,23 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 throw std::invalid_argument("A surface cannot subtract material.");
             if (!operation.suppressed && !operation.input_error.empty())
                 throw std::runtime_error(operation.input_error);
+            if(!operation.suppressed&&operation.sheet_material&&
+               operation.sheet_material->curved_source_id=="tab:inlet") {
+                const auto& loft=std::get<Sweep3DRequest>(operation.primitive);
+                if(loft.sections.empty())throw std::invalid_argument("Select an intact cylindrical rim.");
+                // Check the whole attachment face against the actual upstream
+                // material. A previous cut can remove only part of the rim even
+                // though the authored angular limits still contain the station.
+                const auto& inlet=loft.sections.front();
+                const auto rim=profile_base({make_profile_wire(inlet.profile.outer_profile,inlet.profile_normal)},false);
+                if(result_shape.IsNull())throw std::invalid_argument("Select an intact cylindrical rim.");
+                BRepAlgoAPI_Cut unsupported;
+                set_boolean_inputs(unsupported,rim,result_shape);
+                unsupported.SetFuzzyValue(1.e-7);
+                unsupported.Build();
+                if(!unsupported.IsDone()||TopExp_Explorer(unsupported.Shape(),TopAbs_FACE).More())
+                    throw std::invalid_argument("Select an intact cylindrical rim.");
+            }
             if (!std::isfinite(operation.mesh_deflection) || operation.mesh_deflection <= 0)
                 throw std::invalid_argument("Invalid mesh deflection");
             const auto make_operation_result = [&](const TopoDS_Shape& shape,

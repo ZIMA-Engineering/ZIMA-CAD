@@ -7,6 +7,7 @@ struct Settings {
     std::vector<std::filesystem::path> config_layers;
     std::filesystem::path project_config;
     bool stacked_tolerances{};
+    bool tolerance_parentheses{};
     command_host::Settings documents;
     std::map<std::string,std::string> translations;
     [[nodiscard]] std::string translate(const char* source,const char* context="QMainWindow") const;

@@ -332,6 +332,64 @@ void verify_model_dimension_units() {
     rejects([&]{view.set_dimension_display_units({1,"mm",-1,"rad"});});
     view.close();
 }
+void verify_tolerance_parentheses() {
+    auto* app=QCoreApplication::instance();
+    const auto oldStack=app->property("zimaStackedTolerances");
+    const auto oldBrackets=app->property("zimaToleranceParentheses");
+    kernel::ViewerDimension d;d.value=30;
+    kernel::DimensionTextStyle style;style.suffix.clear();
+    auto font=zima::technical_font();font.setPixelSize(35);
+    const QFontMetricsF metrics(font);
+    QImage proof(840,280,QImage::Format_RGB32);proof.fill(Qt::white);
+    QPainter painter(&proof);
+    int column=0;
+    for(bool bracket:{false,true}) {
+        app->setProperty("zimaToleranceParentheses",bracket);
+        int row=0;
+        for(bool stacked:{false,true}) {
+            app->setProperty("zimaStackedTolerances",stacked);
+            style.tolerance_mode="deviations";style.upper_tolerance="+0.12";style.lower_tolerance="-1.5";
+            const auto nominal=QString::fromStdString(kernel::dimension_text(d,style));
+            const auto label=viewer::dimension_render_text(style,nominal);
+            const auto runs=viewer::dimension_text_runs(font,label);
+            if(!stacked)require(label==(bracket?"30 (+0,12 /-1,5)":"30 +0,12 /-1,5"),"Incorrect inline tolerance brackets");
+            else {
+                require(runs.size()==(bracket?5:3)&&runs[0].text=="30"&&runs[1].text=="+0,12"&&runs[2].text=="-1,5",
+                    "Bracketing changed the stacked values");
+                if(bracket) {
+                    const auto box=[&](size_t i) {
+                        auto b=metrics.tightBoundingRect(runs[i].text);
+                        QTransform tr;tr.translate(runs[i].baseline.x(),runs[i].baseline.y());
+                        tr.scale(runs[i].scale,runs[i].height_scale);return tr.mapRect(b);
+                    };
+                    const auto ink=box(1).united(box(2));
+                    require(runs[3].text=="("&&runs[4].text==")"&&box(3).left()>box(0).right()&&
+                        box(3).right()<ink.left()&&box(4).left()>ink.right()&&
+                        std::abs(ink.height()-box(3).height())<.01&&
+                        viewer::dimension_text_box(font,label,0).contains(box(4).center()),
+                        "Stacked tolerance brackets overlap or miss the text bounds");
+                    auto second=viewer::dimension_text_runs(font,viewer::dimension_secondary_text(label,"(in)"));
+                    require(second.back().baseline.x()>box(4).right(),"Dual unit label overlaps parentheses");
+                }
+            }
+            const std::array labels{viewer::DimensionTextLabel{label,{40.+column*405.,75.+row*125.},0,font,Qt::black}};
+            viewer::paint_dimension_text_layer(painter,labels,2,[](QPainter& p,const QPainterPath& path){p.fillPath(path,Qt::white);});
+            style.tolerance_mode="symmetric";style.symmetric_tolerance="0.5";
+            require(viewer::dimension_render_text(style,"30 ±0,5")== (bracket?"30 (±0,5)":"30 ±0,5"),"Wrong symmetric tolerance");
+            style.tolerance_mode="single_deviation";style.single_tolerance="+0.01";style.value_unit="in";
+            require(viewer::dimension_render_text(style,"1 +.01")== (bracket?"1 (+.01)":"1 +.01"),"Wrong inch deviation");
+            style.value_unit.clear();style.text_override="30 +0,01";
+            require(viewer::dimension_render_text(style,"30 +0,01")=="30 +0,01","Override was bracketed");
+            style.text_override.clear();
+            ++row;
+        }
+        ++column;
+    }
+    painter.end();proof.save("build/tolerance-parentheses.png");
+    app->setProperty("zimaStackedTolerances",oldStack);
+    app->setProperty("zimaToleranceParentheses",oldBrackets);
+}
+
 void verify_converted_tolerance_layout() {
     auto* app=QCoreApplication::instance();const auto previous=app->property("zimaStackedTolerances");
     app->setProperty("zimaStackedTolerances",true);
@@ -592,6 +650,7 @@ int main(int argc, char **argv) {
             require(document::dimension_layout_from_json(document::dimension_layout_json(layout))==layout,"Polar grip layout persistence changed");
         }
         verify_annotation_units();
+        verify_tolerance_parentheses();
         verify_converted_tolerance_layout();
         object_envelope_contract::verify();
         verify_occurrence_bounds();

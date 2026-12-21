@@ -150,6 +150,20 @@ static void verify_sketch_axis_visibility(QApplication& application,QWidget& par
         if(kind==4)id=curve.add_bspline({{{-20,-10}},{{-10,15}},{{10,-15}},{{20,10}}});
         if(kind==5)id=sketcher::add_three_point_arc(curve,{-20,0},{20,0},{0,12}).arc_id;
         curve.set_geometry_centerline(id,true);curve.set_geometry_visible_in_3d(id,true);
+        if(kind==2) {
+            // A full ellipse has only its center as a public point by default.
+            // Check this separately, then give both solver points explicit roles
+            // so the mouse and visibility checks below exercise all three.
+            const auto& ellipse=curve.ellipses.front();
+            auto plain=curve.viewer_mesh();curve.filter_hidden_3d_geometry(plain);
+            require(std::ranges::count_if(plain.points,[](const auto& point){
+                return point.reference.semantic_key.starts_with("point:");
+            })==1 && std::ranges::any_of(plain.points,[&](const auto& point){
+                return point.construction&&point.reference.semantic_key=="point:"+ellipse.center_point_id;
+            }),"A centerline ellipse lost its center or exposed a private solver point");
+            curve.find_point(ellipse.major_point_id)->fixed=true;
+            curve.find_point(ellipse.minor_point_id)->fixed=true;
+        }
         auto packet=curve.viewer_mesh();curve.filter_hidden_3d_geometry(packet);packet.axes.clear();
         packet.vertices={{-50,-50,0},{50,50,0}};view.set_mesh(packet);view.clear_selection();
         auto without_axis_points=packet;

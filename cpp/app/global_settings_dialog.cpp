@@ -195,7 +195,14 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     tolerance_layout_->addItem(tr("V řádku"), false);
     tolerance_layout_->addItem(tr("Nad sebou"), true);
     tolerance_layout_->setCurrentIndex(settings_.stacked_tolerances ? 1 : 0);
-    form->addRow(tr("Zobrazení tolerancí"), tolerance_layout_);
+    tolerance_parentheses_ = new QCheckBox(tr("Tolerance in parentheses"), this);
+    tolerance_parentheses_->setObjectName("globalToleranceParentheses");
+    tolerance_parentheses_->setChecked(settings_.tolerance_parentheses);
+    auto* tolerances = new QHBoxLayout;
+    tolerances->addWidget(tolerance_layout_);
+    tolerances->addWidget(tolerance_parentheses_);
+    tolerances->addStretch();
+    form->addRow(tr("Zobrazení tolerancí"), tolerances);
     edit_new_sketch_dimension_ = new QCheckBox(
         tr("Po vytvoření kóty ihned upravit její hodnotu"), this);
     edit_new_sketch_dimension_->setObjectName(
@@ -918,6 +925,7 @@ bool GlobalSettingsDialog::submit() {
     settings_.drawing_template=drawing_template_->currentText().trimmed();
     settings_.document_naming = {names_uppercase_->isChecked(), names_diacritics_->isChecked(), names_spaces_->isChecked()};
     settings_.stacked_tolerances = tolerance_layout_->currentData().toBool();
+    settings_.tolerance_parentheses = tolerance_parentheses_->isChecked();
     settings_.edit_new_sketch_dimension =
         edit_new_sketch_dimension_->isChecked();
     settings_.vladimir = vladimir_->isChecked();

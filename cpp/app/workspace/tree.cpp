@@ -1017,9 +1017,11 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         return static_cast<QTreeWidgetItem*>(nullptr);
     };
     for(const auto& profile:document.history) {
-        if(zima::document::is_mechanics_compound(profile.feature_kind)) {
+        if(profile.block||zima::document::is_mechanics_compound(profile.feature_kind)) {
             auto* group=find_history_row(profile.id);if(!group)continue;
-            for(const auto& child:document.history)if(child.mechanics_binding().parent_id==profile.id){
+            for(const auto& child:document.history)if(profile.block?
+                    std::ranges::find(profile.block->members,child.id)!=profile.block->members.end():
+                    child.mechanics_binding().parent_id==profile.id){
                 auto* row=find_history_row(child.id);if(!row||!row->parent())continue;
                 row->parent()->takeChild(row->parent()->indexOfChild(row));group->addChild(row);
                 if(row->data(0,history_cursor_end_role).isValid())group->setData(0,history_cursor_end_role,
@@ -1178,7 +1180,9 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         row->setExpanded(active);
     }
     fem->setExpanded(true);
-    group("document-cfd",tr("CFD"),"cfd");
+    auto* cfd_group=group("document-cfd",tr("CFD"),"cfd");
+    if(const auto* owner=workspace_.open_assembly(assembly_document_id))
+        populate_cfd_studies(cfd_group,owner->session.document().cfd_studies);
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
     mechanisms->setToolTip(0,tr("Manual mechanism control"));
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& mechanism:owner->session.document().mechanisms) {

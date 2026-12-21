@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 366">
+<defs>
+<pattern id="steel" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="10" height="10" fill="#ecf1f5"/><path d="M0 0V10" stroke="#90a5b7" stroke-width="1.5"/></pattern>
+<marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto-start-reverse"><path d="M0 0L6 3L0 6Z" fill="#006691"/></marker></defs>
+<rect width="680" height="366" rx="8" fill="#fff"/>
+<path d="M132 62H548V302H132V261.056L192.60792185845014 226.064H456L482.4763223168304 182L456 137.936H192.60792185845014L132 102.944Z" fill="url(#steel)" stroke="#223b51" stroke-width="2.6"/>
+<g fill="none" stroke="#006691" stroke-width="1.4"><path d="M192.60792185845014 131.936 H378.24 v100.128 H192.60792185845014"/>
+<path d="M28 182H639" stroke-dasharray="23 5 4 5"/>
+<path d="M132 62V20M456 137.936V20M132 102.944H47M132 261.056H47M456 137.936H620M456 226.064H620M132 302V346M192.60792185845014 226.064V346"/>
+<g marker-start="url(#arrow)" marker-end="url(#arrow)">
+<path d="M132 32H456"/><path d="M132 331H192.60792185845014"/><path d="M61 102.944V261.056"/><path d="M606 137.936V226.064"/></g></g>
+<g fill="#005880" font-family="Arial,sans-serif" font-size="18" font-weight="bold" text-anchor="middle">
+<text x="294" y="24">L</text><text x="162.30396092922507" y="354">h</text>
+<text x="36" y="172">ØD</text><text x="634" y="172">Ød</text>
+<text x="143" y="172">60°</text><text x="335" y="172">M8</text></g></svg>

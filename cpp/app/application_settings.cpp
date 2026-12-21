@@ -183,6 +183,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.document_naming.replace_spaces=value("DocumentNames/ReplaceSpaces","false").toLower()=="true";
     result.use_iso_application_font = value("Application/UseISOFont", "false").toLower() == "true";
     result.stacked_tolerances = value("Dimensions/ToleranceLayout", "inline") == "stacked";
+    result.tolerance_parentheses = value("Dimensions/ToleranceParentheses", "false").toLower() == "true";
     result.edit_new_sketch_dimension =
         value("Sketcher/EditNewDimension", "true").compare("false", Qt::CaseInsensitive) != 0;
     result.cad_rain = value("Application/CadRain", "NO").compare("YES", Qt::CaseInsensitive) == 0;
@@ -571,6 +572,7 @@ bool ApplicationSettings::save(QString* error) const {
         {"Application/CadRain", cad_rain ? "YES" : "NO"},
         {"Application/CadRainMinutes",cad_rain_minutes},
         {"Dimensions/ToleranceLayout", stacked_tolerances ? "stacked" : "inline"},
+        {"Dimensions/ToleranceParentheses", tolerance_parentheses},
         {"Sketcher/EditNewDimension", edit_new_sketch_dimension},
         {"Sketcher/ViewConfirmation", sketch_view_confirmation},
         {"DocumentNames/Uppercase", document_naming.uppercase},
@@ -681,6 +683,7 @@ void apply_application_appearance(QApplication& application,const ApplicationSet
 void apply_application_font(QApplication& application,
     const ApplicationSettings& settings) {
     application.setProperty("zimaStackedTolerances",settings.stacked_tolerances);
+    application.setProperty("zimaToleranceParentheses",settings.tolerance_parentheses);
     for(auto* widget:application.allWidgets())widget->update();
     const auto iso = zima::technical_font_family();
     auto font = QFontDatabase::systemFont(QFontDatabase::GeneralFont);

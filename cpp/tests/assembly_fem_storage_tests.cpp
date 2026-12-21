@@ -30,7 +30,7 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==75&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==76&&empty.at("fem_studies").is_array(),"Missing current study extension");
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");old.erase("sketch_truss");old.erase("welds");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");
@@ -51,10 +51,12 @@ void run() {
     check(assembly::AssemblyDocument::from_serialized(v53).serialized()==pending.serialized(),"Legacy weld study changed");
     pending.fem_studies.front().welds.push_back({"spot-row","",0,0,true});
     value=pending.fem_studies.front();
+    check(document.cfd_studies.empty(),"Legacy conversion invented a CFD study");
+    pending.cfd_studies.push_back({"wind","Tunnel","tunnel","occurrence|body",{{"tunnelLength","1600"}}});
     session.commit(pending);const auto revision=session.revision();
     check(session.document().fem_studies==pending.fem_studies,"Study commit lost references");
-    check(session.undo()&&session.document().fem_studies.empty(),"Study Undo failed");
-    check(session.redo()&&session.document().fem_studies==pending.fem_studies,"Study Redo failed");
+    check(session.undo()&&session.document().cfd_studies.empty()&&session.document().fem_studies.empty(),"Study Undo failed");
+    check(session.redo()&&session.document().cfd_studies==pending.cfd_studies&&session.document().fem_studies==pending.fem_studies,"Study Redo failed");
     rejected([&]{auto bad=session.document();bad.fem_studies.push_back(value);session.commit(std::move(bad));});
     check(session.revision()==revision&&session.document().fem_studies==pending.fem_studies,"Rejected edit changed the session");
     const auto file=std::filesystem::current_path()/"assembly-fem-roundtrip.asmz";
@@ -71,6 +73,7 @@ void run() {
     direct(57);rejected([&]{static_cast<void>(assembly::AssemblyDocument::load(file,{},false));});
     session.document().save(file);
     const auto reopened=assembly::AssemblyDocument::load(file,{},false);
+    check(reopened.cfd_studies==pending.cfd_studies,"Assembly CFD roundtrip lost sources or settings");
     check(reopened.fem_studies==pending.fem_studies,"Native reopen changed study/condition/bond identity or retained frame");
     check(document::read_native_user_parameters(file)==document::read_native_user_parameters(baseline),"Metadata reader rejected or changed the new Assembly format");
     check(bytes(baseline)==original,"Roundtrip modified the legacy fixture");

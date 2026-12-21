@@ -109,6 +109,7 @@ int run(const std::vector<std::string>& arguments,const fs::path& executable,
         std::unique_ptr<QGuiApplication> graphics;
         if(!QCoreApplication::instance())graphics=std::make_unique<QGuiApplication>(graphics_argc,graphics_argv);
         QCoreApplication::instance()->setProperty("zimaStackedTolerances",settings.stacked_tolerances);
+        QCoreApplication::instance()->setProperty("zimaToleranceParentheses",settings.tolerance_parentheses);
         app::ApplicationInstance instance;
         workspace::Workspace workspace;kernel::OcctKernel kernel;
         workspace.file_reservation=[&](const auto& path){instance.reserve_file(QString::fromStdString(document::path_to_utf8(path)));};

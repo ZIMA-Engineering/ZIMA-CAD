@@ -17,6 +17,7 @@
 #include <zima/ui/numeric_value_lock.hpp>
 #include "feature_operation_buttons.hpp"
 #include "primitive_properties_dialog.hpp"
+#include <zima/document/centre_holes.hpp>
 #include "profile_detach_dialog.hpp"
 #include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/equal_button_row.hpp>
@@ -78,7 +79,7 @@ namespace zima::app {
 // FRONT/TOP orientation references, manual RX/RY/RZ correction on top).
 bool uses_container_placement(zima::document::FeatureKind kind) {
     using zima::document::FeatureKind;
-    return kind == FeatureKind::Extrusion || kind == FeatureKind::Revolution || kind == FeatureKind::Feature ||
+    return kind == FeatureKind::Block || kind == FeatureKind::Extrusion || kind == FeatureKind::Revolution || kind == FeatureKind::Feature ||
         kind == FeatureKind::TwistedSheet || kind == FeatureKind::DerivedCopy ||
         kind == FeatureKind::ImportedStep || kind == FeatureKind::Hole ||
         kind == FeatureKind::Thread || kind == FeatureKind::SheetTransition || kind == FeatureKind::GeneralSurface ||
@@ -124,6 +125,7 @@ QString primitive_properties_title(zima::document::FeatureKind kind) {
 
 
         case FeatureKind::TwistedSheet: return QObject::tr("Vlastnosti krouceného plechu");
+        case FeatureKind::Block: return QObject::tr("Block properties");
         case FeatureKind::SheetForm: return QObject::tr("Form Properties");
         case FeatureKind::MechKeyway: return QObject::tr("Keyway properties");
         case FeatureKind::MechVPulley: return QObject::tr("V-belt pulley properties");
@@ -208,6 +210,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         initial.feature_kind != zima::document::FeatureKind::MechGroove &&
         initial.feature_kind != zima::document::FeatureKind::MechSpline &&
         initial.feature_kind != zima::document::FeatureKind::MechGear &&
+        initial.feature_kind != zima::document::FeatureKind::Block &&
         initial.feature_kind != zima::document::FeatureKind::SheetForm) {
         operation_ = new QComboBox(this);
         if (!assembly_cut_mode) operation_->addItem(tr("Přičíst"), "add");
@@ -343,6 +346,29 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             !initial.thread.enabled ? "plain" : initial.thread.standard ==
                 zima::document::ThreadStandard::Metric ? "metric" : initial.thread.standard ==
                 zima::document::ThreadStandard::Whitworth ? "whitworth" : "pipe"));
+        auto* centre=new QComboBox(this);
+        centre->setObjectName("centreHolePreset");
+        centre->addItem(tr("Custom dimensions"));
+        for(const auto& row:document::centre_holes) {
+            const auto group=row.thread?QStringLiteral("M%1 · 60°").arg(row.thread):
+                row.angle==60?QStringLiteral("ISO 6411 A · 60°"):QStringLiteral("90°");
+            centre->addItem(group+QStringLiteral("   Ø%1 / Ø%2").arg(row.pilot).arg(row.mouth));
+            if(initial.thread.chamfer_enabled&&initial.thread.enabled==bool(row.thread)&&
+               initial.thread.end_condition_forward==document::EndCondition::Length&&
+               initial.hole.drill_point_enabled&&initial.hole.drill_point_angle_degrees==118&&
+               (!row.thread||(initial.thread.standard==document::ThreadStandard::Metric&&
+                 initial.thread.designation=="M"+std::to_string(row.thread)&&
+                 initial.thread.length_end_condition==document::EndCondition::Length&&
+                 initial.thread.length_forward==row.thread_length&&
+                 initial.thread.profile_diameter==row.pilot))&&
+               initial.thread.chamfer_angle_degrees==row.angle&&
+               std::abs(initial.thread.chamfer_depth-row.cone_depth())<1.e-7&&
+               initial.thread.bore_length==row.depth&&
+               initial.thread.nominal_diameter==(row.thread?row.thread:row.pilot))
+                centre->setCurrentIndex(centre->count()-1);
+        }
+        centre->setToolTip(tr("90° and threaded sizes are editable workshop presets."));
+        form->addRow(tr("Centre hole"),centre);
         form->addRow(tr("Typ otvoru"), thread_standard_);
         thread_size_ = new QComboBox(this);
         thread_size_->setObjectName("threadSize");
@@ -597,6 +623,39 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             opening_direction_initialized_=true;
             notify_preview();
         });
+        // A preset describes the current dimensions only until they are edited.
+        const auto custom=[centre]{centre->setCurrentIndex(0);};
+        for(auto* field:{hole_thread_nominal_diameter_,thread_profile_diameter_,hole_bore_length_,
+                         hole_thread_length_,hole_entrance_chamfer_,thread_chamfer_angle_,hole_drill_angle_})
+            connect(field,&QDoubleSpinBox::valueChanged,centre,custom);
+        for(auto* field:{thread_standard_,thread_size_,hole_thread_end_,reverse_end_condition_})
+            connect(field,&QComboBox::currentIndexChanged,centre,custom);
+        for(auto* field:{thread_custom_profile_diameter_,thread_chamfer_enabled_,hole_drill_point_})
+            connect(field,&QCheckBox::toggled,centre,custom);
+        connect(centre,&QComboBox::activated,this,[this,centre,refresh](int index){
+            if(index<=0)return;
+            const auto& row=document::centre_holes[index-1];
+            auto draft=initial_;
+            document::set_centre_hole(draft,row);
+            const auto& t=draft.thread;
+            thread_standard_->setCurrentIndex(thread_standard_->findData(t.enabled?"metric":"plain"));
+            hole_thread_end_->setCurrentIndex(0);
+            reverse_end_condition_->setCurrentIndex(0);
+            thread_custom_profile_diameter_->setChecked(t.enabled);
+            if(t.enabled) {
+                thread_size_->setCurrentIndex(thread_size_->findData(QString::fromStdString(t.designation)));
+                thread_profile_diameter_->setValue(t.profile_diameter);
+                hole_thread_length_->setValue(t.length_forward);
+            } else hole_thread_nominal_diameter_->setValue(t.nominal_diameter);
+            hole_bore_length_->setValue(t.bore_length);
+            hole_drill_point_->setChecked(true);
+            hole_drill_angle_->setValue(118);
+            thread_chamfer_enabled_->setChecked(true);
+            thread_chamfer_angle_->setValue(t.chamfer_angle_degrees);
+            hole_entrance_chamfer_->setValue(t.chamfer_depth);
+            centre->setCurrentIndex(index);
+            refresh();
+        });
         refresh();
     } else if (initial.feature_kind == zima::document::FeatureKind::DrillPoint) {
         drill_point_angle_ = dimension(
@@ -824,6 +883,16 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         connect(twist_direction_,&QComboBox::currentIndexChanged,this,
             [this](int){notify_preview();});
         lock_sheet_attachment_fields();
+    } else if(initial.feature_kind==zima::document::FeatureKind::Block) {
+        setObjectName("partBlockPropertiesDialog");
+        if(initial.block) {
+            auto* link=new QCheckBox(tr("Keep link to source Part"),this);
+            link->setObjectName("blockLink");
+            link->setChecked(initial.block->linked);
+            link->setEnabled(!edit_mode_||initial.block->linked);
+            link->setToolTip(QString::fromStdString(initial.block->source_path));
+            form->addRow(link);
+        }
     } else if (initial.feature_kind == zima::document::FeatureKind::MechGear) {
         setObjectName("mechGearPropertiesDialog");
         mech_gear_panel_=new MechGearParameterPanel(initial,this);
@@ -2079,6 +2148,8 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
     } else if (result.feature_kind == zima::document::FeatureKind::Shell) {
         result.shell.selected_faces = shell_faces_;
         result.shell.thickness = shell_thickness_?shell_thickness_->value():0.;
+    } else if(result.feature_kind==zima::document::FeatureKind::Block) {
+        if(result.block)result.block->linked=findChild<QCheckBox*>("blockLink")->isChecked();
     } else if (result.feature_kind != zima::document::FeatureKind::MechKeyway &&
                result.feature_kind != zima::document::FeatureKind::MechVPulley &&
                result.feature_kind != zima::document::FeatureKind::MechGroove &&

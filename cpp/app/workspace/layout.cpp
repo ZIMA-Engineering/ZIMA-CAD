@@ -293,7 +293,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::MechGroove||
                     feature->feature_kind==document::FeatureKind::MechSpline||
                     feature->feature_kind==document::FeatureKind::MechGear||
-                    feature->feature_kind==document::FeatureKind::SheetTransition||
+                    feature->feature_kind==document::FeatureKind::SheetTransition||feature->feature_kind==document::FeatureKind::SheetTab||
                     feature->feature_kind==document::FeatureKind::Fillet||
                     feature->feature_kind==document::FeatureKind::Chamfer)return true;
             }
@@ -2864,6 +2864,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint);action->setProperty("mechanismMember",role=="mechanism-anchor"?item->data(0,Qt::UserRole):QVariant{});action->trigger();}return;
             }
+            if(role=="cfd-study") {open_cfd_study(item);return;}
             if(role=="document-cfd"||role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
             }
@@ -3015,6 +3016,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 return;
             }
+            if(item&&item->data(0,Qt::UserRole+3)=="cfd-study") {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                QMenu menu(this);
+                auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                if(auto* chosen=exec_tree_menu(menu,item,position))open_cfd_study(item,chosen==remove);
+                return;
+            }
             if(item&&item->data(0,Qt::UserRole+3)=="document-cfd") {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
@@ -3024,7 +3033,6 @@ void AssemblyWorkspaceWindow::create_layout() {
                            active_application_==ApplicationMode::Cfd;
                 };
                 QMenu menu(this);
-                auto* activate=add_activation_action(menu,item->icon(0),current());
                 // Activate the exact branch before dispatching its existing command.
                 QMap<QAction*,QAction*> commands;
                 for(const auto* name:{"airfoilFlowAction","finiteWingAction","windTunnelAction"})
@@ -3037,7 +3045,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* selected=exec_tree_menu(menu,item,position);
                 if(!selected)return;
                 if(!current())activate_assembly_group(item);
-                if(selected!=activate&&current())if(auto* action=commands.value(selected))action->trigger();
+                if(current())if(auto* action=commands.value(selected))action->trigger();
                 return;
             }
             if(item&&((item->parent()&&item->data(0,Qt::UserRole+3)=="assembly-model-group")||
@@ -3768,6 +3776,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                     explode_mech=menu.addAction(resource_icon("v-pulley"),tr("Rozložit vše"));
                     explode_mech->setObjectName("explodeMechVPulleyAction");
                 }
+                QAction* explode_block{};
+                if(container->block) {
+                    explode_block=menu.addAction(resource_icon("part-block"),tr("Explode block"));
+                    explode_block->setObjectName("explodePartBlockAction");
+                }
                 QAction* explode_sheet_from_body_all{};
                 QAction* explode_sheet_from_body_part{};
                 std::string sheet_from_body_parent;
@@ -3874,6 +3887,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 } else if (transform_twist && selected == transform_twist) {
                     transform_sketch_container(
                         id, zima::document::FeatureKind::Feature);
+                } else if(explode_block&&selected==explode_block) {
+                    explode_part_block(id);
                 } else if(explode_mech&&selected==explode_mech) {
                     try {
                         if(container->feature_kind==document::FeatureKind::MechVPulley)

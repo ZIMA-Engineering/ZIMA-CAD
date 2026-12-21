@@ -986,10 +986,12 @@ literal; model text and units are not modified.
 
 Global Settings offers inline or stacked upper/lower deviations, shared by
 Part, Assembly, Drawing and exports. Stacked deviations use 75% of the nominal
-text size;
-the stacked lower deviation shares the nominal baseline and decimal separators
-align. Literal text overrides and symmetric tolerances keep their existing
-presentation. The saved setting is `Dimensions/ToleranceLayout=inline|stacked`.
+text size. The lower deviation shares the nominal baseline and decimal
+separators align. The optional **Tolerance in parentheses** checkbox encloses
+the entire deviation pair, a single deviation or a symmetric tolerance.
+It leaves the nominal value, secondary unit indication and literal text
+overrides untouched. The settings use `Dimensions/ToleranceLayout=inline|stacked`
+and `Dimensions/ToleranceParentheses=true|false` (off by default).
 Painting, picking, decimal alignment and the text background all use the same
 reduced tolerance size. The Drawing Tree uses a simple yellow dimension icon for
 individual dimensions and their group, an axis icon for the Axes group, and

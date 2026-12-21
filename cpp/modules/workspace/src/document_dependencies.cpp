@@ -48,6 +48,13 @@ public:
             files_.try_emplace(body.link->document_id,SourceFile{path,assembly::ComponentSourceKind::Part});
             dependencies.push_back(body.link->document_id);
         }
+        if(const auto* part=workspace.open_part(id))for(const auto& item:part->session.document().history)
+            if(item.block&&item.block->linked) {
+                auto path=std::filesystem::u8path(item.block->source_path);
+                if(path.is_relative())path=part->path.parent_path()/path;
+                files_.try_emplace(item.block->source_document,SourceFile{path,assembly::ComponentSourceKind::Part});
+                dependencies.push_back(item.block->source_document);
+            }
         if(const auto* assembly=workspace.open_assembly(id)) {
             register_components(assembly->session.document(),assembly->path);
             for(const auto& component:assembly->session.document().components)

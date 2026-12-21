@@ -21,6 +21,7 @@
 #include <zima/workspace/opening_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/body_link_operations.hpp>
+#include <zima/workspace/part_block.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/workspace/sketch_reference_operations.hpp>
@@ -138,6 +139,12 @@ history_boundary_reference_demands(
             if(const auto edge=kernel::edge_midpoint_source(kernel::VertexReference{owner,key,path});
                     edge&&edge->semantic_key.starts_with("segment:"))continue;
         if(path.empty()&&key.starts_with("generated:sheet-boundary:"))continue;
+        // A Block marker has no material boundary. Its Origin is already
+        // published by ordered authored reference resolution. Requesting the
+        // preceding solid's packet here masks that frame with an empty result.
+        if(path.empty()&&owner.ends_with(":origin"))
+            if(const auto* marker=document.find_container(owner.substr(0,owner.size()-7));
+               marker&&marker->feature_kind==document::FeatureKind::Block&&marker->container_origin.id==owner)continue;
         // A 2D Sweep owns an ordinary native path Sketch. Ordered resolution
         // publishes it before the Point; calculated material is not its source.
         if(path.empty()&&planar_path_owners.contains(owner)&&
@@ -2021,6 +2028,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     // exact mass/inertia must not extend the geometry regeneration path.
     apply_relation_dimensions(next,relation_values);
     refresh_body_links(workspace,next,part->path);
+    refresh_part_blocks(workspace,next,part->path);
     refresh_external_placement_references(workspace,next);
     refresh_external_profile_targets(workspace,kernel,next);
     refresh_linked_sketch_profiles(workspace,next);

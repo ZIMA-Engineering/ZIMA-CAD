@@ -9,8 +9,9 @@ config/lib/02-ENGINEERING-TABLES/** -text -whitespace
 config/lib/02-ENGINEERING-TABLES/**/*.ini text eol=lf
 config/lib/02-ENGINEERING-TABLES/0000-index/import.json text eol=lf
 config/lib/02-ENGINEERING-TABLES/README.md text eol=lf
-# Keep the regenerated FORM identical to its native verification receipt.
-config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz -text
+# Keep factory FORM and Block files byte-identical to their native verification receipts.
+config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/*.prtz -text -whitespace
+config/lib/01-ZIMA-CAD/03-BLOCKS/*.prtz -text -whitespace
 config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/*.prtz -text -diff -whitespace
 examples/fasteners/*.prtz -text -diff -whitespace
 examples/fem/*.prtz -text -diff -whitespace

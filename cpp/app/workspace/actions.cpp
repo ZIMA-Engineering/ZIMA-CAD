@@ -1,4 +1,5 @@
 #include "trail.hpp"
+#include "cfd_studies.inc"
 #include "../finite_wing_dialog.hpp"
 #include <zima/workspace/named_view_operations.hpp>
 #include "workspace_internal.hpp"
@@ -457,6 +458,8 @@ void AssemblyWorkspaceWindow::create_actions() {
                 if(!tunnel_result_requested(dialog)&&viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
                 display_tunnel_result(dialog,*viewer_);
             });
+            // Publish with the input revision before committing study metadata.
+            bind_cfd_study(dialog);
             dialog->show();
         });
     };

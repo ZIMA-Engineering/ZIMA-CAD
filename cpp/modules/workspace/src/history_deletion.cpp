@@ -90,6 +90,7 @@ HistoryDeletionPlan plan_history_deletion(const document::PartDocument& doc,cons
     HistoryDeletionPlan plan;plan.removed.insert(id);
     if(const auto* body=doc.body_history.find(id))for(const auto& entry:body->entries)plan.removed.insert(entry.id);
     if(const auto* selected=doc.find_container(id)) {
+        if(selected->block)plan.removed.insert(selected->block->members.begin(),selected->block->members.end());
         if(!selected->mechanics_binding().parent_id.empty())
             throw std::invalid_argument("Decompose the MECH feature before editing its children");
         if(document::is_mechanics_compound(selected->feature_kind))

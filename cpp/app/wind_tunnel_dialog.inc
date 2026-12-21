@@ -142,6 +142,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
             if(count>1)name+=QStringLiteral("  [%1]").arg(count);
             const int row=source_->count();
             source_->addItem(name,QString::fromStdString(key.instance_path));
+            source_->setItemData(row,QString::fromStdString(key.body_id),Qt::UserRole+1);
             const bool match=key.instance_path.empty()?selection==key.body_id:
                 selected_path==key.instance_path||(!selection.empty()&&selected_path.empty()&&
                     assembly::InstancePath{}.child(selection).encoded()==key.instance_path);
@@ -197,7 +198,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     std::optional<flow::TunnelInlet> inlet_profile_;
     void resolve_profile() {
         inlet_profile_.reset();
-        const bool automatic=profile_->currentIndex()<=0;
+        const bool automatic=profile_->currentIndex()==0;
         valid_profile_=automatic;
         for(auto* s:{azimuth_,elevation_,inlet_,outlet_,side_,vertical_})s->setEnabled(automatic);
         length_->setEnabled(!automatic);

@@ -1430,9 +1430,10 @@ int verify_translations(QApplication& application, QWidget& parent) {
             check(QObject::tr(key)==settings.qt_translations.value(QString::fromUtf8(key)),"File-filter text is untranslated");
     }
     auto settings = load("en");
-    settings.stacked_tolerances=true;QString settings_error;
+    settings.stacked_tolerances=true;settings.tolerance_parentheses=true;QString settings_error;
     check(settings.save(&settings_error),"Cannot persist global tolerance layout");
     check(load("en").stacked_tolerances,"Global tolerance layout did not survive reload");
+    check(load("en").tolerance_parentheses,"Tolerance parentheses did not survive reload");
     settings.file_manager.hidden_patterns={QStringLiteral("0000-index"),QStringLiteral("*.TMP"),QStringLiteral("výpočet?.txt")};
     check(settings.save(&settings_error),"Cannot persist global file filters");
     check(load("en").file_manager.hidden_patterns==settings.file_manager.hidden_patterns,"Global file filters did not survive reload");
@@ -1441,7 +1442,8 @@ int verify_translations(QApplication& application, QWidget& parent) {
     check(load("en").file_manager.hidden_patterns.isEmpty(),"Empty global file filters restored factory exclusions");
     app::apply_application_font(application,settings);
     check(application.property("zimaStackedTolerances").toBool(),"Global tolerance layout did not reach viewers");
-    settings.stacked_tolerances=false;app::apply_application_font(application,settings);
+    check(application.property("zimaToleranceParentheses").toBool(),"Tolerance parentheses did not reach viewers");
+    settings.stacked_tolerances=false;settings.tolerance_parentheses=false;app::apply_application_font(application,settings);
     settings.qt_translations.insert("Scoped|Obrázek", "Scoped image");
     app::apply_application_translations(application, settings);
     app::apply_application_translations(application, settings);

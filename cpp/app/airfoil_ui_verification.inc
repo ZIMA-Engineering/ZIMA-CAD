@@ -180,7 +180,14 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(group()&&group()->background(0).color()==QColor("#4DD811")&&button->isChecked(),"Activate CFD from Tree");
     };
     enter_cfd();
-    require(button->isChecked(),"Switch to CFD");
+    auto* sheet=owner.findChild<QToolButton*>("sheetMetalModeButton");
+    auto* femMode=owner.findChild<QToolButton*>("femModeButton");
+    auto* modelingMode=owner.findChild<QToolButton*>("modelingModeButton");
+    require(button->isChecked()&&button->isVisible()&&sheet&&!sheet->isVisible()&&
+        femMode&&femMode->isVisible()&&modelingMode&&modelingMode->isVisible(),"Switch to CFD");
+    modelingMode->click();flush();
+    require(!button->isVisible()&&sheet->isVisible()&&modelingMode->isChecked(),"Restore Body toolbar");
+    enter_cfd();
     for(const auto* lang:{"en","de","fr","it","pl","ru","cs"}) {
         QSettings cfg(tmp.filePath("config.ini"),QSettings::IniFormat);
         cfg.setValue("Application/Language",lang);
@@ -298,6 +305,20 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         QMouseEvent click(QEvent::MouseButtonDblClick,pt,owner.mapToGlobal(pt),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
         QApplication::sendEvent(&owner,&click);flush();
         require(dialog.isNull(),"Middle-button OK");
+        auto* tree=owner.findChild<QTreeWidget*>("documentTree");
+        QTreeWidgetItem* studies=nullptr;
+        for(int i=0;tree&&i<tree->topLevelItemCount();++i)
+            if(auto* group=tree->topLevelItem(i);group->data(0,Qt::UserRole+3)=="document-cfd")studies=group;
+        require(studies&&studies->childCount()>0,"CFD definition absent in Tree");
+        auto* study=studies->child(studies->childCount()-1);
+        require(study->data(0,Qt::UserRole+3)=="cfd-study","Wrong CFD row");
+        if(lang[0]=='e') {
+            tree->setCurrentItem(study);tree->itemDoubleClicked(study,0);flush();
+            dialog=owner.findChild<QDialog*>("airfoilDialog");
+            require(dialog&&dialog->findChild<QDoubleSpinBox*>("airfoilSpeed")->value()==12.&&
+                    dialog->findChild<QComboBox*>("airfoilSource")->currentIndex()==2,"CFD study reload");
+            dialog->reject();flush();
+        }
     }
     owner.findChild<QToolButton*>("modelingModeButton")->click();flush();
     require(owner.findChild<QAction*>("sketchAction")->isEnabled()&&

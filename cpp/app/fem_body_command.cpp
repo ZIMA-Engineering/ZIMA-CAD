@@ -645,6 +645,7 @@ void AssemblyWorkspaceWindow::open_airfoil_study(bool from_fem) {
     const auto* item=tree_->currentItem();
     auto* dialog=create_airfoil_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
         application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"),target);
+    if(!from_fem)bind_cfd_study(dialog);
     properties_dialog_=dialog;
     connect(dialog,&QDialog::finished,this,[this,dialog,target](int code) {
         if(properties_dialog_==dialog)properties_dialog_=nullptr;

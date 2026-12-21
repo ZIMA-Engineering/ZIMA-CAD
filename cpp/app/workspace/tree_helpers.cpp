@@ -81,6 +81,7 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
         case FeatureKind::MechGroove: return QStringLiteral("groove");
         case FeatureKind::MechVPulley: return QStringLiteral("v-pulley");
         case FeatureKind::MechSpline: return QStringLiteral("mech-spline");
+        case FeatureKind::Block: return QStringLiteral("part-block");
         case FeatureKind::MechGear: return QStringLiteral("mech");
         case FeatureKind::TwistedSheet: return QStringLiteral("sheet-twist");
         case FeatureKind::SheetForm: return QStringLiteral("sheet-form");
@@ -91,6 +92,7 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
         case FeatureKind::GeneralSurface: return QStringLiteral("boundary-surface");
         case FeatureKind::SurfaceIntersection: return QStringLiteral("sketch-3d");
         case FeatureKind::SurfaceTrim: return QStringLiteral("boundary-surface");
+        case FeatureKind::SheetTab: return QStringLiteral("sheet-transition-tab");
         case FeatureKind::SheetTransition: return QStringLiteral("sheet-transition");
         case FeatureKind::Holes: return QStringLiteral("holes");
         case FeatureKind::Thread: return QStringLiteral("hole");

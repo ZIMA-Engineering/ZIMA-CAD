@@ -80,7 +80,7 @@ void verify(fs::path directory) {
         std::ifstream input(path,std::ios::binary);const std::string before((std::istreambuf_iterator<char>(input)),{});
         std::vector<kernel::BodyResult> cache;const auto calls=kernel::body_calculation_count.load();
         auto doc=document::PartDocument::load(path,&cache);
-        check(doc.serialized().at("format_version")==92,"Old Part was not converted");
+        check(doc.serialized().at("format_version")==93,"Old Part was not converted");
         for(const auto& feature:doc.history)check(!feature.thread.modeled&&!feature.hole.thread_modeled&&!feature.shaft_thread.modeled,"Old thread changed to modeled geometry");
         check(kernel::body_calculation_count==calls,"Old file opening recalculated material");
         std::ifstream again(path,std::ios::binary);check(std::string((std::istreambuf_iterator<char>(again)),{})==before,"Opening changed source file");

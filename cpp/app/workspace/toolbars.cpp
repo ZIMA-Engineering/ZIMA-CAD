@@ -136,7 +136,10 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         ? (workspace_.open_assembly(owner)?ApplicationMode::Assembly:ApplicationMode::Modeling) : saved->second;
     const auto* part_owner=workspace_.open_part(owner);
     const bool standalone=part_owner&&owner==workspace_.displayed_document_id();
-    const bool body_modes=standalone&&(part_owner->session.document().body_history.active_body_id().empty()||
+    // CFD uses geometry from the current Body, but its navigation belongs
+    // to the document. Preserve the active input for sections and studies.
+    const bool part_cfd=standalone&&active_application_==ApplicationMode::Cfd;
+    const bool body_modes=standalone&&(part_cfd||part_owner->session.document().body_history.active_body_id().empty()||
         active_fem_body()||active_render_body()||active_cam_body());
     auto* modeling=application_actions_[static_cast<std::size_t>(ApplicationMode::Modeling)];
     modeling->setText(body_modes?tr("Díl"):tr("Modelování"));
@@ -159,7 +162,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         if(cam)active_application_=ApplicationMode::Cam;
         else if(render)active_application_=ApplicationMode::Render;
         else if(fem)active_application_=ApplicationMode::Fem;
-        else if (active_body) {
+        else if (active_body&&!part_cfd) {
             const auto* body=part->session.document().body_history.find(part->session.document().body_history.active_body_id());
             application_actions_[static_cast<std::size_t>(ApplicationMode::Mech)]->setEnabled(body&&!body->derived_copy&&!body->suppressed);
             application_actions_[static_cast<std::size_t>(ApplicationMode::SheetMetal)]
@@ -167,7 +170,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             application_actions_[static_cast<std::size_t>(ApplicationMode::Surface)]
                 ->setEnabled(true);
         }
-        if(body_modes&&active_body)
+        if(body_modes&&active_body&&!part_cfd)
             part_mode_bodies_[{owner,active_application_}]=part->session.document().body_history.active_body_id();
         if (!application_actions_[static_cast<std::size_t>(active_application_)]
                  ->isEnabled()) {
@@ -193,7 +196,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
     if(application_mode_selector_) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
-        const bool part_context=part&&
+        const bool part_context=part&&!part_cfd&&
             !part->session.document().body_history.active_body_id().empty();
         const bool fem=active_fem_body(),render=active_render_body(),cam=active_cam_body();
         if(modeling_mode_button_)
@@ -233,7 +236,8 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     if(auto* part=workspace_.open_part(owner);part&&owner==workspace_.displayed_document_id()) {
         const auto& graph=part->session.document().body_history;
         const auto* current=graph.find(graph.active_body_id());
-        if(!current||current->kind()!=document::BodyKind::Material) {
+        if(!current||current->kind()!=document::BodyKind::Material||
+           (active_application_==ApplicationMode::Cfd&&mode!=ApplicationMode::Modeling&&mode!=ApplicationMode::Cfd)) {
             // Navigation uses the session's active Body only. Do not commit history,
             // manufacture a setup, or pick a deleted or suppressed definition.
             std::string target;
@@ -258,9 +262,11 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     }
     if(active_application_==ApplicationMode::Mechanisms&&mode!=ApplicationMode::Mechanisms&&viewer_)
         viewer_->set_feature_selected_edges({});
+    const bool change_cfd=(active_application_==ApplicationMode::Cfd)!=(mode==ApplicationMode::Cfd);
     active_application_ = mode;
     document_application_modes_[workspace_.active_document_id()]=mode;
-    application_actions_[index]->setChecked(true);
+    if(change_cfd&&workspace_.open_part(owner))update_application_actions();
+    else application_actions_[index]->setChecked(true);
     rebuild_application_toolbar();
     update_assembly_group_states();
     inspect_mechanism_selection();
@@ -658,7 +664,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
             curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
             thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})set_scope(action);
-        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
+        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))set_scope(action);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))set_scope(action);
     }
@@ -909,6 +915,16 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(auto* feature=findChild<QAction*>("featurePrototypeAction"))add_command(feature);
         add_group_separator();
         const auto* boundary_body=modeling_part?modeling_part->session.document().body_history.find(modeling_part->session.document().body_history.active_body_id()):nullptr;
+        if(boundary_body) {
+            auto* block=findChild<QAction*>("insertPartBlockAction");
+            if(!block) {
+                block=new QAction(resource_icon("part-block"),tr("Insert block…"),this);
+                block->setObjectName("insertPartBlockAction");
+                connect(block,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::Block);});
+            }
+            block->setEnabled(!boundary_body->derived_copy&&!boundary_body->suppressed&&!properties_dialog_);
+            add_command(block);
+        }
         auto* twist=findChild<QAction*>("modelTwistAction");
         if(!twist) {
             twist=new QAction(resource_icon("sheet-twist"),tr("Krut"),this);
@@ -1011,6 +1027,15 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         const auto* body=part?part->session.document().body_history.find(part->session.document().body_history.active_body_id()):nullptr;
         add_command(selection_action_);add_group_separator();
+        auto* centre=findChild<QAction*>("mechCentreHoleAction");
+        if(!centre) {
+            centre=new QAction(resource_icon("centre-hole"),tr("Centre hole"),this);
+            centre->setObjectName("mechCentreHoleAction");
+            centre->setToolTip(tr("Centre hole · select the shaft axis and end face"));
+            connect(centre,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::Thread);});
+        }
+        centre->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);
+        add_command(centre);
         auto* keyway=findChild<QAction*>("mechKeywayAction");
         if(!keyway){keyway=new QAction(resource_icon("keyway"),tr("Drážka pro pero"),this);
             keyway->setObjectName("mechKeywayAction");connect(keyway,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechKeyway);});}
@@ -1461,7 +1486,14 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             transition->setEnabled(transition_available);add_command(transition);
             auto* rectangular=findChild<QAction*>("rectangularSheetTransitionAction");
             if(!rectangular){rectangular=new QAction(resource_icon("sheet-transition-rectangular"),tr("Obdélníkový přechod plechu"),this);rectangular->setObjectName("rectangularSheetTransitionAction");connect(rectangular,&QAction::triggered,this,[this]{show_sheet_transition_properties({},true);});}
-            rectangular->setEnabled(transition_available);add_command(rectangular);add_group_separator();
+            rectangular->setEnabled(transition_available);add_command(rectangular);
+            auto* tab=findChild<QAction*>("sheetTabAction");
+            if(!tab) {
+                tab=new QAction(resource_icon("sheet-transition-tab"),tr("Transition tab"),this);
+                tab->setObjectName("sheetTabAction");
+                connect(tab,&QAction::triggered,this,[this]{show_sheet_tab_properties();});
+            }
+            tab->setEnabled(!properties_dialog_);add_command(tab);add_group_separator();
             auto* cut=findChild<QAction*>("sheetCutAction");
             if(!cut) {
                 cut=new QAction(resource_icon("sheet-cut"),tr("Řez plechem"),this);cut->setObjectName("sheetCutAction");

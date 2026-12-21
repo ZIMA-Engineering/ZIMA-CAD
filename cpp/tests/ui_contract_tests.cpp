@@ -2396,6 +2396,7 @@ static void verify_adjacent_constraint_hover(QApplication& application,
     application.processEvents();
 
     std::array<std::optional<QPointF>, 2> hover_positions;
+    std::array<int,2> hits{};
     for (int y = 0; y < view.height() &&
             (!hover_positions[0] || !hover_positions[1]); ++y) {
         for (int x = 0; x < view.width(); ++x) {
@@ -2414,11 +2415,14 @@ static void verify_adjacent_constraint_hover(QApplication& application,
                                 zima::viewer::CandidateKind::SketchConstraint &&
                             candidate.geometry_index == 1 - marker;
                     });
+                if(owns_marker)++hits[marker];
                 if (owns_marker && !owns_other && !hover_positions[marker])
                     hover_positions[marker] = position;
             }
         }
     }
+    if(!hover_positions[0]||!hover_positions[1])
+        std::cerr<<"C/T hit counts "<<hits[0]<<" "<<hits[1]<<" independent "<<bool(hover_positions[0])<<" "<<bool(hover_positions[1])<<" DPR "<<view.devicePixelRatioF()<<std::endl;
     require(hover_positions[0] && hover_positions[1],
         "Adjacent C/T constraint glyphs have no independent hover area");
 

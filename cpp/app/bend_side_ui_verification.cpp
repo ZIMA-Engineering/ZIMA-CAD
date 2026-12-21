@@ -9,6 +9,14 @@
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QCheckBox>
+#include <QTimer>
+#include <QLineEdit>
+#include <QToolButton>
+#include <zima/document/placement_orientation.hpp>
+#include "sheet_tab_dialog.hpp"
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPointer>
@@ -193,6 +201,116 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
         open();cross_axis(1.);
         click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel));
         run("save");check(document::PartDocument::load(file).serialized()==crossed.serialized(),"Cancel changed the attached direction");
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_TAB")) {
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");
+            auto row=[&](const std::string& id) -> QTreeWidgetItem* {
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==id)return *it;
+                throw std::runtime_error("Missing native Tree row "+id);
+            };
+            auto send=[&](QWidget* w,QPoint at) {
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent mouse(type,at,w->mapToGlobal(at),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(w,&mouse);
+                }
+                flush();
+            };
+            const auto select=[&](QTreeWidgetItem* item){
+                for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
+                tree->scrollToItem(item);flush();send(tree->viewport(),tree->visualItemRect(item).center());
+            };
+            window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
+            select(row(feature.id));
+            auto* action=window.findChild<QAction*>("sheetTabAction");
+            check(action&&action->isEnabled(),"Missing tab command");
+            action->trigger();flush();
+            auto* tab=dynamic_cast<SheetTabDialog*>(window.findChild<QDialog*>("sheetTabDialog"));
+            check(tab,"No tab dialog");
+            if(tab->selecting())select(row(feature.id));
+            check(tab->definition().sheet_tab.source_id==feature.id,"No cylindrical sheet selection");
+            tab->findChild<QDoubleSpinBox*>("sheetTabWidth")->setValue(5.);
+            tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(7.);
+            const auto tab_id=tab->definition().id;
+            flush();static_cast<void>(window.grab().save(QString::fromStdWString((directory/"tab-preview.png").wstring())));
+            click(tab->buttons()->button(QDialogButtonBox::Ok));
+            check(!window.findChild<QDialog*>("sheetTabDialog"),"Sheet tab OK failed");
+            run("save");const auto doc=document::PartDocument::load(file);
+            check(doc.find_container(tab_id)&&doc.find_container(tab_id)->sheet_tab.width==5.,"Missing tab");
+            window.show_tree_item_properties(row(tab_id));flush();
+            tab=dynamic_cast<SheetTabDialog*>(window.findChild<QDialog*>("sheetTabDialog"));
+            check(tab&&tab->definition().sheet_tab.height==7.,"Tab edit");
+            tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(8.);
+            click(tab->buttons()->button(QDialogButtonBox::Cancel));
+            run("save");check(document::PartDocument::load(file).serialized()==doc.serialized(),"Tab Cancel");
+            std::cout<<"Sheet tab creation, native save and edit Cancel passed"<<std::endl;
+            run("close",{{"discard",true}});
+            auto host=document::PartDocument::create_default();
+            document::BodyHistoryGraph graph;
+            const auto base=graph.create_body("Host");graph.activate(base);
+            auto sk=sketcher::Sketch::create_default();
+            static_cast<void>(sk.add_rectangle(-4,-6,0,6));
+            auto stock=document::PartDocument::create_feature_container(sk.id);
+            stock.feature.type=document::FeatureType::Modeling;
+            stock.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+            stock.feature.sides[0].length=5.;stock.feature.symmetric=true;
+            sk.owner_container_id=stock.id;
+            host.history={stock};host.sketches={sk};
+            graph.insert({document::PartHistoryKind::Feature,stock.id});host.set_body_history(graph);host.resolve_constructions();
+            const auto input=directory/"block-host.prtz";host.save(input,kernel::OcctKernel{}.evaluate_history(host.kernel_operations()));
+            check(window.open_document_path(QString::fromStdWString(input.wstring())),"Block host");flush();
+            run("body.activate",{{"body",base}});
+            window.findChild<QAction*>("applicationModeAction0")->trigger();flush();
+            const auto hook=QString::fromStdWString(std::filesystem::absolute("config/lib/01-ZIMA-CAD/03-BLOCKS/Snap-A-2-Hook.prtz").wstring());
+            check(QFileInfo::exists(hook),"Missing factory Hook");
+            QTimer chooser;
+            int attempts=0;
+            QObject::connect(&chooser,&QTimer::timeout,&window,[&] {
+                if(auto* choose=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+                    if(++attempts>50){choose->reject();return;}
+                    choose->selectFile(hook);
+                    if(auto* edit=choose->findChild<QLineEdit*>("fileNameEdit"))edit->setText(hook);
+                    QMetaObject::invokeMethod(choose,"accept",Qt::DirectConnection);
+                }
+            });
+            auto* insert=window.findChild<QAction*>("insertPartBlockAction");
+            check(insert&&insert->isEnabled(),"Missing Insert Block action");
+            chooser.start(200);
+            insert->trigger();chooser.stop();flush();
+            check(editor()&&editor()->findChild<QCheckBox*>("blockLink"),"Missing Block placement");
+            auto* table=editor()->findChild<QTableWidget*>("primitiveReferenceTable");
+            check(table&&table->item(0,1),"Block placement reference entry missing");
+            send(table->viewport(),table->visualItemRect(table->item(0,1)).center());
+            select(row(stock.container_origin.id));
+            auto definition=editor()->pending_value();
+            check(document::placement_references_use_whole_origin(definition.placement.references),"Missing whole Origin entry");
+            click(editor()->buttons()->button(QDialogButtonBox::Ok));
+            check(!editor(),"Block OK failed");
+            run("save");const auto attached=document::PartDocument::load(input);
+            check(attached.find_container(definition.id)&&attached.find_container(definition.id)->block&&
+                attached.find_container(definition.id)->placement.references==definition.placement.references,"Block placement roundtrip");
+            window.show_tree_item_properties(row(definition.id));flush();
+            check(editor()&&editor()->pending_value().placement.references==definition.placement.references,"Block edit");
+            click(editor()->buttons()->button(QDialogButtonBox::Cancel));
+            run("save");check(document::PartDocument::load(input).serialized()==attached.serialized(),"Block Cancel");
+            std::cout<<"Block placement, whole Origin, native save and edit Cancel passed"<<std::endl;
+            auto* mech=window.findChild<QToolButton*>("mechModeButton");check(mech,"Mechanics button");mech->click();flush();
+            auto* centre=window.findChild<QAction*>("mechCentreHoleAction");
+            check(centre&&centre->isEnabled(),"Missing centre hole command");
+            centre->trigger();flush();check(editor(),"Missing centre hole editor");
+            auto* preset=editor()->findChild<QComboBox*>("centreHolePreset");
+            check(preset&&preset->count()==27,"Missing centre hole sizes");
+            for(int index:{1,12,18}) {
+                preset->setCurrentIndex(index);preset->activated(index);flush();
+                const auto t=editor()->pending_value().thread;
+                check(t.enabled==(index==18)&&t.chamfer_enabled&&t.chamfer_angle_degrees==(index==12?90.:60.),"Incorrect centre hole");
+            }
+            auto* depth=editor()->findChild<QDoubleSpinBox*>("threadBoreLength");
+            check(depth&&preset->currentIndex()==18,"Incorrect active preset");
+            depth->setValue(depth->value()+1);flush();
+            check(preset->currentIndex()==0,"Editing depth retained a stale centre-hole size");
+            click(editor()->buttons()->button(QDialogButtonBox::Cancel));
+            std::cout<<"Opening presets passed"<<std::endl;
+        }
         std::cout<<"Sheet Revolution GUI: creation, endpoint/midpoint buttons, repeated Sketch entry, native identity, Cancel, unchanged OK, Undo/Redo and reopen passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

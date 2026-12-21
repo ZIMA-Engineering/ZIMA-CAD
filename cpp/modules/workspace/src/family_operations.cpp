@@ -146,6 +146,15 @@ const document::ThreadCatalogSize* coarse_metric(double diameter) {
     });
     return found==sizes.end()?nullptr:&*found;
 }
+bool family_opening_size(const document::HistoryContainer& f) {
+    const auto& t=f.thread;
+    if(f.feature_kind!=FeatureKind::Thread||!t.enabled||t.standard!=document::ThreadStandard::Metric||
+        t.custom_profile_diameter||f.value_locks.contains("thread_designation")||
+        f.value_locks.contains("pitch")||f.value_locks.contains("bore_diameter"))return false;
+    const auto* size=coarse_metric(t.nominal_diameter);
+    return size&&size->designation==t.designation&&std::abs(size->pitch-t.pitch)<1.e-9&&
+        std::abs(size->internal_root_diameter-t.profile_diameter)<1.e-9;
+}
 bool family_thread_size(const document::HistoryContainer& f) {
     const auto& t=f.shaft_thread;
     if(f.feature_kind!=FeatureKind::ShaftThread||t.standard!=document::ThreadStandard::Metric||
@@ -154,6 +163,26 @@ bool family_thread_size(const document::HistoryContainer& f) {
     const auto* size=coarse_metric(t.nominal_diameter);
     return size&&size->designation==t.designation&&std::abs(size->pitch-t.pitch)<1.e-9&&
         std::abs(size->external_root_diameter-t.root_diameter)<1.e-9;
+}
+// Fine series require a paired nominal size and pitch. Match the complete
+// catalog row and its derived root, so a custom thread cannot become a preset.
+const document::ThreadCatalogSize* fine_metric(const document::HistoryContainer& f) {
+    const bool shaft=f.feature_kind==FeatureKind::ShaftThread;
+    if(!shaft&&f.feature_kind!=FeatureKind::Thread)return nullptr;
+    if(f.value_locks.contains("pitch")||f.value_locks.contains("nominal_diameter")||
+       f.value_locks.contains("bore_diameter")||f.value_locks.contains("thread_designation")||
+       f.value_locks.contains("designation")||f.value_locks.contains("root_diameter"))return nullptr;
+    const auto& outer=f.shaft_thread;
+    const auto& inner=f.thread;
+    if((shaft?outer.standard:inner.standard)!=document::ThreadStandard::Metric||
+        (!shaft&&(!inner.enabled||inner.custom_profile_diameter)))return nullptr;
+    const auto& sizes=document::thread_catalog("metric");
+    for(const auto& size:sizes)if(!size.preferred&&size.designation==(shaft?outer.designation:inner.designation)&&
+        std::abs(size.nominal_diameter-(shaft?outer.nominal_diameter:inner.nominal_diameter))<1.e-9&&
+        std::abs(size.pitch-(shaft?outer.pitch:inner.pitch))<1.e-9&&
+        std::abs(shaft?size.external_root_diameter-outer.root_diameter:size.internal_root_diameter-inner.profile_diameter)<1.e-9)
+        return &size;
+    return nullptr;
 }
 template<class Doc> void add_feature_references(std::vector<FamilyReference>& out,const Doc& doc,document::HistoryContainer f) {
     if(!f.mech_gear_binding.parent_id.empty())return;
@@ -170,6 +199,11 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
     }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
+    if(const auto* fine=fine_metric(f)) {
+        add(f.feature_kind==FeatureKind::Thread?"thread_designation":"nominal_diameter",fine->nominal_diameter);
+        add("pitch",fine->pitch);
+    }
+    if(family_opening_size(f))add("thread_designation",f.thread.nominal_diameter);
     if(family_thread_size(f))add("nominal_diameter",f.shaft_thread.nominal_diameter);
     if(f.feature_kind==FeatureKind::Feature&&(f.feature.type==document::FeatureType::Axis||f.feature.type==document::FeatureType::Modeling))
         add("direction",document::feature_direction(f.feature));
@@ -196,6 +230,12 @@ void assign_feature(document::HistoryContainer& f,const std::string& key,double 
     if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
+    if(f.feature_kind==FeatureKind::Thread&&key=="thread_designation") {
+        const auto* size=coarse_metric(value);
+        if(!size||!family_opening_size(f))throw std::invalid_argument("The requested thread designation is not in this catalog.");
+        document::select_opening_thread_size(f,document::ThreadStandard::Metric,*size);
+        return;
+    }
     if(f.feature_kind==FeatureKind::ShaftThread&&key=="nominal_diameter") {
         const auto* size=coarse_metric(value);
         if(!size||!family_thread_size(f))throw std::invalid_argument("The requested thread designation is not in this catalog.");
@@ -342,10 +382,40 @@ void presence(assembly::AssemblyDocument& doc,const FamilyColumn& binding,bool p
     if(binding.kind=="feature")for(auto& cut:doc.cuts)if(cut.definition.id==binding.owner_id){cut.definition.suppressed=!present;return;}
     throw std::invalid_argument("Invalid Assembly family presence reference.");
 }
+const document::ThreadCatalogSize* family_pair(const document::HistoryContainer& f,
+        const document::FamilyTable& table,const document::FamilyInstance& row) {
+    std::optional<double> diameter,pitch;
+    for(const auto& [key,ref]:table.bindings)if(ref.owner_id==f.id&&ref.kind=="dimension") {
+        const auto it=row.values.find(key);
+        if(it==row.values.end()||it->second.empty())continue;
+        if(ref.semantic_key=="parameter:pitch")pitch=native_number(it->second);
+        if(ref.semantic_key=="parameter:nominal_diameter"||ref.semantic_key=="parameter:thread_designation")
+            diameter=native_number(it->second);
+    }
+    if(!diameter&&!pitch)return nullptr;
+    if(diameter&&pitch)for(const auto& size:document::thread_catalog("metric"))
+        if(!size.preferred&&std::abs(size.nominal_diameter-*diameter)<1.e-9&&std::abs(size.pitch-*pitch)<1.e-9)
+            return &size;
+    throw std::invalid_argument("The requested thread designation is not in this catalog.");
+}
 template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const document::FamilyInstance& row) {
     // Dimension values are applied before presence, independent of column order.
     for(const auto& [name,binding]:table.bindings)if(binding.kind=="dimension") {
         const auto value=row.values.find(name);if(value==row.values.end()||value->second.empty())continue;
+        if constexpr(std::is_same_v<Doc,document::PartDocument>) {
+            if(binding.semantic_key=="parameter:pitch"||binding.semantic_key=="parameter:nominal_diameter"||
+                binding.semantic_key=="parameter:thread_designation") {
+                if(auto* f=doc.find_container(binding.owner_id);f&&fine_metric(*f)) {
+                    const auto* size=family_pair(*f,table,row);
+                    if(binding.semantic_key!="parameter:pitch") {
+                        if(f->feature_kind==FeatureKind::Thread)
+                            document::select_opening_thread_size(*f,document::ThreadStandard::Metric,*size);
+                        else document::select_shaft_thread_size(*f,document::ThreadStandard::Metric,*size);
+                    }
+                    continue;
+                }
+            }
+        }
         if(!assign_dimension(doc,binding,native_number(value->second)))throw std::invalid_argument("Family dimension no longer exists.");
     }
     for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension") {
@@ -510,9 +580,13 @@ void validate_family_references(const Workspace& live,const std::string& id,cons
     const auto references=family_references(live,id);
     for(const auto& [name,binding]:table.bindings)if(std::ranges::none_of(references,[&](const auto& r){return r.binding==binding;}))
         throw std::invalid_argument("A family column references a missing or unsupported model parameter: "+name);
-    for(const auto& [name,b]:table.bindings)if(b.kind=="dimension"&&b.semantic_key=="parameter:nominal_diameter") {
+    if(const auto* state=live.open_part(id))for(const auto& [key,b]:table.bindings)if(b.kind=="dimension"&&
+            (b.semantic_key=="parameter:pitch"||b.semantic_key=="parameter:nominal_diameter"||b.semantic_key=="parameter:thread_designation"))
+        if(const auto* f=state->session.document().find_container(b.owner_id);f&&fine_metric(*f))
+            for(const auto& row:table.instances)static_cast<void>(family_pair(*f,table,row));
+    for(const auto& [name,b]:table.bindings)if(b.kind=="dimension"&&(b.semantic_key=="parameter:nominal_diameter"||b.semantic_key=="parameter:thread_designation")) {
         for(const auto& [other,child]:table.bindings)
-            if(child.owner_id==b.owner_id&&child.semantic_key=="parameter:root_diameter")
+            if(child.owner_id==b.owner_id&&(child.semantic_key=="parameter:root_diameter"||child.semantic_key=="parameter:bore_diameter"))
                 throw std::invalid_argument("Choose either the thread size or its root diameter in the Family Table.");
         for(const auto& row:table.instances) {
             const auto v=row.values.find(name);

@@ -80,6 +80,7 @@ struct ApplicationSettings {
     QString theme{QStringLiteral("light")};
     bool use_iso_application_font{false};
     bool stacked_tolerances{};
+    bool tolerance_parentheses{};
     bool edit_new_sketch_dimension{true};
     bool sketch_view_confirmation{true};
     bool vladimir{true};

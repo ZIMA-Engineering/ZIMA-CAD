@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="70")return 93; // Part blocks, transition tabs and CFD study definitions.
         if(outer_version=="69")return 92; // Member materials and joint masses.
         if(outer_version=="68")return 91; // Straight tension-only members and initial tension.
         if(outer_version=="67")return 90; // Member temperatures and measurement points.
@@ -28,7 +29,7 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>92)
+        if(version<82||version>93)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
@@ -39,6 +40,9 @@ struct PartFormatConversion {
             throw std::runtime_error("Unsupported calculated Body cache format");
         if(source_version>=85)static_cast<void>(source.at("calculated_scope"));
         for(const auto& row:source.at("history")) {
+            if(source_version<93&&(row.at("type")=="block"||row.contains("block")||
+                row.at("type")=="sheet_tab"||row.contains("sheet_tab")))
+                throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
             if(source_version==82&&(row.at("type")=="mech_v_pulley"||row.contains("mech_v_pulley")))
                 throw std::runtime_error("V-pulley definitions require Part format 83");
             if(source_version<84&&((row.contains("modeled")&&
@@ -62,6 +66,7 @@ struct PartFormatConversion {
         // Their identities, placements, sides, private geometry and calculated
         // packets have already been validated by the version-82 reader. Retain
         // all of them, including last valid frames and unresolved definitions.
+        if(source_version<93)for(auto& row:converted.history)row.block.reset();
         if(source_version==82)
             for(auto& row:converted.history)row.mech_v_pulley=MechVPulleyParameters{};
         // Explicit 83 -> 84 default initialization. It changes no material,

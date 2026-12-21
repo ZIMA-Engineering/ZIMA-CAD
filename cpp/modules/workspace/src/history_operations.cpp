@@ -104,6 +104,8 @@ bool set_part_history_suppressed(Workspace& live,const std::string& document_id,
     // object and its prerequisites. Preserve definitions and reference identity,
     // and commit the complete change after one calculation.
     auto affected=part_history_dependency_closure(part.session.document(),id,suppressed);
+    if(auto* item=part.session.document().find_container(id);item&&item->block)
+        affected.insert(item->block->members.begin(),item->block->members.end());
     if(const auto* selected=part.session.document().find_container(id);
             selected&&document::is_mechanics_compound(selected->feature_kind))
         for(const auto& feature:part.session.document().history)

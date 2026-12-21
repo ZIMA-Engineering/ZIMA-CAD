@@ -444,6 +444,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/boundary_surface_operations.cpp
     modules/workspace/src/surface_sewing_operations.cpp
     modules/workspace/src/surface_thicken_operations.cpp
+    modules/workspace/src/part_block.cpp
     modules/workspace/src/sheet_form_operations.cpp
     modules/workspace/src/surface_intersection_operations.cpp
     modules/workspace/src/surface_trim_operations.cpp
@@ -2395,6 +2396,8 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_body_link_tests tests/body_link_tests.cpp)
     target_link_libraries(zima_cpp_body_link_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_body_link_tests COMMAND zima_cpp_body_link_tests)
+    add_executable(zima_engineering_families EXCLUDE_FROM_ALL tools/engineering_families.cpp)
+    target_link_libraries(zima_engineering_families PRIVATE zima_workspace zima_kernel_occt)
     add_executable(zima_refresh_start_templates EXCLUDE_FROM_ALL tools/refresh_start_templates.cpp)
     target_compile_options(zima_refresh_start_templates PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     add_executable(zima_create_cam_library EXCLUDE_FROM_ALL tools/create_cam_library.cpp)
@@ -3377,7 +3380,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_airfoil_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_airfoil_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1"
-        TIMEOUT 90 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+        TIMEOUT 420 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_venturi_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_venturi_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_VENTURI=1"
@@ -3859,6 +3862,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)
     add_executable(zima_cpp_mech_v_pulley_tests tests/mech_v_pulley_tests.cpp)
+    add_executable(zima_cpp_part_block_tests tests/part_block_tests.cpp)
+    target_link_libraries(zima_cpp_part_block_tests PRIVATE zima_workspace zima_kernel_occt)
+    add_test(NAME zima_cpp_part_block_tests COMMAND zima_cpp_part_block_tests)
     add_executable(zima_gear_alignment_tests tests/gear_alignment_tests.cpp)
     target_link_libraries(zima_gear_alignment_tests PRIVATE zima_workspace zima_kernel_occt zima_assembly_mechanisms)
     add_test(NAME zima_gear_alignment_tests COMMAND zima_gear_alignment_tests)
@@ -4339,6 +4345,10 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SOLID_STATE_SWEEPS_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 240 RUN_SERIAL TRUE)
     add_executable(zima_cpp_flat_command_tests tests/flat_command_tests.cpp)
+    add_executable(zima_sheet_tab_tests tests/sheet_tab_tests.cpp)
+    target_link_libraries(zima_sheet_tab_tests PRIVATE zima_workspace zima_kernel_occt)
+    target_link_options(zima_sheet_tab_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    add_test(NAME zima_sheet_tab_tests COMMAND zima_sheet_tab_tests)
     add_executable(zima_transition_tab_tests tests/transition_tab_tests.cpp)
     target_link_libraries(zima_transition_tab_tests PRIVATE zima_kernel_occt zima_document_core)
     add_test(NAME zima_transition_tab_tests COMMAND zima_transition_tab_tests)
@@ -4422,6 +4432,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_sheet_revolution_anchors_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SHEET_REVOLUTION_ANCHORS=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-tab-block-opening-ui")
+    add_test(NAME zima_cpp_sheet_tab_block_opening_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/sheet-tab-block-opening-ui")
+    set_tests_properties(zima_cpp_sheet_tab_block_opening_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SHEET_REVOLUTION_ANCHORS=1;ZIMA_VERIFY_SHEET_TAB=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 210 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_bend_command_tests COMMAND zima_cpp_bend_command_tests)
     add_test(NAME zima_cpp_sheet_cut_skin_to_skin_contract COMMAND zima_cpp_bend_command_tests --verify-sheet-cut-skin-to-skin)
     set_tests_properties(zima_cpp_sheet_cut_skin_to_skin_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")

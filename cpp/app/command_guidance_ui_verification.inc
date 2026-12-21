@@ -79,6 +79,10 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             auto settings=app::ApplicationSettings::load(settings_directory.path());app::apply_application_translations(application,settings);
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
             auto* rain=dialog.findChild<QCheckBox*>("globalCadRain");
+            auto* brackets=dialog.findChild<QCheckBox*>("globalToleranceParentheses");
+            check(brackets&&!brackets->isChecked()&&brackets->text()==settings.qt_translations.value("Tolerance in parentheses"),
+                "Tolerance setting is untranslated or enabled by default");
+            brackets->click();
             check(rain&&!rain->isChecked()&&rain->text()==settings.qt_translations.value("Digital rain in the view")&&
                 rain->toolTip()==settings.qt_translations.value("Show falling CAD symbols after the selected idle time. During STEP import, they appear after 4 seconds."),
                 "Global digital rain setting is missing, unexpectedly enabled or untranslated");
@@ -98,6 +102,7 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             control->setChecked(false);dialog.buttons()->button(QDialogButtonBox::Cancel)->click();flush();
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir,"Global Settings Cancel saved the guidance toggle");
             const auto canceled=app::ApplicationSettings::load(settings_directory.path());
+            check(!canceled.tolerance_parentheses,"Cancel saved the tolerance checkbox");
             check(!canceled.cad_rain&&canceled.cad_rain_minutes==5,"Settings Cancel saved digital rain");
             for(const auto* theme:{"light","dark"}) {
                 settings.theme=theme;app::apply_application_appearance(application,settings);
@@ -113,6 +118,9 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             auto* dialog=dynamic_cast<app::GlobalSettingsDialog*>(window.findChild<QDialog*>("globalSettingsDialog"));check(dialog,"Global Settings did not open");
             dialog->findChild<QCheckBox*>("globalVladimirGuidance")->setChecked(enabled);
             auto* rain=dialog->findChild<QCheckBox*>("globalCadRain");
+            auto* brackets=dialog->findChild<QCheckBox*>("globalToleranceParentheses");
+            check(brackets&&brackets->isChecked()==enabled,"Saved tolerance checkbox did not reopen");
+            brackets->click();
             auto* minutes=dialog->findChild<QSpinBox*>("globalCadRainMinutes");
             check(minutes&&minutes->value()==(enabled?17:5),"Stored idle time did not reopen");
             rain->setChecked(true);
@@ -123,6 +131,8 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
             check(guidance->isVisible()==enabled,"Global Settings did not update guidance immediately");
             check(app::ApplicationSettings::load(settings_directory.path()).vladimir==enabled,"Guidance toggle did not persist");
             const auto saved=app::ApplicationSettings::load(settings_directory.path());
+            check(saved.tolerance_parentheses==!enabled&&application.property("zimaToleranceParentheses").toBool()==!enabled,
+                "Tolerance checkbox was not saved and applied immediately");
             check(saved.cad_rain==enabled&&saved.cad_rain_minutes==(enabled?2:17),"Digital rain settings did not persist");
             guidance->set_message(QObject::tr("Dokument je uložen, ale miniaturu nelze vytvořit."),true);flush();
             check(guidance->isVisible(),"Disabling hints hid an operation warning");

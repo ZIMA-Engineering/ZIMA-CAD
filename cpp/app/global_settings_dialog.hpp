@@ -84,6 +84,7 @@ private:
     QCheckBox* cad_rain_{};
     QSpinBox* cad_rain_minutes_{};
     QComboBox* tolerance_layout_{};
+    QCheckBox* tolerance_parentheses_{};
     QCheckBox* edit_new_sketch_dimension_{};
     QCheckBox* sketch_view_confirmation_{};
     QCheckBox* names_uppercase_{};

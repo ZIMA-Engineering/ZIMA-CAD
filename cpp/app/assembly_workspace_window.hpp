@@ -550,6 +550,10 @@ private:
     void show_fem_mesh_settings();
     void generate_fem_mesh();
     void solve_fem_statics();
+    void bind_cfd_study(QDialog*);
+    void open_cfd_study(QTreeWidgetItem*,bool remove=false);
+    void populate_cfd_studies(QTreeWidgetItem*,const std::vector<zima::document::CfdStudy>&);
+    std::string editing_cfd_study_;
     void open_airfoil_study(bool from_fem);
     void clear_fem_airfoil();
     QString fem_airfoil_label() const;
@@ -1132,6 +1136,7 @@ private:
     void show_surface_thicken_properties(const std::string& container_id = {});
     void show_surface_intersection_properties(const std::string& container_id = {});
     void show_surface_trim_properties(const std::string& container_id = {});
+    void show_sheet_tab_properties(const std::string& container_id={});
     void show_sheet_state_properties(bool unfold,const std::string& container_id={});
     void show_solid_state_properties(bool restore,const std::string& container_id={});
     void show_sheet_transition_properties(const std::string& container_id={},bool rectangular=false);
@@ -1210,6 +1215,7 @@ private:
     void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false, bool recover_history = false, const QString& blender_source = {});
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
+    void explode_part_block(const std::string& id);
     void show_primitive_properties(
         zima::document::FeatureKind feature_kind,
         const std::string& container_id = {}, bool sheet_metal = false,

@@ -1,3 +1,4 @@
+#include <zima/document/cfd_study_storage.hpp>
 #include "scene_validation.hpp"
 #include <numbers>
 #include <zima/assembly/four_bar_closure.hpp>
@@ -3510,6 +3511,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     document.document_units = root.at("document_units").get<decltype(document.document_units)>();
     document.document_precision = root.at("document_precision").get<decltype(document.document_precision)>();
     document.family=zima::document::family_document_from_json(root.at("family"));
+    document.cfd_studies=zima::document::read_cfd_studies(root,conversion.source_version>=76);
     document.family_table = root.at("family_table").get<std::string>();
     document.named_views = root.value("named_views", std::string("[]"));
     document.sketch_views = zima::document::parse_sketch_views(root.value("sketch_views", std::string("{}")));
@@ -3889,7 +3891,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 75},
+        {"format", "zima-cad-cpp"}, {"format_version", 76},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -3907,6 +3909,7 @@ nlohmann::json AssemblyDocument::serialized(
         {"document_units", document_units},
         {"document_precision", document_precision},
         {"family", zima::document::family_document_json(family)},
+        {"cfd_studies", zima::document::store_cfd_studies(cfd_studies)},
         {"family_table", family_table},
         {"named_views", named_views},
         {"sketch_views", zima::document::serialize_sketch_views(sketch_views)},
@@ -3936,7 +3939,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "61"},
+        {"format_version", "62"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

@@ -448,6 +448,7 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
     bool use_mesh() const {return fem_->isChecked()&&existing_->isChecked();}
     bool submit() override {
         if(!result_||view_->isHidden()||solving_)return false;
+        setProperty("transferToFem",use_mesh());
         if(!use_mesh())return true;
         if(!target_->current()) {
             show_submission_error(tr("FEM inputs changed. Repeat the operation."));

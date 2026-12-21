@@ -1,4 +1,7 @@
 #include <zima/document/sheet_revolution_direction.hpp>
+#include <zima/workspace/part_block.hpp>
+#include <zima/document/centre_holes.hpp>
+#include <QDir>
 #include "../parameter_value_labels.hpp"
 #include <zima/document/sprocket_geometry.hpp>
 #include "../feature_axis_input.hpp"
@@ -75,6 +78,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     std::optional<zima::document::gear_geometry::Kind> gear_kind_preset, document::SplineFamily spline_preset) {
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
+    if(!container_id.empty())if(const auto* opened=workspace_.open_part(workspace_.active_document_id()))
+        if(const auto* group=workspace::block_owner(opened->session.document(),container_id)) {
+            show_primitive_properties(document::FeatureKind::Block,group->id);return;
+        }
     const auto profile_phase=[&](const char* phase) {
         if(profile_command)std::fprintf(stderr,"Profile command %s: %.3f ms\n",phase,profile_timer.nsecsElapsed()/1e6);
         profile_timer.restart();
@@ -93,6 +100,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     if(feature_kind==zima::document::FeatureKind::DerivedCopy) {
         show_derived_copy_properties(container_id);return;
     }
+    if(feature_kind==document::FeatureKind::SheetTab){show_sheet_tab_properties(container_id);return;}
     if(feature_kind==zima::document::FeatureKind::SheetTransition){show_sheet_transition_properties(container_id);return;}
     if(zima::document::is_sheet_state(feature_kind)) {
         show_sheet_state_properties(feature_kind==zima::document::FeatureKind::Unbend,container_id);return;
@@ -210,7 +218,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
     const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||
-        feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
+        feature_kind==document::FeatureKind::Block||feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
         (feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
             feature_kind==document::FeatureKind::MechVPulley||feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
@@ -396,6 +404,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             ? zima::workspace::create_mech_spline()
         : feature_kind == zima::document::FeatureKind::MechGear
             ? zima::workspace::create_mech_gear()
+        : feature_kind == zima::document::FeatureKind::Block
+            ? zima::workspace::create_part_block()
         : feature_kind == zima::document::FeatureKind::SheetForm
             ? zima::document::create_sheet_form()
         : feature_kind == zima::document::FeatureKind::Hole
@@ -474,6 +484,48 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             p.catalogue="involute";p.row="30x2x13";break;
         }
         document::select_spline_size(p);
+    }
+    if(!edit_mode&&feature_kind==document::FeatureKind::Thread&&sender()&&
+            sender()->objectName()=="mechCentreHoleAction") {
+        initial.name=tr("Centre hole").toStdString();
+        document::set_centre_hole(initial,document::centre_holes[5]);
+    }
+    std::shared_ptr<workspace::BodyLinkSource> block_source;
+    if(feature_kind==document::FeatureKind::Block) {
+        if(!part)return;
+        if(!edit_mode) {
+            const auto directory=QDir(application_settings_.resolved_paths.value("Forms")).absoluteFilePath("../../03-BLOCKS");
+            const auto file=open_file(this,tr("Insert block…"),QDir::cleanPath(directory),
+                tr("ZIMA-CAD Part (*.prtz)"),application_settings_.translations);
+            if(file.isEmpty())return;
+            try {
+                block_source=std::make_shared<workspace::BodyLinkSource>(workspace::read_body_link_source(
+                    workspace_,std::filesystem::u8path(file.toStdString())));
+                workspace::select_block_source(initial,*block_source);
+                initial.name=QFileInfo(file).completeBaseName().toStdString();
+                if(!block_source->calculated.empty()) {
+                    auto& local=block_source->calculated.back().body_boundaries;
+                    auto found=local.find(initial.block->source_body);
+                    if(found!=local.end()&&!found->second.empty())
+                        imported_preview_edges=found->second.back().mesh.original_references.edges;
+                    else if(block_source->document.body_history.bodies().size()==1)
+                        imported_preview_edges=block_source->calculated.back().mesh.original_references.edges;
+                }
+            }catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+        } else if(initial.block&&!part->session.calculated_boundaries().empty()) {
+            const auto frame=container_dimension_frame(initial.placement);
+            const auto& final_body=part->session.calculated_boundaries().back();
+            const auto* mesh=&final_body.mesh;
+            if(auto* body=part->session.document().body_owner_for_object(initial.id)) {
+                const auto local=final_body.body_boundaries.find(body->scope.id);
+                if(local!=final_body.body_boundaries.end()&&!local->second.empty())mesh=&local->second.back().mesh;
+            }
+            for(const auto& edge:mesh->original_references.edges)
+                if(std::ranges::find(initial.block->members,edge.reference.owner_id)!=initial.block->members.end()) {
+                    auto& draft=imported_preview_edges.emplace_back(edge);
+                    for(auto& point:draft.points)point=frame.inverse_point(point);
+                }
+        }
     }
     if(feature_kind==zima::document::FeatureKind::SheetForm&&!edit_mode) {
         initial.name=tr("Form").toStdString();
@@ -705,7 +757,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             [retain_point_input_key]{return *retain_point_input_key;})
         :std::function<bool()>{};
     PrimitivePropertiesDialog::CommitCallback commit_profile =
-        [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot](
+        [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot,block_source](
             zima::document::HistoryContainer committed,
             std::vector<std::string> target_occurrences) mutable {
             // The work-plane combo is the final authority at OK. Preview
@@ -746,6 +798,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     pending_profile_feature_->id == committed_cut_id) {
                     pending_profile_feature_.reset();
                 }
+                return;
+            }
+            if(committed.feature_kind==document::FeatureKind::Block) {
+                static_cast<void>(workspace::commit_part_block(workspace_,kernel_,owner_id,std::move(committed),block_source.get()));
                 return;
             }
             if (committed.feature_kind == zima::document::FeatureKind::MechVPulley) {
@@ -2008,7 +2064,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 const auto frame=container_dimension_frame(placement);
                 for(auto& edge:edges)for(auto& point:edge.points)point=frame.point(point);
                 viewer_->set_transient_edges(std::move(edges));
-            } else if (resolved_preview.feature_kind == zima::document::FeatureKind::ImportedStep) {
+            } else if (resolved_preview.feature_kind == zima::document::FeatureKind::ImportedStep || resolved_preview.feature_kind == document::FeatureKind::Block) {
                 auto edges = imported_preview_edges;
                 const auto frame = container_dimension_frame(placement);
                 for (auto& edge : edges)
@@ -3509,3 +3565,9 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
 }
 
 } // namespace zima::app
+
+void zima::app::AssemblyWorkspaceWindow::explode_part_block(const std::string& id) {
+    if(workspace::explode_part_block(workspace_,workspace_.active_document_id(),id)) {
+        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+    }
+}

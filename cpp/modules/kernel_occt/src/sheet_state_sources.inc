@@ -107,6 +107,27 @@ Sources capture(Sources sources,const PrimitiveData& before,const PrimitiveData&
         if(domain!=regions.end()&&domain->kind==SheetMaterialDefinition::Kind::Form) {
             contribution.form_owner=region;contribution.flat_material.emplace();
         }
+        if(domain!=regions.end()&&domain->kind==SheetMaterialDefinition::Kind::Plane&&
+           domain->curved_source_id=="tab:inlet") {
+            if(mode!=BooleanOperation::Add)
+                throw std::invalid_argument("Cuts across a transition tab are not supported.");
+            // Rebuild a straight blank using the exact terminal section, with
+            // the same station, skin and side identities as the formed strip.
+            using namespace sheet_material;
+            const auto& loft=std::get<Sweep3DRequest>(operation.primitive);
+            const auto& end=std::get<ExtrusionRequest::CurvedProfile>(loft.sections.back().profile.outer_profile);
+            const auto edge=std::get<ExtrusionRequest::LineCurve>(end.curves.front());
+            const auto parent=std::ranges::find(regions,domain->parent_owner_id,&SheetMaterialDefinition::owner_id);
+            if(parent==regions.end())throw std::invalid_argument("Select an open cylindrical sheet.");
+            const auto width=dot(sub(edge.end,edge.start),domain->along);
+            const auto height=dot(sub(edge.start,domain->origin),domain->tangent);
+            const auto mid=dot(sub(edge.start,domain->origin),domain->radial)-.5*domain->thickness;
+            transition_tab::Strip strip{parent->neutral_radius,width,height,domain->thickness,
+                domain->origin,domain->along,domain->tangent,domain->radial,mid};
+            contribution.form_owner=parent->owner_id;
+            contribution.flat_material=make_sweep3d_data(transition_tab::solid(strip,true),region);
+            for(auto& face:contribution.flat_material->faces)face.reference.sheet_owner=region;
+        }
         sources=std::make_shared<Contribution>(std::move(contribution));
     };
     const bool treatment=std::holds_alternative<FilletRequest>(operation.primitive)||
