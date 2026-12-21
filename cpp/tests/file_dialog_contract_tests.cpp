@@ -6,6 +6,8 @@
 #include <QAbstractProxyModel>
 #include <QElapsedTimer>
 #include <QLineEdit>
+#include <QListView>
+#include <QStandardPaths>
 #include <QPalette>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -34,6 +36,56 @@ int main(int argc,char** argv) {
         for(int index=0;index<languages.size();++index)metadata.setValue("Directory/Label/"+languages[index],labels[index]);metadata.sync();
         std::ofstream(target.toStdString())<<"{}";
         QWidget parent;parent.resize(600,400);parent.show();
+        QWidget child(&parent);
+        const auto working=QUrl::fromLocalFile(library);
+        for(const QString name:{"wing-a.stp","wing-b.STP","wing-c.step","wing-d.STEP","wing-e.StEp"})
+            std::ofstream(directory.filePath(name).toStdString())<<"";
+        for(int mode=0;mode<3;++mode) {
+            parent.setProperty("instanceWorkingDirectory",mode==1?directory.path():library);
+            bool places=false,filters=true;
+            QTimer::singleShot(500,&parent,[&] {
+                auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                auto* sidebar=dialog->findChild<QListView*>("sidebar");
+                const auto urls=dialog->sidebarUrls();
+                const auto current=mode==1?QUrl::fromLocalFile(directory.path()):working;
+                const auto home=QUrl::fromLocalFile(QDir::homePath());
+                places=sidebar&&urls.size()>=3&&urls[1]==home&&urls[2]==current&&urls.count(home)==1&&urls.count(current)==1&&
+                    (mode!=1||!urls.contains(working))&&dialog->directory().absolutePath()==directory.path();
+                for(const auto place:{QStandardPaths::DownloadLocation,QStandardPaths::DesktopLocation,QStandardPaths::DocumentsLocation}) {
+                    const auto path=QStandardPaths::writableLocation(place);
+                    if(!path.isEmpty()&&QFileInfo(path).isDir())places&=urls.contains(QUrl::fromLocalFile(path));
+                }
+                if(mode==0) {
+                    auto* proxy=dialog->proxyModel();
+                    auto* files=qobject_cast<QFileSystemModel*>(proxy->sourceModel());
+                    auto dir=proxy->mapFromSource(files->index(directory.path()));
+                    int available=0;
+                    for(int i=0;i<proxy->rowCount(dir);++i) {
+                        auto item=proxy->index(i,0,dir);
+                        if(item.data().toString().startsWith("wing-")&&(item.flags()&Qt::ItemIsEnabled))++available;
+                    }
+                    filters=available==5;
+                }
+                if(const auto out=qEnvironmentVariable("ZIMA_PLACES_CAPTURE");!out.isEmpty())
+                    dialog->grab().save(out+QString("/places-%1.png").arg(mode));
+                if(places) {
+                    const auto click=[&](int row) {
+                        const auto index=sidebar->model()->index(row,0);
+                        return QMetaObject::invokeMethod(sidebar,"clicked",Qt::DirectConnection,
+                            Q_ARG(QModelIndex,index)) &&
+                            QFileInfo(dialog->directory().absolutePath())==QFileInfo(urls[row].toLocalFile());
+                    };
+                    places=click(1)&&click(2);
+                }
+                dialog->reject();
+            });
+            if(!mode)(void)zima::app::open_file(&child,"Import",directory.path(),"STEP (*.step *.stp)");
+            if(mode==1)(void)zima::app::save_file(&child,"Save",directory.filePath("wing.prtz"),"Part (*.prtz)","prtz");
+            if(mode==2)(void)zima::app::choose_directory(&child,"Directory",directory.path());
+            check(places,"Home or current per-instance working directory missing from file dialog");
+            check(filters,"STEP extension case filtered out");
+        }
         for(const auto& name:QStringList{"part-23.prtz","Frame.02.asmz","Příruba.01.drwz","tool.7.toolz"}) {
             bool prefilled=false;
             QTimer::singleShot(200,&parent,[&] {

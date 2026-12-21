@@ -207,12 +207,25 @@ void AssemblyWorkspaceWindow::finish_status_operation(
 
 static bool write_model_thumbnail(const QString& path,const QImage& frame,
                                   const std::map<QString,FileManagerTab*>& pages) {
+    // A catalogue mannequin shares an authored preview with its GLB.
+    // A view capture would both cover that image and shadow it for the Part.
+    const QFileInfo document(path);
+    const auto base=document.completeBaseName();
+    if(document.suffix().compare("prtz",Qt::CaseInsensitive)==0&&
+       document.dir().exists(base+".glb")&&
+       document.dir().exists("0000-index/thumbnails/"+base+".png")) {
+        QSettings catalogue(document.dir().filePath("0000-index/metadata.ini"),QSettings::IniFormat);
+        if(catalogue.contains("Parts/"+base+"/figure_height_mm")) {
+            for(const auto& [id,page]:pages)page->model_saved(path);
+            return true;
+        }
+    }
     const QImage image=compact_thumbnail_image(frame).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
     const QString thumbnail=document_thumbnail_path(path);const QFileInfo output(thumbnail);
     if(image.isNull()||!QDir().mkpath(output.absolutePath()))return false;
     QSaveFile file(thumbnail);
     if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit())return false;
-    const QFileInfo document(path);QSettings metadata(QDir(document.absolutePath()).filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);
+    QSettings metadata(QDir(document.absolutePath()).filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);
     metadata.setValue("Files/"+document.fileName()+"/Thumbnail",QDir(document.absolutePath()).relativeFilePath(thumbnail));metadata.sync();
     // Parts consumes basename images. Keep this interoperable alias only when
     // it is unambiguous; exact-extension previews always remain independent.

@@ -17,7 +17,9 @@
 #include <QListView>
 #include <QSize>
 #include <QSortFilterProxyModel>
+#include <QStandardPaths>
 #include <QStyledItemDelegate>
+#include <QStyle>
 #include <QTreeView>
 
 #include <utility>
@@ -99,6 +101,10 @@ class Utf8FileNameDelegate final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
 
+    struct Place {QString name;QIcon icon;};
+    QMap<QUrl,Place> places;
+    QFileDialog* owner{};
+
     static QString repaired(QString text) {
         // Qt's non-native places model may decode UTF-8 XDG directory names
         // through Latin-1 before handing them to the view.  Repair only the
@@ -124,14 +130,73 @@ public:
         // does not reliably call displayText().  Repair the final text in the
         // style option as well, immediately before it is painted.
         option->text = repaired(option->text);
+        // Qt refreshes its own sidebar names and icons asynchronously.
+        // Match the current URL at paint time, even after reordering.
+        if(owner) {
+            const auto place=places.constFind(owner->sidebarUrls().value(index.row()));
+            if(place==places.cend())return;
+            if(!place->name.isEmpty())option->text=place->name;
+            if(!place->icon.isNull()) {
+                option->features|=QStyleOptionViewItem::HasDecoration;
+                option->icon=place->icon;
+                option->decorationSize=QSize(20,20);
+            }
+        }
     }
 };
+
+// Keep the initial file, folder and name filters chosen by the command.
+// The working directory belongs to the owning ZC instance, not the process.
+int exec_with_places(QFileDialog& dialog) {
+    QString working;
+    for(auto* w=dialog.parentWidget();w;w=w->parentWidget()) {
+        working=w->property("instanceWorkingDirectory").toString();
+        if(!working.isEmpty())break;
+    }
+    const auto original=dialog.sidebarUrls();
+    QList<QUrl> urls{QUrl("file:")};
+    QMap<QUrl,Utf8FileNameDelegate::Place> labels;
+    const auto add=[&](const QString& path,const QString& name,const QIcon& icon) {
+        if(path.isEmpty())return;
+        const QFileInfo dir(path);
+        if(!dir.isDir())return;
+        const auto url=QUrl::fromLocalFile(dir.absoluteFilePath());
+        for(const auto& item:urls)
+            if(item.isLocalFile()&&!item.path().isEmpty()&&QFileInfo(item.toLocalFile())==dir)return;
+        urls.append(url);
+        labels.insert(url,{name,icon});
+    };
+    add(QDir::homePath(),QDir::home().dirName(),resource_icon("web-home"));
+    add(working,QObject::tr("Pracovní adresář"),resource_icon("working-directory"));
+    add(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),QObject::tr("Downloads"),resource_icon("storage-download"));
+    add(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation),QObject::tr("Desktop"),dialog.style()->standardIcon(QStyle::SP_DesktopIcon));
+    add(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),QObject::tr("Documents"),resource_icon("web-folder"));
+    for(const auto& url:original)if(!urls.contains(url))urls.append(url);
+    dialog.setSidebarUrls(urls);
+    if(auto* sidebar=dialog.findChild<QListView*>("sidebar")) {
+        auto* delegate=new Utf8FileNameDelegate(sidebar);
+        sidebar->setItemDelegate(delegate);
+        delegate->owner=&dialog;
+        delegate->places=labels;
+        int width=130;
+        for(const auto& place:labels)
+            width=std::max(width,sidebar->fontMetrics().horizontalAdvance(place.name)+44);
+        sidebar->setMinimumWidth(std::min(width,210));
+    }
+    const auto result=dialog.exec();
+    // Qt saves sidebar URLs on destruction. Never accumulate previous
+    // working directories or lose the user's own pinned folders.
+    auto pins=dialog.sidebarUrls();
+    for(const auto& url:labels.keys())if(!original.contains(url))pins.removeAll(url);
+    dialog.setSidebarUrls(pins);
+    return result;
+}
 
 void localize_file_views(QFileDialog& dialog,
                          const QMap<QString, QString>& translations) {
     for (auto* view : dialog.findChildren<QListView*>()) {
         view->setIconSize(QSize(20, 20));
-        view->setItemDelegate(new Utf8FileNameDelegate(view));
+        if(view->objectName()!="sidebar")view->setItemDelegate(new Utf8FileNameDelegate(view));
     }
     for (auto* view : dialog.findChildren<QTreeView*>()) {
         view->setIconSize(QSize(20, 20));
@@ -204,7 +269,7 @@ QString choose_file(QWidget* parent, const QString& caption,
     dialog.setProxyModel(proxy);
     localize_file_views(dialog, translations);
     proxy->sort(0, Qt::AscendingOrder);
-    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
+    if (exec_with_places(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
     return dialog.selectedFiles().front();
 }
 
@@ -256,7 +321,7 @@ QString choose_directory(QWidget* parent, const QString& caption,
     dialog.setProxyModel(proxy);
     localize_file_views(dialog, translations);
     proxy->sort(0, Qt::AscendingOrder);
-    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
+    if (exec_with_places(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
     return dialog.selectedFiles().front();
 }
 

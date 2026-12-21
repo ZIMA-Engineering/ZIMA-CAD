@@ -5544,5 +5544,7 @@
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "W drewnie oś 1 biegnie wzdłuż włókien, 2 promieniowo, a 3 stycznie. W płytach 1 to oś główna, 2 pomocnicza, a 3 kierunek grubości.",
   "Enter finite directional values. E and G must be positive.": "Podaj skończone wartości kierunkowe. E i G muszą być dodatnie.",
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Aktywne obciążenia cieplne zachowują współczynnik rozszerzalności. Sprawdź go w oknie Rozszerzalność cieplna.",
-  "Segment profile must contain closed non-branching loops": "Każdy kontur musi być zamknięty i bez rozgałęzień. W każdym wierzchołku dwa odcinki muszą mieć wspólny punkt."
+  "Segment profile must contain closed non-branching loops": "Każdy kontur musi być zamknięty i bez rozgałęzień. W każdym wierzchołku dwa odcinki muszą mieć wspólny punkt.",
+  "Downloads": "Pobrane",
+  "Desktop": "Pulpit"
 }

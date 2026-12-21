@@ -5544,5 +5544,7 @@
   "Wood: 1 along the grain, 2 radial, 3 tangential. Panels: 1 major axis, 2 minor axis, 3 thickness.": "Pour le bois, 1 suit le fil, 2 est radial et 3 tangentiel. Pour les panneaux, 1 est l’axe principal, 2 l’axe secondaire et 3 l’épaisseur.",
   "Enter finite directional values. E and G must be positive.": "Saisissez des valeurs directionnelles finies. E et G doivent être positifs.",
   "Active thermal loads keep their expansion coefficient. Check it in Thermal expansion.": "Les charges thermiques actives conservent leur coefficient de dilatation. Vérifiez-le dans Dilatation thermique.",
-  "Segment profile must contain closed non-branching loops": "Chaque contour doit être fermé et sans ramification. À chaque sommet, deux segments doivent partager le même point."
+  "Segment profile must contain closed non-branching loops": "Chaque contour doit être fermé et sans ramification. À chaque sommet, deux segments doivent partager le même point.",
+  "Downloads": "Téléchargements",
+  "Desktop": "Bureau"
 }
