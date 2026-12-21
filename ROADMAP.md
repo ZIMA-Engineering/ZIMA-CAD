@@ -230,6 +230,17 @@ calculation. See the [Warren bridge example](examples/fem/README.md).
   Verify endpoint positions, tangency, dimensions and repeated edits, including
   Undo/Redo and save/reopen. Keep display sampling separate from the definition.
 
+### Flexible hoses and cables in Mechanisms (TODO, 2026-12-21)
+
+- Author the route and cross-section as model geometry. Explore grouping
+  routed components with springs under flexible elements in Mechanisms.
+- Attach the ends and optional intermediate guides to moving components.
+  Track fitting orientation as well as position so a rotating wrist can
+  twist the cable even if its centerline endpoints do not move.
+- Use a robot arm as the first example. Check bending, slack and torsion
+  during playback and restore the original route when playback ends.
+  Keep a visual deformation preview distinct from a physical stress analysis.
+
 ### Flat spiral springs and straightening (implemented, 2026-12-18)
 
 - [H-Curve and H-Sweep](doc/HELICAL_SWEEP.md#flat-spiral) support a planar
