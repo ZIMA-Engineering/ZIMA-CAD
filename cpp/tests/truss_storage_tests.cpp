@@ -1,5 +1,6 @@
 #include "wire_fem_results.hpp"
 #include <zima/document/member_profile.hpp>
+#include <zima/mechanisms/load_history.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <algorithm>
 #include <cmath>
