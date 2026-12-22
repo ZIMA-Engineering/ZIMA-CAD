@@ -374,49 +374,106 @@ struct Linch {
 };
 constexpr Linch sizes[]{{6,5.5,42,14,9},{8,7.5,42,15,9},{10,9.5,45,15,12},{12,11,45,15,14}};
 
+// Installed wire. Resolve the vector between the two seats into pitch
+// and radius change. Both configurations have the same endpoints and
+// nominal winding radius, even though their helix axes are different.
+constexpr double mean_radius=23.60,wire_radius=1.8,bore_radius=2.90;
+constexpr double dx=4.8,dy=-3.9;
+double linch_spring(Model& m,bool locked,double t) {
+    auto& spring=m.part.history.emplace_back(Part::create_helical_sweep_container());
+    spring.name=locked?"C":"O";
+    m.part.insert_history_entry(document::PartHistoryKind::Feature,spring.id);
+    const double pitch=dx*std::cos(t)-dy*std::sin(t);
+    const double dr=-dx*std::sin(t)-dy*std::cos(t);
+    const double r=mean_radius-dr/2;
+    auto& placement=spring.placement;
+    placement.x=-dx/2;placement.y=-dy/2;
+    placement.rotation_z=placement.absolute_rotation_z=-t*180/pi;
+    auto& h=spring.helical;
+    h.pitch=pitch;
+    auto base=Sketch::from_serialized(h.sketches[0]);
+    base.name="Coil base";
+    base.plane=Plane::YZ;
+    base.refresh_default_frame();
+    h.circle_id=base.add_circle(r,0,r);
+    h.start_point_id=base.add_point(0,0);
+    h.sketches[0]=base.serialized();
+    auto guide=Sketch::from_serialized(h.sketches[1]);
+    guide.name="Seat offset";
+    static_cast<void>(guide.add_segment(0,0,dr,pitch));
+    h.sketches[1]=guide.serialized();
+    auto section=Sketch::from_serialized(h.sketches[2]);
+    section.name="Wire";
+    static_cast<void>(section.add_circle(0,0,wire_radius));
+    h.sketches[2]=section.serialized();
+    spring.sweep_precision.custom_tolerance=.0001;
+    Part::reframe_helical_sketches(spring);
+    m.state(locked);
+    const double span2=dx*dx+dy*dy;
+    const auto integral=[&](double radius){
+        const auto w=2*pi*radius;
+        return (w*std::sqrt(span2+w*w)+span2*std::asinh(w/std::sqrt(span2)))/(4*pi);
+    };
+    return (integral(r+dr)-integral(r))/dr;
+}
+
+const fs::path linch_root="config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS/11-LINCHPIN";
+
 void linch(const fs::path& out,const Linch& p) {
     Model m(out.stem().string(),"DIN 11023",labels({"Zákolník","Linch pin","Klappstecker","Goupille à anneau",
         "Стопорный палец с кольцом","Spina a scatto","Przetyczka z pierścieniem"}));
     const auto code=std::to_string(p.nominal)+"x"+std::to_string(int(p.length));
-    m.table.instances={
-        {code+"-C",{}, {},false,labels({"Zavřený","Closed","Geschlossen","Fermée","Закрыт","Chiusa","Zamknięta"})},
-        {code+"-O",{}, {},false,labels({"Otevřený","Open","Geöffnet","Ouverte","Открыт","Aperta","Otwarta"})}};
-    const double height=14, radius=24.2, wire_radius=1.8;
-    const double closed=std::asin((p.shaft/2+wire_radius+.45)/(2*radius));
-    const double inner=radius-wire_radius;
-    const double bore=radius-std::sqrt(inner*inner-p.width*p.width/4)+.15;
-    auto& shaft=m.add("L",Plane::XZ,height/2);
-    static_cast<void>(m.sketch().add_circle(0,0,p.shaft/2));
-    shaft.feature.sides[0].length=p.length;
-    m.program<<"stock = \""<<p.nominal<<"x\" & "<<m.dim("side0_length")<<"\n";
-    auto& head=m.add("H",Plane::XY,0);
-    head.feature.symmetric=true;
-    head.feature.sides[0].length=p.width/2;
-    const double a=p.depth/2,h=height/2;
-    for(const int d:{1,-1}) {
-        static_cast<void>(m.sketch().add_segment(-d*a,-d*h,d*a,-d*h));
-        static_cast<void>(m.sketch().add_segment(d*a,-d*h,d*a,d*h));
-    }
-    static_cast<void>(m.sketch().add_circle(0,0,bore));
-    for(bool locked:{true,false}) {
-        const double t=locked?closed:100*pi/180;
-        const double x=std::sin(t)*radius,y=std::cos(t)*radius;
-        auto& ring=m.add(locked?"C":"O",Plane::XY,0);
+    const double height=14,a=p.depth/2,h=height/2,clip=4;
+    const double closed=std::asin((p.shaft/2+wire_radius+.045)/(2*mean_radius));
+    const auto file=linch_root/out.filename();
+    if(fs::exists(file)) {
+        m.part=Part::load(file);
+        m.table.instances=document::parse_family_table(m.part.family_table).instances;
+        for(auto& row:m.table.instances)row.values.clear();
+        m.part.family_table=document::serialize_family_table({});
+        while(m.part.history.size()>2) {
+            const auto key=m.part.history.back().id;
+            m.part.erase_history_object(key);
+        }
+        require(m.part.history.at(0).name=="L"&&m.part.history.at(1).name=="H","Unknown head");
         auto& s=m.sketch();
-        static_cast<void>(s.add_circle(0,0,wire_radius));
-        const auto axis=s.add_segment(x-y,y+x,x+y,y-x,1e-8,true);
-        s.set_segment_centerline(axis,true);
-        ring.feature.axis_segment_id=axis;
-        ring.feature.sides[0].operation=Operation::Revolution;
-        ring.feature.sides[0].angle_degrees=360;
-        m.state(locked);
+        s.segments.clear();s.points.clear();s.circles.clear();
+    } else {
+        m.table.instances={
+            {code+"-C",{}, {},false,labels({"Zavřený","Closed","Geschlossen","Fermée","Закрыт","Chiusa","Zamknięta"})},
+            {code+"-O",{}, {},false,labels({"Otevřený","Open","Geöffnet","Ouverte","Открыт","Aperta","Otwarta"})}};
+        auto& shaft=m.add("L",Plane::XZ,h);
+        static_cast<void>(m.sketch().add_circle(0,0,p.shaft/2));
+        shaft.feature.sides[0].length=p.length;
+        auto& head=m.add("H",Plane::XY,0);
+        head.feature.symmetric=true;
+        head.feature.sides[0].length=p.width/2;
     }
+    const auto length=m.symbol(m.part.history.front().id,"parameter:side0_length");
+    m.program<<"stock = \""<<p.nominal<<"x\" & "<<length<<"\n";
+    auto& s=m.sketch();
+    static_cast<void>(s.add_segment(-a+clip,-h,a,-h));
+    static_cast<void>(s.add_segment(a,-h,a,h));
+    static_cast<void>(s.add_segment(a,h,-a,h));
+    static_cast<void>(s.add_segment(-a,h,-a,-h+clip));
+    static_cast<void>(s.add_segment(-a,-h+clip,-a+clip,-h));
+    const double depth=p.width/2+.5;
+    require(2*bore_radius<std::hypot(dx,dy)&&depth<p.width,"Intersecting seats");
+    for(int dir:{-1,1}) {
+        auto& cut=m.add(dir<0?"Blind seat 1":"Blind seat 2",Plane::XY,dir*p.width/2);
+        cut.combine_mode=document::CombineMode::Subtract;
+        cut.feature.sides[0].length=depth;
+        cut.feature.reversed_sides=dir>0;
+        static_cast<void>(m.sketch().add_circle(dir*dx/2+.48,dir*dy/2+.44,bore_radius));
+    }
+    const double open=100*pi/180;
+    const auto wc=linch_spring(m,true,closed),wo=linch_spring(m,false,open);
     m.save(out);
     auto part=Part::load(out);
     const auto id=part.document_id;
     const auto table=document::parse_family_table(part.family_table);
-    const double expected=pi*p.shaft*p.shaft/4*p.length+(height*p.depth-pi*bore*bore)*p.width
-        +2*pi*pi*radius*wire_radius*wire_radius;
+    const double metal=pi*p.shaft*p.shaft/4*p.length+(height*p.depth-clip*clip/2)*p.width
+        -2*pi*bore_radius*bore_radius*depth;
     require(table.instances.size()==2,"Wrong linch pin state count");
     for(const auto& row:table.instances) {
         workspace::Workspace live;
@@ -426,13 +483,14 @@ void linch(const fs::path& out,const Linch& p) {
         const auto& packets=session.calculated_boundaries();
         const auto v=check_mass(session.document(),packets);
         const auto bounds=solid(packets.back(),2);
-        const auto angle=row.name.ends_with("-C")?closed:100*pi/180;
+        const bool locked=row.name.ends_with("-C");
+        const auto expected=metal+pi*wire_radius*wire_radius*(locked?wc:wo);
         std::cout<<code<<" "<<row.name<<" expected "<<expected<<" volume "<<v
             <<" Y "<<bounds[1]<<" .. "<<bounds[4]<<" Z "<<bounds[5]<<std::endl;
-        require(pin_families::close(v,expected)&&session.document().user_parameters.at("stock")==code,
+        require(std::abs(v-expected)<.05&&session.document().user_parameters.at("stock")==code,
             "Linch pin stock or volume mismatch");
-        require(pin_families::close(bounds[5]-bounds[2],52)&&pin_families::close(bounds[4],std::max(height/2+p.length,2*radius*std::cos(angle)+wire_radius))
-                &&pin_families::close(bounds[3],std::max(a,2*radius*std::sin(angle)+wire_radius)),
+        require(bounds[5]-bounds[2]<=52.001&&bounds[5]-bounds[2]>50.7&&
+            pin_families::close(bounds[4],h+p.length)&&(locked?bounds[3]<11:bounds[3]>45),
             "Wrong linch pin position");
     }
 }
@@ -443,8 +501,9 @@ void linch_series(const fs::path& dir) {
         linch(out,row);
         auto part=Part::load(out);
         part.name=stem;
-        part.document_id=kernel::make_stable_id();
-        part.family_table.clear();
+        const auto source=linch_root/(stem+".prtz");
+        part.document_id=fs::exists(source)?Part::load(source).document_id:kernel::make_stable_id();
+        part.family_table=document::serialize_family_table({});
         require(part.history.back().name=="O"&&part.history.back().suppressed,"Expected open ring last");
         workspace::Workspace live;
         const auto id=part.document_id;

@@ -157,7 +157,7 @@ void member_shaft(const fs::path& directory) {
 void states(const fs::path& directory) {
     kernel::OcctKernel kernel;
     const auto library=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS");
-    const auto check=[&](fs::path file,std::string initial,std::string other,std::string stock) {
+    const auto check=[&](fs::path file,std::string initial,std::string other,std::string stock,std::string replacement={}) {
         const auto copy=directory/file.filename();
         fs::copy_file(library/file,copy);
         const auto path=directory/(file.stem().string()+".asmz");
@@ -199,13 +199,16 @@ void states(const fs::path& directory) {
             for(const auto* opened:{&live,static_cast<workspace::Workspace*>(nullptr)}) {
                 const auto rows=workspace::build_bom_rows_for_source(owner,path,opened);
                 require(rows.size()==1&&rows[0].quantity==1&&rows[0].source_document_id==selected()&&
-                    rows[0].parameters.at("stock")==stock&&std::stod(rows[0].parameters.at("mass"))>0,
+                    rows[0].parameters.at("stock")==(!pass||replacement.empty()?stock:replacement)&&std::stod(rows[0].parameters.at("mass"))>0,
                     "Retainer BOM changed");
             }
         }
     };
     check("01-SPLIT/SP-ISO1234-D03.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
     check("11-LINCHPIN/LP-DIN11023-D08x42-generated.prtz","8x42-C","8x42-O","8x42");
+    const fs::path rolling="../../09-BEARINGS/02-ROLLING";
+    check(rolling/"01-BALL/BB-ISO15-2Z-D25x52x15-generated.prtz","6205-2Z","6308-2Z","Ø25x52x15 2Z","Ø40x90x23 2Z");
+    check(rolling/"04-TAPERED/TRB-ISO355-D25x52x16.25-generated.prtz","30205","30206","Ø25x52x16.25","Ø30x62x17.25");
 }
 
 void verify(fs::path directory,bool rings,bool generated) {

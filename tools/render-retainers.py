@@ -15,13 +15,13 @@ def render(native,part,target,bounds):
     # Choose the long direction as the horizontal axis, then tilt towards it.
     if part.name.startswith('SP-'):
         u,v,w=2,1,0
-    elif part.name.startswith('WR-'):
+    elif part.name.startswith(('WR-', 'BB-', 'TB-', 'CRB-', 'TRB-', 'SRB-', 'NR-')):
         u,v,w=1,2,0
     elif part.name.startswith(('LP-DIN','GC-')):
         u,v,w=1,0,2
     else:
         u,v,w=0,1,2
-    a,b=.32,.41
+    a,b=.32,.41 if w!=0 or part.name.startswith('WR-') else .68
     H,V,N=[0.]*3,[0.]*3,[0.]*3
     H[u],H[v]=cos(a),-sin(a)
     V[u],V[v],V[w]=sin(a)*cos(b),cos(a)*cos(b),sin(b)

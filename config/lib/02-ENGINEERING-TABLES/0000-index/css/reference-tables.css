@@ -100,3 +100,18 @@ footer p { margin:5px 0 0; }
 .reference-figures-side-by-side--wrap { flex-wrap:wrap; }
 @media screen { .reference-figures-side-by-side--wrap .reference-figure { min-width:min(100%,calc(25vh * var(--reference-figure-ratio,1.525424))); } }
 @media print { .reference-figures-side-by-side .reference-figure { width:calc(60mm * var(--reference-figure-ratio,1.525424)); } }
+
+
+.dimension-filter:not([hidden]) { display:flex; flex-wrap:wrap; align-items:end; gap:8px 12px; margin:10px 0; }
+.dimension-filter label { display:grid; gap:4px; font-size:14px; }
+.dimension-filter input, .dimension-filter button {
+  font:inherit; border:1px solid var(--line); color:var(--text); border-radius:3px; padding:6px 9px;
+}
+.dimension-filter input { width:100px; background:var(--paper); }
+.dimension-filter label:first-child input { width:158px; }
+.dimension-filter button { background:var(--head); cursor:pointer; }
+.dimension-filter output { padding:7px; color:var(--muted); font-variant-numeric:tabular-nums; }
+@media print {
+  .dimension-filter:not([hidden]) { display:none; }
+  .dimension-filter + .table-scroll tr[hidden] { display:table-row; }
+}

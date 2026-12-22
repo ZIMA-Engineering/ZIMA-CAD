@@ -306,6 +306,14 @@ def render(data, page, language, illustrations_only=False):
                 parts.append('<p class="review-status">' + tr(block['review']) + '</p>')
             frozen = ' table-scroll--frozen' if page.get('freeze_header') and not print_copy else ''
             focus = f' tabindex="0" role="region" aria-label="{tr(block.get("heading", page["title"]))}"' if frozen else ''
+            if page.get("dimension_filters") and not print_copy:
+                parts.append('<form class="dimension-filter" hidden>')
+                for i,key in enumerate(block['headers']):
+                    hint = tr("dim_hint" if i else "dim_find")
+                    parts.append(f'<label>{tr(key)}<input type="search" autocomplete="off"'
+                                 f' placeholder="{hint if not i else "20–30"}" title="{hint}"></label>')
+                parts.append(f'<button type="reset">{tr("dim_clear")}</button>'
+                             '<output aria-live="polite"></output></form>')
             parts += [f'<div class="table-scroll{frozen}"{focus}><table>', f'<caption>{tr(page["title"])}</caption>',
                       '<thead><tr>' + ''.join('<th scope="col">' +
                           (tr(key['key']) if 'key' in key else mathematical(key['literal'],language))

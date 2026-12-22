@@ -107,20 +107,30 @@ def linch():
     # Project along the head depth. The closed ring passes in front of the pin.
     k,x,y=5,224,227
     h,w=7*k,6*k
-    R,r=24.2*k,1.8*k
-    rx=R*cos(asin((9.5/2+1.8+.45)/(2*24.2)))
+    R,r=23.6,1.8*k
     d,end=9.5*k/2,x+h+45*k
+    t=asin((9.5/2+1.8+.045)/(2*R))
+    pitch=4.8*cos(t)+3.9*sin(t)
+    dr=-4.8*sin(t)+3.9*cos(t)
+    def project(f):
+        radius=R+(f-.5)*dr
+        return (x+k*(1.95+(R-.5*dr-radius*cos(tau*f))*cos(t)-pitch*f*sin(t)),
+                y+k*radius*sin(tau*f))
+    points=[project(i/512) for i in range(513)]
     def band(color,thickness):
-        return (f'<ellipse cx="{x+rx:g}" cy="{y}" rx="{rx:g}" ry="{R:g}" fill="none"'
+        path=' '.join(f'{a:.2f},{b:.2f}' for a,b in points)
+        return (f'<polyline points="{path}" fill="none" stroke-linejoin="round"'
                 f' stroke="{color}" stroke-width="{thickness:g}"/>')
-    outer=R+r
+    left,top=min(points,key=lambda p:p[1])
+    right,bottom=max(points,key=lambda p:p[1])
+    px,py=project(.375)
     return (rectangle(x+h,y-d,end-x-h,2*d)+band('#172634',2*r+4.8)+band('#edf3f6',2*r)
             +rectangle(x-h,y-w,2*h,2*w)+line(x-h-16,y,end+15,y)+line(x,y-w-14,x,y+w+14)
-            +horizontal(x+h,end,y-w,y-d,y-outer-OFFSET,'L')
+            +horizontal(x+h,end,y-w,y-d,top-r-OFFSET,'L')
             +vertical(y-d,y+d,end,end,end+OFFSET,'ØD')
-            +vertical(y-outer,y+outer,x+rx,x+rx,x-h-OFFSET-42,'B')
+            +vertical(top-r,bottom+r,left,right,x-h-OFFSET-42,'B')
             +vertical(y-w,y+w,x-h,x-h,x-h-OFFSET,'B₂')
-            +leader(x+rx+.707*rx,y+.707*R+r,515,354,'ØD₁'))
+            +leader(px,py+r,515,354,'ØD₁'))
 
 
 def plate(row):

@@ -116,7 +116,7 @@ class LogicalReferences(unittest.TestCase):
         data=generator.load_data(ROOT/'tools/data/remaining-tables.json')
         root='09-BEARINGS/02-ROLLING'
         pages={p['path']:p for p in data['pages'] if p['path']==root or p['path'].startswith(root+'/')}
-        sizes={'01-BALL':9,'02-CYLINDRICAL':3,'03-NEEDLE':3,'04-TAPERED':3,'05-SPHERICAL':3}
+        sizes={'01-BALL':67,'02-CYLINDRICAL':3,'03-NEEDLE':3,'04-TAPERED':3,'05-SPHERICAL':3}
         for folder,count in sizes.items():
             page=pages[f'{root}/{folder}']
             self.assertEqual(len(page['rows']),count)

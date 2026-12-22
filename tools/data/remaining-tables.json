@@ -6200,13 +6200,13 @@
       "Hmax"
     ],
     "retainer_linch_note": [
-      "D je skutečný průměr čepu. Family Table nabízí zavřenou a otevřenou polohu bez pružné deformace kroužku.",
-      "D is the actual pin diameter. The Family Table provides closed and open positions without elastic ring deformation.",
-      "D ist der tatsächliche Bolzendurchmesser. Die Familientabelle bietet die geschlossene und offene Stellung ohne elastische Ringverformung.",
-      "D est le diamètre réel de l’axe. La table de famille propose les positions fermée et ouverte sans déformation élastique de l’anneau.",
-      "D — фактический диаметр пальца. В таблице семейства есть закрытое и открытое положения без упругой деформации кольца.",
-      "D oznacza rzeczywistą średnicę sworznia. Tabela rodziny zawiera położenie zamknięte i otwarte bez sprężystego odkształcenia pierścienia.",
-      "D è il diametro effettivo del perno. La tabella famiglia offre le posizioni chiusa e aperta senza deformazione elastica dell’anello."
+      "D je průměr čepu. Konce jednozávitové pružiny jsou usazené v přesazených slepých otvorech. Family Table zobrazuje obě polohy bez výpočtu předpětí.",
+      "D is the pin diameter. The ends of the single-turn spring sit in offset blind holes. The Family Table shows both positions without calculating preload.",
+      "D ist der Bolzendurchmesser. Die Enden der einwindigen Feder sitzen in versetzten Sacklöchern. Die Familientabelle zeigt beide Stellungen ohne Berechnung der Vorspannung.",
+      "D est le diamètre de l’axe. Les extrémités du ressort à une spire reposent dans deux trous borgnes décalés. La table de famille présente les deux positions sans calcul de précharge.",
+      "D — диаметр пальца. Концы одновитковой пружины входят в смещённые глухие отверстия. В таблице семейства показаны два положения без расчёта преднатяга.",
+      "D to średnica sworznia. Końce jednozwojowej sprężyny są osadzone w przesuniętych otworach nieprzelotowych. Tabela rodziny pokazuje obie pozycje bez obliczania napięcia wstępnego.",
+      "D è il diametro del perno. Le estremità della molla a una spira entrano in due fori ciechi sfalsati. La tabella famiglia mostra entrambe le posizioni senza calcolare il precarico."
     ],
     "retainer_col_d1": [
       "d1",
@@ -6810,6 +6810,51 @@
       "c",
       "c",
       "c"
+    ],
+    "dim_clear": [
+      "Vymazat filtry",
+      "Clear filters",
+      "Filter löschen",
+      "Effacer les filtres",
+      "Сбросить фильтры",
+      "Wyczyść filtry",
+      "Azzera filtri"
+    ],
+    "dim_hint": [
+      "Rozměr nebo rozsah v mm, např. 20–30",
+      "Size or range in mm, e.g. 20–30",
+      "Maß oder Bereich in mm, z. B. 20–30",
+      "Cote ou plage en mm, par ex. 20–30",
+      "Размер или диапазон в мм, например 20–30",
+      "Wymiar lub zakres w mm, np. 20–30",
+      "Misura o intervallo in mm, ad es. 20–30"
+    ],
+    "dim_find": [
+      "Hledat",
+      "Search",
+      "Suchen",
+      "Rechercher",
+      "Поиск",
+      "Szukaj",
+      "Cerca"
+    ],
+    "br_models": [
+      "Velikost vyber ve Family Table. Vnitřní tvary, počet valivých těles a hmotnost ocelového modelu jsou orientační.",
+      "Select the size in the Family Table. Internal geometry, rolling element count and steel model mass are illustrative.",
+      "Größe in der Familientabelle wählen. Innengeometrie, Wälzkörperzahl und Masse des Stahlmodells sind Richtwerte.",
+      "Sélectionner la taille dans la table de famille. La géométrie interne, le nombre de corps roulants et la masse du modèle en acier sont indicatifs.",
+      "Выберите размер в таблице семейства. Внутренняя геометрия, число тел качения и масса стальной модели приведены для справки.",
+      "Wybierz rozmiar w tabeli rodziny. Geometria wewnętrzna, liczba elementów tocznych i masa modelu stalowego są orientacyjne.",
+      "Selezionare la misura nella tabella famiglia. Geometria interna, numero di corpi volventi e massa del modello in acciaio sono indicativi."
+    ],
+    "br_closures": [
+      "Radiální modely jsou otevřené, s plechovými kryty na obou stranách (2Z) nebo s oboustranným těsněním (2RS).",
+      "Radial models are open, shielded on both sides (2Z) or sealed on both sides (2RS).",
+      "Radialmodelle sind offen, beidseitig mit Deckscheiben (2Z) oder Dichtscheiben (2RS) ausgeführt.",
+      "Les modèles radiaux sont ouverts, à deux flasques métalliques (2Z) ou à deux joints (2RS).",
+      "Радиальные модели открыты либо снабжены двумя защитными шайбами (2Z) или двумя уплотнениями (2RS).",
+      "Modele promieniowe są otwarte, obustronnie osłonięte blaszkami (2Z) lub obustronnie uszczelnione (2RS).",
+      "Modelli radiali aperti, con due schermi metallici (2Z) o con due tenute (2RS)."
     ]
   },
   "sources": {
@@ -32572,6 +32617,78 @@
       ],
       "rows": [
         [
+          "6000",
+          "10",
+          "26",
+          "8"
+        ],
+        [
+          "6200",
+          "10",
+          "30",
+          "9"
+        ],
+        [
+          "6300",
+          "10",
+          "35",
+          "11"
+        ],
+        [
+          "6001",
+          "12",
+          "28",
+          "8"
+        ],
+        [
+          "6201",
+          "12",
+          "32",
+          "10"
+        ],
+        [
+          "6301",
+          "12",
+          "37",
+          "12"
+        ],
+        [
+          "6002",
+          "15",
+          "32",
+          "9"
+        ],
+        [
+          "6202",
+          "15",
+          "35",
+          "11"
+        ],
+        [
+          "6302",
+          "15",
+          "42",
+          "13"
+        ],
+        [
+          "6003",
+          "17",
+          "35",
+          "10"
+        ],
+        [
+          "6203",
+          "17",
+          "40",
+          "12"
+        ],
+        [
+          "6303",
+          "17",
+          "47",
+          "14"
+        ],
+        [
           "6004",
           "20",
           "42",
@@ -32624,11 +32741,289 @@
           "30",
           "72",
           "19"
+        ],
+        [
+          "6007",
+          "35",
+          "62",
+          "14"
+        ],
+        [
+          "6207",
+          "35",
+          "72",
+          "17"
+        ],
+        [
+          "6307",
+          "35",
+          "80",
+          "21"
+        ],
+        [
+          "6008",
+          "40",
+          "68",
+          "15"
+        ],
+        [
+          "6208",
+          "40",
+          "80",
+          "18"
+        ],
+        [
+          "6308",
+          "40",
+          "90",
+          "23"
+        ],
+        [
+          "6009",
+          "45",
+          "75",
+          "16"
+        ],
+        [
+          "6209",
+          "45",
+          "85",
+          "19"
+        ],
+        [
+          "6309",
+          "45",
+          "100",
+          "25"
+        ],
+        [
+          "6010",
+          "50",
+          "80",
+          "16"
+        ],
+        [
+          "6210",
+          "50",
+          "90",
+          "20"
+        ],
+        [
+          "6310",
+          "50",
+          "110",
+          "27"
+        ],
+        [
+          "6011",
+          "55",
+          "90",
+          "18"
+        ],
+        [
+          "6211",
+          "55",
+          "100",
+          "21"
+        ],
+        [
+          "6311",
+          "55",
+          "120",
+          "29"
+        ],
+        [
+          "6012",
+          "60",
+          "95",
+          "18"
+        ],
+        [
+          "6212",
+          "60",
+          "110",
+          "22"
+        ],
+        [
+          "6312",
+          "60",
+          "130",
+          "31"
+        ],
+        [
+          "6013",
+          "65",
+          "100",
+          "18"
+        ],
+        [
+          "6213",
+          "65",
+          "120",
+          "23"
+        ],
+        [
+          "6313",
+          "65",
+          "140",
+          "33"
+        ],
+        [
+          "6014",
+          "70",
+          "110",
+          "20"
+        ],
+        [
+          "6214",
+          "70",
+          "125",
+          "24"
+        ],
+        [
+          "6314",
+          "70",
+          "150",
+          "35"
+        ],
+        [
+          "6015",
+          "75",
+          "115",
+          "20"
+        ],
+        [
+          "6215",
+          "75",
+          "130",
+          "25"
+        ],
+        [
+          "6315",
+          "75",
+          "160",
+          "37"
+        ],
+        [
+          "6016",
+          "80",
+          "125",
+          "22"
+        ],
+        [
+          "6216",
+          "80",
+          "140",
+          "26"
+        ],
+        [
+          "6316",
+          "80",
+          "170",
+          "39"
+        ],
+        [
+          "6017",
+          "85",
+          "130",
+          "22"
+        ],
+        [
+          "6217",
+          "85",
+          "150",
+          "28"
+        ],
+        [
+          "6317",
+          "85",
+          "180",
+          "41"
+        ],
+        [
+          "6018",
+          "90",
+          "140",
+          "24"
+        ],
+        [
+          "6218",
+          "90",
+          "160",
+          "30"
+        ],
+        [
+          "6318",
+          "90",
+          "190",
+          "43"
+        ],
+        [
+          "6019",
+          "95",
+          "145",
+          "24"
+        ],
+        [
+          "6219",
+          "95",
+          "170",
+          "32"
+        ],
+        [
+          "6319",
+          "95",
+          "200",
+          "45"
+        ],
+        [
+          "6020",
+          "100",
+          "150",
+          "24"
+        ],
+        [
+          "6220",
+          "100",
+          "180",
+          "34"
+        ],
+        [
+          "6021",
+          "105",
+          "160",
+          "26"
+        ],
+        [
+          "6221",
+          "105",
+          "190",
+          "36"
+        ],
+        [
+          "6022",
+          "110",
+          "170",
+          "28"
+        ],
+        [
+          "6024",
+          "120",
+          "180",
+          "28"
+        ],
+        [
+          "6026",
+          "130",
+          "200",
+          "33"
         ]
       ],
       "notes": [
+        "br_closures",
         "br_ballnote",
-        "br_sample"
+        "br_sample",
+        "br_models"
       ],
       "sources": [
         "iso15",
@@ -32688,7 +33083,8 @@
         }
       ],
       "figures_side_by_side": true,
-      "figures_wrap": true
+      "figures_wrap": true,
+      "dimension_filters": true
     },
     {
       "path": "09-BEARINGS/02-ROLLING/02-CYLINDRICAL",
@@ -32721,7 +33117,8 @@
         ]
       ],
       "notes": [
-        "br_sample"
+        "br_sample",
+        "br_models"
       ],
       "sources": [
         "iso15",
@@ -32740,7 +33137,8 @@
             420
           ]
         }
-      ]
+      ],
+      "dimension_filters": true
     },
     {
       "path": "09-BEARINGS/02-ROLLING/03-NEEDLE",
@@ -32774,7 +33172,8 @@
       ],
       "notes": [
         "br_cagenote",
-        "br_sample"
+        "br_sample",
+        "br_models"
       ],
       "sources": [
         "iso3030",
@@ -32825,7 +33224,8 @@
             420
           ]
         }
-      ]
+      ],
+      "dimension_filters": true
     },
     {
       "path": "09-BEARINGS/02-ROLLING/04-TAPERED",
@@ -32867,7 +33267,8 @@
       ],
       "notes": [
         "br_tapnote",
-        "br_sample"
+        "br_sample",
+        "br_models"
       ],
       "sources": [
         "iso355",
@@ -32885,7 +33286,8 @@
             420
           ]
         }
-      ]
+      ],
+      "dimension_filters": true
     },
     {
       "path": "09-BEARINGS/02-ROLLING/05-SPHERICAL",
@@ -32918,7 +33320,8 @@
         ]
       ],
       "notes": [
-        "br_sample"
+        "br_sample",
+        "br_models"
       ],
       "sources": [
         "iso15",
@@ -32936,7 +33339,8 @@
             420
           ]
         }
-      ]
+      ],
+      "dimension_filters": true
     }
   ],
   "curated_source_tables": {

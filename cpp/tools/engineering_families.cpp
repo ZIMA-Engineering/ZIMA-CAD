@@ -4,6 +4,8 @@
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <BRepTools.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <TopoDS.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <TopExp_Explorer.hxx>
@@ -209,8 +211,13 @@ void inspect(const fs::path& path) {
 #include "engineering_pin_families.inc"
 #include "engineering_retainers.inc"
 #include "engineering_retainer_catalogue.inc"
+#include "engineering_bearings.inc"
 }
 int main(int argc,char** argv) try {
+    if((argc==3||argc==4)&&(std::string_view(argv[1])=="bearings"||std::string_view(argv[1])=="verify-bearings")) {
+        bearings::catalogue(argv[2],std::string_view(argv[1])=="verify-bearings",argc>3?argv[3]:"");
+        return 0;
+    }
     if((argc==4||argc==5)&&(std::string_view(argv[1])=="retainers"||std::string_view(argv[1])=="verify-retainers")) {
         retainers::catalogue(argv[2],argv[3],argc==5?argv[4]:"",std::string_view(argv[1])=="verify-retainers");
         return 0;
