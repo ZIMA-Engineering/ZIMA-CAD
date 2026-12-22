@@ -193,6 +193,9 @@ int main() {try {
     group.components={first,repeated,ignored};const auto group_id=group.document_id;const auto group_path=dir/"assembly.asmz";w.add_assembly(group,group_path);
     save(w,group_id,group_path);
     const auto& assembled=w.open_assembly(group_id)->session.document();
+    check(!w.open_part(id)->session.is_dirty() && !w.open_assembly(nested.document_id)->session.is_dirty() &&
+        assembly::physical_values(assembled).contains("model.mass"),
+        "Saving a Part through both nested and direct occurrences lost the accepted source revision or parent analysis");
     near(assembly::physical_values(assembled).at("model.mass"),2*(.0471+.0162),"Nested/repeated/suppression mass mismatch");
     check(assembled.user_parameters.at("mass")=="0.127","Assembly Save did not publish its parameter");
     for(std::size_t i=0;i<group.components.size();++i)

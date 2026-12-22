@@ -97,6 +97,9 @@ public:
     // calculated geometry and dirty state. Never invokes the modeling kernel.
     void rebase_native_files(std::span<const document::FileRelocation>);
     void mark_saved();
+    void invalidate_superseded_revision(std::uint64_t written) noexcept {
+        if (saved_revision_ != written) saved_revision_.reset();
+    }
     std::filesystem::path path;
     std::shared_ptr<const int> runtime_identity=std::make_shared<const int>(0);
 private:
@@ -105,7 +108,9 @@ private:
     [[nodiscard]] static States copy_states(const States&);
     std::unique_ptr<State> current_;
     States undo_,redo_;
-    std::uint64_t generation_{},next_revision_{1},saved_revision_{},saved_allocations_{};
+    std::uint64_t generation_{},next_revision_{1};
+    std::optional<std::uint64_t> saved_revision_{0};
+    std::uint64_t saved_allocations_{};
     bool step(States& from,States& to);
 };
 

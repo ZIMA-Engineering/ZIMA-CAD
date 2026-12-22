@@ -192,10 +192,14 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
             if constexpr(requires{other.session;})if(other.session.document().family.parent_id==saved.id_)other.path=saved.target_;
         },member);
         using State=std::decay_t<decltype(value)>;
+        // A successful write of edited data supersedes the previous clean
+        // revision even if Undo has returned to it during the write. Only a
+        // matching receipt below can establish a new clean revision. A
+        // repeated source in the same save may already have established it.
         if constexpr(std::is_same_v<State, DrawingState>) {
             if(sources_current&&value.revision()==saved.revision_ && value.data_generation()==saved.generation_) {
                 value.mark_saved();workspace.drawing_edited_sources.erase(saved.id_);
-            }
+            } else value.invalidate_superseded_revision(saved.revision_);
         } else {
             if(sources_current && value.session.revision()==saved.revision_ &&
                value.session.data_generation()==saved.generation_ &&
@@ -232,7 +236,7 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
                 value.session.mark_saved();
                 for(auto& [drawing,sources]:workspace.drawing_edited_sources)
                     std::erase_if(sources,[&](const auto& source){return family_owner(workspace,source)==saved.id_;});
-            }
+            } else value.session.invalidate_superseded_revision(saved.revision_);
         }
         return true;
     },*state);

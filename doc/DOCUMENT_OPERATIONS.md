@@ -41,6 +41,26 @@ An old task cannot modify a document closed and reopened from the same file, or
 one whose target path changed in the meantime. A worker snapshot is not an
 Assembly-pinned revision and creates no sidecar.
 
+### Undo during a background save
+
+Suppose revision A is on disk. A user edits the document to B, starts Save
+and returns to A with Undo while the worker is writing B. After the write
+succeeds the file contains B. The former save point A can no longer be used
+to skip Save or allow a silent close.
+
+When a stale write completes, it invalidates a save point for a different
+revision. A repeated occurrence can reach the same source through a nested
+Assembly and directly. The second receipt must preserve a matching save
+point already accepted for the same source revision. It leaves the live data,
+calculation and both history stacks intact. The next matching Save establishes
+a new save point.
+An unsuccessful write produces no receipt. Rewriting an already clean snapshot
+preserves its save point during a concurrent edit.
+
+`zima_cpp_document_operations_tests` exercises these cases for Parts,
+Assemblies and Drawings. It checks the file contents, the close guard, the
+next Save and the subsequent Undo and Redo steps.
+
 Drawing uses tracked `DrawingState::commit`. Contents are externally read-only;
 a committed change increments runtime revision. Save compares it with the snapshot
 revision and leaves newer edits dirty. Tab/sheet switching, Cancel and display
@@ -49,6 +69,24 @@ serialization. Document-level Drawing Undo/Redo was still missing at this stage;
 this is a historical extraction record, not the current feature-coverage list.
 
 ## History
+
+The Part implementation in `modules/document_core/src/part_history.cpp`
+owns the operation order, Body ownership, insertion cursor and deletion.
+`part_sheet_history.cpp` checks the child bindings and atomic history groups
+of Sheet from Body and Sheet Profile. The same predicate determines which
+rows produce calculated Body boundaries during calculation and rollback.
+
+Reading and writing a Part use the same check for history coverage. Every
+feature, standalone Sketch and construction object must appear exactly once,
+with its own ID and kind. An owned Sketch belongs to its feature. An in-memory
+flat Part can still omit its order before the first save. In that case the
+writer emits features, standalone Sketches and construction objects in their
+respective table orders. A persisted order must already be complete.
+
+`zima_cpp_native_documents_tests` checks the implicit and mixed orders,
+a cursor inside the history, invalid references, duplicate and missing rows,
+and byte preservation of the last good file after a rejected write. These
+checks use the existing native format and require no library migration.
 
 `can_step_document_history` and `step_document_history` use existing Part/Assembly
 sessions. After a successful step, Part synchronizes external-sketch dependencies

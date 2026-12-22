@@ -22,6 +22,64 @@ std::string bytes(const std::filesystem::path& path) {
     std::ifstream input(path,std::ios::binary);
     return {std::istreambuf_iterator<char>(input),{}};
 }
+
+// Finish writing revision B after the user has undone it to the previously
+// saved revision A. A must no longer close silently or skip the next Save.
+void verify_undo_during_save(const std::filesystem::path& directory) {
+    using namespace zima;
+    using namespace zima::workspace;
+    Workspace live;
+    const auto verify = [&](auto& session, const auto& path, const auto& read) {
+        const auto id = session.document().document_id;
+        const auto original = session.document().name;
+        require(complete_document_save(live, prepare_document_save(live,id,path).write()) &&
+                !session.is_dirty(), "Initial save did not establish a clean revision");
+        auto edit = session.document();
+        edit.name = "Background revision";
+        session.commit(std::move(edit));
+        auto pending = prepare_document_save(live,id,path);
+        require(session.undo() && !session.is_dirty(), "Undo did not reach the last saved revision");
+        const auto generation = session.data_generation();
+        require(complete_document_save(live,pending.write()) && read(path).name == "Background revision",
+            "The pending snapshot was not written");
+        require(session.document().name == original && session.data_generation() == generation &&
+                session.can_redo(), "Background completion changed the live document or history");
+        require(session.is_dirty() && document_needs_save(live,id) &&
+                close_document(live,id) == CloseDocumentResult::UnsavedChanges,
+            "Undo during Save allowed the previous revision to close without saving");
+        auto retry = prepare_document_save_if_needed(live,id,path);
+        require(retry && complete_document_save(live,retry->write()) && !session.is_dirty() &&
+                read(path).name == original && !prepare_document_save_if_needed(live,id,path),
+            "Saving after Undo did not restore the clean revision");
+        require(session.redo() && session.is_dirty() && session.undo() && !session.is_dirty(),
+            "Saving the undone revision broke subsequent Redo or Undo");
+
+        // Rewriting the clean snapshot while an edit is made keeps its
+        // original save point. A failed write must also leave it intact.
+        auto clean = prepare_document_save(live,id,path);
+        require(session.redo() && complete_document_save(live,clean.write()) &&
+                session.is_dirty() && session.undo() && !session.is_dirty(),
+            "Rewriting the clean snapshot invalidated its save point");
+        require(session.redo(), "Missing Redo for the failed write");
+        auto blocked = prepare_document_save(live,id,directory);
+        require(session.undo(), "Missing Undo for the failed write");
+        fails([&] { static_cast<void>(blocked.write()); }, "Writing to a directory succeeded");
+        require(!session.is_dirty() && session.can_redo() && read(path).name == original,
+            "Failed background write changed the previous save point");
+    };
+    auto part = document::PartDocument::create_default();
+    live.add_part(part);
+    verify(live.open_part(part.document_id)->session, directory/"undo.prtz",
+        [](const auto& path) { return document::PartDocument::load(path); });
+    auto assembly = assembly::AssemblyDocument::create_default();
+    live.add_assembly(assembly);
+    verify(live.open_assembly(assembly.document_id)->session, directory/"undo.asmz",
+        [](const auto& path) { return assembly::AssemblyDocument::load(path); });
+    auto drawing = drawing::DrawingDocument::create_default();
+    live.add_drawing(drawing);
+    verify(*live.open_drawing(drawing.document_id), directory/"undo.drwz",
+        [](const auto& path) { return drawing::DrawingDocument::load(path); });
+}
 }
 int main() {
     using namespace zima;
@@ -32,6 +90,7 @@ int main() {
         const auto id=part.document_id;
         const auto directory=fs::canonical(fs::temp_directory_path())/("zima-document-operations-"+id);
         fs::create_directory(directory);
+        verify_undo_during_save(directory);
         const auto part_path=directory/fs::path(u8"díl s mezerou.prtz");
         auto box=zima::test::rectangular_feature(part);part.history.push_back(box);
         kernel::OcctKernel kernel;
