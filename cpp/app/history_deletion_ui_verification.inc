@@ -214,10 +214,10 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
             }();
         const auto original_language=app::ApplicationSettings::load();
         QTemporaryDir language_directory;check(language_directory.isValid(),"Language test configuration missing");
-        for(const QString language:{QString("cs"),QString("en"),QString("de"),QString("fr"),QString("ru")}) {
+        for(const QString language:{QString("cs"),QString("en"),QString("de"),QString("fr"),QString("ru"),QString("pl"),QString("it")}) {
             QSettings config(language_directory.filePath("config.ini"),QSettings::IniFormat);
             config.setValue("Application/Language",language);
-            config.setValue("Paths/Localization",QString::fromStdString((std::filesystem::current_path()/"config/localization").generic_string()));config.sync();
+            config.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));config.sync();
             const auto language_settings=app::ApplicationSettings::load(language_directory.path());
             app::apply_application_translations(application,language_settings);
             check(window.tr("Odstranit")==language_settings.qt_translations.value("Odstranit"),"Delete is not localized");
