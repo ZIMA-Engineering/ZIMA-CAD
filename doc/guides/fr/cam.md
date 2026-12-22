@@ -29,6 +29,18 @@ Pour fraiser une poche ou un contour, préparez une esquisse de profil native an
 
 ## Points à vérifier
 
+Après le calcul, cliquez sur **Démarrer** pour suivre le bloc CN en surbrillance et
+l’outil. **Pause** maintient la position et **Arrêter** revient au début. Le curseur
+supérieur parcourt le programme, le curseur inférieur le mouvement sélectionné. La
+vitesse va de 0,25× à 50×. La durée estimée tient compte des longueurs et des avances,
+rapides compris. Elle exclut les changements d’outil et la montée en vitesse de la
+broche. Le brut restant affiche le résultat final du calcul.
+
+Pour examiner un tour, importez `Machines/Turning/Two_axis_lathe.prtz` dans l’éditeur de
+machine. Ouvrez séparément `Fixtures/Chucks/Spindle_three_jaw.prtz` pour inspecter la
+broche et le mandrin à trois mors. Les deux exemples sont modifiables. Le placement est
+manuel et le calcul des trajectoires de tournage reste indisponible.
+
 Les trajectoires jaunes représentent l’avance de coupe ; les trajectoires rouges
 en pointillés représentent les déplacements rapides. Le calcul explicite vérifie
 les limites de la machine et simule la matière balayée par l’outil ; parcourir

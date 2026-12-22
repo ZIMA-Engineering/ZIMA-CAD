@@ -19,6 +19,17 @@
 <li>Esamina i rapporti sulle collisioni e sul serraggio. <strong>Esporta testo NC generico…</strong> produce un programma generico da adattare al controllo numerico della macchina.</li>
 </ol>
 <h2 id="verifiche">Verifiche</h2>
+<p>Dopo il calcolo premi <strong>Inizio</strong> per seguire il blocco NC evidenziato e l’utensile.
+<strong>Pausa</strong> mantiene la posizione e <strong>Interrompi</strong> riporta all’inizio. Il cursore
+superiore scorre il programma, quello inferiore il singolo movimento. La velocità varia
+da 0,25× a 50×. La durata stimata usa lunghezze e avanzamenti, inclusi i rapidi. Esclude
+i cambi utensile e l’accelerazione del mandrino. Il grezzo residuo mostra il risultato
+finale del calcolo.</p>
+<p>Per esaminare un tornio, importa <code>Machines/Turning/Two_axis_lathe.prtz</code> nell’editor
+della macchina. Apri separatamente <code>Fixtures/Chucks/Spindle_three_jaw.prtz</code> per
+controllare il mandrino e l’autocentrante a tre griffe. Entrambi gli esempi sono
+modificabili. Il posizionamento è manuale e il calcolo dei percorsi di tornitura non è
+ancora disponibile.</p>
 <p>Le traiettorie gialle indicano l’avanzamento di taglio, le linee rosse tratteggiate i movimenti rapidi. Il calcolo esplicito controlla i limiti della macchina e simula l’asportazione del materiale. L’esame passo per passo del risultato riutilizza la simulazione.</p>
 <p>La fresatura di tasche e contorni è una lavorazione 2,5D a tre assi. Utilizza regioni chiuse di schizzi nativi paralleli al piano XY della configurazione, comprese isole e regioni separate. Occorre un utensile con parte tagliente cilindrica a fondo piano. L’ingresso avviene in affondamento e prima dei trasferimenti l’utensile risale all’altezza di sicurezza. La tolleranza del percorso limita l’approssimazione delle curve non circolari. Le rette e gli archi di cerchio conservano la traiettoria analitica.</p>
 <p>Gli <strong>Schizzi di serraggio</strong> definiscono regioni orientate di esclusione e di contatto e i controlli sulla sommità delle ganasce. I corpi delle attrezzature sono ulteriori ostacoli. Si verifica una collisione se il tagliente o il gambo interseca un’attrezzatura o un volume escluso. L’asportazione sotto la sommità delle ganasce e la perdita di contatto generano avvisi distinti. Il contatto geometrico residuo non dimostra che la forza di serraggio sia sufficiente. Un risultato con collisioni non può diventare il grezzo di una configurazione successiva.</p>

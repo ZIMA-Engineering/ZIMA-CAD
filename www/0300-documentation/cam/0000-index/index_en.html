@@ -32,6 +32,16 @@ For pocket or contour milling, prepare a preceding native profile Sketch.</p>
    with its stated generic-program meaning.</li>
 </ol>
 <h2 id="what-to-check">What to check</h2>
+<p>After calculation, press <strong>Start</strong> to follow the highlighted NC block and the tool.
+<strong>Pause</strong> holds the position. <strong>Stop</strong> returns to the first move. Drag the upper slider
+to seek across the program or the lower slider to inspect a single move. Playback speed
+ranges from 0.25× to 50×. The time estimate uses path lengths and programmed feeds,
+including rapids. It excludes tool changes and spindle acceleration. Remaining stock
+shows the final calculated result throughout playback.</p>
+<p>To review a turning setup, import <code>Machines/Turning/Two_axis_lathe.prtz</code> in the machine
+editor. Open <code>Fixtures/Chucks/Spindle_three_jaw.prtz</code> separately to inspect the spindle,
+chuck and three jaws. Both examples are editable. Placement is manual and turning paths
+cannot be calculated.</p>
 <p>Yellow paths represent cutting feed; dashed red paths represent rapid motion.
 Explicit calculation checks machine limits and simulates swept material; stepping
 through the result does not recalculate material.</p>

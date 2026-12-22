@@ -28,6 +28,18 @@ Pro frézování kapsy nebo kontury připravte předcházející nativní skicu 
 
 ## Co zkontrolovat
 
+Po výpočtu stiskněte **Start** a sledujte zvýrazněný řádek NC a pohyb nástroje.
+**Pauza** podrží polohu, **Stop** vrátí nástroj na začátek. Horním posuvníkem
+procházejte celý program, dolním vybraný pohyb. Rychlost přehrávání lze nastavit od
+0,25× do 50×. Odhad času vychází z délek drah a posuvů včetně rychloposuvů. Nezapočítává
+výměny nástrojů ani rozběh vřetena. Zobrazený zbytek polotovaru odpovídá výsledku celého
+výpočtu.
+
+Pro kontrolu nastavení soustruhu načtěte v editoru stroje
+`Machines/Turning/Two_axis_lathe.prtz`. Vřeteno se sklíčidlem a třemi čelistmi otevřete
+zvlášť jako `Fixtures/Chucks/Spindle_three_jaw.prtz`. Oba vzory lze upravovat. Umístění
+je ruční a výpočet soustružnických drah zatím není k dispozici.
+
 Žluté dráhy představují pracovní posuv, červené čárkované dráhy rychloposuv.
 Výslovně spuštěný výpočet kontroluje limity stroje a simuluje materiál zasažený
 pohybem nástroje; krokování výsledku materiál nepřepočítává.

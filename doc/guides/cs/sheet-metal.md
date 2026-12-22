@@ -19,6 +19,16 @@ tabulemi a ohyby.
 
 ## Co zkontrolovat
 
+Na vybrané hraně zvolte **První konec**, **Střed hrany** nebo **Druhý konec**. Aktivní
+poloha svítí azurově. U navázaného rotačního plechu se zamkne rovina skici, směr rotace
+a prohození stran. U přechodového jazýčku vyberte kruhovou hranu. Při změně šířky
+zůstane zvolený konec zarovnaný. Posun se ukládá vůči středu oblouku. Po úpravě
+původního oblouku ho zkontrolujte.
+
+Pro stejný rozsah řezu plechem na obě strany zaškrtněte **Symetricky**. Po vypnutí
+můžete nastavit **Stranu 1** a **Stranu 2** zvlášť. Pro jednostranný řez zvolte na druhé
+straně **Bez operace**.
+
 Rozvinout a Ohnout zpět jsou operace historie; předchozí definice zůstávají
 dostupné. Změny provádějte opětovným otevřením vlastností nebo pomocí Zpět/Znovu
 u již potvrzených akcí.

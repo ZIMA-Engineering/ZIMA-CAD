@@ -17,6 +17,16 @@ following development workflow.
 
 ## What to check
 
+On a selected edge, choose **First end**, **Edge midpoint** or **Second end**. The
+selected position stays cyan. An attached revolved sheet locks the sketch plane,
+rotation direction and side swap. For a transition tab, select the circular rim.
+Changing the width keeps the chosen end aligned. The saved offset is measured from the
+arc midpoint. Check it after changing the parent arc.
+
+For a sheet cut, use **Symmetric** for equal travel on both sides. Clear it to adjust
+**Side 1** and **Side 2** separately. Choose no operation on the second side for a
+one-sided cut.
+
 Unbend and Bend Back are history operations; the preceding definitions remain
 available. Reopen Properties for changes, or use Undo/Redo for committed actions.
 

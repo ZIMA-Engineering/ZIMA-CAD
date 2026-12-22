@@ -14,6 +14,18 @@ Attiva un corpo modificabile di una parte e scegli **Lamiera** tra le aree di la
 
 ## Verifiche
 
+Sullo spigolo scegli **Prima estremità**, **Punto medio dello spigolo** o **Seconda
+estremità**. La posizione attiva appare in ciano. Il collegamento allo spigolo blocca il
+piano dello schizzo, la direzione di rotazione e lo scambio dei lati della lamiera di
+rivoluzione. Per una linguetta di transizione seleziona lo spigolo circolare.
+L’estremità scelta rimane allineata al variare della larghezza. Lo scostamento viene
+salvato rispetto al punto medio dell’arco. Verificalo dopo una modifica dell’arco
+originale.
+
+Per un taglio della lamiera di uguale profondità su entrambi i lati seleziona
+**Simmetrico**. Deselezionalo per impostare **Lato 1** e **Lato 2** separatamente.
+Disattiva il taglio sul secondo lato per un taglio unilaterale.
+
 **Spiega** e **Ripiega** aggiungono operazioni alla cronologia. Le definizioni precedenti restano disponibili. Riapri **Proprietà** per modificarle oppure usa i comandi per annullare e ripetere le operazioni confermate.
 
 Verifica le dimensioni dello sviluppo in base al processo produttivo. Il fattore K predefinito richiede una taratura specifica per il materiale. **Lamiera da corpo** riconosce le superfici piane e cilindriche tangenti supportate. Non consente la conversione di forme libere arbitrarie.

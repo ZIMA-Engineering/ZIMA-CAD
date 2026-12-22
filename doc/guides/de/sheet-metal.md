@@ -21,6 +21,17 @@ berechnetes Blechmodell mit definierten Flachbereichen und Biegungen.
 
 ## Was Sie prüfen sollten
 
+Wählen Sie an der Kante **Erstes Ende**, **Kantenmittelpunkt** oder **Zweites Ende**.
+Die aktive Position leuchtet cyan. Bei einem kantengebundenen Rotationsblech sind
+Skizzierebene, Drehrichtung und Seitentausch gesperrt. Wählen Sie für eine
+Übergangslasche die Kreiskante. Bei einer Breitenänderung bleibt das gewählte Ende
+bündig. Der Versatz wird ab der Bogenmitte gespeichert. Prüfen Sie ihn nach Änderungen
+am Ausgangsbogen.
+
+Aktivieren Sie **Symmetrisch** für einen gleich tiefen Blechschnitt auf beiden Seiten.
+Andernfalls lassen sich **Seite 1** und **Seite 2** getrennt einstellen. Deaktivieren
+Sie den Schnitt auf der zweiten Seite für einen einseitigen Schnitt.
+
 Abwickeln und Zurückbiegen sind Historienoperationen; die vorangehenden
 Definitionen bleiben verfügbar. Öffnen Sie für Änderungen erneut die
 Eigenschaften oder verwenden Sie Rückgängig/Wiederholen für übernommene Aktionen.

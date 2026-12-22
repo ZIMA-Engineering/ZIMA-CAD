@@ -14,6 +14,17 @@ W części przygotuj obliczone bryły półfabrykatu, gotowego detalu i ewentual
 
 ## Kontrola
 
+Po obliczeniu wybierz **Uruchom**, aby śledzić podświetlony blok NC i narzędzie.
+**Pauza** zachowuje położenie, a **Zatrzymaj** wraca do początku. Górny suwak przewija
+program, dolny wybrany ruch. Prędkość można zmieniać od 0,25× do 50×. Szacowany czas
+wynika z długości torów i posuwów, w tym przejazdów szybkich. Pomija wymianę narzędzi i
+rozruch wrzeciona. Pozostały materiał przedstawia końcowy wynik obliczeń.
+
+Aby sprawdzić tokarkę, zaimportuj `Machines/Turning/Two_axis_lathe.prtz` w edytorze
+maszyny. Otwórz osobno `Fixtures/Chucks/Spindle_three_jaw.prtz`, aby obejrzeć wrzeciono
+z uchwytem trójszczękowym. Oba przykłady można edytować. Położenie ustawia się ręcznie.
+Obliczanie torów toczenia jest niedostępne.
+
 Żółte linie oznaczają posuw roboczy, czerwone przerywane linie oznaczają szybkie przejazdy. Obliczenie sprawdza zakres ruchu i symuluje usuwanie materiału. Przeglądanie kroków korzysta z gotowego wyniku.
 
 Obróbka kieszeni i konturu działa w trzech osiach w trybie 2,5D. Zamknięte obszary szkicu muszą być równoległe do płaszczyzny roboczej XY. Dozwolone są wyspy i osobne pętle. Potrzebny jest frez walcowy o płaskim czole. Narzędzie zagłębia się z posuwem roboczym i przed przejazdem wycofuje się na bezpieczną wysokość. Tolerancja toru ogranicza przybliżenie krzywych. Odcinki i łuki kołowe zachowują postać analityczną.

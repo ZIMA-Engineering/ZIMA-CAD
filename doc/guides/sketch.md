@@ -19,6 +19,10 @@ Properties, after choosing its placement and working plane.
 
 ## What to check
 
+To move a spline endpoint tangent to a circle or arc, drag the point along its support.
+The tangency determines the handle direction. An additional driving dimension may
+restrict this movement.
+
 The profile must suit the consuming command: a solid usually needs a closed
 region, while supported Thin operations can use an open chain. External
 references remain read-only. Conflicting constraints or dimensions are rejected;

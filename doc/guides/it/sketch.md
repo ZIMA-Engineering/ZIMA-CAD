@@ -14,6 +14,10 @@ Attiva un corpo modificabile. Nelle **Proprietà** della funzione definisci la p
 
 ## Verifica
 
+Trascina l’estremità della spline lungo il cerchio o l’arco a cui è tangente. Il vincolo
+di tangenza determina la direzione della maniglia. Una quota guida aggiuntiva può
+limitare il movimento.
+
 Per un solido serve in genere una regione chiusa. Alcune operazioni a parete sottile accettano anche una catena aperta. I riferimenti esterni sono di sola lettura. Una geometria completamente vincolata non può muoversi liberamente.
 
 Consulta le sezioni sullo [schizzo](../../USER_MANUAL.md#sketch-mode) e su [quote e selezione](../../USER_MANUAL.md#dimensions-and-selection).

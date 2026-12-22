@@ -23,6 +23,10 @@ Arbeitsebene gewählt haben.
 
 ## Was Sie prüfen sollten
 
+Ziehen Sie einen tangential gebundenen Spline-Endpunkt entlang des Kreises oder Bogens.
+Die Tangentialbedingung bestimmt die Griffrichtung. Ein weiteres treibendes Maß kann die
+Bewegung einschränken.
+
 Das Profil muss zum verwendenden Befehl passen: Ein Volumenkörper benötigt
 normalerweise einen geschlossenen Bereich, während unterstützte Dünn-Operationen
 eine offene Kette verwenden können. Externe Referenzen bleiben schreibgeschützt.

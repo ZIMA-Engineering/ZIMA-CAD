@@ -14,6 +14,19 @@ In una parte prepara i corpi calcolati del grezzo, del pezzo finito e delle even
 
 ## Verifiche
 
+Dopo il calcolo premi **Inizio** per seguire il blocco NC evidenziato e l’utensile.
+**Pausa** mantiene la posizione e **Interrompi** riporta all’inizio. Il cursore
+superiore scorre il programma, quello inferiore il singolo movimento. La velocità varia
+da 0,25× a 50×. La durata stimata usa lunghezze e avanzamenti, inclusi i rapidi. Esclude
+i cambi utensile e l’accelerazione del mandrino. Il grezzo residuo mostra il risultato
+finale del calcolo.
+
+Per esaminare un tornio, importa `Machines/Turning/Two_axis_lathe.prtz` nell’editor
+della macchina. Apri separatamente `Fixtures/Chucks/Spindle_three_jaw.prtz` per
+controllare il mandrino e l’autocentrante a tre griffe. Entrambi gli esempi sono
+modificabili. Il posizionamento è manuale e il calcolo dei percorsi di tornitura non è
+ancora disponibile.
+
 Le traiettorie gialle indicano l’avanzamento di taglio, le linee rosse tratteggiate i movimenti rapidi. Il calcolo esplicito controlla i limiti della macchina e simula l’asportazione del materiale. L’esame passo per passo del risultato riutilizza la simulazione.
 
 La fresatura di tasche e contorni è una lavorazione 2,5D a tre assi. Utilizza regioni chiuse di schizzi nativi paralleli al piano XY della configurazione, comprese isole e regioni separate. Occorre un utensile con parte tagliente cilindrica a fondo piano. L’ingresso avviene in affondamento e prima dei trasferimenti l’utensile risale all’altezza di sicurezza. La tolleranza del percorso limita l’approssimazione delle curve non circolari. Le rette e gli archi di cerchio conservano la traiettoria analitica.

@@ -21,6 +21,10 @@ fonction qui la contient, après avoir choisi son placement et son plan de trava
 
 ## Points à vérifier
 
+Faites glisser l’extrémité de la spline le long du cercle ou de l’arc tangent. La
+contrainte de tangence détermine la direction de la poignée. Une autre cote pilotante
+peut limiter ce mouvement.
+
 Le profil doit convenir à la commande qui l’utilise : un solide nécessite
 généralement une zone fermée, tandis que les opérations de paroi mince prises en
 charge peuvent utiliser une chaîne ouverte. Les références externes restent en

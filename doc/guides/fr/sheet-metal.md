@@ -20,6 +20,17 @@ des plis définis pour le déroulement de mise à plat suivant.
 
 ## Points à vérifier
 
+Sur l’arête, choisissez **Première extrémité**, **Milieu de l’arête** ou **Seconde
+extrémité**. La position active apparaît en cyan. La liaison à l’arête verrouille le
+plan d’esquisse, le sens de rotation et la permutation des côtés de la tôle de
+révolution. Pour une languette de transition, sélectionnez l’arête circulaire.
+L’extrémité choisie reste alignée quand la largeur change. Le décalage est enregistré
+par rapport au milieu de l’arc. Vérifiez-le après toute modification de l’arc de départ.
+
+Pour une découpe de tôle de même profondeur des deux côtés, cochez **Symétrique**.
+Décochez cette option pour régler **Côté 1** et **Côté 2** séparément. Désactivez la
+découpe du second côté pour une découpe unilatérale.
+
 Déplier et Replier sont des opérations d’historique ; les définitions précédentes
 restent disponibles. Rouvrez les propriétés pour les modifier, ou utilisez
 Annuler/Rétablir pour les actions validées.

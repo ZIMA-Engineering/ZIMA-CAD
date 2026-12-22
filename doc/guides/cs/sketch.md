@@ -18,6 +18,9 @@ umístění a pracovní rovinu, potom otevřete skicu tlačítkem **Skica**.
 
 ## Co zkontrolovat
 
+Koncový bod splajny s tečnou vazbou ke kružnici nebo oblouku táhněte po této křivce.
+Směr tečny určuje vazba. Pohyb může omezit další řídicí kóta.
+
 Profil musí odpovídat navazujícímu příkazu: objemové těleso obvykle vyžaduje
 uzavřenou oblast, zatímco podporované tenkostěnné operace mohou použít otevřený
 řetězec. Externí reference zůstávají pouze pro čtení. Konfliktní vazby nebo kóty

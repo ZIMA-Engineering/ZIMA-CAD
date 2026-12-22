@@ -14,6 +14,9 @@ Aktywuj edytowalną bryłę. We właściwościach operacji ustal położenie i p
 
 ## Kontrola
 
+Przeciągnij koniec splajnu wzdłuż stycznego okręgu lub łuku. Wiązanie styczności określa
+kierunek uchwytu. Dodatkowy wymiar sterujący może ograniczać ruch.
+
 Profil musi odpowiadać operacji. Bryła zwykle wymaga zamkniętego obszaru. Niektóre operacje cienkościenne dopuszczają otwarty łańcuch. Odniesienia zewnętrzne pozostają tylko do odczytu. Sprzeczne wiązania i wymiary są odrzucane. W pełni określonej geometrii nie można swobodnie przesuwać.
 
 Zobacz [tryb szkicu](../../USER_MANUAL.md#sketch-mode) oraz [wymiary i wybór](../../USER_MANUAL.md#dimensions-and-selection).

@@ -348,3 +348,26 @@ for tested cases and platform limits. Adaptive/ramped entry, controller
 postprocessing, turning, rotary axes, workholding-library placement and arbitrary
 solid tool conversion remain later stages. Windows 2026112504 predates this work;
 these changes do not replace its signed archive.
+
+## NC playback and the turning example (2026-12-22)
+
+Open a calculated milling result in the generic NC inspector. The same
+compiled motions drive line selection, manual stepping and continuous
+playback. The motion timeline sums 60 times the length in mm divided by
+the effective feed in mm/min. Rapid moves use the rapid feed. Each elapsed
+time lookup selects a motion by its cumulative end time and evaluates its
+analytic position. At the final time the last motion remains selected at
+its endpoint. A speed change starts a new elapsed-time interval.
+
+Pause keeps the displayed position. Stop rewinds to the first motion.
+Scrubbing either slider or selecting a line pauses playback. Non-motion
+blocks consume no travel time. The estimate omits acceleration, spindle
+run-up and tool changes. Remaining stock and collision results belong to
+the complete calculation. Playback performs no incremental cutting.
+
+The [factory examples](../config/lib/01-ZIMA-CAD/03-CAM/README.md) include
+an X/Z turning definition and a separate spindle with a three-jaw chuck.
+The two-axis turning editor retains the existing Y range internally so
+switching back to milling restores it. Setup review, machine import and
+ordinary Part inspection are available. Turning path generation, spindle
+animation and automatic chuck placement are outside this stage.

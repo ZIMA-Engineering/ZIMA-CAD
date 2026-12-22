@@ -19,6 +19,15 @@
 <li>Przejrzyj raporty kolizji i mocowania. Eksportowany tekst NC wymaga dostosowania do sterownika maszyny.</li>
 </ol>
 <h2 id="kontrola">Kontrola</h2>
+<p>Po obliczeniu wybierz <strong>Uruchom</strong>, aby śledzić podświetlony blok NC i narzędzie.
+<strong>Pauza</strong> zachowuje położenie, a <strong>Zatrzymaj</strong> wraca do początku. Górny suwak przewija
+program, dolny wybrany ruch. Prędkość można zmieniać od 0,25× do 50×. Szacowany czas
+wynika z długości torów i posuwów, w tym przejazdów szybkich. Pomija wymianę narzędzi i
+rozruch wrzeciona. Pozostały materiał przedstawia końcowy wynik obliczeń.</p>
+<p>Aby sprawdzić tokarkę, zaimportuj <code>Machines/Turning/Two_axis_lathe.prtz</code> w edytorze
+maszyny. Otwórz osobno <code>Fixtures/Chucks/Spindle_three_jaw.prtz</code>, aby obejrzeć wrzeciono
+z uchwytem trójszczękowym. Oba przykłady można edytować. Położenie ustawia się ręcznie.
+Obliczanie torów toczenia jest niedostępne.</p>
 <p>Żółte linie oznaczają posuw roboczy, czerwone przerywane linie oznaczają szybkie przejazdy. Obliczenie sprawdza zakres ruchu i symuluje usuwanie materiału. Przeglądanie kroków korzysta z gotowego wyniku.</p>
 <p>Obróbka kieszeni i konturu działa w trzech osiach w trybie 2,5D. Zamknięte obszary szkicu muszą być równoległe do płaszczyzny roboczej XY. Dozwolone są wyspy i osobne pętle. Potrzebny jest frez walcowy o płaskim czole. Narzędzie zagłębia się z posuwem roboczym i przed przejazdem wycofuje się na bezpieczną wysokość. Tolerancja toru ogranicza przybliżenie krzywych. Odcinki i łuki kołowe zachowują postać analityczną.</p>
 <p>Szkice mocowania wyznaczają strefy wyłączone, obszary styku i wysokość szczęk. Bryły uchwytów są dodatkowymi przeszkodami. Kolizja frezu lub chwytu z przeszkodą wyklucza użycie wyniku jako półfabrykatu w kolejnym ustawieniu. Ubytek poniżej szczęk i utrata styku powodują osobne ostrzeżenia. Sam styk nie przesądza o sile mocowania.</p>

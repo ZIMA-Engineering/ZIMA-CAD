@@ -14,6 +14,17 @@ Aktywuj edytowalną bryłę części. Przejdź do narzędzi blachy. Przygotuj ob
 
 ## Kontrola
 
+Na krawędzi wybierz **Pierwszy koniec**, **Punkt środkowy krawędzi** lub **Drugi
+koniec**. Aktywna pozycja jest błękitna. Powiązanie z krawędzią blokuje płaszczyznę
+szkicu, kierunek obrotu i zamianę stron blachy obrotowej. Dla języczka przejściowego
+wybierz krawędź kołową. Wybrany koniec pozostaje wyrównany po zmianie szerokości.
+Przesunięcie jest zapisywane względem środka łuku. Sprawdź je po zmianie łuku
+źródłowego.
+
+Aby uzyskać jednakową głębokość cięcia blachy z obu stron, zaznacz **Symetryczny**.
+Wyłącz tę opcję, aby oddzielnie ustawić **Strona 1** i **Strona 2**. Dla cięcia
+jednostronnego wyłącz operację po drugiej stronie.
+
 Obie operacje pozostają w historii. Wcześniejsze definicje są dostępne do edycji we właściwościach. Zatwierdzone zmiany można cofać i ponawiać.
 
 Porównaj wymiary rozwinięcia z wynikami swojego procesu. Domyślna wartość K wymaga sprawdzenia dla danego materiału. Tworzenie blachy z bryły rozpoznaje obsługiwane styczne powierzchnie płaskie i walcowe. Nie obejmuje dowolnych powierzchni swobodnych.

@@ -35,6 +35,16 @@ Bereiten Sie für Taschen- oder Konturfräsen eine vorhergehende native Profilsk
 <li>Prüfen Sie Kollisions- und Spannberichte. Verwenden Sie <strong>Generischen NC-Text exportieren…</strong> nur unter Beachtung seiner angegebenen Bedeutung als generisches Programm.</li>
 </ol>
 <h2 id="was-sie-prufen-sollten">Was Sie prüfen sollten</h2>
+<p>Mit <strong>Start</strong> verfolgen Sie nach der Berechnung den markierten NC-Satz und das Werkzeug.
+<strong>Pause</strong> hält die Position, <strong>Stopp</strong> springt zum Anfang. Der obere Regler steuert das
+gesamte Programm, der untere die einzelne Bewegung. Die Geschwindigkeit reicht von 0,25×
+bis 50×. Die geschätzte Zeit ergibt sich aus Weglängen und Vorschüben einschließlich
+Eilgang. Werkzeugwechsel und Spindelhochlauf sind ausgenommen. Das Restmaterial zeigt
+durchgehend das berechnete Endergebnis.</p>
+<p>Importieren Sie zur Prüfung einer Drehmaschine <code>Machines/Turning/Two_axis_lathe.prtz</code> im
+Maschineneditor. Öffnen Sie <code>Fixtures/Chucks/Spindle_three_jaw.prtz</code> separat, um Spindel
+und Dreibackenfutter zu prüfen. Beide Beispiele sind bearbeitbar. Die Platzierung
+erfolgt manuell. Drehbahnen lassen sich noch nicht berechnen.</p>
 <p>Gelbe Pfade stellen Schnittvorschub dar; gestrichelte rote Pfade stellen
 Eilgangbewegungen dar. Die ausdrücklich gestartete Berechnung prüft
 Maschinengrenzen und simuliert den vom Werkzeug überstrichenen Materialbereich;
