@@ -1,5 +1,8 @@
+#include <zima/workspace/document_operations.hpp>
+#include <zima/workspace/component_operations.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/drawing_sources.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <iostream>
 #include <stdexcept>
 #include <set>
@@ -14,7 +17,61 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-void verify(fs::path directory,bool rings) {
+void states(const fs::path& directory) {
+    kernel::OcctKernel kernel;
+    const auto library=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS");
+    const auto check=[&](fs::path file,std::string initial,std::string other,std::string stock) {
+        const auto copy=directory/file.filename();
+        fs::copy_file(library/file,copy);
+        const auto path=directory/(file.stem().string()+".asmz");
+        std::string source,first,changed,occurrence;
+        for(int pass=0;pass<3;++pass) {
+            workspace::Workspace live;
+            std::vector<kernel::BodyResult> bodies;
+            const auto part=document::PartDocument::load(copy,&bodies);
+            source=part.document_id;
+            live.add_part(part,bodies,copy);
+            first=workspace::open_family_instance(live,kernel,source,initial,false);
+            changed=workspace::open_family_instance(live,kernel,source,other,false);
+            require(first!=changed,"Variant identity lost");
+            if(!pass) {
+                // Inserting a Family member requires saving its evaluated
+                // record in the project copy of the generic before reopening.
+                const auto& generic=live.open_part(source)->session;
+                generic.document().save(copy,generic.calculated_boundaries());
+            }
+            auto assembly=pass?assembly::AssemblyDocument::load(path):assembly::AssemblyDocument::create_default();
+            const auto owner=assembly.document_id;
+            live.add_assembly(std::move(assembly),path);
+            live.display_top_level(owner);live.activate(owner);
+            auto& session=live.open_assembly(owner)->session;
+            if(!pass)occurrence=workspace::insert_component(live,owner,first);
+            const auto selected=[&] {
+                const auto* row=session.document().find_occurrence(occurrence);
+                require(row!=nullptr,"Retainer occurrence lost");
+                return row->source_document_id;
+            };
+            require(selected()==(pass==2?changed:first),"Wrong state after reopen");
+            if(pass==1) {
+                require(workspace::replace_component(live,kernel,owner,occurrence,changed),"Replacement failed");
+                require(selected()==changed,"Replacement lost");
+                require(workspace::step_document_history(live,owner,workspace::HistoryDirection::Undo)&&selected()==first,"Undo lost state");
+                require(workspace::step_document_history(live,owner,workspace::HistoryDirection::Redo)&&selected()==changed,"Redo lost state");
+            }
+            session.document().save(path);
+            for(const auto* opened:{&live,static_cast<workspace::Workspace*>(nullptr)}) {
+                const auto rows=workspace::build_bom_rows_for_source(owner,path,opened);
+                require(rows.size()==1&&rows[0].quantity==1&&rows[0].source_document_id==selected()&&
+                    rows[0].parameters.at("stock")==stock&&std::stod(rows[0].parameters.at("mass"))>0,
+                    "Retainer BOM changed");
+            }
+        }
+    };
+    check("01-SPLIT/SP-ISO1234-D3.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
+    check("11-LINCHPIN/LP-DIN11023-D8x42-generated.prtz","8x42-C","8x42-O","8x42");
+}
+
+void verify(fs::path directory,bool rings,bool generated) {
     kernel::OcctKernel kernel;
     workspace::Workspace live;
     command_host::Options options;
@@ -44,16 +101,30 @@ void verify(fs::path directory,bool rings) {
         {"05-SHAFTS/ESR-CSN022930-D020x1.2.prtz","ČSN 02 2930","Ø20x1.2"},
         {"06-BORES/ISR-DIN472-D020x1.prtz","DIN 472","Ø20x1"},
         {"06-BORES/ISR-CSN022931-D020x1.prtz","ČSN 02 2931","Ø20x1"}};
-    const auto& examples=rings?clips:pins;
+    auto examples=rings?clips:pins;
+    if(!rings&&generated) {
+        examples.push_back({"../01-CLEVIS/01-HEADED/CP-ISO2341-B-D010x050.prtz","ISO 2341","Ø18x54"});
+        examples.push_back({"../01-CLEVIS/02-HEADLESS/CP-ISO2340-A-D010x050.prtz","ISO 2340","Ø10x50"});
+        examples.push_back({"../01-CLEVIS/03-CSN/CP-CSN022101-D010x050.prtz","ČSN 02 2101","Ø10x50"});
+    }
     std::map<std::string,Example> sources;
     for (const auto& example:examples) {
-        const auto copy=directory/fs::path(example.file).filename();
-        fs::copy_file(library/example.file,copy);
+        auto file=library/example.file;
+        const auto member=file.stem().string();
+        if(generated) {
+            const auto mark=rings?member.rfind("-D"):member.rfind('x');
+            file.replace_filename(member.substr(0,mark)+"-generated.prtz");
+        }
+        const auto copy=directory/file.filename();
+        fs::copy_file(file,copy);
         run("open",{{"path",copy.generic_string()}});
-        sources.emplace(live.active_document_id(),example);
+        const auto generic=live.active_document_id();
+        const auto id=generated?workspace::open_family_instance(live,kernel,generic,member,false):generic;
+        sources.emplace(id,example);
     }
     require(sources.size()==examples.size(),"Part identities must be independent");
-    const std::string name=rings?"ring-check":"pin-check";
+    std::string name=rings?"ring-check":"pin-check";
+    if(generated)name+="-generated";
     run("new",{{"type","assembly"},{"name",name}});
     const auto owner=live.active_document_id();
     for (const auto& source:sources)
@@ -84,8 +155,11 @@ int main() try {
     const auto root=fs::canonical(fs::temp_directory_path());
     const auto dir=root/("zima-pins-"+document::PartDocument::create_default().document_id);
     require(fs::create_directory(dir),"Could not isolate pin test");
-    verify(dir,false);
-    verify(dir,true);
+    states(dir);
+    for(bool generated:{false,true}) {
+        verify(dir,false,generated);
+        verify(dir,true,generated);
+    }
     require(dir.parent_path()==root,"Invalid test directory");
     fs::remove_all(dir);
     std::cout<<"Pin and retaining ring families, occurrences and localized BOM values passed\n";

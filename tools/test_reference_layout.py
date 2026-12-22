@@ -107,7 +107,8 @@ class LogicalReferences(unittest.TestCase):
         # including the later cap, coupling, flange, wheel, insert-lock,
         # pressed-wing, formed-nose and spherical-washer additions.
         # Two chain drive topics added, retired E-design redirect removed.
-        self.assertEqual(pages,303)
+        # Three previously empty retainer categories now have dimension tables.
+        self.assertEqual(pages,306)
         self.assertGreater(sections,pages)
 
     def test_analytical_examples_and_unit_factors(self):

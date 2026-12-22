@@ -3,6 +3,12 @@
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <BRepTools.hxx>
+#include <BRep_Builder.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <TopExp_Explorer.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
 #include <iostream>
 #include <fstream>
 #include <cmath>
@@ -200,8 +206,18 @@ void inspect(const fs::path& path) {
         if(r.binding.kind=="dimension")
             std::cout<<r.name<<" "<<r.owner_name<<" "<<r.binding.semantic_key<<" "<<r.value<<"\n";
 }
+#include "engineering_pin_families.inc"
+#include "engineering_retainers.inc"
 }
 int main(int argc,char** argv) try {
+    if(argc==3&&std::string_view(argv[1])=="linch") { retainers::linch_series(argv[2]); return 0; }
+    if(argc==3&&std::string_view(argv[1])=="split") {
+        retainers::split(argv[2]);
+        retainers::verify_split(argv[2]);
+        return 0;
+    }
+    if((argc==4||argc==5)&&(std::string_view(argv[1])=="pins"||std::string_view(argv[1])=="verify-pins"))
+        return pin_families::run(argv[2],argv[3],argc==5?argv[4]:"",std::string_view(argv[1])=="verify-pins");
     if(argc==3&&std::string(argv[1])=="inspect"){inspect(argv[2]);return 0;}
     if(argc!=4)return 2;
     std::ifstream in(argv[2]);

@@ -39,7 +39,26 @@ def verify():
         index = LIB/folder/'0000-index'
         ini = read_ini(index/'metadata.ini')
         files = ini['Files']
-        expected = {r.stem+'.prtz' for r in group}
+        families = {r.stem.rsplit('-D', 1)[0]+'-generated.prtz' for r in group}
+        assert len(families) == 2
+        for name in families:
+            part = read_ini(index.parent/name)
+            identity = part['Document']['document_id']
+            assert identity and identity not in identities and names[name.casefold()] == 1
+            identities.add(identity)
+            key = name[:-5]
+            prefix = key+'\\'
+            assert part['Document']['name'] == key and files[prefix+'Path'] == name
+            instances = json.loads(part['Document']['family_table'])['instances']
+            series = key.removesuffix('-generated')+'-D'
+            members = sorted(r.stem for r in group if r.stem.startswith(series))
+            assert [i['name'] for i in instances] == members, name
+            original = read_ini(index.parent/(members[0]+'.prtz'))
+            assert part['UserParameterValues']['Data'] == original['UserParameterValues']['Data']
+            thumb = index.parent/files[prefix+'Thumbnail']
+            assert thumb.name == name+'.png'
+            assert thumb.read_bytes() == (index.parent/files[members[0]+'\\Thumbnail']).read_bytes()
+        expected = {r.stem+'.prtz' for r in group} | families
         assert {file.name for file in index.parent.glob('*.prtz')} == expected
         assert {v for key, v in files.items() if key.endswith('\\Path')} == expected
         assert {p.name for p in (index/'thumbnails').glob('*.prtz.png')} == {n+'.png' for n in expected}
@@ -81,7 +100,7 @@ def verify():
                     assert part['UserParameterLabels'][key+'\\'+lang] == ini['Parameters'][key+'\\Label\\'+lang]
                 for lang, value in values[key].items():
                     assert ini['Parts'][prefix+key+('\\'+lang if lang else '')] == value, (name, key)
-    print(f'Checked {len(identities)} installed retaining rings in {len(LANGS)} languages.')
+    print(f'Checked {len(identities)} installed retaining ring Parts including six Family Tables in {len(LANGS)} languages.')
 
 
 if __name__ == '__main__':

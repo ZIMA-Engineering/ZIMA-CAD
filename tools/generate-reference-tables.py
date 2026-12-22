@@ -395,6 +395,14 @@ def main():
                     raise ValueError(f'Incomplete native catalogue at {index} ({lang})')
             continue
         outputs[index / 'metadata.ini'] = metadata(data, page)
+        # generate-centre-holes.py owns these dimension tables. They are
+        # not empty landing pages, even though the archive has no rows.
+        if page.get('centre_hole_catalogue'):
+            for language in data['languages']:
+                text = (index / f'index_{language}.html').read_text(encoding='utf-8')
+                if f'<html lang="{language}">' not in text or '<table' not in text or 'centre.svg' not in text:
+                    raise ValueError(f'Incomplete centre hole catalogue at {index} ({language})')
+            continue
         for language in data["languages"]:
             path = index / f'index_{language}.html'
             if page['rows']:
