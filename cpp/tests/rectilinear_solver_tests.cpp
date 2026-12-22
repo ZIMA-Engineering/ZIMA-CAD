@@ -333,6 +333,43 @@ void verify_parallel_profile_matrix() {
         <<" dimension edits, both participant orders, four orientations, locked/unlocked, "
           "driving/reference, successive drags, atomic rejection, native reopen and Undo/Redo passed\n";
 }
+void verify_axis_offset() {
+    // A horizontal baseline and a construction axis drawn from right to left.
+    // A separate height dimension already holds its left end at 10 mm.
+    for(bool reverse:{false,true})for(bool flip:{false,true})for(double side:{-1.,1.})
+    for(bool locked:{false,true}) {
+        auto s=Sketch::create_default();
+        const auto base=s.add_segment(0,0,40,0);
+        const auto axis=s.add_segment(flip?0:40,side*10,flip?40:0,side*10,1.e-6,true);
+        s.segments.back().centerline=true;
+        const auto left=s.points[flip?2:3].id,right=s.points[flip?3:2].id;
+        for(int i:{0,1})(void)s.add_point_on_line_constraint(s.points[i].id,"sketch_axis:x");
+        for(const auto& id:{s.points[0].id,s.points[1].id}) {
+            auto d=s.create_axis_dimension(id,"sketch_axis:y");
+            d.locked=true;s.apply_dimension(d);
+        }
+        auto offset=s.create_line_pair_dimension(reverse?axis:base,reverse?base:axis,DimensionKind::DistanceLine);
+        offset.locked=locked;
+        auto conflict=s;
+        auto y=conflict.create_axis_dimension(left,"sketch_axis:x");
+        y.locked=true;conflict.apply_dimension(y);
+        const auto before=conflict.serialized();
+        auto bad=offset;bad.value=15.;
+        bool rejected=false;
+        try{conflict.apply_dimension(bad);}catch(const std::exception&){rejected=true;}
+        require(rejected&&conflict.serialized()==before,"15 mm offset tilted the axis despite its 10 mm height");
+        auto point=conflict.create_point_line_dimension(right,base);
+        point.value=15.;conflict.apply_dimension(point);
+        require(near(conflict.find_point(left)->y,side*10)&&near(conflict.find_point(right)->y,side*15),
+            "An independent point height must allow an inclined axis");
+        s.apply_dimension(offset);
+        for(double h:{15.,8.,11.}) {
+            require(s.set_dimension_value(offset.id,h),"Free axis did not follow its offset");
+            for(const auto& id:{left,right})require(near(s.find_point(id)->y,side*h),"Line offset lost parallelism");
+            s=Sketch::from_serialized(s.serialized());
+        }
+    }
+}
 void check_branches(const Sketch& sketch,std::size_t changed,double value) {
     for(std::size_t i=0;i<sketch.dimensions.size();++i) {
         const auto& a=sketch.points[2*i];const auto& b=sketch.points[2*i+1];
@@ -344,6 +381,7 @@ void check_branches(const Sketch& sketch,std::size_t changed,double value) {
 }
 int main() {
     try {
+        verify_axis_offset();
         verify_parallel_profile_matrix();
         verify_capsule_dimensions();
         // Large disconnected input, both already solved and initially unsolved.

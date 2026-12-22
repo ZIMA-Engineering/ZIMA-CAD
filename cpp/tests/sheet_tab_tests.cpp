@@ -67,10 +67,29 @@ void run(bool end,double offset,bool patterned=false) {
     for(const auto& endpoint:{generator.first,generator.second})for(const auto* skin:{"first","second"}) {
         const auto key=std::string{"generated:thin:"}+skin+":from:"+endpoint;
         const auto& edges=session.calculated_boundaries().back().mesh.edges;
-        require(std::ranges::count_if(edges,[&](const auto& e){
+        const auto matches=[&](const auto& e){
             return e.reference.owner_id==roll.id&&e.reference.semantic_key==key&&
                 kernel::sheet_edge_role(e)==kernel::SheetEdgeRole::Boundary;
-        })==1,"Missing or ambiguous rolled sheet rim");
+        };
+        require(std::ranges::count_if(edges,matches)==1,"Missing or ambiguous rolled sheet rim");
+        auto merged=*std::ranges::find_if(edges,matches);
+        auto& sides=merged.edge_treatment_side_references;
+        if(sides[0].sheet_role!=kernel::SheetFaceRole::ThicknessFace)std::swap(sides[0],sides[1]);
+        sides[0].sheet_owner="preceding-flat";
+        sides[0].semantic_key="flat-end";
+        for(int order=0;order<2;++order) {
+            const auto selected=document::sheet_tab_edge(merged,generator,region);
+            require(selected&&selected->second==(endpoint==generator.second)&&
+                selected->rim.edge.semantic_key==key,"Merged cap lost the authored rim");
+            std::swap(sides[0],sides[1]);
+        }
+        merged.reference.semantic_key="unrelated";
+        require(!document::sheet_tab_edge(merged,generator,region),"Unrelated arc accepted");
+        merged.reference.semantic_key=key;
+        auto plane=std::make_shared<kernel::SurfaceGeometry>(*sides[0].surface);
+        sides[0].surface=plane;
+        plane->origin=kernel::sheet_material::add(plane->origin,region.along);
+        require(!document::sheet_tab_edge(merged,generator,region),"Offset cap accepted");
     }
     if(patterned) {
         const auto key=std::string{"generated:thin:first:from:"}+(end?generator.second:generator.first);
@@ -138,6 +157,24 @@ void run(bool end,double offset,bool patterned=false) {
     require(workspace::step_part_document_history(live,id,true)&&std::abs(measured()-formed)<1.e-6,"Redo tab");
     std::string pattern_id;
     if(patterned) {
+        // The three dialog presets must also work at exact seam contact,
+        // without using the displayed chord or trimming a numerical gap.
+        for(int sign:{-1,0,1}) {
+            auto aligned=session.document();
+            auto& t=aligned.find_container(tab.id)->sheet_tab;
+            const auto limits=*t.rim;
+            t.offset=sign*(limits.upper-limits.lower-t.width)*.5;
+            const auto body=workspace::calculate_part_with_resolved_references(engine,aligned);
+            require(!body.empty()&&body.back().calculation_errors.empty(),"Tab failed to attach at a rim preset");
+            single_solid(body.back());
+            const auto& placed=aligned.find_container(tab.id)->sheet_tab;
+            const auto inlet=document::sheet_tab_strip(aligned,placed,region);
+            const auto edgePoint=inlet.point(sign*placed.width*.5,0.,0.);
+            const double station=kernel::sheet_material::coordinates(region,edgePoint).length;
+            const auto target=sign<0?limits.lower:sign>0?limits.upper:(limits.lower+limits.upper)*.5;
+            require(std::abs(station-.5*region.angle*region.neutral_radius-target)<1.e-7&&
+                placed.second_end==end&&placed.rim==tab.sheet_tab.rim,"Tab changed its rim or missed the selected station");
+        }
         auto check=session.document();
         auto& rim=*check.find_container(tab.id)->sheet_tab.rim;
         const auto original=rim;

@@ -5,9 +5,8 @@
 #include <set>
 
 namespace zima::app {
-// Command-local index into the already calculated input. A skin can survive
-// a Boolean with an entirely new edge key. Its adjoining end cap still names
-// the generator vertex, independently of the sweep and axis directions.
+// Index the calculated input by cylindrical skin. A merged planar cap
+// may carry the identity of an adjacent sheet feature on either side.
 class SheetTabSelection {
     using Key=std::pair<std::string,std::string>;
 public:
@@ -26,8 +25,8 @@ public:
         }
         for(const auto& edge:mesh.edges) {
             const auto& sides=edge.edge_treatment_side_references;
-            if(sides.size()!=2)continue;
-            const auto& id=sides[0].sheet_owner;
+            if(sheet_edge_role(edge)!=SheetEdgeRole::Boundary)continue;
+            const auto& id=sides[sides[0].sheet_role==SheetFaceRole::ThicknessFace?1:0].sheet_owner;
             const auto found=generators.find(id);
             if(found==generators.end())continue;
             if(auto picked=document::sheet_tab_edge(edge,found->second,cylinders.at(id)))

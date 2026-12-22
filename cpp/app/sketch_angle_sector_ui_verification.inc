@@ -12,6 +12,7 @@ static int verify_sketch_angle_sector_ui(QApplication& application,const std::fi
             const auto fixed=reversed?s.add_segment(base[0],base[1],0,0):s.add_segment(0,0,base[0],base[1]);
             for(const auto& p:{s.segments.front().first_point_id,s.segments.front().second_point_id})s.find_point(p)->fixed=true;
             const auto arm=s.add_segment(0,0,tip[0],tip[1]);
+            if(!rotation&&!order&&!reversed)s.set_segment_centerline(arm,true);
             auto length=s.create_segment_dimension(arm);length.locked=true;s.apply_dimension(length);
             auto authored=part(s);s=authored.sketches.front();
             const auto file=std::filesystem::path(isolated.path().toStdWString())/"angle.prtz";authored.save(file);
@@ -42,6 +43,28 @@ static int verify_sketch_angle_sector_ui(QApplication& application,const std::fi
                 throw std::runtime_error("Angular support cannot be selected through the common mouse candidate list");
             };
             const auto original=window.active_sketch_for_test()->serialized();
+            if(s.geometry_is_centerline(arm)) {
+                window.findChild<QAction*>("sketchUniversalDimensionAction")->trigger();flush();
+                pick_line(xy(12,0),fixed);pick_line(xy(12,40),arm);
+                mouse(xy(44,20),QEvent::MouseMove);
+                const auto frame=view->grabFramebuffer();
+                require(!frame.isNull(),"Missing angle preview framebuffer");
+                const auto yellow=[&](double r) {
+                    const auto p=(screen(xy(r,40))*(double(frame.width())/view->width())).toPoint();
+                    for(int i=-2;i<=2;++i)for(int j=-2;j<=2;++j) {
+                        const auto pixel=p+QPoint(i,j);
+                        if(!frame.rect().contains(pixel))continue;
+                        const auto c=frame.pixelColor(pixel);
+                        if(c.red()>160&&c.green()>135&&c.blue()<120&&c.red()>c.blue()+85)return true;
+                    }
+                    return false;
+                };
+                for(double r=7;r<20;r+=.25)require(!yellow(r),"A witness covers the dashed Sketch axis");
+                bool extension=false;
+                for(double r=31;r<40;r+=.25)extension|=yellow(r);
+                require(extension,"The extension beyond the axis disappeared");
+                QKeyEvent escape(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);QApplication::sendEvent(view,&escape);flush();
+            }
             for(double sector:{20.,110.,200.,290.}) {
                 window.findChild<QAction*>("sketchUniversalDimensionAction")->trigger();flush();
                 if(order){pick_line(xy(12,40),arm);pick_line(xy(12,0),fixed);}

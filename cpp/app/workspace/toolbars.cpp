@@ -909,18 +909,20 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         if(!modeling_part){add_command(mirror_action_);add_command(pattern_action_);}
         add_command(selection_action_);
-        if(auto* feature=findChild<QAction*>("featurePrototypeAction"))add_command(feature);
+        if(command_insert_menu_)
+            if(auto* feature=findChild<QAction*>("featurePrototypeAction"))command_insert_menu_->addAction(feature);
         add_group_separator();
         const auto* boundary_body=modeling_part?modeling_part->session.document().body_history.find(modeling_part->session.document().body_history.active_body_id()):nullptr;
+        QAction* block=nullptr;
         if(boundary_body) {
-            auto* block=findChild<QAction*>("insertPartBlockAction");
+            block=findChild<QAction*>("insertPartBlockAction");
             if(!block) {
                 block=new QAction(resource_icon("part-block"),tr("Insert block…"),this);
                 block->setObjectName("insertPartBlockAction");
                 connect(block,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::Block);});
             }
             block->setEnabled(!boundary_body->derived_copy&&!boundary_body->suppressed&&!properties_dialog_);
-            add_command(block);
+            if(command_insert_menu_)command_insert_menu_->addAction(block);
         }
         auto* twist=findChild<QAction*>("modelTwistAction");
         if(!twist) {
@@ -1018,6 +1020,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(pattern_action_);
         }
         add_symbol_group();
+        add_command(block,false);
         return;
     }
     if (active_application_ == ApplicationMode::Mech) {

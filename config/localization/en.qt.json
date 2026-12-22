@@ -3742,6 +3742,7 @@
   "Skici jsou připravené. OK vypočítá přechod.": "Sketches are ready. OK calculates the Loft.",
   "Thin": "Thin",
   "A single Loft guide requires matching numbered profile points.": "A single Loft guide requires matching numbered profile points.",
+  "Extrusion profile has no closed geometry": "The sketch has no closed contour.",
   "A solid Loft requires closed profile Sketches.": "A solid Loft requires closed profile Sketches.",
   "A surface Loft cannot subtract material.": "A surface Loft cannot subtract material.",
   "Activate an editable Body before creating a Loft.": "Activate an editable Body before creating a Loft.",

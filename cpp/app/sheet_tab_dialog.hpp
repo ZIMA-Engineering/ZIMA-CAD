@@ -1,4 +1,5 @@
 #pragma once
+#include "sheet_anchor_controls.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include <zima/document/sheet_tab.hpp>
@@ -23,6 +24,32 @@ class SheetTabDialog final : public ui::PropertiesSubWindow {
     QLineEdit* name_{};
     QDoubleSpinBox* offset_{};
     QCheckBox* end_{};
+    QButtonGroup* anchors_{};
+    // Keep the native midpoint offset. At either end the full strip must
+    // fit inside the surviving neutral arc, including after a width edit.
+    double travel() const {
+        const auto& t=feature_.sheet_tab;
+        return t.rim ? (t.rim->upper-t.rim->lower-t.width)*.5 : 0.;
+    }
+    void sync_anchors() {
+        const auto& tab=feature_.sheet_tab;
+        const double limit=travel();
+        const bool bound=tab.rim&&!tab.rim->missing&&names_.contains(tab.source_id);
+        static_cast<QWidget*>(anchors_->parent())->setVisible(bound);
+        if(!bound)return;
+        const bool fits=limit>1.e-9&&limit<=offset_->maximum();
+        anchors_->button(sheet_anchor::First)->setEnabled(fits);
+        anchors_->button(sheet_anchor::Last)->setEnabled(fits);
+        // Custom offsets use the midpoint as their datum, including on reopen.
+        const auto anchor=fits&&std::abs(tab.offset+limit)<1.e-9?sheet_anchor::First:
+            fits&&std::abs(tab.offset-limit)<1.e-9?sheet_anchor::Last:sheet_anchor::Middle;
+        anchors_->button(anchor)->setChecked(true);
+    }
+    void align(int position) {
+        const double limit=std::max(0.,travel());
+        set_offset(position==sheet_anchor::First?-limit:position==sheet_anchor::Last?limit:0.);
+        sync_anchors();
+    }
     bool entering_{},inspect_{};
     std::function<void(document::HistoryContainer)> commit_;
     bool submit() override {
@@ -40,6 +67,7 @@ class SheetTabDialog final : public ui::PropertiesSubWindow {
     void refresh() {
         const auto& id=feature_.sheet_tab.source_id;
         const bool present=available(id)&&(!feature_.sheet_tab.rim||!feature_.sheet_tab.rim->missing);
+        sync_anchors();
         end_->setVisible(present&&!feature_.sheet_tab.rim);
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(!id.empty());
         end_->setEnabled(present);offset_->setEnabled(present);
@@ -83,12 +111,28 @@ public:
         table_->verticalHeader()->show();table_->verticalHeader()->setDefaultSectionSize(34);
         table_->setFixedHeight(table_->horizontalHeader()->sizeHint().height()+40);form->addRow(table_);
         connect(table_,&QTableWidget::cellClicked,this,[this](int,int column){if(column==1){entering_=true;refresh();}});
+        auto* row=sheet_anchor::make_row(this,"sheetTab",[this](int position){
+            const auto previous=feature_.sheet_tab.offset;
+            align(position);
+            if(previous!=feature_.sheet_tab.offset&&selection_changed)selection_changed();
+        });
+        anchors_=row->findChild<QButtonGroup*>();
+        anchors_->button(sheet_anchor::Middle)->setToolTip(tr("Střed hrany"));
+        form->addRow(row);
         auto& tab=feature_.sheet_tab;
         const auto number=[&](const char* key,const QString& text,double& value,double minimum) {
             auto* control=new QDoubleSpinBox(this);control->setObjectName(key);
             control->setRange(minimum,1000000.);control->setDecimals(6);
             control->setValue(value);control->setKeyboardTracking(false);form->addRow(text,control);
-            connect(control,&QDoubleSpinBox::valueChanged,this,[this,&value](double v){value=v;if(selection_changed)selection_changed();});
+            connect(control,&QDoubleSpinBox::valueChanged,this,[this,&value](double v){
+                value=v;
+                const auto& tab=feature_.sheet_tab;
+                const int position=anchors_->checkedId();
+                if(&value==&tab.width&&tab.rim&&!tab.rim->missing&&
+                    (position==sheet_anchor::First||position==sheet_anchor::Last))align(position);
+                else sync_anchors();
+                if(selection_changed)selection_changed();
+            });
             return control;
         };
         offset_=number("sheetTabOffset",tr("Offset from arc midpoint"),tab.offset,-1000000.);
@@ -99,7 +143,7 @@ public:
         connect(end_,&QCheckBox::toggled,this,[this](bool on){feature_.sheet_tab.second_end=on;refresh();});
         auto* info=new QLabel(tr("The flat blank is approximate. Forming stretches the sides."),this);
         info->setWordWrap(true);form->addRow(info);
-        content_layout()->addLayout(form);set_initial_size({440,372});
+        content_layout()->addLayout(form);set_initial_size({480,410});
         entering_=!available(tab.source_id);refresh();
     }
     const document::HistoryContainer& definition()const{return feature_;}

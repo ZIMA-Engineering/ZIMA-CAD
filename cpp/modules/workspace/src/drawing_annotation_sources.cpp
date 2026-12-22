@@ -294,7 +294,11 @@ detail::projection_annotations(const Workspace* workspace,const std::string& roo
         // The current calculated packet below supplies the folded axis or the
         // single mid-bend development line, including selective sheet states.
         const auto& key=axis.reference.semantic_key;
-        if((key.starts_with("bend:")&&key.find(":axis:from:")!=std::string::npos)||
+        // The opposite skin provides a placement reference for the same
+        // development line. Only the displayed line belongs in Show/Erase.
+        if(key.starts_with("sheet-opposite:sheet-bend-line:from:")||
+            key.starts_with("axis:sheet-roll:")||
+            (key.starts_with("bend:")&&key.find(":axis:from:")!=std::string::npos)||
             key=="line-bend:axis")continue;
         mesh.axes.push_back(axis);
       }

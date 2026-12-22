@@ -830,6 +830,12 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
             require(center->isChecked()&&document::sheet_attachment_at_midpoint(centered.second.references),"Bend midpoint switch failed");
             require(centered.first.solve().maximum_residual<1e-8,"Bend midpoint constraints conflict");
             center->click();
+            require(center->isChecked()&&document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),
+                "Repeated Bend click must keep the active midpoint");
+            auto* first=dialog.findChild<QPushButton*>("bendFirstEndpoint");
+            require(first,"Missing Bend first endpoint");
+            first->click();
+            require(first->isChecked()&&!center->isChecked(),"Nonexclusive Bend anchor");
             require(!document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),"Bend endpoint restoration failed");
         }
     }
@@ -909,6 +915,12 @@ void verify_sheet_attachment_dialog(QWidget& parent) {
         auto* center=profile_dialog.findChild<QPushButton*>("sheetProfileMidpoint");center->click();
         require(center->isChecked()&&document::sheet_attachment_at_midpoint(profile_dialog.pending_value().second.references),"Profile midpoint switch failed");
         center->click();
+        require(center->isChecked()&&document::sheet_attachment_at_midpoint(profile_dialog.pending_value().second.references),
+            "Repeated Profile click must keep the active midpoint");
+        auto* first=profile_dialog.findChild<QPushButton*>("sheetProfileFirstEndpoint");
+        require(first,"Missing Profile first endpoint");
+        first->click();
+        require(first->isChecked()&&!center->isChecked(),"Nonexclusive Profile anchor");
         require(!document::sheet_attachment_at_midpoint(profile_dialog.pending_value().second.references),"Profile endpoint restoration failed");
     }
 }
@@ -961,14 +973,22 @@ void verify_flat_attachment_dialog(QWidget& parent) {
             require(center->isChecked()&&document::sheet_attachment_at_midpoint(centered.second.references),"Flat midpoint switch failed");
             require(centered.first.solve().maximum_residual<1e-8,"Flat midpoint constraints conflict");
             center->click();
+            require(center->isChecked()&&document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),
+                "Repeated Flat click must keep the active midpoint");
+            auto* first=dialog.findChild<QPushButton*>("flatFirstEndpoint");
+            require(first,"Missing Flat first endpoint");
+            first->click();
+            require(first->isChecked()&&!center->isChecked(),"Nonexclusive Flat anchor");
             require(!document::sheet_attachment_at_midpoint(dialog.pending_value().second.references),"Flat endpoint restoration failed");
         }
     }
     require(accepted==4&&side_a==2&&side_b==2&&rejected>0,
         "Flat must offer both Bend cap boundaries on each material skin");
-    dialog.findChild<QPushButton*>("flatManualPlacement")->click();
-    require(!flat.flat.sheet_attachment&&dialog.findChild<QComboBox*>("sketchPlane")->isEnabled(),"Flat manual placement did not restore controls");
-    require(dialog.findChild<QPushButton*>("sketchOpenButton")->isVisible(),"Manual Flat lost its restored Sketch editor");
+    require(!dialog.findChild<QPushButton*>("flatManualPlacement")&&flat.flat.sheet_attachment,
+        "Flat still exposes the manual attachment override");
+    require(dialog.findChild<QPushButton*>("sketchOpenButton")->isEnabled()&&
+        !dialog.findChild<QTableWidget*>("sketchPlaneView")->isEnabled(),
+        "Attached Flat must lock only its plane selector");
 }
 void verify_line_bend_dialog(QWidget& parent) {
     using namespace zima;

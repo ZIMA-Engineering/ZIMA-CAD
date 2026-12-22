@@ -2,6 +2,7 @@
 #include "k_factor_calibration.hpp"
 #include "bending_tools_editor.hpp"
 #include "work_plane_selection.hpp"
+#include "sheet_anchor_controls.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/bend.hpp>
 #include <zima/document/flat.hpp>
@@ -19,6 +20,7 @@
 #include <QCheckBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QSignalBlocker>
 #include <QScopeGuard>
@@ -253,13 +255,7 @@ void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initia
     });
     connect(thickness,&QDoubleSpinBox::valueChanged,this,[=,this](double value){pending->thickness=value;changed(*pending);notify_preview();});
     form->addRow(tr("Směr"),direction_row);form->addRow(custom);form->addRow(tr("Tloušťka"),thickness);
-    add_sheet_anchor_controls(form,QStringLiteral("flat"));
-    auto* manual=new QPushButton(tr("Ruční reference umístění"),this);manual->setObjectName("flatManualPlacement");form->addRow(manual);
-    connect(manual,&QPushButton::clicked,this,[this,pending,changed] {
-        pending->sheet_attachment=false;changed(*pending);
-        placement_->initialize_from_references(placement_->combined_references(3),[](const auto& key){return QString::fromStdString(key);});
-        lock_flat_attachment_fields();refresh_resolved_placement();notify_preview();
-    });
+    add_sheet_anchor_controls(QStringLiteral("flat"));
     // Keep the Flat-owned Sketch beside the work-plane View field, matching
     // Sheet Profile while preserving the ordinary Sketch dialog layout.
     content_layout()->removeWidget(sketch_button_);
@@ -280,14 +276,6 @@ void SketchPropertiesDialog::set_sheet_profile_mode(
     offset_->setValue(0);
     auto* plane_form=findChild<QFormLayout*>("sketchPlaneForm");
     plane_form->setRowVisible(offset_,false);
-    // Complete the placement block with its status before the Profile's
-    // work-plane/Sketch row. Move the existing layout items only.
-    for(int index=0;index+1<content_layout()->count();++index)
-        if(content_layout()->itemAt(index)->layout()==plane_form) {
-            content_layout()->insertItem(index,
-                content_layout()->takeAt(index+1));
-            break;
-        }
     auto pending=std::make_shared<zima::document::SheetProfileParameters>(initial);
     sheet_profile_pending_=pending;
     sheet_profile_changed_=changed;
@@ -327,7 +315,7 @@ void SketchPropertiesDialog::set_sheet_profile_mode(
         tr("Bez zaškrtnutí se použije tloušťka vybraného plechu nebo nastavení plechu v dílu."),this);
     note->setWordWrap(true);
     thickness_form->addRow(note);
-    add_sheet_anchor_controls(thickness_form,QStringLiteral("sheetProfile"));
+    add_sheet_anchor_controls(QStringLiteral("sheetProfile"));
 
     auto* width_scroll=new QScrollArea(this);
     width_scroll->setObjectName("sheetProfileWidthScroll");
@@ -557,13 +545,19 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
     form->addRow(tr("Vnitřní poloměr"),bend_radius_);form->addRow(tr("Úhel ohybu"),bend_angle_);
     bend_width_controls_=new QWidget(this);
     bend_width_controls_->setObjectName("bendWidthControls");
-    auto* widths=new QHBoxLayout(bend_width_controls_);widths->setContentsMargins(0,0,0,0);
-    for(std::size_t side=0;side<2;++side) {
-        auto* column=new QVBoxLayout;
-        column->addWidget(new QLabel(side==0?tr("Strana 1"):tr("Strana 2"),bend_width_controls_));
+    auto* widths=new QGridLayout(bend_width_controls_);
+    widths->setContentsMargins(0,0,0,0);
+    auto* second_header=new QHBoxLayout;
+    widths->addWidget(new QLabel(tr("Strana 1"),bend_width_controls_),0,0);
+    second_header->addWidget(new QLabel(tr("Strana 2"),bend_width_controls_));
+    second_header->addStretch();
+    widths->addLayout(second_header,0,1);
+    for(int side=0;side<2;++side) {
         auto* spin=field(side==0?"bendWidthFirst":"bendWidthSecond",0,-1000000,1000000,Quantity::Length);
         spin->setToolTip(tr("Signed width from the placement origin. Side 1 follows +X; Side 2 follows -X."));
-        bend_width_fields_[side]=spin;column->addWidget(spin);widths->addLayout(column,1);
+        bend_width_fields_[side]=spin;
+        widths->addWidget(spin,1,side);
+        widths->setColumnStretch(side,1);
         connect(spin,&QDoubleSpinBox::valueChanged,this,[this,side](double value) {
             if(document::set_bend_width(initial_,side,value)) {bend_seed_from_edge_=false;notify_preview();}
             else {refresh_bend_width_controls();error_->setText(tr("The Bend width conflicts with the start profile constraints."));}
@@ -572,7 +566,8 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
     bend_width_symmetric_=new QCheckBox(tr("Symetricky"),bend_width_controls_);
     bend_width_symmetric_->setObjectName("bendWidthSymmetric");
     bend_width_symmetric_->setToolTip(tr("Keep Side 1 and mirror Side 2 about the placement origin."));
-    widths->addWidget(bend_width_symmetric_);form->addRow(bend_width_controls_);
+    second_header->addWidget(bend_width_symmetric_);
+    form->addRow(bend_width_controls_);
     connect(bend_width_symmetric_,&QCheckBox::toggled,this,[this](bool enabled) {
         if(document::set_bend_width_symmetric(initial_,enabled)) {bend_seed_from_edge_=false;notify_preview();}
         else {refresh_bend_width_controls();error_->setText(tr("The Bend width conflicts with the start profile constraints."));}
@@ -608,25 +603,7 @@ void SketchPropertiesDialog::set_bend_mode(zima::document::BendParameters initia
         pending->radius_follows_thickness=!enabled;publish();
     });
     refresh_radius();
-    add_sheet_anchor_controls(form,QStringLiteral("bend"));
-    auto* manual=new QPushButton(tr("Ruční reference umístění"),this);
-    manual->setObjectName("bendManualPlacement");form->addRow(manual);
-    connect(manual,&QPushButton::clicked,this,[this,pending,changed] {
-        if(pending->sheet_attachment) {
-            auto detached=current_values().first;
-            const auto prefix=detached.id+":attachment:";
-            for(auto& dimension:detached.dimensions)if(dimension.first_point_id.starts_with(prefix)) {
-                dimension.first_point_id="sketch_origin";
-                dimension.value=detached.find_point(dimension.second_point_id)->x;
-                dimension.solution_side=std::signbit(dimension.value)?-1:1;
-            }
-            std::erase_if(detached.external_references,[&](const auto& r){return r.id.starts_with(prefix);});
-            initial_=std::move(detached);
-        }
-        pending->sheet_attachment=false;changed(*pending);
-        placement_->initialize_from_references(placement_->combined_references(3),[](const auto& key){return QString::fromStdString(key);});
-        refresh_resolved_placement();notify_preview();
-    });
+    add_sheet_anchor_controls(QStringLiteral("bend"));
     connect(bend_radius_,&QDoubleSpinBox::valueChanged,this,[pending,publish](double v){pending->radius=v;publish();});
     connect(bend_angle_,&QDoubleSpinBox::valueChanged,this,[pending,publish](double v){pending->angle_degrees=v;publish();});
     const auto override_field=[&](bool thickness) {
@@ -720,9 +697,9 @@ void SketchPropertiesDialog::set_profile_bend_correction_only() {
     if(bending_tool_)bending_tool_->setEnabled(false);
     set_profile_flat_correction_only();
     sketch_button_->setEnabled(false);
-    const std::array<const char*,15> owned{
+    const std::array<const char*,13> owned{
         "bendHem","bendRadiusOverride","bendRadius","bendAngle",
-        "bendOtherEndpoint","bendManualPlacement","bendThicknessOverride",
+        "bendAnchors","bendThicknessOverride",
         "bendThickness","bendKFactorOverride","bendKFactor",
         "bendCornerFirst","bendCornerLast",
         "bendPathSketchButton","sketchOpenButton"};
@@ -747,7 +724,7 @@ void SketchPropertiesDialog::set_profile_flat_correction_only() {
     for(auto* field:placement_->rotation_fields())if(field)field->setEnabled(false);
     for(auto* field:placement_->rotation_offset_fields())if(field)field->setEnabled(false);
     for(const auto* name:{"flatDirection","flatDirectionSwitch","flatThicknessOverride",
-            "flatThickness","flatManualPlacement","flatOtherEndpoint"})
+            "flatThickness","flatAnchors"})
         if(auto* widget=findChild<QWidget*>(name))widget->setEnabled(false);
 }
 
@@ -1035,53 +1012,23 @@ void SketchPropertiesDialog::lock_bend_attachment_fields() {
     }
 }
 
-void SketchPropertiesDialog::add_sheet_anchor_controls(QFormLayout* form,const QString& prefix) {
-    auto* row=new QWidget(this);auto* layout=new QHBoxLayout(row);
-    layout->setContentsMargins(0,0,0,0);
-    auto* other=new QPushButton(tr("Druhý konec hrany"),row);
-    other->setObjectName(prefix+QStringLiteral("OtherEndpoint"));
-    auto* midpoint=new QPushButton(tr("Střed hrany"),row);
-    midpoint->setObjectName(prefix+QStringLiteral("Midpoint"));midpoint->setCheckable(true);
-    midpoint->setToolTip(tr("Umístit počátek do středu vybraného úseku hrany a kótovat od středu."));
-    layout->addWidget(other);layout->addWidget(midpoint);form->addRow(row);
-    const auto select=[this](bool center) {
-        const auto refs=placement_->combined_references(3);
-        const auto* edge=zima::document::current_sheet_attachment_edge(refs,reference_geometry());
-        if(!edge||refs.size()<3||edge->edge_treatment_endpoint_references.size()!=2)return;
-        auto point=edge->edge_treatment_endpoint_references.front();
-        if(center)point=zima::kernel::sheet_edge_midpoint_reference(edge->reference);
-        else if(point.owner_id==refs[2].owner_id&&point.semantic_key==refs[2].semantic_key&&point.instance_path==refs[2].instance_path)
-            point=edge->edge_treatment_endpoint_references.back();
-        set_reference(2,{point.instance_path,point.owner_id,point.semantic_key},
-            center?tr("Střed hrany"):QString::fromStdString(point.semantic_key));
+void SketchPropertiesDialog::add_sheet_anchor_controls(const QString& prefix) {
+    auto* row=sheet_anchor::make_row(this,prefix,[this](int position) {
+        sheet_anchor::select(*this,position,placement_->combined_references(3),reference_geometry());
         lock_flat_attachment_fields();lock_bend_attachment_fields();lock_sheet_profile_attachment_fields();
-    };
-    connect(other,&QPushButton::clicked,this,[select]{select(false);});
-    connect(midpoint,&QPushButton::clicked,this,[select](bool checked){select(checked);});
+    });
+    // The placement status follows the work-plane form in an ordinary Sketch.
+    // Complete the placement block before the anchor and work-plane rows here.
+    const auto* planes=findChild<QFormLayout*>("sketchPlaneForm");
+    for(int i=0;i+1<content_layout()->count();++i)if(content_layout()->itemAt(i)->layout()==planes) {
+        content_layout()->insertItem(i,content_layout()->takeAt(i+1));
+        content_layout()->insertWidget(i+1,row);
+        return;
+    }
 }
 
 void SketchPropertiesDialog::refresh_sheet_anchor_controls(const QString& prefix,bool attached) {
-    if(auto* other=findChild<QPushButton*>(prefix+QStringLiteral("OtherEndpoint")))other->setEnabled(attached);
-    if(auto* center=findChild<QPushButton*>(prefix+QStringLiteral("Midpoint"))) {
-        const QSignalBlocker blocker(center);center->setEnabled(attached);
-        center->setChecked(attached&&zima::document::sheet_attachment_at_midpoint(placement_->combined_references(3)));
-    }
-}
-
-void SketchPropertiesDialog::set_sheet_work_plane_visible(bool visible) {
-    // The attached feature derives its plane, but still owns an editable Sketch.
-    // Keep its existing editor button outside the hidden plane row.
-    if(visible&&sketch_button_->parentWidget()!=plane_selector_) {
-        content_layout()->removeWidget(sketch_button_);
-        place_sketch_button_beside_work_plane(plane_selector_,sketch_button_);
-    } else if(!visible&&sketch_button_->parentWidget()==plane_selector_) {
-        plane_selector_->layout()->removeWidget(sketch_button_);
-        sketch_button_->setParent(this);
-        content_layout()->insertWidget(content_layout()->indexOf(error_),sketch_button_,0,Qt::AlignRight);
-    }
-    if(auto* form=findChild<QFormLayout*>("sketchPlaneForm"))
-        form->setRowVisible(plane_selector_,visible);
-    sketch_button_->show();
+    sheet_anchor::refresh(this,prefix,attached,placement_->combined_references(3),reference_geometry());
 }
 
 void SketchPropertiesDialog::lock_flat_attachment_fields() {
@@ -1099,7 +1046,7 @@ void SketchPropertiesDialog::lock_flat_attachment_fields() {
         direction->setEnabled(!automatic);
     }
     plane_->setEnabled(!automatic);
-    set_sheet_work_plane_visible(!automatic);
+    sheet_anchor::enable_plane(plane_selector_,!automatic);
     if(auto* box=findChild<QCheckBox*>("flatThicknessOverride"))box->setEnabled(!automatic);
     if(auto* field=findChild<QDoubleSpinBox*>("flatThickness")) {
         field->setEnabled(!automatic&&flat_pending_->thickness_override);
@@ -1138,11 +1085,7 @@ void SketchPropertiesDialog::lock_sheet_profile_attachment_fields() {
     if(automatic&&!centered&&sheet_profile_target_active_)
         finish_sheet_profile_target_entry();
     plane_->setEnabled(!automatic);
-    set_sheet_work_plane_visible(true);
-    for(auto* button:plane_selector_->findChildren<QToolButton*>(QString{},Qt::FindDirectChildrenOnly))
-        button->setEnabled(!automatic);
-    if(auto* view=plane_selector_->findChild<QTableWidget*>("sketchPlaneView"))
-        view->setEnabled(!automatic);
+    sheet_anchor::enable_plane(plane_selector_,!automatic);
     if(auto* form=findChild<QFormLayout*>("sketchPlaneForm"))
         if(auto* label=form->labelForField(plane_selector_))label->setEnabled(!automatic);
     if(auto* box=findChild<QCheckBox*>("sheetProfileThicknessOverride"))
@@ -1486,6 +1429,7 @@ bool SketchPropertiesDialog::set_reference(std::size_t index,
     }
     if (accepted) {
         refresh_resolved_placement();
+        lock_flat_attachment_fields();lock_bend_attachment_fields();lock_sheet_profile_attachment_fields();
         if(bend_radius_&&bend_seed_from_edge_&&!bend_pending_->sheet_attachment) {
             auto [sketch,placement]=current_values();
             zima::document::orient_bend_start_toward_edge(sketch,placement,reference_geometry());
@@ -1518,6 +1462,7 @@ void SketchPropertiesDialog::set_translation_constraint_state(
         const zima::kernel::Vec3& solution) {
     placement_->set_translation_constraint_state(state, solution);
     lock_bend_attachment_fields();
+    lock_flat_attachment_fields();
     lock_sheet_profile_attachment_fields();
 }
 
@@ -1529,6 +1474,7 @@ void SketchPropertiesDialog::set_rotation_constraint_state(
         const zima::document::OrientationConstraintState& state) {
     placement_->set_rotation_constraint_state(state);
     lock_bend_attachment_fields();
+    lock_flat_attachment_fields();
     lock_sheet_profile_attachment_fields();
 }
 
@@ -1536,6 +1482,7 @@ void SketchPropertiesDialog::set_orientation_base_rotation(
         const zima::kernel::Vec3& rotation, bool constrained) {
     placement_->set_orientation_base_rotation(rotation, constrained);
     lock_bend_attachment_fields();
+    lock_flat_attachment_fields();
     lock_sheet_profile_attachment_fields();
 }
 
@@ -1543,6 +1490,7 @@ void SketchPropertiesDialog::set_resolved_rotation(
         const zima::kernel::Vec3& rotation, bool valid) {
     placement_->set_resolved_rotation(rotation, valid);
     lock_bend_attachment_fields();
+    lock_flat_attachment_fields();
     lock_sheet_profile_attachment_fields();
 }
 

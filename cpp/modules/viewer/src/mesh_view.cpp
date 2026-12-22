@@ -601,7 +601,7 @@ struct MeshView::Impl {
     std::set<std::string> feature_preview_owner_ids;
 
     std::string active_sketch_owner_id;
-    std::set<std::string> fit_points,control_points;
+    std::set<std::string> fit_points,control_points,tangent_contacts;
     std::vector<SplineMarkers::Polygon> control_polygons;
     std::optional<TangentPreview> tangent;
     std::string editing_polygon;
@@ -2745,6 +2745,7 @@ std::array<std::optional<QPointF>,2> MeshView::tangent_grip_positions() const {
 void MeshView::set_active_sketch_owner(std::string owner_id,bool reference_entry,SplineMarkers markers) {
     impl_->fit_points.clear();
     impl_->fit_points.insert(markers.fit_points.begin(),markers.fit_points.end());
+    impl_->tangent_contacts=std::move(markers.tangent_contacts);
     impl_->control_points.clear();
     impl_->control_polygons=std::move(markers.polygons);
     for(const auto& polygon:impl_->control_polygons)
@@ -7882,6 +7883,12 @@ void MeshView::paintGL() {
             const QPointF center = project(point.position);
             draw_external_reference_cross(painter,center,color);
         }
+        // Reuse the projected sketch paths, including the gaps in dashed
+        // centre lines. Only witness strokes are interrupted at geometry.
+        std::vector<QLineF> sketch_strokes;
+        const bool mask_witnesses=dimensions_visible&&impl_->show_dimensions&&
+            (!impl_->mesh.dimensions.empty()||!impl_->transient_dimensions.empty())&&
+            !impl_->active_sketch_owner_id.empty();
         if (sketch_geometry_visible) {
             qulonglong painted_transient_sketch_edges{};
             // All references first; native construction/profile strokes retain
@@ -8005,6 +8012,9 @@ void MeshView::paintGL() {
                         path.lineTo(project(edge.points[index]));
                     }
                     if(overhang)path.lineTo(project((*overhang)[1]));
+                    if(mask_witnesses&&!text&&impl_->active_sketch_geometry(edge.reference))
+                        for(int i=1;i<path.elementCount();++i)
+                            sketch_strokes.emplace_back(path.elementAt(i-1),path.elementAt(i));
                     painter.drawPath(path);
                 }
             }
@@ -8428,6 +8438,41 @@ void MeshView::paintGL() {
         }
         if (dimensions_visible && impl_->show_dimensions) {
             painter.setFont(font());
+            std::vector<std::pair<double,double>> gaps;
+            const auto draw_witness=[&](const QPolygonF& stroke) {
+                const auto a=stroke.front(),b=stroke.back();
+                const double length=QLineF(a,b).length();
+                if(length<1.e-6)return;
+                const auto u=(b-a)/length;
+                const QPointF n(-u.y(),u.x());
+                // Intersect each projected wire with a narrow strip along
+                // the witness. Merge the covered intervals before painting.
+                constexpr double gap=2.5;
+                const auto bounds=QRectF(a,b).normalized().adjusted(-gap,-gap,gap,gap);
+                gaps.clear();
+                for(const auto& edge:sketch_strokes) {
+                    const auto p=edge.p1(),q=edge.p2();
+                    if(std::max(p.x(),q.x())<bounds.left()||std::min(p.x(),q.x())>bounds.right()||
+                       std::max(p.y(),q.y())<bounds.top()||std::min(p.y(),q.y())>bounds.bottom())continue;
+                    const double h=QPointF::dotProduct(p-a,n),k=QPointF::dotProduct(q-a,n);
+                    if(std::min(h,k)>gap||std::max(h,k)<-gap)continue;
+                    double x=QPointF::dotProduct(p-a,u),y=QPointF::dotProduct(q-a,u);
+                    if(std::abs(k-h)>1.e-9) {
+                        const double slope=(y-x)/(k-h);
+                        x+=(std::clamp(h,-gap,gap)-h)*slope;
+                        y+=(std::clamp(k,-gap,gap)-k)*slope;
+                    }
+                    if(x>y)std::swap(x,y);
+                    if(y+gap>0&&x-gap<length)gaps.emplace_back(x-gap,y+gap);
+                }
+                std::ranges::sort(gaps);
+                double start=0.;
+                for(const auto& [lo,hi]:gaps) {
+                    if(lo>start)painter.drawLine(a+start*u,a+lo*u);
+                    start=std::max(start,hi);
+                }
+                if(start<length)painter.drawLine(a+start*u,b);
+            };
             const std::size_t persisted_dimension_count =
                 impl_->mesh.dimensions.size();
             const std::size_t displayed_dimension_count =
@@ -8470,7 +8515,10 @@ void MeshView::paintGL() {
                     painter.setBrush(Qt::NoBrush);
                     continue;
                 }
-                for(const auto& curve:layout.curves)painter.drawPolyline(curve);
+                for(std::size_t i=0;i<layout.curves.size();++i) {
+                    if(i<layout.witness_count&&!sketch_strokes.empty())draw_witness(layout.curves[i]);
+                    else painter.drawPolyline(layout.curves[i]);
+                }
                 for(const auto& [tip,direction]:layout.arrows)painter.drawPolygon(annotation_arrow(tip,direction,10));
                 dimension_texts.push_back({text,layout.text_baseline,layout.text_angle,painter.font(),color,kernel::dimension_is_basic(dimension)});
                 if(impl_->dimension_relations.contains({dimension.reference.owner_id,dimension.reference.semantic_key}))
@@ -8718,7 +8766,8 @@ void MeshView::paintGL() {
                         const bool fit=active&&impl_->fit_points.contains(point.reference.semantic_key);
                         if(pole)pole_centers[point.reference.semantic_key]=center;
                         if(ordinary_sketch_point)ordinary_sketch_markers.push_back(center);
-                        else if((pole||fit)&&!selected&&!hovered&&!referenced&&!creation_preview) {
+                        else if((pole||fit)&&!impl_->tangent_contacts.contains(point.reference.semantic_key)&&
+                                !selected&&!hovered&&!referenced&&!creation_preview) {
                             draw_circular_marker(painter,center,QColor("#ed922d"));
                         } else draw_circular_marker(painter, center, marker_color);
                     }

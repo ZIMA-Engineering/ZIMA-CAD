@@ -727,13 +727,16 @@ bool seed_circular_equations(Sketch& sketch,const std::vector<std::string>& anch
                 double residual=std::atan2((*b)[1]-(*a)[1],(*b)[0]-(*a)[0])*180./std::acos(-1.)-d.value;
                 while(residual>180.)residual-=360.;while(residual<-180.)residual+=360.;r.push_back(residual);
             } else if(d.kind==DimensionKind::DistanceLine) {
-                // Fit the same signed line-distance equation as the common
-                // solver. Circular contacts must resize together with the
-                // lines rather than fighting sequential endpoint corrections.
-                const auto support=line(d.geometry_id),driven=line(d.second_geometry_id);
-                if(!support||!driven)return {};
-                const double signed_distance=(*support)[2]*((*driven)[1]-(*support)[1])-(*support)[3]*((*driven)[0]-(*support)[0]);
-                r.push_back(signed_distance-static_cast<double>(d.solution_side)*d.value);
+                // A line offset applies to both endpoints, including in the
+                // coupled solve for contacts, dimensions and circular geometry.
+                const auto support=line(d.geometry_id);
+                const auto driven=std::ranges::find(next.segments,d.second_geometry_id,&SketchSegment::id);
+                if(!support||driven==next.segments.end())return {};
+                for(const auto* id:{&driven->first_point_id,&driven->second_point_id}) {
+                    const auto p=point(*id);if(!p)return {};
+                    const double offset=(*support)[2]*((*p)[1]-(*support)[1])-(*support)[3]*((*p)[0]-(*support)[0]);
+                    r.push_back(offset-d.solution_side*d.value);
+                }
             } else if(d.kind==DimensionKind::DistancePointLine || d.kind==DimensionKind::DistanceSymmetric) {
                 const auto p=point(d.first_point_id);const auto support=line(d.geometry_id);if(!p||!support)return {};
                 const double signed_distance=(*support)[2]*((*p)[1]-(*support)[1])-(*support)[3]*((*p)[0]-(*support)[0]);

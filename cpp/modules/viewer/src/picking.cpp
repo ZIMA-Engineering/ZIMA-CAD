@@ -1708,6 +1708,11 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
                 const bool profile_axis=axis.reference.semantic_key=="axis:primary"||axis.reference.semantic_key.starts_with("axis:profile:");
                 const bool solid_datum=profile_axis||axis.reference.semantic_key.starts_with("centerline:from:")||axis.reference.semantic_key.starts_with("helical:rotation-axis:");
                 const bool displayed=data.displayed_axes.contains(PickingMetadata::Impl::identity(axis.reference));
+                // Original sheet references survive state changes for regeneration.
+                // Offer just the marker visible on the current material.
+                if(axis.reference.semantic_key.starts_with("sheet-opposite:sheet-bend-line:from:"))continue;
+                if(!displayed&&(axis.reference.semantic_key.starts_with("sheet-bend-line:from:")||
+                        axis.reference.semantic_key.starts_with("axis:sheet-roll:")))continue;
                 if(!displayed&&(state_axis||(solid_datum&&std::ranges::any_of(mesh.triangle_references,[&](const auto& face) {
                     return face.instance_path==axis.reference.instance_path&&face.display_owner_id==axis.reference.owner_id&&
                         ((profile_axis&&face.semantic_key.starts_with("sheet-state:from:"))||kernel::solid_state_parent(face.semantic_key).has_value());

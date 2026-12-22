@@ -83,7 +83,8 @@ placement_reference_candidate_kinds() {
             (candidate.kind == CandidateKind::Plane &&
              candidate.semantic_key == "plane") ||
             (candidate.kind == CandidateKind::Axis &&
-             candidate.semantic_key == "axis") ||
+             (candidate.semantic_key == "axis" ||
+              (!candidate.owner_id.empty() && candidate.semantic_key.starts_with("sheet-bend-line:from:")))) ||
             (candidate.kind == CandidateKind::Vertex &&
              candidate.semantic_key == "point");
     }

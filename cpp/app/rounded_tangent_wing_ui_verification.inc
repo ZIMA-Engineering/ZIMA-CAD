@@ -21,25 +21,58 @@ static int verify_rounded_tangent_wing_ui(QApplication& application,const std::f
             auto* open=window.findChild<QPushButton*>("sketchOpenButton");check(open,"Rounded wing Sketch editor unavailable");open->click();flush();
             QEventLoop settle;QTimer::singleShot(950,&settle,&QEventLoop::quit);settle.exec();flush();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(view,"Rounded wing View unavailable");
+            view->fit_all();flush();
             const auto stored=[&]{window.findChild<QAction*>("saveDocumentAction")->trigger();flush();return document::PartDocument::load(path).sketches.front();};
-            const auto verify=[&]{const auto value=stored();rounded_tangent_wing_study::equations(value);return value;};
+            // Sketch edits remain private until Properties confirms them.
+            const auto verify=[&]{const auto* active=window.active_sketch_for_test();
+                check(active&&active->id==sketch.id,"Wing sketch draft missing");const auto value=*active;rounded_tangent_wing_study::equations(value);return value;};
             const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons) {
                 QMouseEvent e(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,buttons,Qt::NoModifier);QApplication::sendEvent(view,&e);flush();
             };
             for(const std::string driver:{"span","height","crown-radius","corner-radius","flank-angle"}) {
                 const auto initial=*std::ranges::find(sketch.dimensions,driver,&sketcher::SketchDimension::id);
+                const double display=sketcher::dimension_display_value(initial,sketch.plane);
                 for(double scale:{1.02,1.04,1.}) {
                     const auto previous=verify();std::optional<QPointF> hit;
-                    for(int y=5;y<view->height()-5&&!hit;y+=2)for(int x=5;x<view->width()-5;x+=2) {
-                        const auto candidates=view->selection_candidates_at({double(x),double(y)});
-                        if(!candidates.empty()&&candidates.front().owner_id==sketch.id&&candidates.front().semantic_key=="dimension:"+driver){hit=QPointF(x,y);break;}
-                    }
+                    viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Dimension;
+                    candidate.owner_id=sketch.id;candidate.semantic_key="dimension:"+driver;
+                    const auto& dims=view->mesh().dimensions;
+                    const auto shown=std::ranges::find_if(dims,[&](const auto& d){
+                        return d.reference.owner_id==sketch.id&&d.reference.semantic_key==candidate.semantic_key;
+                    });
+                    check(shown!=dims.end(),"Wing dimension missing");
+                    candidate.geometry_index=std::size_t(shown-dims.begin());
+                    const auto label=view->candidate_dimension_label_position(candidate);
+                    check(label.has_value(),"Wing dimension label missing");
+                    const auto matches=[&](const auto& c) {
+                        return c.kind==candidate.kind&&c.owner_id==sketch.id&&c.semantic_key==candidate.semantic_key;
+                    };
+                    const auto probe=[&](QPointF p) {
+                        if(hit)return;
+                        if(std::ranges::any_of(view->selection_candidates_at(p),matches))hit=p;
+                    };
+                    // A leader can remain visible with the text outside the view.
+                    probe(*label);
+                    for(int y=4;y<view->height()&&!hit;y+=8)for(int x=4;x<view->width()&&!hit;x+=8)probe({double(x),double(y)});
                     if(!hit)throw std::runtime_error("Rounded wing GUI dimension is not pickable: "+driver);
+                    view->clear_selection();
+                    mouse(QEvent::MouseMove,{2,2},Qt::NoButton,Qt::NoButton);
+                    mouse(QEvent::MouseMove,*hit,Qt::NoButton,Qt::NoButton);
+                    const auto options=view->selection_candidates_at(*hit);
+                    for(std::size_t i=0;i<options.size();++i) {
+                        if(view->offered_candidate()&&matches(*view->offered_candidate()))break;
+                        mouse(QEvent::MouseButtonPress,*hit,Qt::RightButton,Qt::RightButton);
+                        mouse(QEvent::MouseButtonRelease,*hit,Qt::RightButton,Qt::NoButton);
+                    }
+                    check(view->offered_candidate()&&matches(*view->offered_candidate()),"Wing dimension cycle missed the requested label");
                     mouse(QEvent::MouseButtonDblClick,*hit,Qt::LeftButton,Qt::LeftButton);
+                    mouse(QEvent::MouseButtonRelease,*hit,Qt::LeftButton,Qt::NoButton);
                     auto* editor=view->findChild<QLineEdit*>("inlineDimensionValueEdit");check(editor,"Rounded wing inline editor did not open");
-                    editor->setText(QString::number(initial.value*scale,'f',9));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);flush();
+                    editor->setText(QString::number(display*scale,'f',9));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);flush();
                     auto value=verify();const auto current=std::ranges::find(value.dimensions,driver,&sketcher::SketchDimension::id);
-                    check(current!=value.dimensions.end()&&std::abs(current->value-initial.value*scale)<1e-8,"Rounded wing GUI edit did not reach requested value");
+                    if(current==value.dimensions.end()||std::abs(sketcher::dimension_display_value(*current,value.plane)-display*scale)>=1e-8)
+                        throw std::runtime_error("Rounded wing GUI edit did not reach requested value for "+driver+
+                            " mode "+std::to_string(mode)+" scale "+std::to_string(scale));
                     window.findChild<QAction*>("undoAction")->trigger();flush();const auto undone=verify();
                     check(undone.points==previous.points&&undone.arcs==previous.arcs,"Rounded wing GUI Undo changed input geometry");
                     window.findChild<QAction*>("redoAction")->trigger();flush();const auto redone=verify();
@@ -64,9 +97,13 @@ static int verify_rounded_tangent_wing_ui(QApplication& application,const std::f
                 }
             }
             window.grab().save(QString::fromStdString(document::path_to_utf8((directory/("rounded-tangent-wing-"+std::to_string(mode)+".png")))));
+            const auto final=verify();
             window.findChild<QAction*>("finishSketchAction")->trigger();flush();
             for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible()&&dynamic_cast<app::SketchPropertiesDialog*>(dialog))dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
-            flush();verify();check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Saved rounded wing GUI fixture did not reopen");flush();verify();
+            flush();const auto saved=stored();rounded_tangent_wing_study::equations(saved);
+            check(saved.points==final.points&&saved.arcs==final.arcs&&saved.dimensions==final.dimensions,
+                "Saved rounded wing differs from the accepted draft");
+            check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Saved rounded wing GUI fixture did not reopen");flush();
             std::cout<<"Rounded tangent wing GUI mode="<<mode<<": coordinate, crown/corner R and angle edits, drags, Undo/Redo and native save/reopen passed"<<std::endl;
         }
         return 0;

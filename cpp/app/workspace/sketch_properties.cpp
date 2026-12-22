@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../sketch_tangent_dialog.hpp"
+#include <zima/sketcher/equation_curve.hpp>
 #include "../bending_tools_editor.hpp"
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/sheet_from_body.hpp>
@@ -1150,6 +1151,7 @@ void AssemblyWorkspaceWindow::edit_spline_handle(const std::string& id,const std
     auto it=std::ranges::find(s->bsplines,id,&sketcher::SketchBSpline::id);
     if(it==s->bsplines.end()||!it->interpolating||
         std::ranges::find(it->control_point_ids,point)==it->control_point_ids.end())return;
+    if(sketcher::has_circular_spline_tangent(*s,id,point))return;
     auto* dialog=new SketchTangentDialog(this,*s,*it,point,[this,id,point,owner=s->id](auto handle) {
         if(owner!=active_sketch_id_||!mutate_active_sketch([&](auto& pending) {
             sketcher::set_spline_handle(pending,id,point,handle);

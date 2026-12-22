@@ -34,6 +34,16 @@ int verify_arc_only_bend_ui(QApplication& application,const std::filesystem::pat
             auto* second=bend->findChild<QDoubleSpinBox*>("bendWidthSecond");
             auto* symmetric=bend->findChild<QCheckBox*>("bendWidthSymmetric");
             check(dialog&&first&&second&&symmetric&&first->isVisible()&&second->isEnabled(),"General Bend width controls missing");
+            const auto verify_width_layout=[&] {
+                check(first->y()==second->y()&&std::abs(first->width()-second->width())<=1&&
+                    symmetric->x()>=second->x()&&symmetric->geometry().bottom()<second->y()&&
+                    symmetric->geometry().right()==second->geometry().right(),
+                    "Symmetry must be in the Side 2 heading above two aligned widths");
+            };
+            const auto size=bend->size();
+            verify_width_layout();
+            bend->resize(bend->minimumSizeHint().width(),size.height());flush();verify_width_layout();
+            bend->resize(size);flush();verify_width_layout();
             const auto before=window.execute_console_command("documents").data;
             const auto width_calculations=kernel::body_calculation_count.load();
             const auto verify_widths=[&](double a,double b) {

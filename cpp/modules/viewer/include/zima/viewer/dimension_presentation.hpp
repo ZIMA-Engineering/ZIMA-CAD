@@ -13,6 +13,7 @@ namespace zima::viewer {
 struct DimensionPresentation {
     bool valid{}, oblique{}, outside{};
     std::vector<QPolygonF> curves;
+    std::size_t witness_count{}; // Leading straight extension strokes only.
     std::vector<std::pair<QPointF, QPointF>> arrows;
     std::array<QPointF, 3> handles{};
     QPointF text_baseline;
@@ -118,6 +119,7 @@ DimensionPresentation dimension_presentation(const kernel::ViewerDimension &d, P
     const auto witness=[&](QPointF start,QPointF tip) {
         const auto delta=tip-start;const double length=std::hypot(delta.x(),delta.y());
         out.curves.push_back({start,length>1e-9?tip+delta*(witness_extension/length):tip});
+        ++out.witness_count;
     };
     if (angular) {
         const auto u = kernel::dimension_sub(d.line_first, d.witness_first),

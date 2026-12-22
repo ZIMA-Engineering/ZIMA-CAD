@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/part_document.hpp>
+#include <zima/document/bend.hpp>
 #include <zima/document/opening_dimension_policy.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/kernel/dimension_layout.hpp>
@@ -230,7 +231,8 @@ inline kernel::ViewerMesh primitive_parameter_dimensions(const HistoryContainer&
                     const auto& p=container->twisted_sheet;
                     const double width_sign=p.sheet_attachment&&container->placement.references.size()>=3&&
                         container->placement.references[2].flip?-1.:1.;
-                    const kernel::Vec3 center=p.sheet_attachment?kernel::Vec3{-p.attachment_material_side*p.thickness/2,width_sign*p.width/2,0}:kernel::Vec3{};
+                    const kernel::Vec3 center=p.sheet_attachment?kernel::Vec3{-p.attachment_material_side*p.thickness/2,
+                        sheet_attachment_at_midpoint(container->placement.references)?0.:width_sign*p.width/2,0}:kernel::Vec3{};
                     const kernel::Vec3 radial=p.sheet_attachment?kernel::Vec3{0,width_sign,0}:kernel::Vec3{1,0,0};
                     const kernel::Vec3 across=p.sheet_attachment?kernel::Vec3{-static_cast<double>(p.attachment_material_side),0,0}:kernel::Vec3{0,1,0};
                     const auto start=local(center.x,center.y,0),end=local(center.x,center.y,p.length);

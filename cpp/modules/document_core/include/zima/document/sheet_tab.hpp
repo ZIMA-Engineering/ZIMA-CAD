@@ -46,11 +46,30 @@ inline std::optional<SheetTabEdge> sheet_tab_edge(const kernel::ViewerEdge& edge
     const auto& cap=sides[index];
     const auto& skin=sides[1-index];
 
-    if(cap.sheet_owner!=cylinder.owner_id||skin.sheet_owner!=cap.sheet_owner||
+    if(skin.sheet_owner!=cylinder.owner_id||
         !skin.surface||skin.surface->kind!=SurfaceGeometry::Kind::Cylinder||
         !cap.surface||cap.surface->kind!=SurfaceGeometry::Kind::Plane)return std::nullopt;
-    const bool second=cap.semantic_key=="generated:thin:closure:from:"+generator.second;
-    if(!second&&cap.semantic_key!="generated:thin:closure:from:"+generator.first)return std::nullopt;
+    constexpr double tolerance=1.e-6; // mm
+    bool second;
+    if(cap.sheet_owner==cylinder.owner_id) {
+        second=cap.semantic_key=="generated:thin:closure:from:"+generator.second;
+        if(!second&&cap.semantic_key!="generated:thin:closure:from:"+generator.first)return std::nullopt;
+    } else {
+        // A coplanar cap can merge with an earlier Flat. Require the actual
+        // generated rim (or its trimmed descendant) and its exact end plane.
+        const std::string prefix=skin.sheet_role==SheetFaceRole::SideA?
+            "generated:thin:first:from:":"generated:thin:second:from:";
+        const auto from=[&](const std::string& vertex) {
+            return edge_reference_matches_or_descends_from(edge.reference,
+                {cylinder.owner_id,prefix+vertex,edge.reference.instance_path});
+        };
+        second=from(generator.second);
+        if(!second&&!from(generator.first))return std::nullopt;
+        const auto tilt=sheet_material::cross(cap.surface->axis,cylinder.along);
+        const auto station=sheet_material::dot(sheet_material::sub(cap.surface->origin,cylinder.origin),cylinder.along);
+        if(sheet_material::dot(tilt,tilt)>1.e-18||
+           std::abs(station-(second?generator.extent:0.))>tolerance)return std::nullopt;
+    }
     const double arc=cylinder.neutral_radius*cylinder.angle;
     const double radius=skin.surface->radius;
     if(!(radius>0.)||!edge.measured_length||edge.points.size()<2)return std::nullopt;
@@ -59,7 +78,6 @@ inline std::optional<SheetTabEdge> sheet_tab_edge(const kernel::ViewerEdge& edge
     const auto a=sheet_material::coordinates(cylinder,edge.points.front());
     const auto b=sheet_material::coordinates(cylinder,edge.points.back());
     const double axial=second?generator.extent:0.;
-    constexpr double tolerance=1.e-6; // mm
     double lower=std::min(a.length,b.length),upper=std::max(a.length,b.length);
     if(std::abs(a.along-axial)>tolerance||std::abs(b.along-axial)>tolerance||
        lower< -tolerance||upper>arc+tolerance||upper-lower<tolerance||

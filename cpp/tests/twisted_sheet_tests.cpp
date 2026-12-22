@@ -6,6 +6,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/kernel/sheet_material.hpp>
+#include <zima/kernel/sheet_attachment_reference.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <BRepAdaptor_Surface.hxx>
@@ -405,6 +406,42 @@ void verify() {
     attached_feature.twisted_sheet.length=50;
     attached_feature.twisted_sheet.angle_degrees=45;
     attached_feature.placement.references=document::bend_sheet_references(*edge);
+    {
+        auto centered=attached_state->session.document();
+        auto strip=attached_feature;
+        strip.placement.references=document::bend_sheet_references(*edge,
+            kernel::sheet_edge_midpoint_reference(edge->reference));
+        centered.insert_history_entry(document::PartHistoryKind::Feature,strip.id);
+        centered.history.push_back(strip);
+        for(double width:{40.,20.,32.}) {
+            centered.history.back().twisted_sheet.width=width;
+            const auto formed=workspace::calculate_part_with_resolved_references(kernel,centered);
+            const auto& placed=centered.history.back();
+            check(placed.placement.reference_valid,"Midpoint twist lost the support during regeneration");
+            check(document::sheet_attachment_at_midpoint(placed.placement.references),"Midpoint reference changed");
+            check(placed.twisted_sheet.width==width,"Midpoint width was overwritten during regeneration");
+            const auto wires=centered.primitive_preview_edges(placed);
+            const auto first=std::ranges::find_if(wires,[](const auto& e){return e.reference.semantic_key=="preview:twist:start";});
+            check(first!=wires.end()&&first->points.size()==5,"Missing centered twist preview");
+            const auto& a=first->points[0];const auto& b=first->points[1];
+            using namespace kernel::sheet_material;
+            check(distance(mul(add(a,b),.5),mul(add(edge->points.front(),edge->points.back()),.5))<1e-7&&
+                std::abs(distance(a,b)-width)<1e-7,"Twist width is not centered on the selected edge");
+            check(!formed.empty()&&formed.back().calculation_errors.empty(),"Midpoint twist failed to calculate");
+            check(analyzed_volume(kernel,formed.back())>40.*30.*2.,"Midpoint twist did not add material");
+        }
+        std::filesystem::create_directories(directory);
+        centered.save(path);
+        auto opened=document::PartDocument::load(path);
+        const auto rebuilt=workspace::calculate_part_with_resolved_references(kernel,opened);
+        check(!rebuilt.empty()&&rebuilt.back().calculation_errors.empty()&&opened.history.back().placement.reference_valid,
+            "Reopened centered twist did not regenerate");
+        check(opened.history.back().twisted_sheet.width==32.&&
+            document::sheet_attachment_at_midpoint(opened.history.back().placement.references),
+            "Reopen lost midpoint width or the anchor");
+        std::filesystem::remove(path);
+        std::filesystem::remove(directory);
+    }
     check(workspace::commit_primitive(attached_live,kernel,attached_id,
         attached_feature,workspace::PrimitiveEditMode::Create),
         "Attached Twisted Sheet was not committed");

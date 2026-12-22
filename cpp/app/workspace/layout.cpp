@@ -43,6 +43,7 @@
 #include <zima/ui/operation_activity.hpp>
 #include <QShortcut>
 #include <zima/sketcher/external_curve_center.hpp>
+#include <zima/sketcher/equation_curve.hpp>
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -1043,6 +1044,14 @@ void AssemblyWorkspaceWindow::create_layout() {
         const auto key="dimension:"+reference.owner_id;
         const bool start_offset=reference.semantic_key==key+":position:first"||reference.semantic_key==key+":position:last";
         const bool end_offset=reference.semantic_key==key+":difference:first"||reference.semantic_key==key+":difference:last";
+        // A new Bend's end sketch exists only in the live preview. Preserve
+        // its outside-arc witnesses just as for the saved end sketch below.
+        if(end_offset && primitive_origin_preview_mesh_ &&
+           reference.instance_path==workspace_.active_occurrence_path() &&
+           std::ranges::any_of(primitive_origin_preview_mesh_->dimensions,[&](const auto& dimension) {
+               return dimension.reference.owner_id==reference.owner_id &&
+                      dimension.reference.semantic_key==reference.semantic_key;
+           }))return zima::kernel::DimensionLayout{};
         if(start_offset||end_offset)for(const auto& state:workspace_.documents())
             if(const auto* part=std::get_if<zima::workspace::PartState>(&state)) {
                 const auto& document=part->session.document();
@@ -1204,6 +1213,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                         auto label=tr("Edit tangent");
                         if(curves.size()>1)label+=QStringLiteral(" (%1)").arg(++index);
                         auto* tangent=menu.addAction(resource_icon("sketch-spline"),label);
+                        tangent->setObjectName("editSplineTangentAction");
+                        tangent->setEnabled(!sketcher::has_circular_spline_tangent(*sketch,id,geometry_id));
                         connect(tangent,&QAction::triggered,this,[this,id,geometry_id]{edit_spline_handle(id,geometry_id);});
                     }
                 }

@@ -3742,6 +3742,7 @@
   "Skici jsou připravené. OK vypočítá přechod.": "Szkice gotowe. OK oblicza wyciągnięcie po profilach.",
   "Thin": "Cienki",
   "A single Loft guide requires matching numbered profile points.": "Pojedynczy przewodnik wyciągnięcie po profilach wymaga dopasowania ponumerowanych punktów profilowych.",
+  "Extrusion profile has no closed geometry": "Szkic nie zawiera zamkniętego konturu.",
   "A solid Loft requires closed profile Sketches.": "Solidny wyciągnięcie po profilach wymaga zamkniętego profilu.",
   "A surface Loft cannot subtract material.": "Powierzchnia wyciągnięcie po profilach nie może odjąć materiału.",
   "Activate an editable Body before creating a Loft.": "Uruchom edytowalne bryła przed utworzeniem wyciągnięcie po profilach.",

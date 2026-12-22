@@ -52,6 +52,7 @@
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/bend.hpp>
+#include <zima/document/profile_status.hpp>
 #include <zima/document/sheet_profile.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/document/flat.hpp>
@@ -1838,9 +1839,9 @@ int verify_native_title_block(QApplication& application,zima::app::AssemblyWorks
     };
     if(!verify(activate_body({}),"Cannot leave title-block Body context"))return 1;
     auto* tools=window.findChild<QToolBar*>("toolsToolbar");
-    if(!verify(tools&&!tools->actions().contains(window.findChild<QAction*>("featurePrototypeAction")),"Body-list level exposes modeling commands"))return 1;
+    if(!verify(tools&&!tools->actions().contains(window.findChild<QAction*>("featureShortcut3Action")),"Body-list level exposes modeling commands"))return 1;
     if(!verify(activate_body(body_id),"Cannot activate title-block Body"))return 1;
-    if(!verify(tools->actions().contains(window.findChild<QAction*>("featurePrototypeAction")),"Active Body lacks ordinary modeling commands"))return 1;
+    if(!verify(tools->actions().contains(window.findChild<QAction*>("featureShortcut3Action")),"Active Body lacks ordinary modeling commands"))return 1;
     auto* document_tree=window.findChild<QTreeWidget*>("documentTree");
     if(!verify(document_tree&&zima::app::model_tree_root(document_tree)->icon(0).pixmap(24,24).toImage()==app::resource_icon("title-block").pixmap(24,24).toImage(),
         "Title-block tree root displays the Part icon"))return 1;
@@ -3579,6 +3580,9 @@ int verify_spline_tangent_selection(QApplication& application,
     (void)sketch.add_point_on_circle_constraint(sketch.bsplines.back().control_point_ids.front(),circle);
     const auto lower=sketch.add_bspline({{18,7},{8,5},{-3,3},{-10,4}},3,false,false,1.e-6,true);
     (void)sketch.add_point_on_circle_constraint(sketch.bsplines.back().control_point_ids.back(),circle);
+    const auto control=sketch.add_bspline({{-13,7},{-13,2},{-15,0},{-18,-1}},3);
+    (void)sketch.add_point_on_circle_constraint(sketch.bsplines.back().control_point_ids.front(),circle);
+    (void)sketch.add_tangent_constraint(circle,control);
     container.feature.sketch_id=sketch.id;
     doc.history={container};doc.sketches={sketch};
     BodyHistoryGraph graph;const auto spline_body=graph.create_body("Spline tangent");
@@ -3651,9 +3655,97 @@ int verify_spline_tangent_selection(QApplication& application,
     };
     if(!save_and_reopen())return 1;
     const auto loaded=PartDocument::load(path);
-    if(!verify(loaded.sketches.front().constraints.size()==6,
-        "Spline tangent clicks did not persist four tangencies and two incidences"))return 1;
-    std::size_t expected_splines=5;
+    if(!verify(loaded.sketches.front().constraints.size()==8,
+        "Spline tangent clicks did not persist five tangencies and three incidences"))return 1;
+    // Drag actual point candidates after reopening. Do not select by the
+    // curve's tessellation or assume an exact pixel hit on the support.
+    window.findChild<QAction*>("fitViewAction")->trigger();application.processEvents();
+    const auto mouse_contact=[&](QEvent::Type type,QPointF pos,Qt::MouseButton button,Qt::MouseButtons buttons) {
+        QMouseEvent event(type,pos,QPointF(view->mapToGlobal(pos.toPoint())),button,buttons,Qt::NoModifier);
+        QApplication::sendEvent(view,&event);application.processEvents();
+    };
+    const auto point_pixel=[&](const std::string& id)->std::optional<QPointF>{
+        const auto* active=window.active_sketch_for_test();
+        const auto* point=active->find_point(id);
+        const auto local=[&](QPointF at){
+            const auto ray=view->ray_at(at);
+            return active->intersect_ray(ray->first,ray->second).value();
+        };
+        const auto a=local({0,0}),b=local({100,0}),c=local({0,100});
+        const double ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1];
+        const QPointF pos=QPointF((point->x-a[0])*vy-(point->y-a[1])*vx,
+            ux*(point->y-a[1])-uy*(point->x-a[0]))*(100./(ux*vy-uy*vx));
+        const auto offered=view->selection_candidates_at(pos);
+        if(!offered.empty()&&offered.front().semantic_key=="point:"+id)return pos;
+        return {};
+    };
+    const auto menu_state=[&](const std::string& id)->std::optional<bool>{
+        const auto hit=point_pixel(id);if(!hit)return {};
+        mouse_contact(QEvent::MouseMove,*hit,Qt::NoButton,Qt::NoButton);
+        mouse_contact(QEvent::MouseButtonPress,*hit,Qt::LeftButton,Qt::LeftButton);
+        mouse_contact(QEvent::MouseButtonRelease,*hit,Qt::LeftButton,Qt::NoButton);
+        std::optional<bool> enabled;
+        QObject guard;
+        QTimer::singleShot(0,&guard,[&]{
+            if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())){
+                for(auto* a:menu->actions())if(a->objectName()=="editSplineTangentAction")enabled=a->isEnabled();
+                menu->close();
+            }
+        });
+        mouse_contact(QEvent::MouseButtonPress,*hit,Qt::RightButton,Qt::RightButton);
+        mouse_contact(QEvent::MouseButtonRelease,*hit,Qt::RightButton,Qt::NoButton);
+        return enabled;
+    };
+    const auto& fit_ids=loaded.sketches.front().bsplines[3].control_point_ids;
+    const auto frame=view->grabFramebuffer();
+    const auto marker=[&](const std::string& id)->std::optional<QColor>{
+        const auto at=point_pixel(id);if(!at || frame.isNull())return {};
+        const auto p=(*at*(double(frame.width())/view->width())).toPoint();
+        if(!frame.rect().contains(p))return {};
+        return frame.pixelColor(p);
+    };
+    const auto& pole_ids=loaded.sketches.front().bsplines[5].control_point_ids;
+    const auto orange=marker(fit_ids[1]);
+    const auto contact=marker(fit_ids.front());
+    if(!verify(orange&&orange->name()=="#ed922d" && marker(pole_ids[1])==orange &&
+               contact&&contact!=orange && marker(pole_ids.front())==contact,
+               "Tangent contacts must use the ordinary marker and retain free orange spline points"))return 1;
+    if(!verify(menu_state(fit_ids.front())==false && menu_state(fit_ids[1])==true,
+               "Tangent menu must distinguish the constrained endpoint and a free fit point"))return 1;
+    for(const auto& id:{upper,lower,control}) {
+        const auto& active=loaded.sketches.front();
+        const auto pid=active.spline_tangent_contact(id,circle).value();
+        const auto state=[&]{return *window.active_sketch_for_test()->find_point(pid);};
+        for(double distance:{16.,-24.}) {
+            const auto hit=point_pixel(pid);
+            if(!verify(hit.has_value(),"Tangent endpoint cannot be picked"))return 1;
+            const auto before=state();
+            const auto to=*hit+(id==control?QPointF(4.,distance):QPointF(distance,4.));
+            mouse_contact(QEvent::MouseMove,*hit,Qt::NoButton,Qt::NoButton);
+            mouse_contact(QEvent::MouseButtonPress,*hit,Qt::LeftButton,Qt::LeftButton);
+            mouse_contact(QEvent::MouseMove,to,Qt::NoButton,Qt::LeftButton);
+            mouse_contact(QEvent::MouseButtonRelease,to,Qt::LeftButton,Qt::NoButton);
+            const auto after=state();
+            const auto& s=*window.active_sketch_for_test();
+            const auto d=zima::kernel::bspline_derivative(zima::sketcher::sketch_curve_geometry(s,id),id==lower?1.:0.);
+            const double x=after.x+10.,y=after.y-7.;
+            if(!verify(std::hypot(after.x-before.x,after.y-before.y)>1.e-5&&
+                    std::abs(std::hypot(x,y)-3.)<1.e-6&&std::abs(s.circles.front().radius-3.)<1.e-6&&
+                    std::abs(x*d.x+y*d.y)<1.e-6*std::hypot(d.x,d.y)&&s.spline_tangent_contact(id,circle)==pid,
+                    "Endpoint drag lost the tangent, radius or point identity"))return 1;
+            window.findChild<QAction*>("undoAction")->trigger();application.processEvents();
+            if(!verify(state()==before,"Endpoint slide Undo failed"))return 1;
+            window.findChild<QAction*>("redoAction")->trigger();application.processEvents();
+            if(!verify(state()==after,"Endpoint slide Redo failed"))return 1;
+        }
+    }
+    const auto moved=*window.active_sketch_for_test();
+    if(!save_and_reopen())return 1;
+    if(!verify(window.active_sketch_for_test()->bsplines==moved.bsplines &&
+               window.active_sketch_for_test()->points==moved.points,
+               "Reopened spline tangent or point changed"))return 1;
+    std::cout<<"Circular spline contact drags, tangent menu, Undo/Redo and reopen passed\n";
+    std::size_t expected_splines=6;
     for(const auto* action_name : {"sketchBSplineAction","sketchInterpolatingSplineAction"}) {
     window.findChild<QAction*>(action_name)->trigger();
     application.processEvents();
@@ -6808,8 +6900,16 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         }
         modeling->trigger();flush();
         check(modeling_feature&&menu->actions().contains(modeling_feature)&&modeling->isChecked(),"Modeling Insert commands missing");
-        surface_button()->click();flush();
         auto* application_toolbar=window.findChild<QToolBar*>("toolsToolbar");
+        const auto commands=application_toolbar->actions();
+        auto* block=window.findChild<QAction*>("insertPartBlockAction");
+        check(!commands.contains(modeling_feature)&&block&&commands.size()>=2&&commands.back()==block&&
+            commands.at(commands.size()-2)==window.findChild<QAction*>("insertSymbolAction")&&menu->actions().contains(block),
+            "Modeling must keep Feature in Insert and place Block below Symbol");
+        for(int i=0;i<6;++i)
+            check(commands.contains(window.findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i))),
+                "Missing direct modeling shortcut");
+        surface_button()->click();flush();
         const std::array surface_commands{
             "generalSurfaceAction","boundarySurfaceAction",
             "surfaceSewingAction","surfaceIntersectionAction",
@@ -6887,20 +6987,35 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature.id&&(*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
         check(row,"Application fixture feature row missing");window.show_tree_item_properties(row);flush();
         app::PrimitivePropertiesDialog* dialog{};for(auto* d:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<app::PrimitivePropertiesDialog*>(d);p&&p->isVisible())dialog=p;
-        check(dialog,"Open Surface properties missing");auto* status=dialog->findChild<QLineEdit*>("profileStatus");
-        check(status&&status->text()==QObject::tr("Otevřený"),"Open Surface status is not Open");
-        auto* own_sketch=dialog->findChild<QPushButton*>("primitiveOwnSketchButton");check(own_sketch,"Owned Sketch action missing");own_sketch->click();flush();
+        // Ordinary legacy extrusions open in the unified Feature panel. Check
+        // its actual result and the owned contour through the same status API.
+        const auto open_surface=[&] {
+            check(dialog&&dialog->pending_value().feature_kind==document::FeatureKind::Feature&&
+                dialog->pending_value().feature.result_type==document::ProfileResultType::Surface,
+                "Open Surface properties missing");
+            const auto saved=document::PartDocument::load(path);
+            check(saved.sketches.size()==1&&saved.sketches.front().owner_container_id==feature.id&&
+                document::profile_status(saved.sketches.front())==document::ProfileStatus::Open,
+                "Surface lost its open profile");
+        };
+        open_surface();
+        auto* own_sketch=dialog->findChild<QPushButton*>("featureSketchButton");check(own_sketch,"Owned Sketch action missing");own_sketch->click();flush();
         check(menu->actions().contains(window.findChild<QAction*>("sketchSegmentAction"))&&!menu->actions().contains(extrusion),"Sketcher Insert contains wrong commands");
         window.findChild<QAction*>("finishSketchAction")->trigger();flush();
         dialog=nullptr;for(auto* d:window.findChildren<QDialog*>())if(auto* p=dynamic_cast<app::PrimitivePropertiesDialog*>(d);p&&p->isVisible())dialog=p;
-        check(dialog&&dialog->findChild<QLineEdit*>("profileStatus")->text()==QObject::tr("Otevřený"),"Returning from Sketcher lost profile status");
-        auto* types=dialog->findChild<QComboBox*>("profileResultType");types->setCurrentIndex(types->findData("thin"));flush();
-        check(dialog->findChild<QLineEdit*>("profileStatus")->text()==QObject::tr("Otevřený"),"Result type changed actual profile status");
+        open_surface();
+        auto* types=dialog->findChild<QComboBox*>("featureResult");
+        check(types&&types->currentIndex()==1,"Reopening lost Surface result");
+        types->setCurrentIndex(2);flush();
+        check(dialog->pending_value().feature.result_type==document::ProfileResultType::Thin,"Thin result ignored");
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         check(marker()->text()=="*","Editing did not mark tab dirty");
         check(tabs->tabRect(tabs->currentIndex()).width()==clean_width,"Dirty marker resized tab");
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
         check(marker()->text().isEmpty()&&tabs->tabRect(tabs->currentIndex()).width()==clean_width,"Saving resized tab or retained dirty marker");
+        const auto changed_profile=document::PartDocument::load(path);
+        check(changed_profile.sketches.size()==1&&document::profile_status(changed_profile.sketches.front())==document::ProfileStatus::Open,
+            "Result type changed actual profile status");
         check(window.grab().save("build/application-tools-view.png"),"Application screenshot failed");
         check(window.open_document_path(QString::fromStdString(drawing_path.string())),"Drawing fixture failed to open");flush();
         check(menu->actions().contains(window.findChild<QAction*>("insertDrawingViewAction"))&&!menu->actions().contains(extrusion),"Drawing Insert contains wrong commands");
@@ -7025,9 +7140,19 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         check(cut_method&&cut_method->isVisible()&&cut_method->count()==2&&
             cut_method->currentData()=="surface"&&!sheet_cut->pending_value().extrusion.sheet_cut_clearance,
             "Sheet Cut must default to its existing surface calculation");
-        check(cut_extent&&cut_extent->isVisible()&&cut_direction&&cut_direction->isVisible()&&
-            cut_forward&&cut_forward->isVisible()&&cut_length&&cut_length->isVisible(),
-            "Sheet Cut hides ordinary Extrusion direction or extent controls");
+        auto* cut_symmetric=sheet_cut->findChild<QCheckBox*>("sheetCutSymmetric");
+        auto* cut_first=sheet_cut->findChild<QGroupBox*>("sheetCutFirst");
+        auto* cut_second=sheet_cut->findChild<QGroupBox*>("sheetCutSecond");
+        auto* cut_second_type=sheet_cut->findChild<QComboBox*>("sheetCutSecondType");
+        auto* cut_swap=sheet_cut->findChild<QPushButton*>("sheetCutSwapSides");
+        check(cut_extent&&!cut_extent->isVisible()&&!sheet_cut->findChild<QLineEdit*>("profileStatus")&&
+            cut_direction&&cut_direction->isVisible()&&cut_symmetric&&cut_symmetric->isVisible()&&
+            cut_swap&&cut_swap->isVisible()&&cut_forward&&cut_forward->isVisible()&&cut_length&&cut_length->isVisible()&&
+            cut_first&&cut_first->isVisible()&&cut_second&&cut_second->isVisible()&&
+            cut_first->geometry().right()<cut_second->geometry().left()&&
+            cut_first->geometry().top()==cut_second->geometry().top()&&
+            cut_second_type&&cut_second_type->currentData()=="one_side"&&cut_reverse&&!cut_reverse->isEnabled(),
+            "Sheet Cut needs two adjacent side panels and no separate profile status or extent row");
         check(cut_extent->currentData()=="one_side"&&cut_forward->currentData()=="length"&&
             cut_direction->currentData()=="forward","Sheet Cut overrides ordinary Extrusion defaults");
         check(cut_type&&cut_type->count()==1&&cut_type->currentData()=="solid"&&!cut_type->isVisible()&&
@@ -7044,16 +7169,29 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
                 confirmation->mapTo(sheet_cut,confirmation->rect().topLeft()).y(),
                 "Sheet Cut Sketch action overlaps OK/Cancel");
         };
-        cut_extent->setCurrentIndex(cut_extent->findData("two_sides"));flush();
+        cut_second_type->setCurrentIndex(cut_second_type->findData("two_sides"));flush();
         check(cut_reverse->isVisible()&&cut_reverse->isEnabled()&&cut_reverse_length->isEnabled(),
             "Sheet Cut two-sided reverse extent is unavailable");
         check_cut_dialog_layout();
         cut_length->setValue(12.);cut_reverse_length->setValue(7.);
-        cut_extent->setCurrentIndex(cut_extent->findData("symmetric"));flush();
-        check(!cut_reverse->isEnabled()&&cut_reverse_length->value()==12.&&
-            sheet_cut->pending_value().extrusion.extent_mode==document::ProfileExtentMode::Symmetric,
+        cut_symmetric->click();flush();
+        const auto symmetric_cut=sheet_cut->pending_value().extrusion;
+        check(!cut_second->isVisible()&&!cut_reverse->isEnabled()&&symmetric_cut.length_reverse==12.&&
+            symmetric_cut.extent_mode==document::ProfileExtentMode::Symmetric,
             "Sheet Cut symmetric range does not follow the forward length");
-        cut_extent->setCurrentIndex(cut_extent->findData("one_side"));
+        cut_symmetric->click();flush();
+        check(cut_second->isVisible()&&cut_reverse_length->isEnabled()&&cut_reverse_length->value()==7.,
+            "Symmetry overwrote the independent second side");
+        cut_reverse->setCurrentIndex(cut_reverse->findData("through_all"));
+        cut_swap->click();flush();
+        check(cut_direction->currentData()=="reverse"&&cut_forward->currentData()=="through_all"&&
+            !cut_length->isVisible()&&cut_reverse->currentData()=="length"&&cut_reverse_length->isVisible()&&
+            cut_reverse_length->value()==12.,"Sheet Cut did not swap complete ends");
+        cut_swap->click();flush();
+        cut_second_type->setCurrentIndex(cut_second_type->findData("one_side"));
+        cut_symmetric->click();cut_symmetric->click();flush();
+        check(cut_extent->currentData()=="one_side"&&!cut_reverse->isEnabled()&&cut_length->value()==12.,
+            "Sheet Cut did not restore one-sided mode");
         auto* cut_view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
         check(cut_view,"Sheet Cut view missing");
         cut_view->set_standard_view(viewer::StandardView::Isometric);cut_view->fit_all();flush();
@@ -7112,7 +7250,7 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         check(cut_target&&cut_target->isVisible()&&cut_target->styleSheet().contains("#00D1FF")&&
             !cut_length->isVisible(),"Sheet Cut Up-to does not arm the shared target reference field");
         cut_forward->setCurrentIndex(cut_forward->findData("through_all"));
-        cut_extent->setCurrentIndex(cut_extent->findData("two_sides"));
+        cut_second_type->setCurrentIndex(cut_second_type->findData("two_sides"));
         cut_reverse->setCurrentIndex(cut_reverse->findData("through_all"));flush();
         check(!cut_length->isVisible()&&!cut_reverse_length->isVisible(),
             "Sheet Cut Through-all retains numeric length handles");
@@ -7180,11 +7318,11 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         check(sheet_cut->findChild<QComboBox*>("sheetCutMethod")->currentData()=="surface",
             "Sheet Cut did not restore its saved calculation method");
         sheet_cut->findChild<QComboBox*>("sheetCutMethod")->setCurrentIndex(1);
-        check(sheet_cut->findChild<QComboBox*>("extrusionExtentMode")->currentData()=="two_sides"&&
+        check(sheet_cut->findChild<QComboBox*>("sheetCutSecondType")->currentData()=="two_sides"&&
             sheet_cut->findChild<QComboBox*>("extrusionForwardEndCondition")->currentData()=="through_all"&&
             sheet_cut->findChild<QComboBox*>("extrusionReverseEndCondition")->currentData()=="through_all",
             "Sheet Cut properties lost its saved two-sided Through-all range");
-        sheet_cut->findChild<QComboBox*>("extrusionExtentMode")->setCurrentIndex(0);
+        sheet_cut->findChild<QComboBox*>("sheetCutSecondType")->setCurrentIndex(0);
         sheet_cut->findChild<QComboBox*>("extrusionDirection")->setCurrentIndex(1);
         sheet_cut->findChild<QComboBox*>("extrusionForwardEndCondition")->setCurrentIndex(0);
         sheet_cut->findChild<QDoubleSpinBox*>("extrusionHeight")->setValue(23.);

@@ -788,11 +788,17 @@ std::vector<ViewerAxis> axes_for_operation(
                 primitive.axis_direction.x * primitive.axis_direction.x +
                 primitive.axis_direction.y * primitive.axis_direction.y +
                 primitive.axis_direction.z * primitive.axis_direction.z);
-            return std::vector<ViewerAxis>{fitted_axis(primitive.axis_point,
+            std::vector<ViewerAxis> axes{fitted_axis(primitive.axis_point,
                 {primitive.axis_direction.x / direction_length,
                  primitive.axis_direction.y / direction_length,
                  primitive.axis_direction.z / direction_length},
                 "axis:primary", length)};
+            if(operation.sheet_material&&operation.sheet_material->kind==SheetMaterialDefinition::Kind::Cone) {
+                const auto& material=*operation.sheet_material;
+                if(auto line=sheet_material::revolution_centerline(primitive,material,material,operation.owner_id))
+                    axes.push_back(std::move(*line));
+            }
+            return axes;
         } else {
             return std::vector<ViewerAxis>{};
         }
@@ -8373,7 +8379,7 @@ ViewerReferenceGeometry reference_geometry_for_history_references(
 bool is_generated_construction_axis(const ViewerAxis& axis) {
     std::string source_key;
     const auto key=construction_source_key(axis.reference.semantic_key,source_key);
-    return key=="axis:primary" || key.starts_with("axis:profile:") ||
+    return key=="axis:primary" || key.starts_with("axis:profile:") || key.starts_with("axis:sheet-roll:") ||
         key.starts_with("centerline:from:") || key.starts_with("helical:rotation-axis:");
 }
 
@@ -17454,7 +17460,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     sheet_state_sources::calculate(sheet_sources,
                         regions.regions,state->tolerance,
                         operation.owner_id,expected_solids);
-                const auto bend_lines=sheet_material::bend_lines(operations,operation_index,regions,operation.owner_id);
+                std::vector<ViewerAxis> opposite;
+                const auto bend_lines=sheet_material::bend_lines(operations,operation_index,regions,operation.owner_id,&opposite);
                 // A state feature owns a new original solid. Earlier source
                 // objects remain immutable; every new child carries its input
                 // identity in its semantic key. Later placement uses the same
@@ -17464,6 +17471,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 auto source=make_operation_result(changed.shape,changed.faces,
                     changed.edges,changed.vertices,true,false,true);
                 source.mesh.original_references.axes=bend_lines;
+                auto& axes=source.mesh.original_references.axes;
+                axes.insert(axes.end(),opposite.begin(),opposite.end());
                 append_reference_geometry(original_references,
                     std::move(source.mesh.original_references));
                 result_shape=changed.shape;
@@ -20175,11 +20184,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         }
         std::vector<SheetCutRegion> material_cuts;
         std::vector<ViewerAxis> active_bend_lines;
-        std::map<std::string,ViewerAxis> rotation_sources;
+        std::map<std::string,std::vector<ViewerAxis>> rotation_sources;
         if(!boundaries.empty())for(const auto& axis:boundaries.back().mesh.original_references.axes)
-            if(axis.reference.semantic_key=="axis:primary"&&std::ranges::any_of(operations,[&](const auto& op) {
+            if((axis.reference.semantic_key=="axis:primary"||axis.reference.semantic_key.starts_with("axis:sheet-roll:"))&&
+               std::ranges::any_of(operations,[&](const auto& op) {
                 return op.owner_id==axis.reference.owner_id&&op.sheet_material&&std::holds_alternative<RevolutionRequest>(op.primitive);
-            }))rotation_sources[axis.reference.owner_id]=axis;
+            }))rotation_sources[axis.reference.owner_id].push_back(axis);
         sheet_material::History display_material;
         std::string sheet_display_state;
         std::map<std::string,std::vector<SheetMaterialDefinition>> cut_axis_frames;
@@ -20247,9 +20257,10 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             for(std::size_t i=0;i<display_material.regions.size();++i) {
                 const auto& region=display_material.regions[i];const auto source=rotation_sources.find(region.owner_id);
                 if(source==rotation_sources.end())continue;
-                std::erase_if(boundary.mesh.axes,[&](const auto& axis){return axis.reference==source->second.reference;});
-                if(!region.unfolded) {
-                    auto axis=source->second;
+                for(const auto& original:source->second) {
+                    std::erase_if(boundary.mesh.axes,[&](const auto& axis){return axis.reference==original.reference;});
+                    if(region.unfolded)continue;
+                    auto axis=original;
                     if(region!=display_material.sources[i]) {
                         const sheet_material::Transition transition{display_material.sources[i],region};
                         axis.point=transition.map(axis.point);axis.direction=transition.rigid_vector(axis.direction);

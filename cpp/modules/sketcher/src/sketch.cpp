@@ -3746,6 +3746,60 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
     if (anchored_x) x = *anchored_x;
     if (anchored_y) y = *anchored_y;
     if(std::hypot(x-original_x,y-original_y)<1e-12&&std::hypot(cursor_x-original_x,cursor_y-original_y)>1e-12)return false;
+    // At a circular T the mouse moves the contact around the given support.
+    // Seed the tangent in the original direction before pinning the contact
+    // for the regular drag solve. A plain C retains its radial editing mode.
+    std::optional<std::string> slide_support;
+    for (const auto& c : constraints) {
+        if (c.suppressed || c.kind!=ConstraintKind::Tangent || c.first_point_id!=point_id) continue;
+        const auto link=spline_junction(*this,c.geometry_id,c.second_geometry_id);
+        if (!link || !link->perpendicular || link->contact!=point_id) continue;
+        auto curve=std::ranges::find(next.bsplines,c.geometry_id,&SketchBSpline::id);
+        const bool reversed=curve==next.bsplines.end();
+        if (reversed) curve=std::ranges::find(next.bsplines,c.second_geometry_id,&SketchBSpline::id);
+        const auto& id=reversed?c.geometry_id:c.second_geometry_id;
+        if (anchored_x || anchored_y || (slide_support && *slide_support!=id)) return false;
+        const auto support=tangent_curve_data(*this,id);
+        if (!support || !support->circular_radius || curve==next.bsplines.end()) return false;
+        const auto center=tangent_curve_center(*this,*support);
+        if (!center) return false;
+        const double distance=std::hypot(x-(*center)[0],y-(*center)[1]);
+        if (distance<1.e-12) return false;
+        // A shared native endpoint edits the arc sweep. Only an independent
+        // point constrained onto the arc has to stop at the existing trim.
+        if (support->parameter_domain && !geometry_owns_point(*this,id,point_id)) {
+            const auto target=circular_constraint_target(*this,id,x,y);
+            if (!target) return false;
+            x=target->position[0]; y=target->position[1];
+        } else {
+            const double scale=*support->circular_radius/distance;
+            x=(*center)[0]+(x-(*center)[0])*scale;
+            y=(*center)[1]+(y-(*center)[1])*scale;
+        }
+        if (std::hypot(x-original_x,y-original_y)<1.e-9) return false;
+        slide_support=id;
+        const double rx=original_x-(*center)[0],ry=original_y-(*center)[1];
+        const double tx=(*center)[1]-y,ty=x-(*center)[0];
+        const double length=std::hypot(tx,ty);
+        if (length<1.e-12) return false;
+        if (curve->interpolating) {
+            // Preserve all other fit points and the length of the actual
+            // end handle, including the implicit Catmull-Rom handle.
+            const auto geometry=sketch_curve_geometry(*this,curve->id);
+            const bool start=curve->control_point_ids.front()==point_id;
+            const auto& pole=geometry.poles[start?1:geometry.poles.size()-2];
+            const double hx=start?pole.x-original_x:original_x-pole.x;
+            const double hy=start?pole.y-original_y:original_y-pole.y;
+            const double scale=std::copysign(std::hypot(hx,hy)/length,rx*hy-ry*hx);
+            curve->handles[point_id]={scale*tx,scale*ty};
+        } else {
+            auto* pole=next.find_point(link->first_arm);
+            if (!pole || pole->fixed || externally_linked.contains(pole->id)) return false;
+            const double dx=pole->x-original_x,dy=pole->y-original_y;
+            const double scale=std::copysign(std::hypot(dx,dy)/length,rx*dy-ry*dx);
+            pole->x=x+scale*tx; pole->y=y+scale*ty;
+        }
+    }
     for(const auto& arc:next.arcs)if(arc.start_point_id==point_id||arc.end_point_id==point_id) {
         const bool locked_radius=std::ranges::any_of(next.dimensions,[&](const auto& d){return !d.suppressed&&d.driving&&d.locked&&
             d.geometry_id==arc.id&&(d.kind==DimensionKind::Radius||d.kind==DimensionKind::Diameter);});
@@ -4102,7 +4156,7 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
                         return reference.id == other;
                     });
             });
-        const bool radius_locked = source_driven_circle || std::ranges::any_of(
+        const bool radius_locked = slide_support==circle->id || source_driven_circle || std::ranges::any_of(
             next.dimensions, [&](const auto& dimension) {
                 return !dimension.suppressed && dimension.driving &&
                     dimension.locked && dimension.geometry_id == circle->id &&
@@ -4355,7 +4409,7 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
         // An Arc endpoint is a radial handle: its distance from the center
         // edits radius and its direction edits sweep. A locked radius keeps
         // the old distance and turns the gesture into an angular slide.
-        const double radius = radius_locked ? arc.radius : requested_radius;
+        const double radius = (radius_locked || slide_support==arc.id) ? arc.radius : requested_radius;
         if (moving_start) {
             while (angle > arc.start_angle + 3.14159265358979323846) angle -= full_turn;
             while (angle < arc.start_angle - 3.14159265358979323846) angle += full_turn;
@@ -4835,6 +4889,15 @@ bool Sketch::move_point(const std::string& point_id, double x, double y) {
     // that unsuccessful gesture atomically instead of committing numerical
     // normalization of unrelated geometry as a drag transaction.
     const auto* moved_point=next.find_point(point_id);
+    if (slide_support) {
+        const auto before=tangent_curve_data(*this,*slide_support);
+        const auto after=tangent_curve_data(next,*slide_support);
+        if (!after || !after->circular_radius || std::abs(*after->circular_radius-*before->circular_radius)>1.e-8)
+            return false;
+        const auto old_center=tangent_curve_center(*this,*before),new_center=tangent_curve_center(next,*after);
+        if (!new_center || std::hypot((*new_center)[0]-(*old_center)[0],(*new_center)[1]-(*old_center)[1])>1.e-8 ||
+            std::hypot(moved_point->x-x,moved_point->y-y)>1.e-8) return false;
+    }
     const double request=std::hypot(cursor_x-original_x,cursor_y-original_y);
     const double dx=moved_point->x-original_x,dy=moved_point->y-original_y;
     const double displacement=std::hypot(dx,dy);
@@ -6758,6 +6821,16 @@ std::optional<std::string> Sketch::spline_tangent_contact(
     return junction ? std::optional{junction->contact} : std::nullopt;
 }
 
+bool has_circular_spline_tangent(const Sketch& sketch,const std::string& spline_id,
+                                const std::string& point_id) {
+    return std::ranges::any_of(sketch.constraints,[&](const auto& c) {
+        if(c.suppressed || c.kind!=ConstraintKind::Tangent || c.first_point_id!=point_id ||
+           (c.geometry_id!=spline_id && c.second_geometry_id!=spline_id))return false;
+        const auto link=spline_junction(sketch,c.geometry_id,c.second_geometry_id);
+        return link && link->perpendicular && link->contact==point_id;
+    });
+}
+
 namespace {
 struct SplineSeamSeed {
     std::array<std::string,5> point_ids;
@@ -7423,8 +7496,16 @@ std::string Sketch::add_tangent_constraint(
                 throw std::runtime_error("Tangent constraint conflicts with existing geometry");
         }
     }
-    require_constraint_dof_reduction(
-        *this, result, "Tangent constraint is redundant");
+    // A circular T can also consume the independent manual direction of
+    // an interpolation handle. That angle is not a point-coordinate DOF.
+    if (junction && junction->perpendicular && junction->handle) {
+        const auto& spline_id=reference_spline?reference_geometry_id:driven_geometry_id;
+        if (has_circular_spline_tangent(*this,spline_id,junction->contact))
+            throw RedundantConstraint("Tangent constraint is redundant");
+    } else {
+        require_constraint_dof_reduction(
+            *this, result, "Tangent constraint is redundant");
+    }
     *this = std::move(next);
     return id;
 }
@@ -11945,6 +12026,13 @@ SolveResult Sketch::solve_impl(
     const auto original_ellipses = ellipses;
     const auto original_elliptical_arcs = elliptical_arcs;
     const auto original_dimensions = dimensions;
+    // Handle directions driven by T can change during a solve. A failed
+    // iteration must leave the authored handles untouched, just like points.
+    struct HandleChanges {
+        using Handle=std::array<double,2>;
+        std::map<Handle*,Handle> saved;
+        ~HandleChanges() { for (const auto& [ptr,value]:saved) *ptr=value; }
+    } handle_changes;
     // A moving source contact can cross the old free endpoint before the
     // angular correction runs. Retain the incoming branch of a chamfer
     // coupled to a symmetric wall instead of choosing its supplement from
@@ -11970,6 +12058,17 @@ SolveResult Sketch::solve_impl(
     const bool anchored_axis_symmetry=!preferred_point_ids.empty()&&std::ranges::any_of(constraints,[](const auto& c){
         return !c.suppressed&&c.kind==ConstraintKind::Symmetric&&(c.geometry_id=="sketch_axis:x"||c.geometry_id=="sketch_axis:y");});
     seed_rectilinear_equations(*this,preferred_point_ids,false,anchored_axis_symmetry);
+    // An authored parallel pair already has an angular equation with its own
+    // tolerance. Do not duplicate it with a length-dependent second residual.
+    std::unordered_set<std::string> parallel_offsets;
+    for(const auto& d:dimensions) {
+        if(d.kind!=DimensionKind::DistanceLine||d.suppressed||!d.driving)continue;
+        if(std::ranges::any_of(constraints,[&](const auto& c) {
+            return !c.suppressed&&c.kind==ConstraintKind::Parallel&&
+                ((c.geometry_id==d.geometry_id&&c.second_geometry_id==d.second_geometry_id)||
+                 (c.geometry_id==d.second_geometry_id&&c.second_geometry_id==d.geometry_id));
+        }))parallel_offsets.insert(d.id);
+    }
     constexpr double tolerance = 1.0e-8;
     double maximum_residual{};
     const auto linked_points = externally_linked_point_ids(*this);
@@ -12976,16 +13075,23 @@ SolveResult Sketch::solve_impl(
                         maximum_residual=std::max(maximum_residual,residual);
                         if(residual<=tolerance)continue;
                         const double side=ax*by-ay*bx>=0?1.:-1.;
+                        if(junction->handle) {
+                            // The contact and radius determine this direction.
+                            // Preserve the signed length and let a dimension
+                            // (or a drag) choose the contact's angular position.
+                            auto curve=std::ranges::find(bsplines,constraint.geometry_id,&SketchBSpline::id);
+                            if(curve==bsplines.end())
+                                curve=std::ranges::find(bsplines,constraint.second_geometry_id,&SketchBSpline::id);
+                            auto& handle=curve->handles.at(junction->contact);
+                            handle_changes.saved.try_emplace(&handle,handle);
+                            handle={side*a*by,-side*a*bx};
+                            continue;
+                        }
                         // Keep the current contact side; a radius edit must
                         // never flip the arc across the native spline arm.
                         if(junction->free_circle&&!immutable(*contact)) {
                             // Slide the incidence around the circle before moving
                             // the centre or reshaping the rest of the spline.
-                            if(junction->handle) {
-                                contact->x=cx+side*b*ay;
-                                contact->y=cy-side*b*ax;
-                                continue;
-                            }
                             const double ux=first->x-cx,uy=first->y-cy,d2=ux*ux+uy*uy;
                             if(d2>b*b+1.e-12) {
                                 const double k=b*b/d2, h=side*b*std::sqrt(d2-b*b)/d2;
@@ -12997,7 +13103,7 @@ SolveResult Sketch::solve_impl(
                         if(second&&!immutable(*second)) {
                             second->x=contact->x-side*b*ay;
                             second->y=contact->y+side*b*ax;
-                        } else if(!junction->handle&&!immutable(*first)) {
+                        } else if(!immutable(*first)) {
                             first->x=contact->x+side*a*by;
                             first->y=contact->y-side*a*bx;
                         } else immovable_conflict=true;
@@ -14277,28 +14383,23 @@ SolveResult Sketch::solve_impl(
                 const double dy = driven_second->y - driven_first->y;
                 const double driven_length = std::hypot(dx, dy);
                 if (dimension.kind == DimensionKind::DistanceLine) {
-                    const double signed_distance =
-                        (rx * (driven_first->y - reference->first[1]) -
-                         ry * (driven_first->x - reference->first[0])) /
-                        reference_length;
-                    const double correction =
-                        static_cast<double>(dimension.solution_side) *
-                            dimension.value -
-                        signed_distance;
-                    maximum_residual = std::max(
-                        maximum_residual, std::abs(correction));
-                    if (std::abs(correction) > tolerance) {
-                        if (immutable(*driven_first) || immutable(*driven_second)) {
-                            immovable_conflict = true;
-                        } else {
-                            driven_first->x +=
-                                -ry / reference_length * correction;
-                            driven_first->y +=
-                                rx / reference_length * correction;
-                            driven_second->x +=
-                                -ry / reference_length * correction;
-                            driven_second->y +=
-                                rx / reference_length * correction;
+                    // Both endpoints must lie on the same signed offset line,
+                    // even if no separate Parallel constraint was authored.
+                    const double nx=-ry/reference_length,ny=rx/reference_length;
+                    const double target=dimension.solution_side*dimension.value;
+                    const bool translate=parallel_offsets.contains(dimension.id);
+                    const auto error=[&](const auto* p) {
+                        return target-nx*(p->x-reference->first[0])-ny*(p->y-reference->first[1]);
+                    };
+                    const double first_error=error(driven_first);
+                    for(auto* endpoint:{driven_first,driven_second}) {
+                        const double correction=translate?first_error:error(endpoint);
+                        maximum_residual=std::max(maximum_residual,std::abs(correction));
+                        if(std::abs(correction)<=tolerance)continue;
+                        if(immutable(*endpoint))immovable_conflict=true;
+                        else {
+                            endpoint->x+=nx*correction;
+                            endpoint->y+=ny*correction;
                         }
                     }
                 } else {
@@ -14972,6 +15073,7 @@ SolveResult Sketch::solve_impl(
             dimensions = original_dimensions;
             return {SolveStatus::Conflicting, 0, maximum_residual};
         }
+        handle_changes.saved.clear();
         // This mode is private and its callers only accept/reject the
         // transaction. Do not pretend that an uncomputed DOF count is zero.
         return {SolveStatus::UnderConstrained, 0, maximum_residual};
@@ -14994,6 +15096,7 @@ SolveResult Sketch::solve_impl(
     if (solved_rank_cache_result_ && rank_cache_key == solved_rank_cache_key_) {
         auto cached = *solved_rank_cache_result_;
         cached.maximum_residual = maximum_residual;
+        handle_changes.saved.clear();
         return cached;
     }
     std::set<std::pair<std::string,std::string>> keypoint_contacts;
@@ -15001,6 +15104,11 @@ SolveResult Sketch::solve_impl(
         if(!constraint.suppressed&&constraint.kind==ConstraintKind::PointReference)
             if(const auto curve=sketch_keypoint_geometry_id(constraint.second_point_id))
                 keypoint_contacts.emplace(constraint.first_point_id,*curve);
+    const auto eliminated_direction=[&](const SketchConstraint& constraint) {
+        if (constraint.kind!=ConstraintKind::Tangent) return false;
+        const auto link=spline_junction(*this,constraint.geometry_id,constraint.second_geometry_id);
+        return link && link->perpendicular && link->handle.has_value();
+    };
     const auto implied_keypoint_contact=[&](const SketchConstraint& constraint) {
         return constraint.kind==ConstraintKind::PointOnCircle &&
             keypoint_contacts.contains({constraint.first_point_id,constraint.geometry_id});
@@ -15080,7 +15188,7 @@ SolveResult Sketch::solve_impl(
             // K implies C exactly. Counting its nonlinear finite-difference
             // row again introduces roundoff rank; convergence and the final
             // geometric residual above still validate both persisted relations.
-            if (constraint.suppressed || implied_keypoint_contact(constraint)) continue;
+            if (constraint.suppressed || implied_keypoint_contact(constraint) || eliminated_direction(constraint)) continue;
             if (constraint.kind == ConstraintKind::Tangent) {
                 if(const auto contact=detail::derived_circle_contact(*this,constraint)) {
                     const auto* p=find_point(constraint.first_point_id);const auto* c=find_point(contact->pair.center_id);
@@ -15098,8 +15206,8 @@ SolveResult Sketch::solve_impl(
                     const auto* c=find_point(junction->contact);
                     const auto* a=find_point(junction->first_arm);
                     const auto* b=find_point(junction->second_arm);
-                    const double ax=junction->handle?(*junction->handle)[0]:a->x-c->x;
-                    const double ay=junction->handle?(*junction->handle)[1]:a->y-c->y;
+                    const double ax=a->x-c->x;
+                    const double ay=a->y-c->y;
                     const double bx=(junction->external_center?(*junction->external_center)[0]:b->x)-c->x;
                     const double by=(junction->external_center?(*junction->external_center)[1]:b->y)-c->y;
                     const double length=std::hypot(ax,ay)*std::hypot(bx,by);
@@ -15498,9 +15606,10 @@ SolveResult Sketch::solve_impl(
                         (rx * (driven->first[1] - reference->first[1]) -
                          ry * (driven->first[0] - reference->first[0])) /
                         reference_length;
-                    result.push_back(signed_distance -
-                        static_cast<double>(dimension.solution_side) *
-                            dimension.value);
+                    const double error=signed_distance-dimension.solution_side*dimension.value;
+                    result.push_back(error);
+                    if(!parallel_offsets.contains(dimension.id))
+                        result.push_back(error+(rx*dy-ry*dx)/reference_length);
                 } else {
                     const double cosine = std::clamp(
                         (rx * dx + ry * dy) /
@@ -15782,7 +15891,7 @@ SolveResult Sketch::solve_impl(
     for(const auto& arc:arcs)for(const auto& endpoint:{arc.start_point_id,arc.end_point_id})
         append_equations(1,{arc.id,arc.center_point_id,endpoint},true);
     for (const auto& constraint : constraints) {
-        if (constraint.suppressed || implied_keypoint_contact(constraint)) continue;
+        if (constraint.suppressed || implied_keypoint_contact(constraint) || eliminated_direction(constraint)) continue;
         const std::size_t count =
             constraint.kind == ConstraintKind::Concentric ||
             constraint.kind == ConstraintKind::Midpoint ||
@@ -15810,13 +15919,15 @@ SolveResult Sketch::solve_impl(
               dimension.kind == DimensionKind::DistanceLineSymmetric) &&
                     !dimension.third_geometry_id.empty())
                 ? 2 : 1;
-        const auto equation_count = isolated_line_distances.contains(dimension.id)?2:
+        const bool offset_pair=dimension.kind==DimensionKind::DistanceLine&&!parallel_offsets.contains(dimension.id);
+        const auto equation_count = (offset_pair || isolated_line_distances.contains(dimension.id))?2:
             dimension.kind == DimensionKind::DistanceLineSymmetric?count*2:count;
         append_equations(equation_count,
             {dimension.first_point_id, dimension.second_point_id,
              dimension.geometry_id, dimension.second_geometry_id,
              dimension.third_geometry_id},
-            (dimension.kind==DimensionKind::Distance&&std::abs(dimension.value)>1e-9)||dimension.kind==DimensionKind::Angle);
+            (dimension.kind==DimensionKind::Distance&&std::abs(dimension.value)>1e-9)||
+             dimension.kind==DimensionKind::Angle||dimension.kind==DimensionKind::DistanceLine);
     }
     const auto base = residuals();
     if (equation_columns.size() != base.size()) {
@@ -16044,6 +16155,7 @@ SolveResult Sketch::solve_impl(
         dof, maximum_residual};
     solved_rank_cache_key_ = rank_cache_key;
     solved_rank_cache_result_ = solved;
+    handle_changes.saved.clear();
     return solved;
 }
 

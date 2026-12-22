@@ -78,9 +78,56 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             flush();
         };
         window.findChild<QAction*>("sheetRevolutionAction")->trigger();flush();check(editor(),"Sheet Revolution command did not open");
+        const auto check_direction=[&](bool attached) {
+            auto* direction=editor()->findChild<QComboBox*>("extrusionDirection");
+            auto* swap=editor()->findChild<QPushButton*>("sheetRevolutionSwapSides");
+            check(direction&&swap&&direction->isEnabled()!=attached&&swap->isEnabled()!=attached,
+                "Rolled sheet direction and swap must be locked only on a sheet edge");
+            const auto prior=editor()->extrusion_direction_reversed();
+            swap->click();flush();
+            check(editor()->extrusion_direction_reversed()==(attached?prior:!prior),"Wrong rolled sheet swap behavior");
+            if(!attached){swap->click();flush();}
+        };
+        const auto check_plane=[&](bool attached) {
+            auto* plane=editor()->findChild<QWidget*>("profilePlaneSelector");
+            auto* sketch=editor()->findChild<QPushButton*>("primitiveOwnSketchButton");
+            check(plane&&plane->isVisible()&&sketch&&sketch->parentWidget()==plane&&sketch->isEnabled(),
+                "Rolled sheet plane and Sketch must share a row");
+            for(const auto* name:{"profilePlaneChoiceXY","profilePlaneChoiceXZ","profilePlaneChoiceYZ","profilePlaneView"}) {
+                auto* item=editor()->findChild<QWidget*>(name);
+                check(item&&item->isVisible()&&item->isEnabled()!=attached,"Wrong rolled sheet plane state");
+            }
+        };
+        check_plane(false);check_direction(false);
+        auto* second=editor()->findChild<QComboBox*>("sheetRevolutionSecondType");
+        auto* symmetric=editor()->findChild<QCheckBox*>("sheetRevolutionSymmetric");
+        auto* forward=editor()->findChild<QDoubleSpinBox*>("revolutionAngle");
+        auto* reverse=editor()->findChild<QDoubleSpinBox*>("revolutionReverseAngle");
+        check(second&&symmetric&&forward&&reverse&&!reverse->isEnabled(),"Missing sheet revolution side controls");
+        const double original=forward->value();
+        second->setCurrentIndex(1);forward->setValue(45);reverse->setValue(30);flush();
+        check(reverse->isEnabled()&&editor()->pending_value().revolution.angle_reverse==30,"Independent angles failed");
+        symmetric->click();flush();
+        check(forward->value()==45&&reverse->value()==45&&!reverse->isEnabled(),"Symmetric rolled sheet lost its angle");
+        symmetric->click();flush();
+        check(reverse->value()==30,"Symmetry lost the separate second angle");
+        forward->setValue(original);flush();
         check(editor()->set_reference(0,{edge.reference.instance_path,edge.reference.owner_id,edge.reference.semantic_key},"Sheet edge"),"Sheet Revolution rejected a valid edge");flush();
         const auto feature=editor()->pending_value();const auto sketch_id=feature.revolution.sketch_id;
         check(feature.revolution.sheet_attachment,"Sheet Revolution did not enable edge attachment");
+        check_plane(true);
+        check_direction(true);
+        check(!second->isEnabled()&&second->currentData()=="one_side"&&!symmetric->isEnabled()&&
+              !symmetric->isChecked()&&!reverse->isEnabled(),"Attached roll allows a reverse side");
+        const auto reversed=editor()->extrusion_direction_reversed();
+        editor()->set_forward_extent_and_direction(20,!reversed);flush();
+        check(editor()->extrusion_direction_reversed()==reversed&&forward->value()==forward->minimum(),
+              "Dragging across zero flipped the attached roll");
+        editor()->set_forward_extent_and_direction(original,reversed);flush();
+        auto* table=editor()->findChild<QTableWidget*>("primitiveReferenceTable");
+        check(table&&table->rowCount()>=3,"Missing rolled sheet placement rows");
+        for(int i=0;i<3;++i)for(int col:{0,2})if(auto* field=table->cellWidget(i,col))
+            check(!field->isEnabled(),"Unlocked automatic rolled sheet reference");
         const auto points=[&] {
             check(editor(),"Revolution Properties disappeared before Sketch entry");
             click(editor()->findChild<QPushButton*>("primitiveOwnSketchButton"));
@@ -100,8 +147,13 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
                 check(std::hypot(p.x-q->second.x,p.y-q->second.y,p.z-q->second.z)<1e-7,"Revolution anchor/Sketch entry moved its profile or axis");
             }
         };
-        for(const auto* name:{"sheetRevolutionMidpoint","sheetRevolutionOtherEndpoint","sheetRevolutionOtherEndpoint","sheetRevolutionMidpoint"}) {
-            click(editor()->findChild<QPushButton*>(name));equivalent(points());
+        for(const auto* name:{"sheetRevolutionMidpoint","sheetRevolutionOtherEndpoint","sheetRevolutionFirstEndpoint","sheetRevolutionMidpoint"}) {
+            click(editor()->findChild<QPushButton*>(name));
+            check(editor()->findChild<QPushButton*>(name)->isChecked(),"Wrong active sheet anchor");
+            check_direction(true);
+            equivalent(points());
+            check(editor()->findChild<QPushButton*>(name)->isChecked(),"Sketch return lost the selected anchor");
+            check_direction(true);
         }
         click(editor()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
         if(editor()) {
@@ -126,6 +178,7 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature.id&&
                 (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
             check(row,"Revolution Tree row missing");window.show_tree_item_properties(row);flush();check(editor(),"Revolution Properties did not reopen");
+            check_direction(true);
         };
         for(bool cancel:{true,false}) {
             open();const auto revision=run("documents");const auto count=kernel::body_calculation_count.load();
@@ -238,6 +291,7 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             check(tab,"No tab dialog");
             check(tab->selecting()&&tab->definition().sheet_tab.source_id.empty(),"A whole roll preselected a rim");
             auto* rimTable=tab->findChild<QTableWidget*>("sheetTabSource");
+            check(tab->findChild<QWidget*>("sheetTabAnchors")->isHidden(),"Anchor row without a rim");
             const auto replace=[&]{
                 send(rimTable->viewport(),rimTable->visualItemRect(rimTable->item(0,1)).center());
                 check(tab->selecting(),"Tab field did not arm replacement");
@@ -270,6 +324,34 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
                     draft.rim->edge.owner_id==it->reference.owner_id&&!draft.rim->missing&&
                     draft.offset==0.&&!view->transient_edges().empty(),"Tab did not centre on the selected rim");
                 check(tab->findChild<QCheckBox*>("sheetTabEnd")->isChecked()==second,"Axial end control out of sync");
+                auto* first=tab->findChild<QPushButton*>("sheetTabFirstEndpoint");
+                auto* middle=tab->findChild<QPushButton*>("sheetTabMidpoint");
+                auto* last=tab->findChild<QPushButton*>("sheetTabOtherEndpoint");
+                auto* width=tab->findChild<QDoubleSpinBox*>("sheetTabWidth");
+                check(first&&middle&&last&&middle->isVisibleTo(tab)&&middle->isChecked(),"Tab must start at the middle");
+                const auto check_anchor=[&](QPushButton* selected) {
+                    for(auto* button:{first,middle,last}) {
+                        const auto image=button->grab().toImage();
+                        check(button->isChecked()==(button==selected)&&
+                            (image.pixelColor(10,image.height()/2)==QColor("#00D1FF"))==(button==selected),
+                            "Only the selected Tab anchor should be azure");
+                    }
+                };
+                check_anchor(middle);
+                const double previous=draft.width;
+                for(auto* target:{first,last}) {
+                    click(target);check_anchor(target);
+                    for(double w:{previous,previous-1.,previous}) {
+                        width->setValue(w);flush();
+                        const double m=.5*(draft.rim->lower+draft.rim->upper)+draft.offset;
+                        const double error=target==first?m-w*.5-draft.rim->lower:m+w*.5-draft.rim->upper;
+                        check(target->isChecked()&&!middle->isChecked()&&first->isChecked()!=last->isChecked()&&
+                            std::abs(error)<1e-10&&draft.second_end==second&&!view->transient_edges().empty(),
+                            "Tab end alignment or preview changed during a width edit");
+                    }
+                }
+                click(middle);check_anchor(middle);
+                check(middle->isChecked()&&draft.offset==0.,"Tab did not return to the arc midpoint");
             };
             pick(true);
             auto* eye=rimTable->cellWidget(0,2)->findChild<QToolButton*>();
@@ -285,6 +367,8 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             tab->findChild<QDoubleSpinBox*>("sheetTabOffset")->setValue(.75);
             tab->findChild<QDoubleSpinBox*>("sheetTabWidth")->setValue(5.);
             tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(7.);
+            check(tab->findChild<QPushButton*>("sheetTabMidpoint")->isChecked(),
+                "A custom Tab offset must keep the midpoint datum selected");
             const auto tab_id=tab->definition().id;
             const auto picked_rim=tab->definition().sheet_tab.rim;
             flush();static_cast<void>(window.grab().save(QString::fromStdWString((directory/"tab-preview.png").wstring())));
@@ -296,6 +380,8 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             window.show_tree_item_properties(row(tab_id));flush();
             tab=dynamic_cast<SheetTabDialog*>(window.findChild<QDialog*>("sheetTabDialog"));
             check(tab&&tab->definition().sheet_tab==doc.find_container(tab_id)->sheet_tab,"Tab edit");
+            check(tab->findChild<QPushButton*>("sheetTabMidpoint")->isChecked(),
+                "Reopened Tab lost the midpoint datum of its custom offset");
             rimTable=tab->findChild<QTableWidget*>("sheetTabSource");
             replace();pick(true);
             tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(8.);
@@ -456,10 +542,42 @@ void verify_bend_side_ui(QApplication& application,AssemblyWorkspaceWindow& wind
         "Side Bend mouse selection lost its joining face");
     check(dialog->findChild<QWidget*>("bendWidthControls")->isHidden(),
         "Sheet-edge Bend must derive width from the edge rather than show general width controls");
+    const auto check_end_offsets=[&] {
+        // Compare the actual projected arrow tips (including transient overlays)
+        // with the end sketch's outside-arc placement before envelope layout.
+        viewer::ViewerCandidate c;c.kind=viewer::CandidateKind::Dimension;
+        int count=0;
+        for(c.geometry_index=0;;++c.geometry_index) {
+            const auto source=view->dimension_source(c);
+            if(!source)break;
+            if(!source->reference.semantic_key.ends_with(":difference:first")&&
+               !source->reference.semantic_key.ends_with(":difference:last"))continue;
+            c.owner_id=source->reference.owner_id;c.semantic_key=source->reference.semantic_key;
+            c.instance_path=source->reference.instance_path;
+            const auto tip=view->dimension_handle_position(c,1);
+            check(tip&&std::abs(source->value)<1.e-8,"Missing zero end offset in Bend preview");
+            const auto ray=view->ray_at(*tip);
+            check(ray.has_value(),"Missing ray through Bend end offset");
+            const auto delta=kernel::dimension_sub(source->line_first,ray->first);
+            const auto miss=kernel::dimension_cross(delta,kernel::dimension_unit(ray->second));
+            const double tolerance=view->world_length_for_pixels_at(source->line_first,.5);
+            check(kernel::dimension_dot(miss,miss)<tolerance*tolerance,
+                "Bend zero offset was moved away from its outside-arc position");
+            ++count;
+        }
+        check(count==2,"Expected both Bend end offsets in preview");
+    };
+    check_end_offsets();
     dialog->findChild<QPushButton*>("bendOtherEndpoint")->click();flush();
     dialog->findChild<QPushButton*>("bendMidpoint")->click();flush();
     check(document::sheet_attachment_at_midpoint(dialog->pending_value().second.references),"Side Bend midpoint did not activate");
+    check_end_offsets();
+    check(window.grab().save(QString::fromStdString((directory/"bend-midpoint-preview.png").string())),"Bend midpoint screenshot failed");
     dialog->findChild<QPushButton*>("bendMidpoint")->click();flush();
+    check(document::sheet_attachment_at_midpoint(dialog->pending_value().second.references),"Repeated click cleared midpoint");
+    dialog->findChild<QPushButton*>("bendFirstEndpoint")->click();flush();
+    check(!dialog->findChild<QPushButton*>("bendManualPlacement")&&dialog->findChild<QPushButton*>("bendFirstEndpoint")->isChecked(),
+        "Bend attachment selector did not retain the first endpoint");
     dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!editor(),"Valid side Bend OK failed");run("save");
     std::vector<kernel::BodyResult> cache;auto saved=document::PartDocument::load(file,&cache);
     check(saved.history.size()==4&&!cache.empty()&&cache.back().calculation_errors.empty(),"Side Bend GUI did not save valid native material");

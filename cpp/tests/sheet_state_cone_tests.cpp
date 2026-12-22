@@ -21,6 +21,31 @@ int main(int argc,char** argv) try {
                 const auto source=*operations.front().sheet_material;auto developed=source;developed.unfolded=true;
                 const auto line=std::ranges::find_if(flat.mesh.axes,[](const auto& axis){return is_bend_line(axis.reference);});
                 if(line==flat.mesh.axes.end())throw std::runtime_error("Revolved Sheet has no developed bend line.");
+                if(source.kind==kernel::SheetMaterialDefinition::Kind::Cone) {
+                    const auto rolled=[&](const auto& a){return a.reference.owner_id==source.owner_id&&
+                        a.reference.semantic_key.starts_with("axis:sheet-roll:");};
+                    const auto marker=std::ranges::find_if(before.mesh.axes,rolled);
+                    if(std::ranges::count_if(before.mesh.axes,rolled)!=1||std::ranges::any_of(flat.mesh.axes,rolled))
+                        throw std::runtime_error("Folded and developed cone markers must alternate.");
+                    for(double t:{-.5,0.,.5}) {
+                        const auto p=add(marker->point,mul(marker->direction,t*marker->display_length));
+                        const auto q=add(line->point,mul(line->direction,t*line->display_length));
+                        const auto delta=sub(point(developed,coordinates(source,p)),q);
+                        if(dot(delta,delta)>1e-16)
+                            throw std::runtime_error("Rolled marker does not map onto the developed centerline.");
+                    }
+                }
+                const auto projection=[&](const auto& a) {
+                    return a.reference.owner_id==line->reference.owner_id&&
+                        a.reference.semantic_key=="sheet-opposite:"+line->reference.semantic_key;
+                };
+                const auto& axes=flat.mesh.original_references.axes;
+                const auto other=std::ranges::find_if(axes,projection);
+                if(other==axes.end()||std::ranges::any_of(flat.mesh.axes,projection)||other->direction!=line->direction)
+                    throw std::runtime_error("Missing or doubly displayed opposite skin generator.");
+                const auto shift=sub(other->point,line->point);
+                if(std::abs(dot(shift,line->direction))>1e-8||std::abs(std::sqrt(dot(shift,shift))-source.thickness)>1e-8)
+                    throw std::runtime_error("Wrong projected generator position.");
                 const auto at=coordinates(developed,line->point);
                 if(std::abs(at.depth-(source.thickness_sign<0?-source.thickness:0))>1e-8||
                    std::abs(at.length-source.angle*source.neutral_radius/2)>1e-8||std::abs(line->display_length-40)>1e-8)
@@ -31,7 +56,8 @@ int main(int argc,char** argv) try {
             state.owner_id="cone-back";state.primitive=kernel::SheetStateRequest{false,true,{}};operations.push_back(state);
             const auto back=kernel.evaluate_history(operations).back();
             if(std::abs(back.volume-before.volume)>1e-6)throw std::runtime_error("Original-state volume changed.");
-            for(const auto& original:before.mesh.axes)if(original.reference.semantic_key=="axis:primary") {
+            for(const auto& original:before.mesh.axes)if(original.reference.semantic_key=="axis:primary"||
+                original.reference.semantic_key.starts_with("axis:sheet-roll:")) {
                 const auto restored=std::ranges::find_if(back.mesh.axes,[&](const auto& a){return a.reference==original.reference;});
                 if(restored==back.mesh.axes.end()||restored->point!=original.point||restored->direction!=original.direction)
                     throw std::runtime_error("Bend Back did not restore the exact source rotation axis.");

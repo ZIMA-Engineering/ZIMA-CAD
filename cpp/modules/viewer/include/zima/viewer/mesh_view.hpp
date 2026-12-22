@@ -308,6 +308,7 @@ public:
         std::vector<std::string> fit_points;
         struct Polygon { std::string curve; std::vector<std::string> points; };
         std::vector<Polygon> polygons;
+        std::set<std::string> tangent_contacts;
     };
     // The pending curve and grips are in the same local frame as transient Sketch edges.
     struct TangentPreview {

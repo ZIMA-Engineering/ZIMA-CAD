@@ -3742,6 +3742,7 @@
   "Skici jsou připravené. OK vypočítá přechod.": "Les esquisses sont prêtes. OK calcule le lissage.",
   "Thin": "Paroi mince",
   "A single Loft guide requires matching numbered profile points.": "Un guide unique de lissage nécessite des points de profil numérotés correspondants.",
+  "Extrusion profile has no closed geometry": "L’esquisse ne contient aucun contour fermé.",
   "A solid Loft requires closed profile Sketches.": "Un lissage solide nécessite des profils fermés.",
   "A surface Loft cannot subtract material.": "Un lissage surfacique ne peut pas retirer de matière.",
   "Activate an editable Body before creating a Loft.": "Activez un corps modifiable avant de créer un lissage.",

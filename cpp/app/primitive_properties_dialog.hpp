@@ -77,11 +77,13 @@ public:
     void set_sheet_default_thickness(double value) { sheet_default_thickness_=value; }
     void set_sheet_reference_geometry(zima::kernel::ViewerReferenceGeometry value) {
         sheet_reference_geometry_view_=nullptr;sheet_reference_geometry_=std::move(value);
+        if(is_sheet_edge_feature())lock_sheet_attachment_fields();
     }
     // The owning command keeps this immutable packet alive until this dialog's
     // derived destructor has finished, then releases it in QObject::destroyed.
     void borrow_sheet_reference_geometry(const zima::kernel::ViewerReferenceGeometry& value) {
         sheet_reference_geometry_={};sheet_reference_geometry_view_=&value;
+        if(is_sheet_edge_feature())lock_sheet_attachment_fields();
     }
     void set_sheet_form_body_origin(std::string value) { sheet_form_body_origin_=std::move(value); }
     void set_sheet_form_draft_resolver(std::function<bool(zima::document::HistoryContainer&)> value) { sheet_form_draft_resolver_=std::move(value); }

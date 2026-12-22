@@ -211,6 +211,8 @@ void set_spline_handle(Sketch& target,const std::string& id,const std::string& p
     if(it==next.bsplines.end()||!it->interpolating||next.bspline_properties_read_only(id)||
        std::ranges::find(it->control_point_ids,point)==it->control_point_ids.end())
         throw std::invalid_argument("Sketch B-spline control points are invalid");
+    if(has_circular_spline_tangent(next,id,point))
+        throw std::invalid_argument("Spline properties conflict with the Sketch constraints.");
     if(handle)it->handles[point]=*handle;
     else it->handles.erase(point);
     next.validate();

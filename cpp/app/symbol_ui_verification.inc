@@ -176,9 +176,9 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
         const auto activate_symbol_body=[&](const std::string& body){
             const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",body}}}}.dump()));flush();check(result.ok,"Symbol Body activation failed");};
         activate_symbol_body({});auto* symbol_tools=window.findChild<QToolBar*>("toolsToolbar");
-        check(symbol_tools&&!symbol_tools->actions().contains(window.findChild<QAction*>("featurePrototypeAction")),"Symbol Body-list offers modeling commands");
+        check(symbol_tools&&!symbol_tools->actions().contains(window.findChild<QAction*>("featureShortcut3Action")),"Symbol Body-list offers modeling commands");
         activate_symbol_body(symbol_body);
-        check(symbol_tools->actions().contains(window.findChild<QAction*>("featurePrototypeAction")),"Symbol active Body lacks modeling commands");
+        check(symbol_tools->actions().contains(window.findChild<QAction*>("featureShortcut3Action")),"Symbol active Body lacks modeling commands");
         save->trigger();flush();
         check(symbols::Definition::load(editable).serialized()==definition.serialized(),"GUI Save changed variant metadata or native format");
         auto* create=window.findChild<QAction*>("newDocumentAction");check(create,"New document action unavailable");create->trigger();flush();

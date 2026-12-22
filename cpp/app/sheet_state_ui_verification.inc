@@ -130,6 +130,22 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                         "Twisted Sheet axis does not follow the placed strip direction.");
                 };
                 check_axis(twist);
+                const auto initial_width=width->value();
+                const auto choose=[&](const char* name) {
+                    auto* button=twist->findChild<QPushButton*>(name);
+                    check(button&&button->isVisible()&&button->isEnabled(),"Missing twist anchor");
+                    button->click();flush();
+                    check(button->isChecked(),"Twist anchor did not stay selected");
+                    check_axis(twist);
+                };
+                choose("twistedSheetMidpoint");
+                check(width->isEnabled(),"Midpoint twist width should be editable");
+                width->setValue(initial_width*.5);flush();check_axis(twist);
+                check(std::abs(twist->pending_value().twisted_sheet.width-initial_width*.5)<1e-6,
+                    "Twist midpoint ignored width");
+                choose("twistedSheetOtherEndpoint");
+                check(!width->isEnabled()&&std::abs(width->value()-initial_width)<1e-6,"Twist did not inherit edge width");
+                choose("twistedSheetFirstEndpoint");
                 for(double length:{75.,110.,100.}) {
                     twist->findChild<QDoubleSpinBox*>("twistedSheetLength")->setValue(length);flush();check_axis(twist);
                 }
@@ -549,6 +565,53 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             check(!rotation_visible(),"Unfolded cone displays its rotation axis.");
             check(std::ranges::count_if(view->mesh().axes,[](const auto& a){return a.reference.semantic_key.starts_with("sheet-bend-line:from:");})==3,"Unfolded model is missing one of its three bend lines.");
             window.grab().save(QString::fromStdString((fixture/"tilted-cone-unfolded.png").string()));
+            window.findChild<QAction*>("showAxesAction")->setChecked(true);flush();
+            const auto key="sheet-bend-line:from:"+rotation->id+":";
+            const auto axis=std::ranges::find_if(view->mesh().axes,[&](const auto& a){return a.reference.semantic_key.starts_with(key);});
+            check(axis!=view->mesh().axes.end(),"Missing cone development generator");
+            const auto generator=*axis;
+            const auto revision=window.execute_console_command("documents").data;
+            for(bool cut:{true,false}) {
+                if(!cut){window.findChild<QAction*>("applicationModeAction0")->trigger();flush();}
+                auto* action=window.findChild<QAction*>(cut?"sheetCutAction":"extrusionAction");
+                check(action&&action->isEnabled(),"Missing cut or extrusion in developed sheet");
+                action->trigger();flush();
+                app::PrimitivePropertiesDialog* properties{};
+                for(auto* item:window.findChildren<QDialog*>())
+                    if(auto* p=dynamic_cast<app::PrimitivePropertiesDialog*>(item);p&&p->isVisible())properties=p;
+                check(properties&&properties->pending_value().extrusion.sheet_cut==cut,"Missing placement dialog");
+                view->fit_all();flush();
+                const auto a=view->ray_at({0,0})->first,b=view->ray_at({100,0})->first,c=view->ray_at({0,100})->first;
+                const auto u=kernel::dimension_scale(kernel::dimension_sub(b,a),.01),v=kernel::dimension_scale(kernel::dimension_sub(c,a),.01);
+                const auto d=kernel::dimension_sub(generator.point,a);
+                const auto dot=[](auto p,auto q){return kernel::dimension_dot(p,q);};
+                const double uu=dot(u,u),vv=dot(v,v),uv=dot(u,v),det=uu*vv-uv*uv;
+                const QPointF at((dot(d,u)*vv-dot(d,v)*uv)/det,(dot(d,v)*uu-dot(d,u)*uv)/det);
+                const auto click=[&](Qt::MouseButton button) {
+                    for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent event(type,at,QPointF(view->mapToGlobal(at.toPoint())),type==QEvent::MouseMove?Qt::NoButton:button,
+                            type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(view,&event);flush();
+                    }
+                };
+                for(bool face:{true,false}) {
+                    const auto candidates=view->selection_candidates_at(at);
+                    const auto selected=std::ranges::find_if(candidates,[&](const auto& candidate){
+                        return candidate.owner_id==unbend.id&&(face?candidate.kind==viewer::CandidateKind::Face:
+                            candidate.semantic_key==generator.reference.semantic_key);
+                    });
+                    check(selected!=candidates.end(),face?"Cannot pick Unbend face":"Cannot pick cone development line after face");
+                    for(auto i=candidates.begin();i!=selected;++i)click(Qt::RightButton);
+                    click(Qt::LeftButton);
+                    const auto pending=properties->pending_value();
+                    check(std::ranges::any_of(pending.placement.references,[&](const auto& ref){
+                        return ref.owner_id==unbend.id&&(ref.semantic_key==selected->semantic_key||
+                            (!face&&ref.semantic_key=="sheet-opposite:"+selected->semantic_key));
+                    }),face?"Incorrect Unbend face identity":"Incorrect Unbend generator identity");
+                }
+                properties->reject();flush();
+                check(window.execute_console_command("documents").data==revision,"Placement Cancel modified sheet history");
+            }
+            window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
             window.findChild<QAction*>("bendBackAction")->trigger();flush();
             app::SheetStateDialog* dialog{};
             for(auto* item:window.findChildren<QDialog*>())if(auto* candidate=dynamic_cast<app::SheetStateDialog*>(item);candidate&&candidate->isVisible())dialog=candidate;

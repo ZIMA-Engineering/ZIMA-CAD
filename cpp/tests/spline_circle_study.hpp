@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
+#include <zima/sketcher/equation_curve.hpp>
 #include <zima/sketcher/sketch_trim.hpp>
 #include <algorithm>
 #include <cmath>
@@ -104,6 +105,55 @@ inline void run_spline_circle_study() {
                 (void)apply_sketch_trim(trimmed,{*cut});
                 check(trimmed.arcs.size()==1&&std::ranges::count(trimmed.constraints,ConstraintKind::Tangent,&SketchConstraint::kind)==2,"Trim lost tangency");
             }
+            // Use off-radius mouse positions. The endpoint must follow the
+            // original support even with an unlocked R or a free centre.
+            auto baseline=s;
+            if(!external && !dim)s.find_point(s.circles.front().center_point_id)->fixed=false;
+            for(int i:{0,1}) {
+                const auto curve=s.bsplines[i].id;
+                const auto id=s.bsplines[i].control_point_ids[i?3:0];
+                const auto arm=s.bsplines[i].control_point_ids[i?2:1];
+                check(has_circular_spline_tangent(s,curve,id)&&!has_circular_spline_tangent(s,curve,arm),"Wrong tangent marker");
+                const auto original=s.serialized();
+                if(mode) {
+                    bool blocked=false;
+                    try{set_spline_handle(s,curve,id,std::array{1.,2.});}catch(const std::invalid_argument&){blocked=true;}
+                    check(blocked&&s.serialized()==original,"Edited the constrained direction");
+                }
+                check(!s.move_point(id,0,0)&&s.serialized()==original,"Centre drag changed contact");
+                const auto old=*s.find_point(arm);
+                for(double angle:{.25,-.35,.15}) {
+                    const double px=sign*std::sin(angle),py=(i?-1.:1.)*std::cos(angle);
+                    const auto d0=zima::kernel::bspline_derivative(sketch_curve_geometry(s,curve),i?1.:0.);
+                    const double drag_radius=radius+(angle>0?1.:-1.);
+                    check(s.move_point(id,px*drag_radius,py*drag_radius),"Failed to slide endpoint");
+                    const auto* p=s.find_point(id);
+                    check(std::hypot(p->x-radius*px,p->y-radius*py)<1.e-6,"Wrong slide projection");
+                    const auto d1=zima::kernel::bspline_derivative(sketch_curve_geometry(s,curve),i?1.:0.);
+                    check(d0.x*d1.x+d0.y*d1.y>0.&&std::abs(std::hypot(d0.x,d0.y)-std::hypot(d1.x,d1.y))<1.e-6,"Tangent flipped or changed length");
+                    if(mode)check(*s.find_point(arm)==old,"Moved another fit point");
+                    equations(radius);
+                    s=Sketch::from_serialized(s.serialized());equations(radius);
+                }
+                auto locked=s;
+                if(!external)locked.find_point(locked.circles.front().center_point_id)->fixed=true;
+                auto d=locked.create_axis_dimension(id,"sketch_axis:y");
+                d.driving=d.locked=true;locked.apply_dimension(d);
+                const auto before=locked.serialized();
+                check(!locked.move_point(id,1.,2.)&&locked.serialized()==before,"Locked point escaped its coordinate");
+                {
+                    for(double scale:{.95,1.05,.98}) {
+                        check(locked.set_dimension_value(d.id,d.value*scale),"Could not edit tangent endpoint coordinate");
+                        std::swap(locked,s);equations(external||dim%3==1?radius:s.circles.front().radius);std::swap(locked,s);
+                        check(std::abs(std::abs(locked.find_point(id)->x)-std::abs(d.value*scale))<1.e-6,"Wrong tangent contact coordinate");
+                    }
+                }
+            }
+            s.remove_constraint(last);
+            const auto freed=s.bsplines.back().control_point_ids.back();
+            check(!has_circular_spline_tangent(s,s.bsplines.back().id,freed)&&s.spline_tangent_contact(s.bsplines.back().id,circle)==freed,"T removal changed C");
+            if(mode)set_spline_handle(s,s.bsplines.back().id,freed,std::array{1.,.2});
+            s=std::move(baseline);
             auto fixed=s;
             for(auto& p:fixed.points)p.fixed=true;
             const auto original=fixed.serialized();
@@ -112,6 +162,32 @@ inline void run_spline_circle_study() {
             s.remove_constraint(last);equations(radius);
             ++count;
         }catch(const std::exception& e){std::cerr<<"Spline-circle variant "<<external<<reverse<<reflected<<mode<<dim<<" failed: ";throw;}
+    }
+    for(bool fit:{false,true})for(bool reverse:{false,true})for(bool shared:{false,true}) {
+        auto s=Sketch::create_default();
+        const auto arc=s.add_arc(0,0,shared?0.:5.,shared?5.:0.,-5,0);
+        const auto spline=s.add_bspline({{0,5},{8,5},{13,2},{16,1}},3,false,false,1.e-6,fit);
+        const auto id=s.bsplines.front().control_point_ids.front();
+        if(shared)check(id==s.arcs.front().start_point_id,"Arc endpoint was not shared");
+        else (void)s.add_point_on_circle_constraint(id,arc);
+        const auto t=reverse?s.add_tangent_constraint(arc,spline):s.add_tangent_constraint(spline,arc);
+        check(has_circular_spline_tangent(s,spline,id),"Missing arc tangent lock");
+        for(double x:{-2.,1.,-1.}) {
+            check(s.move_point(id,x,6.),"Arc contact did not slide");
+            const auto* p=s.find_point(id);
+            const auto d=zima::kernel::bspline_derivative(sketch_curve_geometry(s,spline),0.);
+            const double scale=5./std::hypot(x,6.);
+            check(std::hypot(p->x-x*scale,p->y-6.*scale)<1.e-6&&std::abs(s.arcs.front().radius-5.)<1.e-6&&
+                  std::abs(d.x*p->x+d.y*p->y)<1.e-6*std::hypot(d.x,d.y)&&d.x>0.,"Arc slide broke G1");
+            s=Sketch::from_serialized(s.serialized());
+        }
+        if(!shared) {
+            check(s.move_point(id,6.,-2.),"Arc contact did not reach trim limit");
+            const auto* p=s.find_point(id);
+            check(std::hypot(p->x-5.,p->y)<1.e-6,"Slide went beyond the arc");
+        }
+        s.remove_constraint(t);
+        check(!has_circular_spline_tangent(s,spline,id)&&s.spline_tangent_contact(spline,arc)==id,"Lost arc incidence");
     }
     std::cout<<count<<" spline and circle variants passed\n";
 }

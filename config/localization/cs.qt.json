@@ -3742,6 +3742,7 @@
   "Skici jsou připravené. OK vypočítá přechod.": "Skici jsou připravené. OK vypočítá přechod.",
   "Thin": "Thin",
   "A single Loft guide requires matching numbered profile points.": "Jediná řídicí skica přechodu vyžaduje odpovídající očíslované body profilů.",
+  "Extrusion profile has no closed geometry": "Ve skice chybí uzavřený obrys.",
   "A solid Loft requires closed profile Sketches.": "Přechod tvořící těleso vyžaduje uzavřené skici profilů.",
   "A surface Loft cannot subtract material.": "Plošný přechod nemůže odečítat materiál.",
   "Activate an editable Body before creating a Loft.": "Před vytvořením přechodu aktivujte upravitelné těleso.",

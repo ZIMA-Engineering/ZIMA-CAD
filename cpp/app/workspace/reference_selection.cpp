@@ -20,6 +20,35 @@ namespace zima::app {
 using namespace workspace_detail;
 
 namespace {
+// Only choose a companion for the matching planar skin. Validation and
+// confirmation still resolve the selected identity as an ordinary axis.
+void choose_development_skin(document::ConstructionReference& axis,
+        const std::vector<document::ConstructionReference>& previous,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    if(!axis.semantic_key.starts_with("sheet-bend-line:from:")||axis.external_source||previous.empty())return;
+    const auto key="sheet-opposite:"+axis.semantic_key;
+    const auto opposite=std::ranges::find_if(geometry.axes,[&](const auto& a) {
+        return a.reference.owner_id==axis.owner_id&&a.reference.instance_path==axis.instance_path&&
+            a.reference.semantic_key==key;
+    });
+    if(opposite==geometry.axes.end())return;
+    for(const auto& plane:previous) {
+        if(plane.orientation_only||plane.offset!=0||plane.owner_id!=axis.owner_id||
+                plane.instance_path!=axis.instance_path)continue;
+        const auto face=std::ranges::find_if(geometry.triangle_references,[&](const auto& f) {
+            return f.owner_id==plane.owner_id&&f.instance_path==plane.instance_path&&
+                f.semantic_key==plane.semantic_key&&f.surface&&f.surface->kind==kernel::SurfaceGeometry::Kind::Plane;
+        });
+        if(face==geometry.triangle_references.end())continue;
+        const auto& s=*face->surface;
+        const auto p=opposite->point,d=opposite->direction,n=s.axis;
+        const double gap=(p.x-s.origin.x)*n.x+(p.y-s.origin.y)*n.y+(p.z-s.origin.z)*n.z;
+        if(std::abs(gap)<=1e-7&&std::abs(d.x*n.x+d.y*n.y+d.z*n.z)<=1e-9)
+            axis.semantic_key=key;
+        return;
+    }
+}
+
 bool placement_reference_path_allowed(const assembly::InstancePath& path,
         const assembly::InstancePath& active,bool part) {
     // Reference entry consumes geometry without positioning its owner. An
@@ -1695,6 +1724,8 @@ void AssemblyWorkspaceWindow::start_primitive_reference_selection(
         const auto* part=active?&active->session.document():nullptr;
         profile.phase("source lookup");
         auto candidate_reference=*bound;
+        if(index==1&&!orientation_reference&&!direction_reference)
+            choose_development_skin(candidate_reference,baseline_references,primitive_reference_geometry_);
         if(const auto* form=dynamic_cast<const PrimitivePropertiesDialog*>(primitive_reference_dialog_);form&&form->is_sheet_form())
             return form->sheet_reference_allowed(index,candidate_reference);
         if(const auto* sketch_dialog=dynamic_cast<const SketchPropertiesDialog*>(primitive_reference_dialog_)) {
@@ -2074,6 +2105,8 @@ void AssemblyWorkspaceWindow::accept_primitive_reference(
         return;
     }
     auto proposed_reference=*bound;
+    if(selected_index==1&&!orientation_reference&&!direction_reference)
+        choose_development_skin(proposed_reference,baseline_references,primitive_reference_geometry_);
     if (orientation_reference || direction_reference) {
         proposed_reference.orientation_drives_rotation = true;
         proposed_reference.orientation_role = direction_reference

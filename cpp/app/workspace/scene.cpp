@@ -1,4 +1,5 @@
 #include "sketch_fillet_helpers.hpp"
+#include <zima/sketcher/equation_curve.hpp>
 #include "model_label.hpp"
 #include <zima/workspace/render_operations.hpp>
 #include "../assembly_scene_reference.hpp"
@@ -578,6 +579,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         if(s->bspline_properties_read_only(curve.id)||curve.control_point_ids.empty())continue;
         auto& keys=curve.interpolating?markers.fit_points:markers.polygons.emplace_back("bspline:"+curve.id).points;
         for(const auto& point:curve.control_point_ids)keys.push_back("point:"+point);
+        if(!curve.closed)for(const auto* end:{&curve.control_point_ids.front(),&curve.control_point_ids.back()})
+            if(sketcher::has_circular_spline_tangent(*s,curve.id,*end))
+                markers.tangent_contacts.insert("point:"+*end);
         if(!curve.interpolating&&curve.closed)keys.push_back(keys.front());
     }
     viewer_->set_active_sketch_owner(active_sketch_id_,sketch_external_reference_active_||
@@ -2631,9 +2635,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 viewer_->set_feature_selected_edges({});
             }
         }
-        state_->setText(document.history.empty()
-            ? tr("Nový Part: začněte příkazem Prvek.")
-            : tr("Zobrazený Part: %1").arg(QString::fromStdString(document.name)));
+        state_->setText(tr("Zobrazený Part: %1").arg(QString::fromStdString(document.name)));
         if(part->symbol_definition)state_->setText(tr("Symbol")+": "+QString::fromStdString(document.name));
         insert_action_->setEnabled(false);
         regenerate_action_->setEnabled(false);

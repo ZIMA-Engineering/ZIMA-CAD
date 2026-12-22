@@ -11,6 +11,8 @@
 #include "reference_table_style.hpp"
 #include "sketch_button_style.hpp"
 #include "work_plane_selection.hpp"
+#include "sheet_anchor_controls.hpp"
+#include <QGroupBox>
 #include <zima/document/hole_profiles.hpp>
 #include <zima/document/profile_targets.hpp>
 #include <zima/workspace/opening_operations.hpp>
@@ -836,6 +838,10 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             });
         refresh_hole();
     } else if (initial.feature_kind == zima::document::FeatureKind::TwistedSheet) {
+        content_layout()->addWidget(sheet_anchor::make_row(this,"twistedSheet",[this](int position) {
+            sheet_anchor::select(*this,position,placement_->combined_references(3),sheet_reference_geometry());
+            lock_sheet_attachment_fields();
+        }));
         width_ = dimension(initial.twisted_sheet.width, "twistedSheetWidth");
         length_ = dimension(initial.twisted_sheet.length, "twistedSheetLength");
         radius_ = dimension(initial.twisted_sheet.angle_degrees, "twistedSheetAngle",zima::ui::InputQuantity::Angle);
@@ -1170,11 +1176,16 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             profile_pick_button_->setChecked(false);
             notify_preview();
         });
-        profile_status_ = new QLineEdit(this);
-        profile_status_->setReadOnly(true);
-        profile_status_->setObjectName("profileStatus");
-        profile_status_->setText(tr("Prázdný"));
-        form->addRow(tr("Stav profilu"), profile_status_);
+        const bool rolled=revolve&&initial.revolution.sheet_metal;
+        const bool sheet_cut=!revolve&&initial.extrusion.sheet_cut;
+        const bool sheet_sides=rolled||sheet_cut;
+        if(!sheet_cut) {
+            profile_status_ = new QLineEdit(this);
+            profile_status_->setReadOnly(true);
+            profile_status_->setObjectName("profileStatus");
+            profile_status_->setText(tr("Prázdný"));
+            if(!rolled)form->addRow(tr("Stav profilu"), profile_status_);
+        }
         profile_plane_ = new QComboBox(this);
         profile_plane_->setObjectName("profilePlane");
         profile_plane_->addItem("XY", static_cast<int>(zima::sketcher::SketchPlane::XY));
@@ -1226,14 +1237,16 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             [result_type = result_type_, cycle_combo] { cycle_combo(result_type); });
         thin_thickness_ = dimension(
             thin_thickness, "extrusionThinThickness");
-        form->addRow(tr("Tloušťka"), thin_thickness_);
+        if(!rolled)form->addRow(tr("Tloušťka"), thin_thickness_);
         if(revolve&&initial.revolution.sheet_metal) {
             sheet_default_thickness_=initial.revolution.thin_thickness;
             sheet_thickness_override_=new QCheckBox(tr("Vlastní tloušťka"),this);
             sheet_thickness_override_->setObjectName("sheetRevolutionThicknessOverride");
             sheet_thickness_override_->setChecked(initial.revolution.thickness_override);
             form->addRow(sheet_thickness_override_);
-            form->setRowVisible(profile_plane_selector_,false);form->setRowVisible(profile_plane_offset_,false);
+            form->addRow(tr("Tloušťka"),thin_thickness_);
+            form->setRowVisible(source_row,false);
+            form->setRowVisible(profile_plane_offset_,false);
             form->setRowVisible(result_row,false);
             connect(sheet_thickness_override_,&QCheckBox::toggled,this,[this](bool checked) {
                 if(!checked)thin_thickness_->setValue(sheet_default_thickness_);
@@ -1277,6 +1290,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         extent_layout->addWidget(extent_mode_, 1);
         extent_layout->addWidget(extent_switch_button_);
         form->addRow(tr("Rozsah"), extent_row);
+        if(sheet_sides)form->setRowVisible(extent_row,false);
         connect(extent_switch_button_, &QPushButton::clicked, this,
             [extent = extent_mode_, cycle_combo] { cycle_combo(extent); });
         extrusion_direction_ = new QComboBox(this);
@@ -1301,17 +1315,22 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         direction_flip_button_->setIcon(resource_icon("swap-sides"));
         direction_layout->addWidget(extrusion_direction_, 1);
         direction_layout->addWidget(direction_flip_button_);
-        form->addRow(revolve ? tr("Směr rotace") : tr("Směr"), direction_row);
-        connect(direction_flip_button_, &QPushButton::clicked, this,
-            [this] {
-                extrusion_direction_->setCurrentIndex(
-                    extrusion_direction_->currentData() == "forward" ? 1 : 0);
-                if (extent_mode_->currentData() == "two_sides") {
-                    const double forward = forward_length_->value();
-                    forward_length_->setValue(reverse_length_->value());
-                    reverse_length_->setValue(forward);
-                }
+        QCheckBox* symmetric=nullptr;
+        QComboBox* second_type=nullptr;
+        QGroupBox* second_side=nullptr;
+        if(sheet_sides) {
+            symmetric=new QCheckBox(tr("Symetricky"),this);
+            symmetric->setObjectName(rolled?"sheetRevolutionSymmetric":"sheetCutSymmetric");
+            direction_layout->insertWidget(0,symmetric);
+            direction_layout->insertWidget(1,new QLabel(rolled?tr("Směr rotace"):tr("Směr"),direction_row));
+            direction_flip_button_->setObjectName(rolled?"sheetRevolutionSwapSides":"sheetCutSwapSides");
+            direction_flip_button_->setText(tr("Prohodit strany"));
+            form->addRow(direction_row);
+            connect(symmetric,&QCheckBox::toggled,this,[this,sheet_cut,previous=QString("two_sides")](bool on) mutable {
+                if(on&&sheet_cut)previous=extent_mode_->currentData().toString();
+                extent_mode_->setCurrentIndex(extent_mode_->findData(on?QString("symmetric"):previous));
             });
+        } else form->addRow(revolve ? tr("Směr rotace") : tr("Směr"), direction_row);
         forward_length_ = dimension(revolve ? initial.revolution.angle_degrees
                                             : initial.extrusion.length_forward,
                                     revolve ? "revolutionAngle" : "extrusionHeight",
@@ -1344,13 +1363,23 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                     ? "through_all" : "length"));
             return combo;
         };
-        const auto end_row = [this, &end_condition](const char* side, QComboBox*& combo,
+        const auto show_end=[](QWidget* row,QComboBox* combo,QDoubleSpinBox* length,
+                               QLineEdit* target,QToolButton* collection) {
+            const auto value=combo->currentData().toString();
+            if(auto* rows=qobject_cast<QFormLayout*>(row->layout())) {
+                rows->setRowVisible(1,value=="length");
+                rows->setRowVisible(2,value=="up_to");
+            } else {
+                length->setVisible(value=="length");
+                target->setVisible(value=="up_to");
+                collection->setVisible(value=="up_to");
+            }
+        };
+        const auto end_row = [this, &end_condition,sheet_cut,show_end](const char* side, QComboBox*& combo,
                 QDoubleSpinBox* length, QLineEdit*& target, QToolButton*& collection,
                 zima::document::EndCondition condition,
                 const std::vector<zima::document::ExtrusionParameters::EndTarget>& targets) {
             auto* row = new QWidget(this);
-            auto* layout = new QHBoxLayout(row);
-            layout->setContentsMargins(0, 0, 0, 0);
             combo = end_condition(condition,
                 side == std::string_view("forward")
                     ? "extrusionForwardEndCondition" : "extrusionReverseEndCondition");
@@ -1386,16 +1415,24 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             collection->setObjectName(side == std::string_view("forward")
                 ? "extrusionForwardTargetInspection"
                 : "extrusionReverseTargetInspection");
-            layout->addWidget(combo, 1);
-            layout->addWidget(length, 1);
-            layout->addWidget(target, 1);
-            layout->addWidget(collection);
-            const auto refresh = [combo, length, target, collection] {
-                const auto value = combo->currentData().toString();
-                length->setVisible(value == "length");
-                target->setVisible(value == "up_to");
-                collection->setVisible(value == "up_to");
-            };
+            if(sheet_cut) {
+                auto* rows=new QFormLayout(row);
+                rows->setContentsMargins(0,0,0,0);
+                rows->addRow(tr("Zakončení"),combo);
+                rows->addRow(tr("Délka"),length);
+                auto* reference=new QHBoxLayout;
+                reference->addWidget(target,1);
+                reference->addWidget(collection);
+                rows->addRow(tr("Reference"),reference);
+            } else {
+                auto* layout = new QHBoxLayout(row);
+                layout->setContentsMargins(0, 0, 0, 0);
+                layout->addWidget(combo, 1);
+                layout->addWidget(length, 1);
+                layout->addWidget(target, 1);
+                layout->addWidget(collection);
+            }
+            const auto refresh = [=] {show_end(row,combo,length,target,collection);};
             connect(combo, &QComboBox::currentIndexChanged, this,
                 [this, combo, refresh, side = std::string(side)](int) {
                     refresh();
@@ -1416,8 +1453,9 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             refresh_extrusion_target_styles();
             return row;
         };
+        QWidget* forward_row=nullptr;
         if (!revolve) {
-            auto* forward_row = end_row("forward", forward_end_condition_,
+            forward_row = end_row("forward", forward_end_condition_,
                 forward_length_, forward_end_target_, forward_end_targets_button_,
                 initial.extrusion.end_condition_forward,
                 initial.extrusion.end_targets_forward);
@@ -1425,9 +1463,73 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                 reverse_length_, reverse_end_target_, reverse_end_targets_button_,
                 initial.extrusion.end_condition_reverse,
                 initial.extrusion.end_targets_reverse);
-            form->addRow(tr("Zakončení"), forward_row);
-            form->addRow(tr("Zpětné zakončení"), reverse_end_row_);
-        } else {
+            if(!sheet_cut) {
+                form->addRow(tr("Zakončení"), forward_row);
+                form->addRow(tr("Zpětné zakončení"), reverse_end_row_);
+            }
+        }
+        connect(direction_flip_button_, &QPushButton::clicked, this, [this,sheet_cut,forward_row,show_end] {
+            if(sheet_cut&&extent_mode_->currentData()=="two_sides") {
+                // A reference belongs to its end condition. Move them together
+                // without arming a new pick or showing a half-swapped preview.
+                const QSignalBlocker first(forward_end_condition_),second(reverse_end_condition_),
+                    forward(forward_length_),reverse(reverse_length_);
+                if(forward_end_target_pick_active_||reverse_end_target_pick_active_) {
+                    finish_extrusion_target_entry();
+                    if(extrusion_target_cancel_)extrusion_target_cancel_();
+                }
+                std::swap(initial_.extrusion.end_targets_forward,initial_.extrusion.end_targets_reverse);
+                std::swap(forward_end_target_highlighted_,reverse_end_target_highlighted_);
+                const auto condition=forward_end_condition_->currentIndex();
+                forward_end_condition_->setCurrentIndex(reverse_end_condition_->currentIndex());
+                reverse_end_condition_->setCurrentIndex(condition);
+                const auto label=forward_end_target_->text();
+                forward_end_target_->setText(reverse_end_target_->text());
+                reverse_end_target_->setText(label);
+                forward_end_target_clear_action_->setEnabled(!profile_end_targets(false).empty());
+                reverse_end_target_clear_action_->setEnabled(!profile_end_targets(true).empty());
+                show_end(forward_row,forward_end_condition_,forward_length_,forward_end_target_,forward_end_targets_button_);
+                show_end(reverse_end_row_,reverse_end_condition_,reverse_length_,reverse_end_target_,reverse_end_targets_button_);
+                refresh_extrusion_target_styles();
+                const auto length=forward_length_->value();
+                forward_length_->setValue(reverse_length_->value());
+                reverse_length_->setValue(length);
+            }
+            extrusion_direction_->setCurrentIndex(extrusion_direction_->currentData()=="forward"?1:0);
+            if(!sheet_cut&&extent_mode_->currentData()=="two_sides") {
+                const double forward=forward_length_->value();
+                forward_length_->setValue(reverse_length_->value());
+                reverse_length_->setValue(forward);
+            }
+        });
+        if(sheet_sides) {
+            auto* sides=new QHBoxLayout;
+            if(rolled)reverse_end_row_=reverse_length_;
+            const auto operation=rolled?tr("Rotace"):tr("Řez plechem");
+            auto* first_type=new QLabel(operation,this);
+            second_type=new QComboBox(this);
+            second_type->setObjectName(rolled?"sheetRevolutionSecondType":"sheetCutSecondType");
+            second_type->addItem(tr("Bez operace"),"one_side");
+            second_type->addItem(resource_foreground_icon(rolled?"rotation-clockwise":"sheet-cut"),operation,"two_sides");
+            connect(second_type,&QComboBox::currentIndexChanged,this,[this,second_type] {
+                extent_mode_->setCurrentIndex(extent_mode_->findData(second_type->currentData()));
+            });
+            first_type->setMinimumHeight(second_type->sizeHint().height());
+            for(int i=0;i<2;++i) {
+                auto* side=new QGroupBox(i?tr("Strana 2"):tr("Strana 1"),this);
+                side->setObjectName(rolled?(i?"sheetRevolutionSecond":"sheetRevolutionFirst"):
+                                           (i?"sheetCutSecond":"sheetCutFirst"));
+                auto* rows=new QFormLayout(side);
+                if(i)second_side=side;
+                auto* type_label=new QLabel(tr("Typ"),side);
+                if(sheet_cut)type_label->setMinimumWidth(fontMetrics().horizontalAdvance(tr("Zakončení")));
+                rows->addRow(type_label,i?static_cast<QWidget*>(second_type):first_type);
+                if(rolled)rows->addRow(tr("Úhel"),i?reverse_length_:forward_length_);
+                else rows->addRow(i?reverse_end_row_:forward_row);
+                sides->addWidget(side,1);
+            }
+            form->addRow(sides);
+        } else if(revolve) {
             form->addRow(tr("Úhel"), forward_length_);
             reverse_end_row_ = reverse_length_;
             form->addRow(tr("Zpětný úhel"), reverse_length_);
@@ -1436,7 +1538,13 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         own_sketch_button_->setObjectName("primitiveOwnSketchButton");
         own_sketch_button_->setMinimumHeight(40);
         style_sketch_button(own_sketch_button_);
-        if(initial.extrusion.sheet_cut)
+        if(rolled) {
+            profile_status_->setFrame(false);
+            profile_status_->setToolTip(tr("Stav profilu"));
+            profile_status_->setFixedWidth(fontMetrics().horizontalAdvance(tr("Uzavřený"))+28);
+            profile_plane_selector_->layout()->addWidget(profile_status_);
+        }
+        if(initial.extrusion.sheet_cut||rolled)
             place_sketch_button_beside_work_plane(
                 profile_plane_selector_,own_sketch_button_);
         else form->addRow(own_sketch_button_);
@@ -1455,12 +1563,26 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             this, [this] { notify_preview(); });
         connect(thin_mode_, &QComboBox::currentIndexChanged,
             this, [this] { notify_preview(); });
-        const auto refresh_extent = [this] {
+        const auto refresh_extent = [this,second_type,second_side,symmetric,sheet_cut] {
             const auto mode = extent_mode_->currentData().toString();
             const bool reverse = mode == "two_sides";
+            if(second_type) {
+                const QSignalBlocker first(second_type),second(symmetric);
+                symmetric->setChecked(mode=="symmetric");
+                second_type->setCurrentIndex(mode=="one_side"?0:1);
+                second_type->setEnabled((sheet_cut||!initial_.revolution.sheet_attachment)&&!symmetric->isChecked());
+                if(sheet_cut) {
+                    if(!reverse&&reverse_end_target_pick_active_) {
+                        finish_extrusion_target_entry();
+                        if(extrusion_target_cancel_)extrusion_target_cancel_();
+                    }
+                    if(!reverse&&reverse_end_target_highlighted_)toggle_extrusion_target_highlight("reverse");
+                    second_side->setVisible(!symmetric->isChecked());
+                }
+            }
             reverse_end_row_->setEnabled(reverse);
             reverse_end_row_->setVisible(true);
-            if (mode == "symmetric") {
+            if (mode == "symmetric"&&!sheet_cut) {
                 reverse_length_->setValue(forward_length_->value());
             }
             notify_preview();
@@ -1474,7 +1596,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
                     revolution_extent_values_[revolution_previous_extent_index_] = {
                         forward_length_->value(), reverse_length_->value()};
                     const auto values = revolution_extent_values_[index];
-                    forward_length_->setValue(values[0]);
+                    if(!sheet_thickness_override_)forward_length_->setValue(values[0]);
                     reverse_length_->setValue(values[1]);
                     revolution_previous_extent_index_ = index;
                     refresh_extent();
@@ -1485,7 +1607,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         }
         connect(forward_length_, qOverload<double>(&QDoubleSpinBox::valueChanged),
             this, [this](double value) {
-                if (extent_mode_->currentData() == "symmetric") {
+                if (!sheet_cut_method_&&extent_mode_->currentData() == "symmetric") {
                     reverse_length_->setValue(value);
                 }
                 notify_preview();
@@ -1502,27 +1624,10 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         thin_thickness_->setVisible(initial_thin);
         thin_mode_->setVisible(initial_thin);
         if(revolve&&initial.revolution.sheet_metal) {
-            auto* anchor_row=new QWidget(this);auto* anchors=new QHBoxLayout(anchor_row);
-            anchors->setContentsMargins(0,0,0,0);
-            auto* other=new QPushButton(tr("Druhý konec hrany"),anchor_row);
-            other->setObjectName("sheetRevolutionOtherEndpoint");
-            auto* middle=new QPushButton(tr("Střed hrany"),anchor_row);
-            middle->setObjectName("sheetRevolutionMidpoint");middle->setCheckable(true);
-            middle->setToolTip(tr("Umístit počátek do středu vybraného úseku hrany a kótovat od středu."));
-            anchors->addWidget(other);anchors->addWidget(middle);form->addRow(anchor_row);
-            const auto select=[this](bool center) {
-                const auto refs=placement_->combined_references(3);
-                const auto* edge=zima::document::current_sheet_attachment_edge(refs,sheet_reference_geometry());
-                if(!edge||refs.size()<3||edge->edge_treatment_endpoint_references.size()!=2)return;
-                auto point=edge->edge_treatment_endpoint_references.front();
-                if(center)point=zima::kernel::sheet_edge_midpoint_reference(edge->reference);
-                else if(point.owner_id==refs[2].owner_id&&point.semantic_key==refs[2].semantic_key&&point.instance_path==refs[2].instance_path)
-                    point=edge->edge_treatment_endpoint_references.back();
-                set_reference(2,{point.instance_path,point.owner_id,point.semantic_key},center?tr("Střed hrany"):QString::fromStdString(point.semantic_key));
+            content_layout()->addWidget(sheet_anchor::make_row(this,"sheetRevolution",[this](int position) {
+                sheet_anchor::select(*this,position,placement_->combined_references(3),sheet_reference_geometry());
                 lock_sheet_attachment_fields();
-            };
-            connect(other,&QPushButton::clicked,this,[select]{select(false);});
-            connect(middle,&QPushButton::clicked,this,[select](bool checked){select(checked);});
+            }));
             lock_sheet_attachment_fields();
         }
         refresh_extent();
@@ -1531,7 +1636,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             form->setRowVisible(result_row,false);form->setRowVisible(thin_thickness_,false);
             form->setRowVisible(thin_row,false);
             const auto hint=tr("Směr a zakončení určují dosah promítnutí profilu. Zasažené plechy se proříznou kolmo celou tloušťkou.");
-            for(auto* field:{extent_mode_,extrusion_direction_,forward_end_condition_,reverse_end_condition_})
+            symmetric->setToolTip(hint);
+            for(auto* field:{second_type,extrusion_direction_,forward_end_condition_,reverse_end_condition_})
                 field->setToolTip(hint);
         }
     } else if (initial.feature_kind == zima::document::FeatureKind::Shell) {
@@ -2086,7 +2192,11 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
                 ? zima::document::ProfileExtentMode::Symmetric
                 : zima::document::ProfileExtentMode::OneSide;
         result.extrusion.length_forward = primitive_value(forward_length_);
-        result.extrusion.length_reverse = primitive_value(reverse_length_);
+        // Leave the independent second length in its editor while symmetric
+        // mode is active. The preview and saved extent use the first length.
+        result.extrusion.length_reverse = sheet_cut_method_&&result.extrusion.extent_mode==
+            zima::document::ProfileExtentMode::Symmetric?result.extrusion.length_forward:
+            primitive_value(reverse_length_);
         const auto condition = [](const QComboBox* combo) {
             return combo->currentData() == "up_to"
                 ? zima::document::EndCondition::UpTo
@@ -2944,6 +3054,11 @@ void PrimitivePropertiesDialog::set_forward_extent_length(double length) {
 void PrimitivePropertiesDialog::set_forward_extent_and_direction(
         double length, bool reversed) {
     if (forward_length_ == nullptr || extrusion_direction_ == nullptr || forward_length_->isReadOnly()) return;
+    // Dragging the angular grip across zero must not reverse an edge-bound roll.
+    if(is_sheet_revolution()&&initial_.revolution.sheet_attachment&&reversed!=extrusion_direction_reversed()) {
+        set_forward_extent_length(forward_length_->minimum());
+        return;
+    }
     const QSignalBlocker length_blocker(forward_length_);
     const QSignalBlocker direction_blocker(extrusion_direction_);
     forward_length_->setValue(std::clamp(std::abs(length),
@@ -2962,6 +3077,7 @@ void PrimitivePropertiesDialog::set_reverse_extent_length(double length) {
 void PrimitivePropertiesDialog::set_reverse_extent_and_direction(
         double length, bool reversed) {
     if (reverse_length_ == nullptr || extrusion_direction_ == nullptr || reverse_length_->isReadOnly()) return;
+    if(is_sheet_revolution()&&initial_.revolution.sheet_attachment)return;
     const QSignalBlocker length_blocker(reverse_length_);
     const QSignalBlocker direction_blocker(extrusion_direction_);
     reverse_length_->setValue(std::clamp(std::abs(length),
@@ -3396,42 +3512,31 @@ PrimitivePropertiesDialog::highlighted_reference_entries() const {
 }
 
 void PrimitivePropertiesDialog::lock_sheet_attachment_fields() {
-    if(initial_.feature_kind==zima::document::FeatureKind::TwistedSheet) {
-        const bool attached=initial_.twisted_sheet.sheet_attachment;
-        if(width_)width_->setEnabled(!attached);
+    if(!placement_||!is_sheet_edge_feature())return;
+    const bool twist=initial_.feature_kind==zima::document::FeatureKind::TwistedSheet;
+    const bool attached=twist?initial_.twisted_sheet.sheet_attachment:initial_.revolution.sheet_attachment;
+    const auto refs=placement_->combined_references(3);
+    sheet_anchor::refresh(this,twist?"twistedSheet":"sheetRevolution",attached,refs,sheet_reference_geometry());
+    if(twist) {
+        if(width_)width_->setEnabled(!attached||document::sheet_attachment_at_midpoint(refs));
         if(height_)height_->setEnabled(!attached);
-        if(!attached||!placement_)return;
-        for(const auto* name:{"containerOrientationFlipButton","containerOrientationRotateButton"})
-            if(auto* button=findChild<QPushButton*>(name))button->setEnabled(false);
-        for(auto* field:placement_->rotation_offset_fields())if(field)field->setEnabled(false);
-        auto* table=placement_->reference_table();
-        for(int row=0;row<table->rowCount();++row) {
-            // Edge and endpoint remain replaceable.  The joining face in row
-            // 1 is an invariant derived from the selected sheet edge.
-            if(row!=1)continue;
-            for(int column:{0,2})if(auto* widget=table->cellWidget(row,column))widget->setEnabled(false);
-            if(auto* item=table->item(row,1))item->setFlags(item->flags()&~Qt::ItemIsEnabled);
-        }
-        if(auto* orientation=placement_->orientation_table())for(int row=0;row<orientation->rowCount();++row) {
-            for(int column:{0,2,4})if(auto* widget=orientation->cellWidget(row,column))widget->setEnabled(false);
-            if(auto* item=orientation->item(row,1))item->setFlags(item->flags()&~Qt::ItemIsEnabled);
-        }
-        return;
+    } else {
+        if(!sheet_thickness_override_)return;
+        profile_plane_->setEnabled(!attached);
+        sheet_anchor::enable_plane(profile_plane_selector_,!attached);
+        extrusion_direction_->setEnabled(!attached);
+        direction_flip_button_->setEnabled(!attached);
+        if(auto* box=findChild<QCheckBox*>("sheetRevolutionSymmetric"))box->setEnabled(!attached);
+        if(auto* type=findChild<QComboBox*>("sheetRevolutionSecondType"))
+            type->setEnabled(!attached&&extent_mode_->currentData()!="symmetric");
+        if(extent_mode_)extent_mode_->setEnabled(!attached);
+        if(extent_switch_button_)extent_switch_button_->setEnabled(!attached);
+        sheet_thickness_override_->setEnabled(!attached);
+        thin_thickness_->setEnabled(!attached&&sheet_thickness_override_->isChecked());
+        if(thin_mode_)thin_mode_->setEnabled(!attached);
+        if(thin_mode_switch_button_)thin_mode_switch_button_->setEnabled(!attached);
     }
-    if(!sheet_thickness_override_)return;
-    const bool attached=initial_.revolution.sheet_attachment;
-    if(auto* other=findChild<QPushButton*>("sheetRevolutionOtherEndpoint"))other->setEnabled(attached);
-    if(auto* center=findChild<QPushButton*>("sheetRevolutionMidpoint")) {
-        const QSignalBlocker blocker(center);center->setEnabled(attached);
-        center->setChecked(attached&&zima::document::sheet_attachment_at_midpoint(placement_->combined_references(3)));
-    }
-    if(extent_mode_)extent_mode_->setEnabled(!attached);
-    if(extent_switch_button_)extent_switch_button_->setEnabled(!attached);
-    sheet_thickness_override_->setEnabled(!attached);
-    thin_thickness_->setEnabled(!attached&&sheet_thickness_override_->isChecked());
-    if(thin_mode_)thin_mode_->setEnabled(!attached);
-    if(thin_mode_switch_button_)thin_mode_switch_button_->setEnabled(!attached);
-    if(!attached||!placement_)return;
+    if(!attached)return;
     for(const auto* name:{"containerOrientationFlipButton","containerOrientationRotateButton"})
         if(auto* button=findChild<QPushButton*>(name))button->setEnabled(false);
     for(auto* field:placement_->rotation_offset_fields())if(field)field->setEnabled(false);
@@ -3499,7 +3604,7 @@ bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const 
     const auto refs=placement_->combined_references(3);if(refs.empty())return false;
     for(const auto& e:geometry.edges)if(e.reference.owner_id==refs[0].owner_id&&e.reference.semantic_key==refs[0].semantic_key&&e.reference.instance_path==refs[0].instance_path) {
         const auto midpoint=zima::kernel::sheet_edge_midpoint_reference(e.reference);
-        if(initial_.revolution.sheet_metal&&midpoint.owner_id==reference.owner_id&&midpoint.semantic_key==reference.semantic_key&&midpoint.instance_path==reference.instance_path)return true;
+        if(midpoint.owner_id==reference.owner_id&&midpoint.semantic_key==reference.semantic_key&&midpoint.instance_path==reference.instance_path)return true;
         return std::ranges::any_of(e.edge_treatment_endpoint_references,[&](const auto& p){return p.owner_id==reference.owner_id&&p.semantic_key==reference.semantic_key&&p.instance_path==reference.instance_path;});
     }
     return false;
@@ -3678,8 +3783,14 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
                     height_->setValue(initial_.twisted_sheet.thickness);}
             } else {
                 initial_.revolution.sheet_attachment=true;initial_.revolution.thickness_override=false;
-                {const QSignalBlocker extent_blocker(extent_mode_);
-                    extent_mode_->setCurrentIndex(extent_mode_->findData("one_side"));}
+                // The blocked mode change must also retire any free second side.
+                auto* type=findChild<QComboBox*>("sheetRevolutionSecondType");
+                auto* symmetric=findChild<QCheckBox*>("sheetRevolutionSymmetric");
+                {const QSignalBlocker extent_blocker(extent_mode_),type_blocker(type),symmetry_blocker(symmetric);
+                    extent_mode_->setCurrentIndex(extent_mode_->findData("one_side"));
+                    type->setCurrentIndex(type->findData("one_side"));
+                    symmetric->setChecked(false);}
+                reverse_end_row_->setEnabled(false);
                 initial_.revolution.thin_thickness=edge->edge_treatment_side_references.front().sheet_thickness;
                 {const QSignalBlocker a(sheet_thickness_override_),b(thin_thickness_),c(thin_mode_);
                     sheet_thickness_override_->setChecked(false);thin_thickness_->setValue(initial_.revolution.thin_thickness);
@@ -3729,6 +3840,16 @@ bool PrimitivePropertiesDialog::set_reference(std::size_t index,
             !point_position_reference)) {
         if (!error.isEmpty()) error_->setText(error);
         return false;
+    }
+    if(is_sheet_edge_feature()) {
+        if(initial_.feature_kind==zima::document::FeatureKind::TwistedSheet&&
+                initial_.twisted_sheet.sheet_attachment&&index==2) {
+            const auto refs=placement_->combined_references(3);
+            if(!document::sheet_attachment_at_midpoint(refs))
+                if(const auto* edge=document::current_sheet_attachment_edge(refs,sheet_reference_geometry()))
+                    if(edge->measured_length)width_->setValue(*edge->measured_length);
+        }
+        lock_sheet_attachment_fields();
     }
     if (profile_plane_ && zima::document::placement_references_use_whole_origin(placement_->combined_references(3))) {
         for(auto* control:{profile_plane_,feature_axis_direction_})if(control)
@@ -3841,6 +3962,7 @@ void PrimitivePropertiesDialog::set_rotation_constraint_state(
     if (!placement_) return;
     if(mech_groove_panel_){set_remaining_rotation_dof(0);return;}
     placement_->set_rotation_constraint_state(state);
+    if(is_sheet_edge_feature())lock_sheet_attachment_fields();
     remaining_rotation_dof_ = placement_->remaining_rotation_dof();
 }
 
@@ -3849,18 +3971,21 @@ void PrimitivePropertiesDialog::set_translation_constraint_state(
     const zima::kernel::Vec3& solution) {
     set_remaining_translation_dof(state.remaining_dof);
     placement_->set_translation_constraint_state(state, solution);
+    if(is_sheet_edge_feature())lock_sheet_attachment_fields();
 }
 
 void PrimitivePropertiesDialog::set_orientation_base_rotation(
     const zima::kernel::Vec3& rotation, bool constrained) {
     if (!placement_) return;
     placement_->set_orientation_base_rotation(rotation, constrained);
+    if(is_sheet_edge_feature())lock_sheet_attachment_fields();
 }
 
 void PrimitivePropertiesDialog::set_resolved_rotation(
         const zima::kernel::Vec3& rotation, bool valid) {
     if (!placement_) return;
     placement_->set_resolved_rotation(rotation, valid);
+    if(is_sheet_edge_feature())lock_sheet_attachment_fields();
     lock_sheet_form_fields();
 }
 

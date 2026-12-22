@@ -8222,10 +8222,13 @@ void PartDocument::resolve_constructions(
                 container.placement.rotation_offset_z!=0)
                 throw std::invalid_argument(
                     "Twisted Sheet attachment orientation is derived from its sheet edge.");
-            container.twisted_sheet.width=edge->measured_length.value_or(
-                std::hypot(std::hypot(edge->points.back().x-edge->points.front().x,
-                    edge->points.back().y-edge->points.front().y),
-                    edge->points.back().z-edge->points.front().z));
+            // As for a Bend, the midpoint owns its span. Endpoint attachments
+            // keep following both ends of the parent edge on regeneration.
+            if(!sheet_attachment_at_midpoint(container.placement.references))
+                container.twisted_sheet.width=edge->measured_length.value_or(
+                    std::hypot(std::hypot(edge->points.back().x-edge->points.front().x,
+                        edge->points.back().y-edge->points.front().y),
+                        edge->points.back().z-edge->points.front().z));
             container.twisted_sheet.thickness=
                 edge->edge_treatment_side_references.front().sheet_thickness;
             container.twisted_sheet.thickness_override=false;
@@ -8989,6 +8992,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
         const double total=(p.reverse?-1.0:1.0)*p.angle_degrees*
             std::numbers::pi/180.0;
         const double across_center=p.sheet_attachment?p.width/2.0:0.0;
+        const double width_origin=sheet_attachment_at_midpoint(container.placement.references)?0.:across_center;
         const double through_center=p.sheet_attachment?p.thickness/2.0:0.0;
         constexpr int samples=48;
         const auto local=[&](double across,double through,double fraction) {
@@ -9003,7 +9007,7 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
             // X=width/Y=thickness/Z=length frame.
             return p.sheet_attachment
                 ? zima::kernel::Vec3{p.attachment_material_side*(-through_center-twisted_through),
-                    width_sign*(across_center+twisted_across),p.length*fraction}
+                    width_sign*(width_origin+twisted_across),p.length*fraction}
                 : zima::kernel::Vec3{across_center+twisted_across,
                     through_center+twisted_through,p.length*fraction};
         };
@@ -12250,6 +12254,7 @@ zima::kernel::Sweep3DRequest twisted_sheet_request(
     const double signed_angle = (p.reverse ? -1.0 : 1.0) *
         p.angle_degrees * std::numbers::pi / 180.0;
     const double across_center=p.sheet_attachment?p.width/2.0:0.0;
+    const double width_origin=sheet_attachment_at_midpoint(container.placement.references)?0.:across_center;
     const double through_center=p.sheet_attachment?p.thickness/2.0:0.0;
     // A fixed angular ceiling keeps the approximation identities stable for
     // ordinary parameter edits.  It also limits the chord deviation of a
@@ -12285,12 +12290,12 @@ zima::kernel::Sweep3DRequest twisted_sheet_request(
             const double twisted_through=across*s+through*c;
             return world(p.sheet_attachment
                 ? zima::kernel::Vec3{p.attachment_material_side*(-through_center-twisted_through),
-                    width_sign*(across_center+twisted_across),p.length*fraction}
+                    width_sign*(width_origin+twisted_across),p.length*fraction}
                 : zima::kernel::Vec3{across_center+twisted_across,
                     through_center+twisted_through,p.length*fraction});
         };
         const auto center = world(p.sheet_attachment
-            ? zima::kernel::Vec3{-p.attachment_material_side*through_center,width_sign*across_center,p.length*fraction}
+            ? zima::kernel::Vec3{-p.attachment_material_side*through_center,width_sign*width_origin,p.length*fraction}
             : zima::kernel::Vec3{across_center,through_center,p.length*fraction});
         const auto point_id = station_id(index);
         request.path_points.push_back(center);
@@ -12325,7 +12330,7 @@ zima::kernel::Sweep3DRequest twisted_sheet_request(
         if (index < stations) {
             const double next_fraction=static_cast<double>(index+1)/stations;
             const auto next_center=world(p.sheet_attachment
-                ?zima::kernel::Vec3{-p.attachment_material_side*through_center,width_sign*across_center,p.length*next_fraction}
+                ?zima::kernel::Vec3{-p.attachment_material_side*through_center,width_sign*width_origin,p.length*next_fraction}
                 :zima::kernel::Vec3{across_center,through_center,p.length*next_fraction});
             request.path_segments.push_back({
                 "twist:path:span", center,next_center});
@@ -13678,7 +13683,8 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 material.radial=rotated_vector(
                     p.sheet_attachment?kernel::Vec3{-static_cast<double>(p.attachment_material_side),0,0}:kernel::Vec3{0,1,0},rotation);
                 const auto center=rotated_vector(p.sheet_attachment
-                    ?kernel::Vec3{-p.attachment_material_side*p.thickness/2,width_sign*p.width/2,0}
+                    ?kernel::Vec3{-p.attachment_material_side*p.thickness/2,
+                        sheet_attachment_at_midpoint(container.placement.references)?0.:width_sign*p.width/2,0}
                     :kernel::Vec3{0,0,0},rotation);
                 material.origin={center.x+container.placement.x,
                     center.y+container.placement.y,center.z+container.placement.z};

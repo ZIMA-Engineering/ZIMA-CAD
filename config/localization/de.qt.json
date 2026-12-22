@@ -3742,6 +3742,7 @@
   "Skici jsou připravené. OK vypočítá přechod.": "Skizzen sind bereit. OK berechnet den Loft.",
   "Thin": "Dünnwandig",
   "A single Loft guide requires matching numbered profile points.": "Eine einzelne Loft-Führung erfordert übereinstimmende nummerierte Profilpunkte.",
+  "Extrusion profile has no closed geometry": "Die Skizze enthält keine geschlossene Kontur.",
   "A solid Loft requires closed profile Sketches.": "Ein Volumen-Loft benötigt geschlossene Profilskizzen.",
   "A surface Loft cannot subtract material.": "Ein Flächen-Loft kann kein Material abziehen.",
   "Activate an editable Body before creating a Loft.": "Aktivieren Sie vor dem Erstellen eines Lofts einen bearbeitbaren Körper.",

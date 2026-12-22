@@ -379,14 +379,43 @@ inline std::vector<ViewerEdge> form_symbol_edges(const std::vector<HistoryOperat
 inline bool is_bend_line(const AxisReference& reference) {
     return reference.semantic_key.starts_with("sheet-bend-line:from:");
 }
+// Use one material station on the inner skin for the folded generator
+// and its development. Only the latter is a manufacturing bend line.
+inline std::optional<ViewerAxis> revolution_centerline(const RevolutionRequest& revolve,
+        const SheetMaterialDefinition& source,const SheetMaterialDefinition& region,
+        const std::string& owner) {
+    const auto* profile=std::get_if<ExtrusionRequest::CurvedProfile>(&revolve.outer_profile);
+    const auto* generator=profile&&profile->curves.size()==1?std::get_if<ExtrusionRequest::LineCurve>(&profile->curves.front()):nullptr;
+    if(!generator||revolve.outer_edge_source_ids.size()!=1)
+        return std::nullopt;
+    const double first=coordinates(source,generator->start).along;
+    const double last=coordinates(source,generator->end).along;
+    const Coordinate middle{(first+last)/2,region.angle*region.neutral_radius/2,
+        region.thickness_sign<0?-region.thickness:0};
+    return ViewerAxis{point(region,middle),basis(region,middle)[0],std::abs(last-first),
+        {owner,(region.unfolded?"sheet-bend-line:from:"+region.owner_id+":":"axis:sheet-roll:")+revolve.outer_edge_source_ids.front(),{}},"Osa ohybu"};
+}
 // A development centerline is halfway through the angular material span,
 // on the inner skin. Cones use the generator of the annular-sector midpoint.
 inline std::vector<ViewerAxis> bend_lines(const std::vector<HistoryOperation>& operations,
-        std::size_t limit,const History& history,const std::string& owner) {
+        std::size_t limit,const History& history,const std::string& owner,
+        std::vector<ViewerAxis>* opposite=nullptr) {
     std::vector<ViewerAxis> result;
     for(const auto& region:history.regions) {
         if(!region.unfolded||region.kind==SheetMaterialDefinition::Kind::Plane||region.kind==SheetMaterialDefinition::Kind::Form||
             region.kind==SheetMaterialDefinition::Kind::Twist)continue;
+        // A single visible manufacturing line has a second, reference-only
+        // generator on the other skin. Both use the same material station.
+        const auto project=[&](const ViewerAxis& line) {
+            if(!opposite)return;
+            auto projected=line;
+            auto station=coordinates(region,line.point);
+            const double other=region.thickness_sign<0?-region.thickness:region.thickness;
+            station.depth=std::abs(station.depth)<std::abs(station.depth-other)?other:0.;
+            projected.point=point(region,station);
+            projected.reference.semantic_key="sheet-opposite:"+line.reference.semantic_key;
+            opposite->push_back(std::move(projected));
+        };
         const auto source=std::ranges::find_if(operations.begin(),operations.begin()+std::min(limit,operations.size()),
             [&](const auto& op){return (op.owner_id==region.owner_id&&op.sheet_material)||
                 (op.owner_id==region.feature_owner_id&&std::ranges::any_of(op.sheet_regions,[&](const auto& value){return value.owner_id==region.owner_id;}));});
@@ -395,16 +424,10 @@ inline std::vector<ViewerAxis> bend_lines(const std::vector<HistoryOperation>& o
         const auto* source_material=source->sheet_material?&*source->sheet_material:nullptr;
         if(!source_material)source_material=&*std::ranges::find(source->sheet_regions,region.owner_id,&SheetMaterialDefinition::owner_id);
         if(const auto* revolve=std::get_if<RevolutionRequest>(&source->primitive)) {
-            const auto* profile=std::get_if<ExtrusionRequest::CurvedProfile>(&revolve->outer_profile);
-            const auto* generator=profile&&profile->curves.size()==1?std::get_if<ExtrusionRequest::LineCurve>(&profile->curves.front()):nullptr;
-            if(!generator||revolve->outer_edge_source_ids.size()!=1)
-                throw std::runtime_error("Revolved sheet bend line requires its authored generator.");
-            const double first=coordinates(*source->sheet_material,generator->start).along;
-            const double last=coordinates(*source->sheet_material,generator->end).along;
-            const Coordinate middle{(first+last)/2,region.angle*region.neutral_radius/2,
-                region.thickness_sign<0?-region.thickness:0};
-            result.push_back({point(region,middle),basis(region,middle)[0],std::abs(last-first),
-                {owner,"sheet-bend-line:from:"+region.owner_id+":"+revolve->outer_edge_source_ids.front(),{}},"Osa ohybu"});
+            const auto line=revolution_centerline(*revolve,*source_material,region,owner);
+            if(!line)throw std::runtime_error("Revolved sheet bend line requires its authored generator.");
+            result.push_back(*line);
+            project(result.back());
             continue;
         }
         if(const auto* line_bend=std::get_if<LineBendRequest>(
@@ -416,6 +439,7 @@ inline std::vector<ViewerAxis> bend_lines(const std::vector<HistoryOperation>& o
                 line_bend->along_max-line_bend->along_min,
                 {owner,"sheet-bend-line:from:"+region.owner_id+":"+
                     region.curved_source_id,{}},"Osa ohybu"});
+            project(result.back());
             continue;
         }
         const auto* group=std::get_if<FeatureGroupRequest>(&source->primitive);
@@ -451,8 +475,10 @@ inline std::vector<ViewerAxis> bend_lines(const std::vector<HistoryOperation>& o
             first.display_length=last.display_length=length;
             // Retain the existing infinite-axis identity on the first displayed end.
             last.reference.semantic_key+=":end";
+            project(first);
             result.push_back(std::move(last));
         }
+        project(result.back());
     }
     return result;
 }
