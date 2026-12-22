@@ -316,6 +316,10 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     if(viewer_&&viewer_->property("tunnelDisplayMode").isValid()) {
         viewer_->set_display_mode(static_cast<viewer::DisplayMode>(viewer_->property("tunnelDisplayMode").toInt()));
         viewer_->setProperty("tunnelDisplayMode",QVariant{});
+        if(viewer_->property("tunnelSourceOrigin").toBool()) {
+            viewer_->set_transient_context_mesh({});
+            viewer_->setProperty("tunnelSourceOrigin",QVariant{});
+        }
         viewer_->set_transient_edges({});
         viewer_->set_result_caption({});
         viewer_->set_analysis_mesh_edges(false);

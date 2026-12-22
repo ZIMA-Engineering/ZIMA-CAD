@@ -53,8 +53,13 @@ std::string study_choice(const QComboBox& box,int index) {
     return std::to_string(index);
 }
 void study_settings(QDialog& dialog, Study& row, bool restore) {
-    if(!restore)if(auto* source=dynamic_cast<AirSourcePlacement*>(&dialog);source&&source->has_frame())
-        row.settings["tunnelFrame"]=source->stored_frame();
+    auto* source_dialog=dynamic_cast<AirSourcePlacement*>(&dialog);
+    if(!restore&&source_dialog&&source_dialog->has_frame()) {
+        row.settings["tunnelFrame"]=source_dialog->stored_frame();
+        const auto inlet=source_dialog->stored_inlet();
+        if(inlet.empty())row.settings.erase("tunnelRectangle");
+        else row.settings["tunnelRectangle"]=inlet;
+    }
     const auto option=[&](QWidget* w){return row.settings.find(w->objectName().toStdString());};
     for(auto* box:dialog.findChildren<QComboBox*>()) {
         const auto key=box->objectName();
@@ -88,6 +93,8 @@ void study_settings(QDialog& dialog, Study& row, bool restore) {
     };
     numbers(dialog.findChildren<QDoubleSpinBox*>());
     numbers(dialog.findChildren<QSpinBox*>());
+    if(restore&&source_dialog&&source_dialog->has_frame()&&row.settings.contains("tunnelRectangle"))
+        source_dialog->set_inlet_sketch(sketcher::Sketch::from_serialized(row.settings.at("tunnelRectangle")));
     for(auto* control:dialog.findChildren<QCheckBox*>()) {
         const auto key=control->objectName();
         if(!study_input(key)||key=="airfoilExistingMesh")continue;
@@ -112,7 +119,8 @@ void AssemblyWorkspaceWindow::open_cfd_study(QTreeWidgetItem* item,bool remove) 
     const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
     const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
     const auto id=item->data(0,Qt::UserRole).toString().toStdString();
-    activate_assembly_group(item->parent());
+    if(active_application_!=ApplicationMode::Cfd||owner!=workspace_.active_document_id()||
+        path!=workspace_.active_occurrence_path())activate_assembly_group(item->parent());
     if(active_application_!=ApplicationMode::Cfd||owner!=workspace_.active_document_id()||
         path!=workspace_.active_occurrence_path())return;
     const auto* rows=study_rows(workspace_,owner);if(!rows)return;

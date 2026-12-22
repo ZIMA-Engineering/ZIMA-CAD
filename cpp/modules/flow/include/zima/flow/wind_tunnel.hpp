@@ -2,6 +2,7 @@
 #include <zima/kernel/geometry_kernel.hpp>
 #include <array>
 #include <span>
+#include <stdexcept>
 #include <optional>
 
 class TopoDS_Shape;
@@ -26,17 +27,27 @@ struct TunnelSettings {
     double length_mm{};
     // External source normal and up vector, resolved in document coordinates.
     std::optional<std::array<Vec3,2>> orientation;
+    // A placed inlet overrides the automatic upstream clearance. A study
+    // rectangle can cut through the obstacle at the lateral slip walls.
+    std::optional<Vec3> source_mm;
+    std::optional<TunnelInlet> window;
     bool operator==(const TunnelSettings&) const = default;
 };
 struct TunnelBox {
     Vec3 x,y,z;
     Vec3 low,high; // Local coordinates in mm
     bool circular{};
+    bool clipped{};
+    Vec3 inlet_center() const { return world({low.x,(low.y+high.y)*.5,(low.z+high.z)*.5}); }
     Vec3 local(Vec3 world_mm) const;
     Vec3 world(Vec3 local_mm) const;
     double volume_mm3() const;
 };
+struct InvalidSourcePlane : std::invalid_argument {
+    InvalidSourcePlane():std::invalid_argument("Inlet must be upstream of the body"){}
+};
 struct TunnelShape;
+[[nodiscard]] TunnelBox tunnel_envelope(const kernel::BodyResult&,double mm_per_unit,const TunnelSettings&);
 struct TunnelDomain {
     TunnelBox box;
     double air_mm3,material_mm3;

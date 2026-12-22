@@ -6,7 +6,11 @@ Double-click **CFD** in the Part or Assembly tree. The regular commands are **Cr
 
 Select a calculated solid Body, or one Body of one placed Part in an Assembly. A representative skeleton must contain material. The source key includes the instance path and Body ID. Repeated occurrences remain distinct. The calculation uses the published geometry at that occurrence. Regenerate stale dependencies explicitly.
 
-In **Air source**, place the frame using references, a whole Origin or numeric values. Local +Z points downstream by default. Local +Y supplies the up direction. Reverse flips the stream. The offset origin defines the reference point for the pressure moment. The external box encloses the selected Body with four clearance settings. No inlet Sketch is needed.
+Select the Body in the View or Tree using the reference field. Its eye inspects the wire. The placement controls, work plane, offset, Sketch and air settings share one page. Flow follows the selected plane normal. Automatic XY uses local +Z, XZ uses +Y, and YZ uses +X. Reverse changes only the flow direction. Pressure moments are about the study frame origin. The model and study origins use the View's visibility settings. Opening Properties, solving and publishing the result retain the user's view.
+
+Without a position or Sketch the inlet is placed upstream of the selected Body using the clearance. A positional reference or numeric translation places the source at the resolved coordinates. A plane offset acts along its own normal, independently of flow reversal. The inlet must lie upstream of the material. The outlet follows the downstream extent plus clearance. The transient outline uses display bounds for speed. Entering Sketch and calculating the domain use optimal bounds of the calculated BRep.
+
+**Sketch** starts with a rectangle on the inlet plane. Edit it or draw one closed rectangle in the local frame. The study keeps the optional local Sketch in its settings and leaves the Body history untouched. The rectangular prism can intersect the material at its lateral slip walls. The calculation checks the exact intersection volume independently against the subtracted fluid and integrates loads on exposed material only. This describes a confined section with no flow through the side boundaries. It does not account for the remainder of the wing or its tip effects. Choose reference area and length for the actual section under study.
 
 Set the air state, speed, inner and outer mesh sizes. **Solve 3D flow** computes the potential field. Choose surface pressure, streamline speed or a section display and confirm with **OK**. The pressure view supports a monochrome streamline overlay. The speed view colors the paths themselves. Seeds per side sets the number of inlet samples in each direction without remeshing. Pressure is relative to free stream. A streamline follows the constant velocity in its tetrahedron to the next face and continues through its recorded neighbor. A wall, zero velocity or the tracing limit ends the path.
 
@@ -16,7 +20,35 @@ The existing study settings store the placement and display inputs. Accepting a 
 
 The three Parts in the CFD example folder all have 8 m² planform area. The 8 m rectangular example includes a section. The 8 m elliptical and 4 m delta examples are embedded imported solids. The closed NACA 0012 half-profile uses x/c = t². Elliptical sections scale with the cosine of the span angle. Delta sections taper linearly to tips on the straight trailing edge. The analysis does not assume any of those planforms.
 
-### External air verification on Windows, 2026-12-22
+#### External air verification on Windows
+
+The December 22 GUI run used three separate copies of the example Parts.
+With a Body active, use a plane from its Origin for a placement reference.
+The test selected the Body in the Tree and View, inspected the wire, cancelled
+Sketch, picked the Body YZ plane and changed its distance to −2150 mm.
+It checked the inlet vertices against the resolved plane, selected a whole
+Origin and changed the local plane offset twice. It compared camera pose and
+screen rays through opening, editing, solving, publishing and reopening.
+The test checked that another Part did not inherit the previous study origin.
+
+On the straight wing it dragged one corner of the prepared rectangle in
+Sketcher, returned with OK and discarded the study draft. A separate exact
+1800 mm wide rectangle exercised the solve and native save and reload.
+All mesh nodes were within the specified span. The three solves below used
+20 m/s. Times include processing the Solve click in this run.
+
+| Geometry | Tetrahedra | Solve (s) |
+| --- | ---: | ---: |
+| Straight, 1800 mm span inside the domain | 16,342 | 1.13 |
+| Elliptical, full span | 103,697 | 3.48 |
+| Delta, full span | 272,794 | 15.90 |
+
+This check exercises the existing rectangle tool as a private study input.
+It does not cover every Sketch dimension, lock state, drag direction or
+Undo/Redo sequence inside this editor. The three cases use Parts. The
+Assembly test below exercises occurrence selection in the legacy tunnel.
+
+## External air verification on Windows, 2026-12-22
 
 The native volume tests check uniform flow at three seed densities, a pressure resultant and its moment after shifting the reference. The external air UI test uses temporary copies of the three distributed Parts, checks that the default frame points along X, verifies the full Origin and Cancel, and checks reuse of the solution when switching display modes. It checks each of 49 paths per case against the four half-spaces of each traversed tetrahedron, then confirms and reopens the study, edits the air source, saves and reloads the Part and checks all five placement references. One Windows release-mode run at 20 m/s gave the following results. Timings include the solve action and path checks, exclude loading the Part and are not performance guarantees.
 

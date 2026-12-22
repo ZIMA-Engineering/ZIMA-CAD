@@ -56,6 +56,29 @@ int main() try {
     check(std::abs(domain.air_mm3-(23.*38.*56.-30000.))<.02,"Scaled obstacle clearance");
     near(domain.air_mm3,box.volume_mm3()-30000.);
     const auto original=body.kernel_shape;
+    for(bool reverse:{false,true}) {
+        auto source=s;
+        source.reverse=reverse;
+        source.source_mm=kernel::Vec3{reverse?149.:112.,-70.,50.};
+        const auto draft=flow::preview_tunnel(body.mesh.vertices,10.,source);
+        const auto exact=flow::tunnel_envelope(body,10.,source);
+        const auto actual=flow::calculate_tunnel(body,10.,source).box;
+        for(auto b:{draft,exact,actual}) {
+            near(b.inlet_center().x,source.source_mm->x);near(b.inlet_center().y,-70.);
+            near(b.inlet_center().z,50.);
+        }
+        source.window=flow::TunnelInlet{"rectangle",*source.source_mm,{1.,0.,0.},{0.,1.,0.},80.,12.};
+        const auto strip=flow::calculate_tunnel(body,10.,source);
+        check(strip.box.clipped,"Strip must clip both sides");
+        near(strip.material_mm3,20.*30.*12.);
+        near(strip.air_mm3+strip.material_mm3,strip.box.volume_mm3());
+        source.window->center_mm.z=500.;
+        reject(body,source);
+        source.window.reset();
+        source.source_mm->x=130.;
+        try { (void)flow::calculate_tunnel(body,10.,source);throw std::runtime_error("Inlet through obstacle"); }
+        catch(const flow::InvalidSourcePlane&) {}
+    }
     for(double angle:{-150.,0.,27.,90.,180.})for(double elevation:{-90.,-32.,0.,39.,90.})for(bool flip:{true,false}) {
         s.azimuth_deg=angle;s.elevation_deg=elevation;s.reverse=flip;
         const auto f=flow::preview_tunnel(body.mesh.vertices,10.,s);

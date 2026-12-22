@@ -213,7 +213,8 @@ std::function<void()> AssemblyWorkspaceWindow::bind_assembly_fem_source_picker(
     auto offering=std::make_shared<std::optional<bool>>();
     return [this,sources,base,offered,offering,transform,full_path,active_input,whole_part,accept,inspected,end_input] {
         const bool active=active_input(),was_active=offering->value_or(false);
-        if(active!=was_active)viewer_->set_mesh(active?*offered:*base);
+        if(active!=was_active)viewer_->set_mesh(active?*offered:*base,
+            !properties_dialog_||!properties_dialog_->property("externalAir").toBool());
         *offering=active;
         const auto resolve=[sources,full_path,whole=whole_part()](const viewer::ViewerCandidate& c)->std::optional<assembly::FemSourceSelection> {
             for(const auto& item:sources)if(full_path(item.source.instance_path)==c.instance_path&&
@@ -237,11 +238,14 @@ std::function<void()> AssemblyWorkspaceWindow::bind_assembly_fem_source_picker(
 bool AssemblyWorkspaceWindow::accept_assembly_fem_tree_reference(QTreeWidgetItem* item) {
     auto* dialog=dynamic_cast<FemAssemblyDialog*>(properties_dialog_);
     const auto* condition=dynamic_cast<FemConditionDialog*>(properties_dialog_);
-    const bool active=(dialog&&dialog->active_input())||(condition&&condition->assembly_targets()&&condition->assembly_targets()->active_input());
+    const bool air=properties_dialog_&&properties_dialog_->property("airBodyInput").toBool();
+    const bool active=air||(dialog&&dialog->active_input())||(condition&&condition->assembly_targets()&&condition->assembly_targets()->active_input());
     if(!active||!item||!feature_reference_pick_)return false;
     viewer::ViewerCandidate candidate;candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
     candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
     const auto role=item->data(0,Qt::UserRole+3).toString();
+    if(air&&(role=="part-body"||role=="part-body-boolean")&&candidate.instance_path.empty())
+        candidate.instance_path=workspace_.active_occurrence_path();
     candidate.kind=role.endsWith("-occurrence")?viewer::CandidateKind::Occurrence:viewer::CandidateKind::Container;
     const auto pick=feature_reference_pick_;pick(candidate);return true;
 }

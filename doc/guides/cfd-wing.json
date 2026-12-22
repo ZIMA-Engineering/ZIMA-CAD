@@ -2,7 +2,7 @@
   "cs": {
     "title": "CFD",
     "intro": "Porovnejte tři křídla s profilem NACA 0012 a stejnou půdorysnou plochou 8 m². Obdélníkové a eliptické křídlo mají rozpětí 8 m, delta 4 m.",
-    "run": "V dílu otevřete CFD a vytvořte 3D studii. Vyberte těleso, nastavte rychlost a natočte zdroj tak, aby jeho místní osa +Z mířila po proudu. Zadejte vztažnou plochu 8 m², spusťte výpočet a zvolte tlak na povrchu nebo rychlost na proudnicích. Potvrďte OK. Nevazký model bez cirkulace nepočítá vztlak, celkový odpor ani odtržení proudu. Pro 2D studii použijte řez obdélníkovým křídlem.",
+    "run": "V dílu otevřete CFD a vytvořte 3D studii. Vyberte těleso ve stromu nebo v pohledu a zadejte rychlost. Proudění je kolmé ke vstupní rovině. Odsazením ji posuňte před těleso. Pro výřez upravte obdélník tlačítkem Skica a přizpůsobte vztažnou plochu. Pro celé křídlo použijte automatickou obálku. Zadejte vztažnou plochu 8 m², spusťte výpočet a zvolte tlak na povrchu nebo rychlost na proudnicích. Potvrďte OK. Nevazký model bez cirkulace nepočítá vztlak, celkový odpor ani odtržení proudu. Pro 2D studii použijte řez obdélníkovým křídlem.",
     "name": "Příklad",
     "parts": {
       "NACA-0012-Ellipse-8m": "Eliptické křídlo",
@@ -14,7 +14,7 @@
   "en": {
     "title": "CFD",
     "intro": "Compare three NACA 0012 wings with the same planform area of 8 m². The rectangular and elliptical wings span 8 m. The delta wing spans 4 m.",
-    "run": "Open CFD in the Part and create a 3D study. Select the body, set the speed and point the source’s local +Z axis downstream. Enter 8 m² as the reference area, solve and choose surface pressure or streamline speed. Confirm with OK. This inviscid model without circulation cannot predict lift, total drag or separation. For a 2D study, use the section in the rectangular wing.",
+    "run": "Open CFD in the Part and create a 3D study. Pick the body in the Tree or View and set the speed. Flow is normal to the inlet plane. Offset it upstream. For a section, use Sketch to resize the rectangle and adjust the reference area accordingly. For the entire wing, use the automatic envelope. Enter 8 m² as the reference area, solve and choose surface pressure or streamline speed. Confirm with OK. This inviscid model without circulation cannot predict lift, total drag or separation. For a 2D study, use the section in the rectangular wing.",
     "name": "Example",
     "parts": {
       "NACA-0012-Ellipse-8m": "Elliptical wing",
@@ -26,7 +26,7 @@
   "de": {
     "title": "CFD",
     "intro": "Vergleichen Sie drei Flügel mit NACA-0012-Profil und je 8 m² Grundrissfläche. Rechteck- und Ellipsenflügel haben 8 m Spannweite, der Deltaflügel 4 m.",
-    "run": "Öffnen Sie CFD im Teil und erstellen Sie eine 3D-Studie. Wählen Sie den Körper, stellen Sie die Geschwindigkeit ein und richten Sie die lokale +Z-Achse der Quelle in Strömungsrichtung aus. Geben Sie 8 m² als Bezugsfläche ein, starten Sie die Berechnung und wählen Sie Oberflächendruck oder Geschwindigkeit entlang der Stromlinien. Bestätigen Sie mit OK. Das reibungsfreie Modell ohne Zirkulation kann Auftrieb, Gesamtwiderstand und Strömungsablösung nicht vorhersagen. Nutzen Sie für die 2D-Studie den Schnitt im Rechteckflügel.",
+    "run": "Öffnen Sie CFD im Teil und erstellen Sie eine 3D-Studie. Wählen Sie den Körper im Baum oder in der Ansicht und stellen Sie die Geschwindigkeit ein. Die Strömung verläuft senkrecht zur Einlassebene. Versetzen Sie diese vor den Körper. Für einen Ausschnitt passen Sie das Rechteck über Skizze und die Bezugsfläche an. Für den ganzen Flügel verwenden Sie die automatische Umhüllung. Geben Sie 8 m² als Bezugsfläche ein, starten Sie die Berechnung und wählen Sie Oberflächendruck oder Geschwindigkeit entlang der Stromlinien. Bestätigen Sie mit OK. Das reibungsfreie Modell ohne Zirkulation kann Auftrieb, Gesamtwiderstand und Strömungsablösung nicht vorhersagen. Nutzen Sie für die 2D-Studie den Schnitt im Rechteckflügel.",
     "name": "Beispiel",
     "parts": {
       "NACA-0012-Ellipse-8m": "Ellipsenflügel",
@@ -38,7 +38,7 @@
   "fr": {
     "title": "CFD",
     "intro": "Comparez trois ailes de profil NACA 0012 de même surface en plan de 8 m². Les ailes rectangulaire et elliptique ont une envergure de 8 m, l’aile delta de 4 m.",
-    "run": "Dans la pièce, ouvrez CFD et créez une étude 3D. Choisissez le corps, réglez la vitesse et orientez l’axe local +Z de la source vers l’aval. Saisissez une surface de référence de 8 m², lancez le calcul et choisissez la pression de surface ou la vitesse sur les lignes de courant. Validez par OK. Ce modèle non visqueux sans circulation ne prédit ni la portance, ni la traînée totale, ni le décollement. Pour l’étude 2D, utilisez la coupe de l’aile rectangulaire.",
+    "run": "Dans la pièce, ouvrez CFD et créez une étude 3D. Choisissez le corps dans l’arbre ou la vue et réglez la vitesse. L’écoulement est normal au plan d’entrée. Décalez ce plan en amont. Pour une portion de l’aile, modifiez le rectangle avec Esquisse et adaptez la surface de référence. Pour l’aile entière, utilisez l’enveloppe automatique. Saisissez une surface de référence de 8 m², lancez le calcul et choisissez la pression de surface ou la vitesse sur les lignes de courant. Validez par OK. Ce modèle non visqueux sans circulation ne prédit ni la portance, ni la traînée totale, ni le décollement. Pour l’étude 2D, utilisez la coupe de l’aile rectangulaire.",
     "name": "Exemple",
     "parts": {
       "NACA-0012-Ellipse-8m": "Aile elliptique",
@@ -50,7 +50,7 @@
   "ru": {
     "title": "CFD",
     "intro": "Сравните три крыла с профилем NACA 0012 и одинаковой площадью в плане 8 м². Размах прямоугольного и эллиптического крыльев равен 8 м, треугольного — 4 м.",
-    "run": "Откройте CFD в детали и создайте 3D-исследование. Выберите тело, задайте скорость и направьте локальную ось +Z источника по потоку. Задайте опорную площадь 8 м², запустите расчёт и выберите давление на поверхности или скорость вдоль линий тока. Нажмите ОК. Невязкая модель без циркуляции не позволяет оценить подъёмную силу, полное сопротивление или отрыв потока. Для 2D-исследования используйте сечение прямоугольного крыла.",
+    "run": "Откройте CFD в детали и создайте 3D-исследование. Выберите тело в дереве или в окне модели и задайте скорость. Поток перпендикулярен плоскости входа. Сместите её перед телом. Для участка крыла измените прямоугольник кнопкой «Эскиз» и скорректируйте опорную площадь. Для всего крыла используйте автоматическую область. Задайте опорную площадь 8 м², запустите расчёт и выберите давление на поверхности или скорость вдоль линий тока. Нажмите ОК. Невязкая модель без циркуляции не позволяет оценить подъёмную силу, полное сопротивление или отрыв потока. Для 2D-исследования используйте сечение прямоугольного крыла.",
     "name": "Пример",
     "parts": {
       "NACA-0012-Ellipse-8m": "Эллиптическое крыло",
@@ -62,7 +62,7 @@
   "it": {
     "title": "CFD",
     "intro": "Confronta tre ali con profilo NACA 0012 e la stessa superficie in pianta di 8 m². Le ali rettangolare ed ellittica hanno un’apertura di 8 m, quella a delta di 4 m.",
-    "run": "Apri CFD nella parte e crea uno studio 3D. Scegli il corpo, imposta la velocità e orienta l’asse locale +Z della sorgente nel verso del flusso. Inserisci 8 m² come superficie di riferimento, avvia il calcolo e scegli la pressione superficiale o la velocità lungo le linee di corrente. Conferma con OK. Il modello non viscoso senza circolazione non prevede la portanza, la resistenza totale o il distacco del flusso. Per lo studio 2D usa la sezione dell’ala rettangolare.",
+    "run": "Apri CFD nella parte e crea uno studio 3D. Seleziona il corpo nell’albero o nella vista e imposta la velocità. Il flusso è normale al piano di ingresso. Sposta il piano a monte. Per una porzione di ala, modifica il rettangolo con Schizzo e adatta la superficie di riferimento. Per l’ala intera usa l’inviluppo automatico. Inserisci 8 m² come superficie di riferimento, avvia il calcolo e scegli la pressione superficiale o la velocità lungo le linee di corrente. Conferma con OK. Il modello non viscoso senza circolazione non prevede la portanza, la resistenza totale o il distacco del flusso. Per lo studio 2D usa la sezione dell’ala rettangolare.",
     "name": "Esempio",
     "parts": {
       "NACA-0012-Ellipse-8m": "Ala ellittica",
@@ -74,7 +74,7 @@
   "pl": {
     "title": "CFD",
     "intro": "Porównaj trzy skrzydła o profilu NACA 0012 i tej samej powierzchni w rzucie 8 m². Skrzydła prostokątne i eliptyczne mają rozpiętość 8 m, a skrzydło delta 4 m.",
-    "run": "Otwórz CFD w części i utwórz badanie 3D. Wybierz bryłę, ustaw prędkość i skieruj lokalną oś +Z źródła zgodnie z kierunkiem przepływu. Wprowadź powierzchnię odniesienia 8 m², uruchom obliczenia i wybierz ciśnienie na powierzchni lub prędkość wzdłuż linii prądu. Zatwierdź przyciskiem OK. Model nielepki bez cyrkulacji nie przewiduje siły nośnej, oporu całkowitego ani oderwania strugi. Do badania 2D użyj przekroju skrzydła prostokątnego.",
+    "run": "Otwórz CFD w części i utwórz badanie 3D. Wybierz bryłę w drzewie lub w widoku i ustaw prędkość. Przepływ jest prostopadły do płaszczyzny wlotu. Przesuń ją przed bryłę. Dla wycinka zmień prostokąt przyciskiem Szkic i dostosuj powierzchnię odniesienia. Dla całego skrzydła użyj automatycznej obwiedni. Wprowadź powierzchnię odniesienia 8 m², uruchom obliczenia i wybierz ciśnienie na powierzchni lub prędkość wzdłuż linii prądu. Zatwierdź przyciskiem OK. Model nielepki bez cyrkulacji nie przewiduje siły nośnej, oporu całkowitego ani oderwania strugi. Do badania 2D użyj przekroju skrzydła prostokątnego.",
     "name": "Przykład",
     "parts": {
       "NACA-0012-Ellipse-8m": "Skrzydło eliptyczne",

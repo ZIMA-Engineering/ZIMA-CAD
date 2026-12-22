@@ -84,6 +84,8 @@ struct TunnelSession:QObject {
     AirfoilLoadSettings air;
     TunnelDisplay display;
     std::weak_ptr<const TunnelSolution> displayed;
+    document::Placement frame;
+    double density{};
     std::optional<PreparedTunnel> accepted;
     static TunnelSession* for_document(QWidget* parent,const std::shared_ptr<const int>& key) {
         for(auto* obj:parent->children())if(auto* session=dynamic_cast<TunnelSession*>(obj)) {
@@ -98,8 +100,116 @@ struct TunnelSession:QObject {
 
 class WindTunnelDialog final:public AirSourcePlacement {
     const bool external_;
-    QTabWidget* pages_{};
-    void frame_changed()override{refresh();}
+    std::optional<sketcher::Sketch> rectangle_;
+    sketcher::Sketch plane_frame_=sketcher::Sketch::create_default();
+
+    void update_plane(sketcher::Sketch& s)const {
+        s.plane=static_cast<sketcher::SketchPlane>(selected_work_plane(plane_->plane).toInt());
+        s.plane_auto=automatic_work_plane(plane_->plane);
+        s.plane_offset=plane_->offset->value();
+        s.owner_container_id="cfd:air-source";
+        s.refresh_default_frame();
+    }
+    void place_plane(sketcher::Sketch& s)const {
+        const auto f=kernel::annotation_frame({},{frame_.rotation_x,frame_.rotation_y,frame_.rotation_z});
+        const auto rotate=[&](kernel::Vec3 p) {
+            const auto& [x,y,z]=f.axes;
+            return kernel::Vec3{p.x*x.x+p.y*y.x+p.z*z.x,p.x*x.y+p.y*y.y+p.z*z.y,p.x*x.z+p.y*y.z+p.z*z.z};
+        };
+        s.resolved_origin=rotate(s.resolved_origin);
+        s.resolved_origin.x+=frame_.x;s.resolved_origin.y+=frame_.y;s.resolved_origin.z+=frame_.z;
+        s.resolved_normal=rotate(s.resolved_normal);
+        s.resolved_x_axis=rotate(s.resolved_x_axis);s.resolved_y_axis=rotate(s.resolved_y_axis);
+    }
+    bool manual_plane()const {
+        return rectangle_||plane_->offset->value()!=0.||frame_.x!=0.||frame_.y!=0.||frame_.z!=0.||
+            std::ranges::any_of(frame_.references,[](const auto& r){return !r.owner_id.empty()&&!r.orientation_only;});
+    }
+    void frame_changed()override {
+        if(!ready_)return;
+        update_plane(plane_frame_);place_plane(plane_frame_);
+        valid_profile_=true;
+        inlet_profile_.reset();
+        if(rectangle_) {
+            update_plane(*rectangle_);
+            try {
+                const auto request=document::cam_sketch_request(*rectangle_,frame_,{},true);
+                auto window=flow::tunnel_inlet(request,mm_);
+                valid_profile_=!window.circular&&rectangle_->external_references.empty();
+                if(valid_profile_)inlet_profile_=std::move(window);
+            } catch(const std::exception&){valid_profile_=false;}
+        }
+        inlet_->setEnabled(!manual_plane());
+        side_->setEnabled(!rectangle_);vertical_->setEnabled(!rectangle_);
+        preview_.reset();
+        refresh();
+    }
+public:
+    std::vector<workspace::AssemblyFemPublishedBody> available_bodies()const override {
+        std::vector<workspace::AssemblyFemPublishedBody> bodies;
+        for(int i=0;i<source_->count();++i)
+            bodies.push_back({sources_[i].key,{},source_->itemText(i).toStdString(),sources_[i].solid});
+        return bodies;
+    }
+    std::optional<sketcher::Sketch> inlet_draft()override {
+        if(!current()||!frame_valid_||source_->currentIndex()<0)return {};
+        if(rectangle_) {
+            auto s=*rectangle_;place_plane(s);return s;
+        }
+        try {
+            // Derive editable coordinates from the BRep only on explicit Sketch entry.
+            const auto box=flow::tunnel_envelope(selected().solid.get(),mm_,inputs());
+            auto s=plane_frame_;
+            const auto centre=box.inlet_center(),n=s.resolved_normal;
+            const auto c=s.local_point({centre.x/mm_,centre.y/mm_,centre.z/mm_});
+            if(!manual_plane()) {
+                s.plane_offset=(centre.x*n.x+centre.y*n.y+centre.z*n.z)/mm_;
+                s.refresh_default_frame();place_plane(s);
+            }
+            const double x=(box.high.z-box.low.z)/mm_*.5,y=(box.high.y-box.low.y)/mm_*.5;
+            (void)s.add_rectangle(c[0]-x,c[1]-y,c[0]+x,c[1]+y);
+            return s;
+        } catch(const std::exception&) {
+            show_submission_error(tr("Cannot create one connected air volume. Check the solid, closed cavities and clearances."));
+            return {};
+        }
+    }
+    void set_inlet_sketch(std::optional<sketcher::Sketch> s)override {
+        if(s&&s->points.empty()&&s->segments.empty()&&s->circles.empty()&&s->arcs.empty()&&
+           s->ellipses.empty()&&s->elliptical_arcs.empty()&&s->bsplines.empty())s.reset();
+        rectangle_=std::move(s);
+        if(rectangle_) {
+            QSignalBlocker block(plane_->offset);
+            plane_->offset->setValue(rectangle_->plane_offset);
+        }
+        frame_changed();
+    }
+    std::string stored_inlet()const override{return rectangle_?rectangle_->serialized():std::string{};}
+private:
+    document::Placement source_origin(const flow::TunnelBox& box)const {
+        auto p=frame_;
+        const auto centre=box.inlet_center();
+        const auto point=manual_plane()?plane_frame_.resolved_origin:
+            kernel::Vec3{centre.x/mm_,centre.y/mm_,centre.z/mm_};
+        p.x=point.x;p.y=point.y;p.z=point.z;
+        return p;
+    }
+    void show_origin(viewer::MeshView& view,const document::Placement& p)const {
+        auto frame=*carrier_.body_history.find(frame_id_);
+        frame.scope.placement=p;
+        carrier_.body_history.update_body(frame);
+        view.set_transient_context_mesh(carrier_.place_body_mesh(origin_,frame_id_));
+    }
+    mutable document::PartDocument carrier_;
+    std::string frame_id_;
+    kernel::ViewerMesh origin_;
+    kernel::ViewerMesh previous_context_;
+    void init_origin() {
+        carrier_=document::PartDocument::create_default();
+        carrier_.document_id="cfd:air-source";carrier_.name=tr("3D study").toStdString();
+        document::BodyHistoryGraph graph;frame_id_=graph.create_body("frame");carrier_.set_body_history(graph);
+        origin_=carrier_.origin_viewer_mesh();
+    }
     const workspace::Workspace& live_;
     std::string id_;
     std::uint64_t revision_{};
@@ -236,8 +346,13 @@ class WindTunnelDialog final:public AirSourcePlacement {
         } else {
             s.azimuth_deg=azimuth_->value();s.elevation_deg=elevation_->value();
             if(external_) {
-                const auto f=kernel::annotation_frame({},{frame_.rotation_x,frame_.rotation_y,frame_.rotation_z});
-                s.orientation=std::array<kernel::Vec3,2>{f.axes[2],f.axes[1]};
+                const auto& plane=plane_frame_;
+                s.orientation=std::array{plane.resolved_normal,plane.resolved_y_axis};
+                if(manual_plane()) {
+                    const auto p=plane.resolved_origin;
+                    s.source_mm=kernel::Vec3{p.x*mm_,p.y*mm_,p.z*mm_};
+                }
+                s.window=inlet_profile_;
                 s.azimuth_deg=s.elevation_deg=0.;
             }
             s.inlet_mm=inlet_->value();s.outlet_mm=outlet_->value();
@@ -280,8 +395,9 @@ class WindTunnelDialog final:public AirSourcePlacement {
         if(speed*data->peak>=.3*air_->state().sound_speed())
             text+="   "+tr("Local Mach ≥ 0.3. Check compressibility.");
         if(external_) {
+            const auto p=source_origin(result()->domain.box);
             const auto loads=flow::pressure_load(data->mesh,f,speed,air_->state().density(),
-                {frame_.x*mm_,frame_.y*mm_,frame_.z*mm_});
+                {p.x*mm_,p.y*mm_,p.z*mm_});
             const auto triple=[this](kernel::Vec3 p,double factor=1.) {
                 return QStringLiteral("(%1, %2, %3)").arg(locale().toString(p.x*factor,'g',5),
                     locale().toString(p.y*factor,'g',5),locale().toString(p.z*factor,'g',5));
@@ -368,6 +484,10 @@ class WindTunnelDialog final:public AirSourcePlacement {
         show_submission_error({});
         air_->report(speed_->value(),std::nullopt);
         const auto ok=frame_valid_&&valid_profile_&&source_->currentIndex()>=0&&current();
+        if(external_) {
+            plane_->sketch->setEnabled(frame_valid_&&source_->currentIndex()>=0&&current());
+            if(!ok)show_origin(view_,frame_);
+        }
         export_->setEnabled(ok);
 #ifdef ZIMA_ENABLE_FEM_MESHER
         refresh_solution(ok);
@@ -375,7 +495,7 @@ class WindTunnelDialog final:public AirSourcePlacement {
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(ok);
         if(!ok) {
             if(current()){view_.set_transient_edges({});preview_.reset();}
-            report_->setText(!frame_valid_?tr("Repair the air source placement."):!valid_profile_?tr("Select one closed rectangle or circle for the tunnel inlet."):tr("Open a calculated solid or regenerate the model and reopen the tunnel."));
+            report_->setText(!frame_valid_?tr("Repair the air source placement."):!valid_profile_?(external_?tr("Draw one closed rectangle without external references."):tr("Select one closed rectangle or circle for the tunnel inlet.")):tr("Open a calculated solid or regenerate the model and reopen the tunnel."));
             return;
         }
         const auto& mesh=selected().solid.get().mesh;
@@ -386,8 +506,17 @@ class WindTunnelDialog final:public AirSourcePlacement {
             const bool first=!preview_;
             const auto pose=view_.camera_state();
             preview_=box;
-            display_tunnel_wire(view_,box,mm_,isVisible()?width():510,true);
-            if(!first) {
+            if(external_)show_origin(view_,source_origin(box));
+            display_tunnel_wire(view_,box,mm_,isVisible()?width():510,!external_);
+            if(external_&&inspected_) {
+                auto wires=view_.transient_edges();
+                for(auto edge:mesh.edges) {
+                    edge.overlay=true;edge.color="#00D1FF";
+                    wires.push_back(std::move(edge));
+                }
+                view_.set_transient_edges(std::move(wires));
+            }
+            if(!external_&&!first) {
                 auto updated=view_.camera_state();
                 std::copy_n(pose.begin(),4,updated.begin());
                 view_.set_camera_state(updated);
@@ -412,6 +541,9 @@ class WindTunnelDialog final:public AirSourcePlacement {
             draft_=PreparedTunnel{source,mm_,request,std::move(domain),{}};
             refresh();
             return current()&&result();
+        } catch(const flow::InvalidSourcePlane&) {
+            show_submission_error(tr("Place the inlet plane upstream of the body or reverse the flow."));
+            return false;
         } catch(const std::exception& e) {
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_AIRFOIL"))std::cerr<<"Tunnel: "<<e.what()<<std::endl;
             show_submission_error(tr("Cannot create one connected air volume. Check the solid, closed cavities and clearances."));
@@ -432,25 +564,30 @@ class WindTunnelDialog final:public AirSourcePlacement {
 #endif
         session_->air.speed=speed_->value();
         air_->store(session_->air);
+        if(external_)session_->frame=source_origin(session_->accepted->domain.box);
+        session_->density=air_->state().density();
         return true;
     }
 public:
-    void publish(viewer::MeshView& view) const {
+    void publish(viewer::MeshView& view,bool restore=false) const {
         if(!current()||!session_->accepted)return;
         const auto& data=*session_->accepted;
-        if(!property("publishFlow").toBool()) {
+        if(external_)view.setProperty("tunnelSourceOrigin",true);
+        if(restore?!data.solution:!property("publishFlow").toBool()) {
             if(!view.property("tunnelDisplayMode").isValid())view.setProperty("tunnelDisplayMode",int(view.display_mode()));
             session_->displayed.reset();
             view.set_analysis_mesh_edges(false);
             view.set_result_caption({});
             view.set_display_mode(static_cast<viewer::DisplayMode>(view.property("tunnelDisplayMode").toInt()));
-            view.set_mesh(data.source.solid.get().mesh,false);
-            display_tunnel_wire(view,data.domain.box,mm_,0,true);
+            if(!external_)view.set_mesh(data.source.solid.get().mesh,false);
+            display_tunnel_wire(view,data.domain.box,mm_,0,!external_);
+            if(external_){view.set_document_origin_context(model_origins);show_origin(view,session_->frame);}
             return;
         }
         view.set_transient_edges({});
         publish_air(view,*data.solution,data.domain.box,data.domain,data.source.solid.get().mesh,data.mm,session_->display,
-                    session_->air.speed,air_->state().density(),session_->displayed.lock()!=data.solution);
+                    session_->air.speed,session_->density,session_->displayed.lock()!=data.solution,external_);
+        if(external_){view.set_document_origin_context(model_origins);show_origin(view,session_->frame);}
         session_->displayed=data.solution;
     }
 #ifdef ZIMA_ENABLE_FEM_MESHER
@@ -506,32 +643,24 @@ public:
             visibility_[kind]=view_.reference_visible(kind);
             if(!external_)view_.set_reference_visibility(kind,false);
         }
-        connect(this,&QDialog::finished,this,[this] {
+        if(external_)previous_context_=view_.transient_context_mesh();
+        connect(this,&QDialog::finished,this,[this](int code) {
+            if(external_)end_body();
             for(const auto& [kind,visible]:visibility_)view_.set_reference_visibility(kind,visible);
             if(current()) {
                 view_.set_transient_edges(std::move(previous_edges_));
-                view_.set_camera_state(previous_camera_);
+                if(!external_)view_.set_camera_state(previous_camera_);
+                else {
+                    view_.set_transient_context_mesh(std::move(previous_context_));
+                    if(code!=QDialog::Accepted&&property("restoreAir").toBool())publish(view_,true);
+                }
             }
         });
         setObjectName("windTunnelDialog");
         setProperty("externalAir",external_);
         setAttribute(Qt::WA_DeleteOnClose);
-        set_initial_size({490,0});
+        set_initial_size({external_?570:490,0});
         auto* layout=content_layout();
-        if(external_) {
-            pages_=new QTabWidget(this);
-            layout->addWidget(pages_);
-            auto* settings=new QWidget(pages_);
-            pages_->addTab(settings,tr("External air flow"));
-            layout=new QVBoxLayout(settings);
-            auto* page=new QWidget(pages_);
-            pages_->addTab(page,tr("Air source"));
-            auto* frame_layout=new QVBoxLayout(page);
-            auto* hint=new QLabel(tr("Flow follows local +Z. The source origin is the moment reference point."),page);
-            hint->setWordWrap(true);frame_layout->addWidget(hint);
-            install_source_frame(frame_layout,saved_frame);
-            frame_layout->addStretch();
-        }
         auto* grid=new QGridLayout;
         layout->addLayout(grid);
         const auto field=[&](int row,int col,const QString& title,QWidget* control,int columns=1) {
@@ -546,7 +675,16 @@ public:
         source_=new QComboBox(this);
         source_->setObjectName("tunnelSource");
         source_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        field(0,0,tr("Solid body"),source_,3);
+        if(external_){install_body_field(layout,source_);init_origin();}
+        else field(0,0,tr("Solid body"),source_,3);
+        if(external_) {
+            auto* hint=new QLabel(tr("Flow is normal to the inlet plane. A sketch limits the study to the part inside the rectangle."),this);
+            hint->setWordWrap(true);
+            layout->addWidget(hint);
+            install_source_frame(layout,saved_frame);
+            grid=new QGridLayout;
+            layout->addLayout(grid);
+        }
         try {collect(parent,selection.toStdString(),path.toStdString());}catch(const std::exception&){sources_.clear();source_->clear();}
         const auto* saved=session_&&session_->accepted?&*session_->accepted:nullptr;
         const auto initial=saved?saved->settings:flow::TunnelSettings{};
@@ -663,6 +801,6 @@ public:
         connect(profile_,&QComboBox::currentIndexChanged,this,[this]{resolve_profile();refresh();});
         resolve_profile();
         ready_=true;
-        refresh();
+        if(external_)frame_changed();else refresh();
     }
 };

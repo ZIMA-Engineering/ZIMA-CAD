@@ -221,7 +221,7 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         }
         return true;
     };
-    double inlet=0.,outlet=0.,walls=0.;
+    double inlet=0.,outlet=0.,walls=0.,wall_volume=0.;
     for(auto& f:faces)if(!f.shared) {
         const auto on=[&](double Vec3::*axis,double value) {
             for(auto i:f.nodes)if(std::abs(local[i].*axis-value)>tol)return false;
@@ -232,6 +232,7 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         else if(box.circular?on_wall(f):
                 (on(&Vec3::y,l.y)||on(&Vec3::y,h.y)||on(&Vec3::z,l.z)||on(&Vec3::z,h.z))) {
             f.patch=Patch::Wall;walls+=norm(f.area);
+            if(box.clipped)wall_volume+=dot(local[f.nodes[0]]-centre,box.local(f.area))/3.;
         } else {
             f.patch=Patch::Body;out.skin.push_back({f.nodes,f.cell});
             // Integrate the obstacle independently of the polygonal cylinder wall.
@@ -244,6 +245,15 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         const auto side=std::numbers::pi*(h.y-l.y)*(h.x-l.x);
         require(std::abs(inlet-section)<.01*section&&std::abs(outlet-section)<.01*section&&
                 std::abs(walls-side)<.01*side);
+    } else if(box.clipped) {
+        // Side walls are no longer complete rectangles. Close the skin
+        // integral with the missing wall patches, never loading artificial caps.
+        const double full=2.*(h.x-l.x)*(h.y-l.y+h.z-l.z);
+        require(std::abs(inlet-section)<1.e-7*section&&std::abs(outlet-section)<1.e-7*section&&
+                walls>0.&&walls<=full*(1.+1.e-7));
+        const auto volume=box.volume_mm3();
+        out.material_mm3+=2.*volume/3.-wall_volume;
+        require(out.material_mm3>0.&&std::abs(out.air_mm3+out.material_mm3-volume)<1.e-7*volume);
     } else require(std::abs(inlet-section)<1.e-7*section&&std::abs(outlet-section)<1.e-7*section&&
                    std::abs(walls-2.*(h.x-l.x)*(h.y-l.y+h.z-l.z))<1.e-7*walls);
     // Crouzeix-Raviart P1 unknowns are face mean perturbation potentials.

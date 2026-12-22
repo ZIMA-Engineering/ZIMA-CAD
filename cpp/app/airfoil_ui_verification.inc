@@ -222,10 +222,11 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             const auto file=tmp.filePath(name);
             require(QFile::copy(QString::fromStdString((folder/name).string()),file)&&open(file),"Open real air example");
             flush();enter_cfd();
+            require(viewer->transient_context_mesh().axes.empty(),"Previous study origin leaked to another Part");
             using Visibility=viewer::ReferenceVisibility;
             for(auto v:{Visibility::Origins,Visibility::Points,Visibility::Axes,Visibility::Planes,Visibility::Sketches,Visibility::Dimensions})
-                viewer->set_reference_visibility(v,false);
-            viewer->set_view_direction({.6,.8,1.});
+                viewer->set_reference_visibility(v,v==Visibility::Origins);
+            viewer->set_view_direction({.6,.8,1.},0.f,false,0);
             viewer->fit_all();flush();
             if(!capture.isEmpty())viewer->grab().save(capture+"/"+name+"-body.png");
             const auto show=[&] {
@@ -235,15 +236,162 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
                 return panel;
             };
             std::cout<<"External air "<<name<<std::endl;
+            const auto pose=viewer->camera_state();
+            const auto screen_probe=viewer->rect().center();
+            const auto anchor0=viewer->camera_viewport_anchor();
+            const auto centre_ray=viewer->ray_at(screen_probe);
             auto* panel=show();
-            panel->findChild<QTabWidget*>()->setCurrentIndex(1);flush();
+            // The clipping range may move along the ray when the visible
+            // mesh changes. A transverse shift moves the actual screen image.
+            const auto stable_camera=[&](const char* stage) {
+                const auto now=viewer->camera_state();
+                for(int j=0;j<11;++j)if(std::abs(now[j]-pose[j])>1.e-5*std::max(1.f,std::abs(pose[j]))) {
+                    std::cerr<<stage<<" camera "<<j<<" "<<pose[j]<<" -> "<<now[j]<<std::endl;
+                    return false;
+                }
+                const auto ray=viewer->ray_at(screen_probe);
+                if(centre_ray&&ray) {
+                    const auto p=ray->first,q=centre_ray->first;
+                    const auto d=ray->second;
+                    const double along=(p.x-q.x)*d.x+(p.y-q.y)*d.y+(p.z-q.z)*d.z;
+                    const double delta=std::hypot(p.x-q.x-along*d.x,p.y-q.y-along*d.y,p.z-q.z-along*d.z);
+                    if(delta>.1) {
+                        auto anchor=viewer->camera_viewport_anchor();
+                        for(int j=0;j<4;++j)std::cerr<<anchor0[j]<<" -> "<<anchor[j]<<" ";
+                        std::cerr<<stage<<" drift "<<delta<<" along "<<along<<std::endl;
+                        std::cerr<<stage<<" shifted navigation origin by "<<std::hypot(p.x-q.x,p.y-q.y,p.z-q.z)<<std::endl;
+                        return false;
+                    }
+                }
+                return true;
+            };
+            bool held=stable_camera("open");
+            require(!panel->findChild<QTabWidget*>()&&panel->findChild<QTableWidget*>("flowBodySource")->isVisible()
+                    &&panel->findChild<QTableWidget*>("flowPlacementReferences")->isVisible()
+                    &&panel->findChild<QDoubleSpinBox*>("tunnelSpeed")->isVisible(),"One page for the body, source and air");
+            auto* field=panel->findChild<QTableWidget*>("flowBodySource");
+            auto* sketch_button=panel->findChild<QPushButton*>("tunnelSketchButton");
+            require(sketch_button&&sketch_button->isEnabled(),"Inlet Sketch button");
+            require(viewer->transient_context_mesh().axes.size()==3,"Missing source Origin");
+            if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-start.png");
+            const auto click=[&](QWidget* target,QPointF p) {
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent ev(type,p,target->mapToGlobal(p),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                                   type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(target,&ev);flush();
+                }
+            };
+            auto* tree0=owner.findChild<QTreeWidget*>("documentTree");
+            if(!panel->body_active())click(field->viewport(),field->visualItemRect(field->item(0,2)).center());
+            require(panel->body_active(),"Arm body in reference field");
+            QTreeWidgetItem* body=nullptr;
+            for(QTreeWidgetItemIterator it(tree0);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="part-body")body=*it;
+            require(body,"Body row for source");tree0->scrollToItem(body);flush();
+            click(tree0->viewport(),tree0->visualItemRect(body).center());
+            require(!panel->body_active(),"Accept Body in Tree");
+            click(field->viewport(),field->visualItemRect(field->item(0,2)).center());
+            require(panel->body_active(),"Rearm body");
+            for(int i=0;i<60&&panel->body_active();++i) {
+                const auto p=QPointF(viewer->width()/2,viewer->height()/2)+QPointF((i%10-5)*10,(i/10-3)*10);
+                if(!viewer->selection_candidates_at(p).empty())click(viewer,p);
+            }
+            require(!panel->body_active(),"Accept Body in View");
+            auto* eye=field->findChild<QToolButton*>();
+            const auto wire=viewer->transient_edges().size();
+            require(eye&&eye->isEnabled(),"Body eye");
+            eye->click();flush();require(viewer->transient_edges().size()>wire&&!panel->body_active(),"Inspect body wire");
+            eye->click();flush();
+            sketch_button->click();flush();
+            require(!panel->isVisible(),"Inlet in Sketcher");
+            auto* cancel=owner.findChild<QAction*>("cancelSketchAction");
+            require(cancel&&cancel->isEnabled(),"Cancel private sketch");
+            cancel->trigger();flush();
+            require(panel->isVisible()&&panel->stored_inlet().empty(),"Cancel must discard automatic rectangle");
+            held&=stable_camera("sketch");
+            viewer->set_reference_visibility(Visibility::Planes,true);flush();
+            auto* refs=panel->findChild<QTableWidget*>("flowPlacementReferences");
+            click(refs->viewport(),refs->visualRect(refs->model()->index(0,1)).center());
+            QTreeWidgetItem* yz=nullptr;
+            for(QTreeWidgetItemIterator it(tree0);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="origin-reference"&&
+                    (*it)->data(0,Qt::UserRole+5).toString().endsWith("plane:yz")&&(*it)->parent()&&
+                    (*it)->parent()->parent()&&(*it)->parent()->parent()->data(0,Qt::UserRole+3)=="part-body"){yz=*it;break;}
+            require(yz,"Origin YZ plane row");
+            for(auto* p=yz->parent();p;p=p->parent())p->setExpanded(true);
+            tree0->scrollToItem(yz);flush();
+            require(!tree0->visualItemRect(yz).isEmpty(),"Visible plane row");
+            const auto pos=tree0->visualItemRect(yz).center();
+            require(tree0->itemAt(pos)==yz,"YZ item under cursor");
+            click(tree0->viewport(),pos);
+            if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-position.png");
+            require(!nlohmann::json::parse(panel->stored_frame()).get<document::Placement>().references.empty(),"Accepted YZ plane");
+            require(panel->set_inline_parameter_value("placement:reference_offset:0",-2150.),"Edit actual placement distance");
+            flush();
+            const auto placed=nlohmann::json::parse(panel->stored_frame()).get<document::Placement>();
+            require(std::abs(std::abs(placed.x)-2150.)<.001,"Distance did not place the plane");
+            for(auto p:viewer->transient_edges().at(4).points)
+                require(std::abs(p.x-placed.x)<.001,"Automatic inlet not parallel to first selection");
+            if(std::string_view(name)=="NACA-0012-8m.prtz") {
+                auto source=panel->inlet_draft();
+                require(source&&source->points.size()==4,"Seed placed inlet");
+                sketch_button->click();flush();
+                require(!panel->isVisible(),"Edit placed rectangle");
+                if(!capture.isEmpty())viewer->grab().save(capture+"/"+name+"-sketch.png");
+                // Look along the normal. Intersect each camera ray with the
+                // sketch plane to locate the displayed corner independently.
+                const auto plane_hit=[&](QPointF p) {
+                    const auto [v,d]=viewer->ray_at(p).value();
+                    const auto n=source->normal(),o=source->world_point(0.,0.);
+                    const double t=((o.x-v.x)*n.x+(o.y-v.y)*n.y+(o.z-v.z)*n.z)/(d.x*n.x+d.y*n.y+d.z*n.z);
+                    return source->local_point({v.x+t*d.x,v.y+t*d.y,v.z+t*d.z});
+                };
+                const auto axis=viewer->ray_at(viewer->rect().center()).value().second;
+                require(std::abs(std::abs(axis.x)-1.)<1.e-6&&viewer->reference_visible(Visibility::Sketches),
+                        "Private Sketch must face the viewer");
+                const auto a=plane_hit({0,0}),b=plane_hit({100,0}),c=plane_hit({0,100});
+                const auto& corner=source->points.at(2);
+                const double x=corner.x-a[0],y=corner.y-a[1];
+                const double det=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
+                const QPointF start(100*(x*(c[1]-a[1])-y*(c[0]-a[0]))/det,100*(y*(b[0]-a[0])-x*(b[1]-a[1]))/det);
+                require(viewer->rect().contains(start.toPoint()),"Rectangle fits private Sketch view");
+                const auto drag=[&](QPointF p,QEvent::Type kind,Qt::MouseButtons buttons) {
+                    QMouseEvent ev(kind,p,viewer->mapToGlobal(p),kind==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,buttons,Qt::NoModifier);
+                    QApplication::sendEvent(viewer,&ev);flush();
+                };
+                const auto to=start+QPointF(-72,23);
+                drag(start,QEvent::MouseMove,Qt::NoButton);
+                drag(start,QEvent::MouseButtonPress,Qt::LeftButton);
+                drag((start+to)*.5,QEvent::MouseMove,Qt::LeftButton);
+                drag(to,QEvent::MouseMove,Qt::LeftButton);
+                drag(to,QEvent::MouseButtonRelease,Qt::NoButton);
+                auto* finish=owner.findChild<QAction*>("finishSketchAction");
+                require(finish&&finish->isEnabled(),"Inlet Sketch OK");
+                finish->trigger();flush();
+                require(panel->isVisible()&&!panel->stored_inlet().empty(),"Changed rectangle returned from Sketcher");
+                const auto after=panel->inlet_draft();
+                require(after&&after->points.size()==4&&std::abs(after->points.at(2).x-corner.x)>10.,
+                        "Dragging resized the inlet");
+                for(const auto& v:after->points)
+                    require(std::abs(after->world_point(v.x,v.y).x-placed.x)<.001,"Offset of edited sketch");
+                require(!viewer->reference_visible(Visibility::Sketches),"Restore hidden sketches");
+                held&=stable_camera("after edit");
+            }
+            panel->arm_body();flush();
+            panel->reject();flush();panel=show();
             auto* origin=panel->findChild<QPushButton*>("containerDefaultOriginButton");
             require(origin,"Air source whole origin");
             origin->click();flush();
             auto f=nlohmann::json::parse(panel->stored_frame()).get<document::Placement>();
             require(f.references.size()==5,"Whole Origin supplies three planes and an orientation");
+            const auto shift=[&](double dz) {
+                panel->findChild<QDoubleSpinBox*>("tunnelProfileOffset")->setValue(dz);flush();
+                const auto& rim=viewer->transient_edges().at(4).points;
+                for(auto v:rim)require(std::abs(v.z-dz)<1.e-6,"Whole Origin XY inlet offset");
+                require(std::abs(viewer->transient_context_mesh().points.front().position.z-dz)<1.e-6,
+                        "Origin did not follow offset");
+            };
+            shift(-5000.);shift(-4600.);
             require(origin->parentWidget()==panel->findChild<QPushButton*>("containerOriginSelectionButton")->parentWidget(),
-                    "Default Origin belongs on the placement page");
+                    "Default Origin belongs to the same placement row");
             if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-frame.png");
             panel->reject();flush();
             panel=show();
@@ -256,10 +404,29 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             panel->findChild<QDoubleSpinBox*>("tunnelRefArea")->setValue(8.);
             panel->findChild<QDoubleSpinBox*>("tunnelRefLength")->setValue(1.);
             auto* solve=panel->findChild<QPushButton*>("tunnelSolve");
+            const bool strip=std::string_view(name)=="NACA-0012-8m.prtz";
+            if(strip) {
+                auto draft=panel->inlet_draft();
+                require(draft&&draft->points.size()==4&&std::abs(draft->world_point(0.,0.).x+2000.)<.001,
+                        "Exact upstream plane and four rectangle corners");
+                const auto n=draft->normal();
+                require(std::abs(n.x-1.)<1.e-10,"Sketch is normal to flow");
+                auto partial=sketcher::Sketch::create_default();
+                partial.plane_offset=draft->plane_offset;
+                (void)partial.add_rectangle(-900.,-800.,900.,800.);
+                panel->set_inlet_sketch(std::move(partial));flush();
+                require(solve->isEnabled(),"Partial wing can be solved");
+            }
             timer.restart();solve->click();flush();
+            held&=stable_camera("solve");
             auto data=panel->solution();
             require(bool(data)&&!data->field.lift,"Solve actual body without predefined wing");
             const auto box=panel->domain()->box;
+            require(box.clipped==strip,"Lateral clipping only on strip");
+            if(strip) {
+                require(std::abs(box.high.z-box.low.z-1800.)<.001,"Sketch width carried to air mesh");
+                for(const auto& v:data->mesh.nodes_mm)require(std::abs(v.z)<900.001,"Mesh outside strip");
+            }
             require(std::abs(box.x.x-1.)<1.e-10,"Default source normal");
             const auto lines=flow::streamlines(data->mesh,data->field,box,7);
             require(lines.size()==49,"Actual body streamline seeds");
@@ -287,6 +454,8 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             require(panel->solution()==data&&!solve->isEnabled(),"Display must reuse field");
             if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-panel.png");
             panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            held&=stable_camera("publish");
+            require(viewer->transient_context_mesh().axes.size()==3,"No Origin on pressure result");
             require(!viewer->triangle_scalar_field().empty()&&show_overlay==!viewer->transient_edges().empty(),"Publish on model");
             flush();
             if(!capture.isEmpty())viewer->grab().save(capture+"/"+name+"-view.png");
@@ -296,13 +465,17 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             require(study,"Study in CFD tree");
             tree->setCurrentItem(study);tree->itemDoubleClicked(study,0);flush();
             panel=dynamic_cast<WindTunnelDialog*>(owner.findChild<QDialog*>("windTunnelDialog"));
+            held&=stable_camera("edit");
             require(panel&&panel->has_frame()&&panel->solution()==data&&
                 panel->findChild<QDoubleSpinBox*>("tunnelRefArea")->value()==8.,"Study accepts edit and retains results");
-            panel->findChild<QTabWidget*>()->setCurrentIndex(1);flush();
-            panel->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
+            if(!strip) {
+                panel->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
+                panel->findChild<QDoubleSpinBox*>("tunnelProfileOffset")->setValue(-6000.);flush();
+            }
             auto* ok=panel->buttons()->button(QDialogButtonBox::Ok);
             require(ok->isEnabled(),"Placed air source can be confirmed");
             ok->click();flush();
+            require(held&&stable_camera("confirm"),"CFD changed camera");
             auto* save=owner.findChild<QAction*>("saveDocumentAction");
             require(save&&save->isEnabled(),"Study can be saved");
             save->trigger();flush();
@@ -310,7 +483,8 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             require(part.cfd_studies.size()==1,"One study remains after editing");
             const auto& study_row=part.cfd_studies.front();
             const auto stored=nlohmann::json::parse(study_row.settings.at("tunnelFrame")).get<document::Placement>();
-            require(stored.references.size()==5&&study_row.settings.at("tunnelRefArea")=="8",
+            require(study_row.settings.contains("tunnelRectangle")==strip&&
+                    stored.references.size()==(strip?0:5)&&study_row.settings.at("tunnelRefArea")=="8",
                     "Air source references and load settings survived native reopen");
         }
         return 0;

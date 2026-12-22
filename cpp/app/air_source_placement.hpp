@@ -1,7 +1,6 @@
 #pragma once
 #include "placement_reference_dialog.hpp"
 #include <zima/ui/container_placement_section.hpp>
-#include <zima/ui/equal_button_row.hpp>
 #include <zima/ui/numeric_placement_toggle.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/document/placement_json.hpp>
@@ -11,6 +10,11 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <charconv>
+#include "profile_plane_controls.hpp"
+#include <zima/ui/reference_cell.hpp>
+#include <zima/document/sketch_placement.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
+#include <QHeaderView>
 
 namespace zima::app {
 // Study metadata owns a reference frame, like the work frame of a CAM setup.
@@ -23,6 +27,53 @@ protected:
     bool frame_valid_=true;
     bool resolving_{};
     std::function<void()> changed_;
+    ProfilePlaneControls* plane_{};
+    std::function<void(std::size_t)> request_;
+    QTableWidget* table_{};
+    ui::ReferenceCellItem* field_{};
+    QToolButton* eye_{};
+    QComboBox* bodies_{};
+    bool inspected_{};
+    bool active_{};
+    void install_body_field(QVBoxLayout* layout,QComboBox* choices) {
+        bodies_=choices;
+        choices->hide();
+        table_=new QTableWidget(1,4,this);table_->setObjectName("flowBodySource");
+        table_->horizontalHeader()->hide();table_->verticalHeader()->setDefaultSectionSize(32);
+        table_->setFixedHeight(38);table_->setSelectionMode(QAbstractItemView::NoSelection);
+        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table_->setColumnWidth(0,32);table_->setColumnWidth(3,32);
+        table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Fixed);
+        table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+        table_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
+        table_->horizontalHeader()->setSectionResizeMode(3,QHeaderView::Fixed);
+        ui::install_reference_cell_delegate(table_);
+        table_->setCellWidget(0,0,ui::build_reference_row_indicator([this]{arm_body();}));
+        table_->setItem(0,1,new QTableWidgetItem(tr("Solid body")));
+        field_=new ui::ReferenceCellItem;table_->setItem(0,2,field_);
+        eye_=ui::build_reference_inspection_button(false,false,[this](bool on){inspected_=on;update_body_field();frame_changed();});
+        table_->setCellWidget(0,3,ui::centered_cell_widget(eye_));layout->addWidget(table_);
+        connect(table_,&QTableWidget::cellClicked,this,[this](int,int column){if(column==2)arm_body();});
+        connect(choices,&QComboBox::currentIndexChanged,this,[this]{inspected_=false;update_body_field();});
+        update_body_field();
+    }
+    void update_body_field() {
+        const bool filled=bodies_->currentIndex()>=0;
+        if(filled) {
+            field_->set_reference(bodies_->currentData(Qt::UserRole+1).toString());
+            field_->setText(bodies_->currentText());
+        } else {
+            field_->clear_reference();
+            field_->setText(bodies_->placeholderText().isEmpty()?tr("Vyberte…"):bodies_->placeholderText());
+        }
+        field_->setToolTip(filled?tr("Click the field to choose a different Body."):QString{});
+        table_->cellWidget(0,0)->setVisible(!filled||active_);
+        field_->set_active_input(active_);
+        field_->set_inspected(inspected_&&filled);
+        const QSignalBlocker blocked(eye_);
+        eye_->setEnabled(filled);eye_->setChecked(inspected_&&filled);
+        table_->viewport()->update();
+    }
     void install_source_frame(QVBoxLayout* page,const std::string& saved) {
         frame_.rotation_y=frame_.absolute_rotation_y=90.;
         if(!saved.empty())frame_=nlohmann::json::parse(saved).get<document::Placement>();
@@ -32,19 +83,39 @@ protected:
         placement_->initialize_numeric_values(frame_);
         placement_->initialize_from_references(frame_.references,[](const auto& k){return QString::fromStdString(k);});
         placement_->install_dof_label(page);
+        plane_=new ProfilePlaneControls(this,"tunnel",[this]{if(request_)request_(0);});
+        page->addWidget(plane_);
+        connect(plane_->plane,&QComboBox::currentIndexChanged,this,[this]{frame_changed();});
+        connect(plane_->offset,&QDoubleSpinBox::valueChanged,this,[this]{frame_changed();});
+        connect(plane_->sketch,&QPushButton::clicked,this,[this]{if(edit_inlet)edit_inlet();});
         placement_->set_changed_callback([this]{if(!resolving_&&changed_)changed_();});
     }
 public:
-    // A tab owns its layout. The shared action-row lookup only descends
-    // through layouts directly attached to the Properties content layout.
-    void attach_frame_buttons() {
-        auto* button=findChild<QPushButton*>("containerDefaultOriginButton");
-        auto* row=findChild<QHBoxLayout*>("containerPlacementActionRow");
-        auto* origin=findChild<QPushButton*>("containerOriginSelectionButton");
-        if(button&&row&&origin&&row->indexOf(button)<0) {
-            row->insertWidget(row->indexOf(origin),button);
-            ui::equalize_button_row(row);
-        }
+    std::function<void()> edit_inlet,body_input;
+    kernel::ViewerMesh model_origins;
+    virtual std::vector<workspace::AssemblyFemPublishedBody> available_bodies()const=0;
+    virtual std::optional<sketcher::Sketch> inlet_draft()=0;
+    virtual void set_inlet_sketch(std::optional<sketcher::Sketch>)=0;
+    virtual std::string stored_inlet()const=0;
+    void redraw_source(){frame_changed();}
+    bool body_active()const{return active_;}
+    void arm_body(){
+        if(active_)return;
+        active_=true;setProperty("airBodyInput",true);
+        update_body_field();if(body_input)body_input();
+    }
+    void end_body(){
+        if(!active_)return;
+        active_=false;setProperty("airBodyInput",false);
+        update_body_field();if(body_input)body_input();
+    }
+    bool choose_body(const assembly::FemSourceSelection& key) {
+        for(int i=0;i<bodies_->count();++i)
+            if(bodies_->itemData(i).toString().toStdString()==key.instance_path&&
+               bodies_->itemData(i,Qt::UserRole+1).toString().toStdString()==key.body_id) {
+                bodies_->setCurrentIndex(i);end_body();return true;
+            }
+        return false;
     }
     bool has_frame()const{return placement_;}
     std::string stored_frame()const{return nlohmann::json(frame_).dump();}
@@ -62,7 +133,11 @@ public:
             set_rotation_constraint_state(document::orientation_constraint_state(p.references,geometry,true,{p.x,p.y,p.z}));
             set_orientation_base_rotation(rotation,oriented);
             set_resolved_rotation({p.rotation_x,p.rotation_y,p.rotation_z},valid);
-            if(valid)frame_=std::move(p);
+            if(valid) {
+                const auto automatic=document::automatic_sketch_work_plane(p.references,geometry);
+                update_automatic_work_plane(plane_->plane,int(automatic.value_or(sketcher::SketchPlane::XY)));
+                frame_=std::move(p);
+            }
             notify(constraint.remaining_dof);
             frame_changed();
         };
@@ -72,12 +147,17 @@ public:
     document::Placement placement_seed()const override{return placement_->numeric_placement();}
     bool owns_reference_owner(const std::string&)const override{return false;}
     auto references_without(std::size_t i)const->std::vector<document::ConstructionReference> override{return placement_->references_without(i);}
-    document::ConstructionReference prepare_reference_candidate(std::size_t i,document::ConstructionReference r)const override{return placement_->prepare_reference(i,std::move(r));}
+    document::ConstructionReference prepare_reference_candidate(std::size_t i,document::ConstructionReference r)const override{
+        r=placement_->prepare_reference(i,std::move(r));
+        if(!entering_whole_origin()&&automatic_work_plane(plane_->plane))
+            document::prepare_profile_plane_reference(i,r,placement_->combined_references(3));
+        return r;
+    }
     bool set_reference(std::size_t i,document::ConstructionReference r,const QString& label)override{
         if(owns_reference_owner(r.owner_id))return false;QString error;
         const bool ok=placement_->set_reference(i,prepare_reference_candidate(i,std::move(r)),label,&error);show_submission_error(error);return ok;
     }
-    void set_reference_request_callback(std::function<void(std::size_t)> f){placement_->set_reference_request_callback(std::move(f));}
+    void set_reference_request_callback(std::function<void(std::size_t)> f){request_=f;placement_->set_reference_request_callback(std::move(f));}
     void set_reference_highlights_changed_callback(std::function<void()> f){placement_->set_highlights_changed_callback(std::move(f));}
     auto highlighted_reference_entries()const{return placement_->highlighted_reference_entries();}
     std::size_t first_empty_position_index()const override{return placement_->first_empty_position_index();}

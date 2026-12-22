@@ -15,7 +15,7 @@ struct TunnelDisplay {
 
 void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flow::TunnelBox& box,
                  const flow::TunnelDomain& domain,
-                 const kernel::ViewerMesh& body,double mm,TunnelDisplay choice,double speed,double density,bool new_solution) {
+                 const kernel::ViewerMesh& body,double mm,TunnelDisplay choice,double speed,double density,bool new_solution,bool keep_view=false) {
     const bool surface=choice.field==AirDisplay::Surface;
     const bool colored_paths=choice.field==AirDisplay::StreamSpeed;
     const bool downwash=choice.field==AirDisplay::Downwash;
@@ -103,7 +103,15 @@ void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flo
     const auto [low,high]=std::minmax_element(values.begin(),values.end());
     const double vmin=*low,vmax=*high;
     kernel::ViewerMesh packet;
-    if(!surface)packet=body;
+    if(colored_paths&&box.clipped) {
+        // Keep the neutral background body inside the same lateral limits as
+        // the pressure field. The cut ends are not wetted surfaces.
+        for(const auto& face:field.skin)for(int j:{0,2,1}) {
+            const auto v=mesh.nodes_mm[face.nodes[j]];
+            packet.triangles.push_back(std::uint32_t(packet.vertices.size()));
+            packet.vertices.push_back({v.x/mm,v.y/mm,v.z/mm});
+        }
+    } else if(!surface)packet=body;
     const viewer::MeshView::ResultMeshRange range{packet.triangles.size()/3,values.size(),
                                                  packet.vertices.size(),cut.vertices.size()};
     for(auto v:cut.vertices)packet.vertices.push_back({v.x/mm,v.y/mm,v.z/mm});
@@ -112,7 +120,7 @@ void publish_air(viewer::MeshView& view,const TunnelSolution& solution,const flo
     packet.triangle_references.resize(packet.triangles.size()/3);
     const bool first=!view.property("tunnelDisplayMode").isValid();
     if(first)view.setProperty("tunnelDisplayMode",int(view.display_mode()));
-    const bool orient=first||new_solution||surface!=view.property("tunnelSurface").toBool();
+    const bool orient=!keep_view&&(first||new_solution||surface!=view.property("tunnelSurface").toBool());
     view.setProperty("tunnelSurface",surface);
     view.set_display_mode(viewer::DisplayMode::Shaded);
     view.set_analysis_mesh_edges(grid);

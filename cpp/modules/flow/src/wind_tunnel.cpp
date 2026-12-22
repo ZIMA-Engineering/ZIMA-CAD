@@ -7,6 +7,7 @@
 #include <TopoDS.hxx>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -111,8 +112,10 @@ TunnelBox frame(double mm,const TunnelSettings& s) {
     }
     for(double v:{mm,s.inlet_mm,s.outlet_mm,s.vertical_mm,s.side_mm})
         if(!std::isfinite(v)||v<=0.)throw std::invalid_argument("Invalid tunnel clearance or length unit");
-    if(s.orientation) {
-        const auto [normal,up]=*s.orientation;
+    if(s.window||s.orientation) {
+        if(s.window&&(s.window->circular||!(s.window->height_mm>0.&&s.window->width_mm>0.)))
+            throw std::invalid_argument("Expected a rectangular study window");
+        const auto [normal,up]=s.window?std::array{s.window->normal,s.window->up}:*s.orientation;
         const gp_Vec x=gp_Vec(normal.x,normal.y,normal.z)*(s.reverse?-1.:1.),y(up.x,up.y,up.z);
         const auto point=[](gp_Vec v){return Vec3{v.X(),v.Y(),v.Z()};};
         if(!(std::abs(x.Magnitude()-1.)<1.e-9&&std::abs(y.Magnitude()-1.)<1.e-9&&std::abs(x.Dot(y))<1.e-9))
@@ -126,9 +129,20 @@ TunnelBox frame(double mm,const TunnelSettings& s) {
     return {{r*ca*cb,r*sa*cb,r*sb},{-sa,ca,0.},{-r*ca*sb,-r*sa*sb,r*cb},{},{}};
 }
 TunnelBox expand(TunnelBox box,const TunnelSettings& s) {
-    box.low.x-=s.inlet_mm;box.high.x+=s.outlet_mm;
-    box.low.y-=s.vertical_mm;box.high.y+=s.vertical_mm;
-    box.low.z-=s.side_mm;box.high.z+=s.side_mm;
+    if(s.window||s.source_mm) {
+        const auto centre=box.local(s.window?s.window->center_mm:*s.source_mm);
+        const double half_y=s.window?.5*s.window->height_mm:
+            std::max(box.high.y-centre.y,centre.y-box.low.y)+s.vertical_mm;
+        const double half_z=s.window?.5*s.window->width_mm:
+            std::max(box.high.z-centre.z,centre.z-box.low.z)+s.side_mm;
+        // Keep a misplaced draft visible at its actual position for repair.
+        box.low={centre.x,centre.y-half_y,centre.z-half_z};
+        box.high={std::max(box.high.x,centre.x)+s.outlet_mm,centre.y+half_y,centre.z+half_z};
+    } else {
+        box.low.x-=s.inlet_mm;box.high.x+=s.outlet_mm;
+        box.low.y-=s.vertical_mm;box.high.y+=s.vertical_mm;
+        box.low.z-=s.side_mm;box.high.z+=s.side_mm;
+    }
     if(!(box.volume_mm3()>0.)||!std::isfinite(box.volume_mm3()))
         throw std::invalid_argument("Invalid tunnel bounds");
     return box;
@@ -165,6 +179,20 @@ TunnelBox preview_tunnel(std::span<const Vec3> vertices,double mm,const TunnelSe
     return expand(box,s);
 }
 
+TunnelBox tunnel_envelope(const kernel::BodyResult& body,double mm,const TunnelSettings& s) try {
+    auto box=frame(mm,s);
+    if(s.inlet)return box;
+    const auto local=BRepBuilderAPI_Transform(read_calculated_body_shape(body),to_local(box,mm),true).Shape();
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(local,bounds,false,true);
+    if(bounds.IsVoid()||bounds.IsOpen())throw std::runtime_error("Unbounded obstacle");
+    auto& l=box.low;auto& h=box.high;
+    bounds.Get(l.x,l.y,l.z,h.x,h.y,h.z);
+    return expand(box,s);
+} catch(const Standard_Failure& e) {
+    throw std::runtime_error(e.GetMessageString());
+}
+
 TunnelDomain calculate_tunnel(const kernel::BodyResult& body,double mm,const TunnelSettings& settings) try {
     auto box=frame(mm,settings);
     if(!body.has_solid()||!body.calculation_errors.empty()||body.invalid_imported_geometry)
@@ -183,6 +211,8 @@ TunnelDomain calculate_tunnel(const kernel::BodyResult& body,double mm,const Tun
     if(!settings.inlet) {
         l=lo;h=hi;
         box=expand(box,settings);
+        if((settings.source_mm||settings.window)&&l.x>=lo.x-Precision::Confusion())
+            throw InvalidSourcePlane();
     }
     const auto block=box.circular?
         BRepPrimAPI_MakeCylinder(gp_Ax2({l.x,.5*(l.y+h.y),.5*(l.z+h.z)},gp::DX()),.5*(h.y-l.y),h.x-l.x).Shape():
@@ -194,6 +224,19 @@ TunnelDomain calculate_tunnel(const kernel::BodyResult& body,double mm,const Tun
         BRepExtrema_DistShapeShape gap(shell.Current(),local);
         if(!gap.IsDone()||gap.Value()<=Precision::Confusion())throw std::invalid_argument("Obstacle touches tunnel");
     }
+    double material=volume(local);
+    if(settings.window&&(lo.y<=l.y||hi.y>=h.y||lo.z<=l.z||hi.z>=h.z)) {
+        // Keep the CAD source intact. Compute the material in the window
+        // independently of the air subtraction and bound only this part for meshing.
+        BRepAlgoAPI_Common common(block,local);
+        if(!common.IsDone()||common.HasErrors()||!TopExp_Explorer(common.Shape(),TopAbs_SOLID).More())
+            throw std::invalid_argument("Empty study window");
+        material=volume(common.Shape());
+        Bnd_Box clipped;
+        BRepBndLib::AddOptimal(common.Shape(),clipped,false,true);
+        clipped.Get(lo.x,lo.y,lo.z,hi.x,hi.y,hi.z);
+        box.clipped=true;
+    }
     BRepAlgoAPI_Cut cut(block,local);
     if(!cut.IsDone()||cut.HasErrors())throw std::runtime_error("Wind tunnel subtraction failed");
     TopExp_Explorer solids(cut.Shape(),TopAbs_SOLID);
@@ -202,7 +245,7 @@ TunnelDomain calculate_tunnel(const kernel::BodyResult& body,double mm,const Tun
     solids.Next();
     if(solids.More()||!BRepCheck_Analyzer(fluid).IsValid())
         throw std::runtime_error("Expected one connected air domain");
-    const double air=volume(fluid),material=volume(local),total=box.volume_mm3();
+    const double air=volume(fluid),total=box.volume_mm3();
     if(air>=total||std::abs(total-air-material)>std::max(1.e-10*total,1.e-6*material))
         throw std::runtime_error("Air volume mismatch: block "+std::to_string(total)+" fluid "+
                                  std::to_string(air)+" body "+std::to_string(material));

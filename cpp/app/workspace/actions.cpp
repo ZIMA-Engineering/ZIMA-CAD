@@ -7,7 +7,6 @@
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
 #include <QDockWidget>
-#include <QTabWidget>
 #include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
@@ -457,10 +456,16 @@ void AssemblyWorkspaceWindow::create_actions() {
             if(auto* source=dynamic_cast<AirSourcePlacement*>(dialog);source&&source->has_frame()) {
                 // A pressure plot replaces the viewer packet. Always resolve
                 // placement against the published CAD geometry, even on edit.
+                if(viewer_->property("tunnelDisplayMode").isValid()) {
+                    dialog->setProperty("restoreAir",true);
+                    const auto camera=viewer_->camera_state();
+                    preserve_view_on_refresh_=true;refresh_scene();viewer_->set_camera_state(camera);
+                }
                 kernel::ViewerReferenceGeometry geometry;
                 const auto& id=workspace_.active_document_id();
                 if(auto* part=workspace_.open_part(id)) {
                     const auto& doc=part->session.document();
+                    source->model_origins=active_part_origins(doc);
                     const auto& boundaries=part->session.calculated_boundaries();
                     if(!boundaries.empty())geometry=boundaries.back().mesh.original_references;
                     append_reference_geometry(geometry,doc.origin_viewer_mesh().original_references);
@@ -470,6 +475,7 @@ void AssemblyWorkspaceWindow::create_actions() {
                     append_reference_geometry(geometry,doc.sketch_placement_reference_geometry());
                 } else if(auto* assembly=workspace_.open_assembly(id)) {
                     const auto& doc=assembly->session.document();
+                    source->model_origins=doc.origin_viewer_mesh();
                     geometry=viewer_->triangle_scalar_field().empty()?viewer_->mesh().original_references:
                         doc.build_scene().original_references;
                     append_reference_geometry(geometry,doc.origin_viewer_mesh().original_references);
@@ -478,22 +484,92 @@ void AssemblyWorkspaceWindow::create_actions() {
                 set_primitive_reference_geometry(std::move(geometry));
                 primitive_reference_dialog_=source;
                 primitive_parameter_owner_id_="cfd:air-source";
-                source->set_reference_request_callback([this](std::size_t row){start_primitive_reference_selection(row);});
+                source->set_reference_request_callback([this,source](std::size_t row){
+                    source->end_body();start_primitive_reference_selection(row);
+                });
+                // Prepare the same read-only container picker used by FEM, lazily.
+                // Occurrence paths disambiguate two instances of one Part.
+                source->body_input=[this,source,picker=std::function<void()>{}]() mutable {
+                    if(source->body_active()) {
+                        set_local_origin_selection_mode(false);
+                        if(pending_primitive_reference_index_)static_cast<void>(finish_active_reference_selection());
+                    }
+                    if(!picker)picker=bind_assembly_fem_source_picker(source->available_bodies(),
+                        [source]{return source->body_active();},[]{return false;},
+                        [source](const auto& key){return source->choose_body(key);},
+                        []{return std::vector<assembly::FemSourceSelection>{};},[source]{source->end_body();});
+                    picker();
+                    viewer_->set_document_origin_context(source->model_origins);
+                    source->redraw_source();
+                };
+                source->edit_inlet=[this,source] {
+                    source->end_body();static_cast<void>(finish_active_reference_selection());
+                    auto sketch=source->inlet_draft();
+                    if(!sketch)return;
+                    const auto pose=viewer_->camera_state();
+                    const auto anchor=viewer_->camera_viewport_anchor();
+                    const auto projection=viewer_->projection_mode();
+                    const auto sketches=viewer_->reference_visible(viewer::ReferenceVisibility::Sketches);
+                    sweep_profile_sketch_draft_=std::move(*sketch);
+                    sketch_edit_initial_=*sweep_profile_sketch_draft_;
+                    section_sketch_undo_.clear();section_sketch_redo_.clear();
+                    active_sketch_id_=sweep_profile_sketch_draft_->id;
+                    selected_sketch_id_=active_sketch_id_;
+                    const QPointer<AirSourcePlacement> guard(source);
+                    embedded_sketch_finished_=[this,guard,pose,anchor,projection,sketches,before=sketch_edit_initial_->serialized()](auto s) {
+                        if(!guard)return;
+                        properties_dialog_=guard;primitive_reference_dialog_=guard;
+                        guard->show();guard->raise();
+                        preserve_view_on_refresh_=true;refresh_scene();
+                        viewer_->set_reference_visibility(viewer::ReferenceVisibility::Sketches,sketches);
+                        viewer_->set_projection_mode(projection);
+                        viewer_->set_camera_state(pose);viewer_->set_camera_viewport_anchor(anchor);
+                        if(s.serialized()!=before)guard->set_inlet_sketch(std::move(s));
+                        else guard->redraw_source();
+                    };
+                    properties_dialog_=nullptr;primitive_reference_dialog_=nullptr;source->hide();
+                    viewer_->set_transient_context_mesh({});viewer_->set_transient_edges({});
+                    viewer_->clear_selection();clear_selected_sketch_geometry();
+                    preserve_view_on_refresh_=true;refresh_scene();
+                    // Fit this private Sketch without replacing the model navigation frame.
+                    const auto& s=*sweep_profile_sketch_draft_;
+                    const auto path=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+                    const auto& id=workspace_.displayed_document_id();
+                    const auto direction=[&](kernel::Vec3 p) {
+                        return path.occurrence_ids.empty()?p:workspace_.occurrence_direction_to_scene(id,path,p);
+                    };
+                    const auto normal=direction(s.normal()),vertical=direction(s.y_axis());
+                    const double side=!s.plane_auto&&s.plane==sketcher::SketchPlane::XZ?-1.:1.;
+                    const kernel::Vec3 look{-side*normal.x,-side*normal.y,-side*normal.z};
+                    const kernel::Vec3 up{side*vertical.x,side*vertical.y,side*vertical.z};
+                    // Set the frame synchronously. An animation can continue
+                    // after Cancel and overwrite the restored model camera.
+                    viewer_->set_reference_visibility(viewer::ReferenceVisibility::Sketches,true);
+                    viewer_->set_camera_frame({},look,up,viewer::ProjectionMode::Orthographic,
+                                              2.*pose[4],viewer_->camera_field_of_view());
+                    std::vector<kernel::Vec3> points;
+                    for(const auto& v:s.points) {
+                        const auto p=s.world_point(v.x,v.y);
+                        points.push_back(path.occurrence_ids.empty()?p:workspace_.occurrence_point_to_scene(id,path,p));
+                    }
+                    viewer_->fit_points(points,true);
+                };
                 source->set_reference_highlights_changed_callback([this,source] {
                     viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*source));
                 });
                 bind_local_origin_selection(dialog);
-                source->attach_frame_buttons();
-                if(auto* tabs=dialog->findChild<QTabWidget*>())
-                    connect(tabs,&QTabWidget::currentChanged,dialog,[this](int page) {
-                        if(page==0) {
-                            set_local_origin_selection_mode(false);
-                            if(pending_primitive_reference_index_)static_cast<void>(finish_active_reference_selection());
-                        }
-                    });
                 source->bind_frame(primitive_reference_index(),[this](int n){primitive_translation_dof_=n;});
                 connect(dialog,&QDialog::finished,this,[this,source] {
                     if(primitive_reference_dialog_!=source)return;
+                    if(source->body_active()) {
+                        feature_reference_pick_={};feature_reference_end_={};
+                        viewer_->set_original_container_selection(false);
+                    }
+                    source->body_input={};
+                    std::vector<QTreeWidgetItem*> temporary;
+                    for(QTreeWidgetItemIterator it(tree_);*it;++it)
+                        if((*it)->data(0,Qt::UserRole+3)=="assembly-fem-source-body")temporary.push_back(*it);
+                    for(auto* row:temporary)delete row;
                     set_local_origin_selection_mode(false);
                     pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
                     primitive_parameter_owner_id_.clear();
@@ -508,7 +584,7 @@ void AssemblyWorkspaceWindow::create_actions() {
                 if(code!=QDialog::Accepted||!viewer_||dialog->objectName()!="windTunnelDialog")return;
                 if(active_application_!=ApplicationMode::Cfd)set_active_application(ApplicationMode::Cfd);
                 if(active_application_!=ApplicationMode::Cfd)return;
-                if(!tunnel_result_requested(dialog)&&viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
+                if(!dialog->property("externalAir").toBool()&&!tunnel_result_requested(dialog)&&viewer_->property("tunnelDisplayMode").isValid())refresh_scene();
                 display_tunnel_result(dialog,*viewer_);
             });
             // Publish with the input revision before committing study metadata.
@@ -524,7 +600,11 @@ void AssemblyWorkspaceWindow::create_actions() {
             const auto found=std::ranges::find(*rows,editing_cfd_study_,&Study::id);
             if(found==rows->end()||!found->settings.contains("tunnelFrame"))return nullptr;
             frame=found->settings.at("tunnelFrame");
-            try{(void)nlohmann::json::parse(frame).get<document::Placement>();}
+            try{
+                (void)nlohmann::json::parse(frame).get<document::Placement>();
+                if(found->settings.contains("tunnelRectangle"))
+                    (void)sketcher::Sketch::from_serialized(found->settings.at("tunnelRectangle"));
+            }
             catch(const std::exception&){state_->setText(tr("Repair the air source placement."));return nullptr;}
         }
         return create_wind_tunnel_dialog(this,*viewer_,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
