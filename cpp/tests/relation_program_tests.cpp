@@ -156,8 +156,54 @@ void missing_dimensions() {
     rejects([&]{RelationProgram("d42 = 1\nd2 = model.mass").without_missing_dimensions(input).evaluate(input);},2);
     std::cout<<"Missing dimension targets, transitive dependents, guards, restoration and strict independent errors passed\n";
 }
+void requirements() {
+    RelationInputs input{{"d1",{{25.,{1,0,0}},true}},{"d2",{{60.,{1,0,0}},true}},
+        {"d3",{{5.,{0,1,0}},true}},{"model.mass",{{1.,{0,0,1}},false,true}}};
+    const RelationProgram program(
+        "require(stroke >= 20 and stroke <= d2 - 10)\n"
+        "require(on_step(stroke, 5, 20))\n"
+        "require(one_of(stroke, 20, 25, 50))\n"
+        "stroke = d1\n");
+    check(program.target_expressions().size()==1);
+    check(program.evaluate(input).size()==1);
+    check(program.evaluate_physical_parameters(input,3).empty());
+    for(const double value:{20.,25.,50.}) {
+        input.at("d1").value.data=value;
+        check(std::get<double>(program.evaluate(input).at("stroke").data)==value);
+    }
+    const auto amended=program.convert_units(input,{1./25.4,1,1});
+    auto imperial=input;
+    for(const char* key:{"d1","d2"})std::get<double>(imperial.at(key).value.data)/=25.4;
+    check(RelationProgram(amended.source).evaluate(imperial).size()==1);
+    for(const auto [value,line]:{std::pair{19.,1},{55.,1},{21.,2},{30.,3}}) {
+        input.at("d1").value.data=value;
+        rejects([&]{(void)program.evaluate(input,3,true);},line);
+    }
+    input.at("d1").value.data=25.;
+    for(const char* source:{"require(0)","require()","require(true) + (false)","require(d1 == d3)",
+           "require(on_step(1,0))","require(on_step(1,-2))","require(on_step(0.3001,0.1))",
+           "require(one_of(1,d1,d3))","require(unknown > 0)","require(model.mass > 0)",
+           "require(x > 0)\nx = model.mass","require(d1 == 10)"})
+        rejects([&]{(void)RelationProgram(source).evaluate(input);},1);
+    check(RelationProgram("require(on_step(0.3,0.1))\nrequire(on_step(-0.2,0.1,0.3))\n"
+        "require(on_step(20,1))\nrequire(one_of(0.1+0.2,0.3,0.4))").evaluate(input).empty());
+    check(RelationProgram("require = 1\nrequire(require == 1)").evaluate(input).size()==1);
+    check(RelationProgram("if false\nrequire(1 / 0 > 0)\nelseif true\nrequire(true)\nelse\nrequire(false)\nendif")
+        .evaluate(input).empty());
+    rejects([&]{(void)RelationProgram("if false\nrequire(unknown > 1)\nendif").evaluate(input);},2);
+    rejects([&]{(void)RelationProgram("if model.mass > 0\nrequire(true)\nendif").evaluate(input);},2);
+    rejects([&]{(void)RelationProgram("x = d88\nrequire(x > 0)").without_missing_dimensions(input);},2);
+    rejects([&]{(void)RelationProgram("d88 = 1\nif d1 > 0\nrequire(false)\nendif")
+        .without_missing_dimensions(input).evaluate(input);},3);
+    check(RelationProgram("require(d1 < 0)").evaluate_physical_parameters(input,3).empty());
+    const auto signed_text=RelationProgram("require(d1 > 2)").reexpress_values({{"d1",-1.}});
+    input.at("d1").value.data=-25.;
+    check(RelationProgram(signed_text).evaluate(input).empty());
+}
+
 int main() {
     try {
+        requirements();
         angle_units();
         unit_conversion();
         signed_coordinates();

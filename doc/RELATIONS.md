@@ -97,7 +97,38 @@ Length, angle and mass quantities remain distinct. Unit-free numeric results use
 the target's document unit when assigned to a dimension. Pattern counts must be
 whole numbers in the existing Pattern limits.
 
-Source size is limited to 1 MiB, with at most 4096 assignments, 512 tokens per
+## Checking allowed dimensions
+
+Use `require(condition)` to check a proposed configuration before body calculation.
+The expression must return a Boolean. A false result reports the source line
+and stops regeneration before pending dimensions are published. Correct the
+input or the relation and regenerate again. An inactive branch skips its checks.
+Checks may read other assigned values, including values defined later in the
+program. They cannot depend on calculated geometry such as `model.mass`.
+Saving an existing physical result alone does not run these checks.
+
+```text
+# Cylinder stroke in a document using millimetres
+require(d1 >= 20 and d1 <= d2 - 10)
+require(on_step(d1, 5, 20))
+
+# Whole count and a discrete list of allowed sizes
+require(on_step(d3, 1))
+require(one_of(d4, 25, 40, 63))
+```
+
+`on_step(value, increment, origin)` checks whole multiples of a positive
+increment relative to the origin, which defaults to zero. `one_of` takes
+one value and up to 31 candidates. Both predicates accept compatible numeric
+quantities and tolerate floating point representation error. Neither changes
+the requested dimension. Use Family Table rows to offer named choices that
+set several dimensions together. Existing numeric Sketch limits still apply.
+
+The expressions are stored as ordinary Relations text. Releases before
+2026122204 do not recognize these new expressions. Existing programs require
+no conversion.
+
+Source size is limited to 1 MiB, with at most 4096 assignments and checks combined, 512 tokens per
 line, 64 nested conditionals and 256 dependency levels. A concatenated text value
 cannot exceed 1 MiB.
 

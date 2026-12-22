@@ -5,6 +5,7 @@
 #include <functional>
 #include <iomanip>
 #include <locale>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <set>
@@ -74,6 +75,7 @@ std::vector<Token> lex(const std::string& text, int line) {
     return out;
 }
 const std::map<std::string, std::pair<int, int>> functions{
+    {"on_step",{2,3}},{"one_of",{2,32}},
     {"abs",{1,1}},{"sqrt",{1,1}},{"sin",{1,1}},{"cos",{1,1}},{"tan",{1,1}},
     {"sind",{1,1}},{"cosd",{1,1}},{"tand",{1,1}},{"asin",{1,1}},{"acos",{1,1}},{"atan",{1,1}},
     {"asind",{1,1}},{"acosd",{1,1}},{"atand",{1,1}},{"atan2",{2,2}},{"atan2d",{2,2}},
@@ -148,6 +150,10 @@ public:
     }
 };
 struct Guard { Node condition; bool expected{}; };
+struct Requirement {
+    Node condition;
+    std::vector<Guard> guards;
+};
 struct Assignment {
     std::string target, source;
     Node expression;
@@ -172,6 +178,14 @@ std::array<int,3> compatible(const RelationValue& a, const RelationValue& b, con
     if (b.literal) return a.units;
     fail(e, "Incompatible units.");
 }
+void check_numeric_arguments(const std::vector<RelationValue>& args,const Expr& e) {
+    auto quantity=args.front();
+    for(const auto& arg:args) {
+        static_cast<void>(number(arg,e));
+        quantity.units=compatible(quantity,arg,e);
+        quantity.literal&=arg.literal;
+    }
+}
 RelationValue evaluate(const Node& node, const std::function<RelationValue(const std::string&)>& lookup, int decimals,double degrees_per_angle_unit=1) {
     const auto& e = *node;
     if (e.op == "literal") return e.value;
@@ -186,6 +200,25 @@ RelationValue evaluate(const Node& node, const std::function<RelationValue(const
         std::vector<RelationValue> args{a};
         for (std::size_t i=1;i<e.args.size();++i) args.push_back(evaluate(e.args[i],lookup,decimals,degrees_per_angle_unit));
         const auto fn=e.op.substr(5); double x=number(a,e), y=args.size()>1?number(args[1],e):0, r{};
+        if(fn=="on_step"||fn=="one_of") {
+            check_numeric_arguments(args,e);
+            // Only admit representation error in these predicates. Preserve
+            // exact comparison and remainder semantics in existing programs.
+            constexpr double eps=8*std::numeric_limits<double>::epsilon();
+            if(fn=="one_of") {
+                for(std::size_t i=1;i<args.size();++i) {
+                    const double candidate=number(args[i],e);
+                    if(std::abs(x-candidate)<=eps*std::max(std::abs(x),std::abs(candidate)))return {true};
+                }
+                return {false};
+            }
+            if(!(y>0))fail(e,"The increment must be positive.");
+            const double origin=args.size()==3?number(args[2],e):0;
+            const double delta=x-origin;
+            if(!std::isfinite(delta))fail(e,"The calculation has no finite real result.");
+            const double tolerance=eps*std::max({std::abs(x),std::abs(origin),std::abs(delta)});
+            return {std::abs(std::remainder(delta,y))<=std::min(tolerance,y*1.e-8)};
+        }
         result.units=a.units; result.literal=a.literal;
         const auto scalar=[&] { if(a.units!=std::array<int,3>{}) fail(e,"A dimensionless value is required."); };
         if(fn=="abs") r=std::abs(x);
@@ -257,7 +290,12 @@ RelationValue evaluate(const Node& node, const std::function<RelationValue(const
     return result;
 }
 } // namespace
-struct RelationProgramData { std::vector<Assignment> assignments; std::vector<Node> conditions; std::string source; };
+struct RelationProgramData {
+    std::vector<Assignment> assignments;
+    std::vector<Requirement> requirements;
+    std::vector<Node> conditions;
+    std::string source;
+};
 
 RelationProgram::RelationProgram(const std::string& source) {
     if(source.size()>1024*1024||source.find('\0')!=std::string::npos)throw RelationError(1,1,"Invalid relation source size or content.");
@@ -285,20 +323,31 @@ RelationProgram::RelationProgram(const std::string& source) {
             if(first.text=="endif")blocks.pop_back();else{++blocks.back().branch;blocks.back().otherwise=true;}
             continue;
         }
+        if(data->assignments.size()+data->requirements.size()>=4096)throw RelationError(line,1,"Too many relations.");
+        std::vector<Guard> guards;
+        for(const auto& block:blocks)
+            for(std::size_t i=0;i<block.conditions.size();++i)
+                guards.push_back({block.conditions[i],!block.otherwise&&i+1==block.conditions.size()});
+        // A precondition has no assignment target. Keep require = ... legal
+        // for existing documents with a parameter of that name.
+        if(!first.quoted&&first.text=="require"&&tokens.size()>1&&!tokens[1].quoted&&tokens[1].text=="(") {
+            if(tokens.size()<4||tokens.back().quoted||tokens.back().text!=")")throw RelationError(line,1,"Expected require(condition).");
+            tokens.pop_back();
+            auto check=ExpressionParser(tokens,2,line).parse();
+            data->conditions.push_back(check);
+            data->requirements.push_back({check,std::move(guards)});
+            continue;
+        }
         if(tokens.size()<3||first.quoted||!letter(first.text.front())||
            !std::ranges::all_of(first.text,[](char c){return letter(c)||digit(c);})||tokens[1].text!="="||tokens[1].quoted||
            first.text=="pi"||first.text=="e"||first.text=="true"||first.text=="false"||first.text=="and"||first.text=="or"||first.text=="not")
             throw RelationError(line,1,"Expected target = expression.");
-        Assignment assignment{first.text,text,ExpressionParser(tokens,2,line).parse()};
-        for(const auto& block:blocks) {
-            assignment.branches[block.id]=block.branch;
-            for(std::size_t i=0;i<block.conditions.size();++i)assignment.guards.push_back({block.conditions[i],!block.otherwise&&i+1==block.conditions.size()});
-        }
+        Assignment assignment{first.text,text,ExpressionParser(tokens,2,line).parse(),std::move(guards)};
+        for(const auto& block:blocks)assignment.branches[block.id]=block.branch;
         for(const auto& other:data->assignments)if(other.target==assignment.target) {
             const bool exclusive=std::ranges::any_of(assignment.branches,[&](const auto& branch){const auto found=other.branches.find(branch.first);return found!=other.branches.end()&&found->second!=branch.second;});
             if(!exclusive)throw RelationError(line,1,"The target is assigned more than once.",first.text);
         }
-        if(data->assignments.size()>=4096)throw RelationError(line,1,"Too many relations.");
         data->assignments.push_back(std::move(assignment));
     }
     if(!blocks.empty())throw RelationError(line,1,"Missing endif.");
@@ -325,9 +374,22 @@ RelationProgram RelationProgram::without_missing_dimensions(const RelationInputs
     }
     if(unavailable.empty())return *this;
     auto active=std::make_shared<RelationProgramData>();active->source=data_->source;
+    active->requirements=data_->requirements;
     std::set<Node> conditions;
     std::set<Node> guarded_conditions;
     for(const auto& row:data_->assignments)for(const auto& guard:row.guards)guarded_conditions.insert(guard.condition);
+    for(const auto& check:data_->requirements) {
+        std::set<std::string> used;
+        names(check.condition,used);
+        for(const auto& guard:check.guards) {
+            names(guard.condition,used);
+            guarded_conditions.erase(guard.condition);
+        }
+        // A missing driving dimension must not turn a check into a test of
+        // the last published parameter value.
+        for(const auto& name:used)if(unavailable.contains(name))
+            fail(*check.condition,"Unknown name.",unavailable.at(name));
+    }
     // Empty conditional blocks still carry independent validation. Disabling
     // an unrelated deleted dimension must not hide their misspelled names.
     for(const auto& condition:data_->conditions)if(!guarded_conditions.contains(condition)) {
@@ -375,6 +437,13 @@ void RelationProgram::validate(const RelationInputs& inputs) const {
         state[name]=2;return physical[name]=calculated;
     };
     for(const auto& [name,deps]:graph)static_cast<void>(visit(name,0));
+    for(const auto& check:data_->requirements) {
+        std::set<std::string> used;
+        names(check.condition,used);
+        for(const auto& guard:check.guards)names(guard.condition,used);
+        for(const auto& name:used)if(graph.contains(name)?physical.at(name):inputs.at(name).calculated)
+            fail(*check.condition,"A requirement cannot depend on calculated geometry.",name);
+    }
 }
 
 std::map<std::string,RelationValue> RelationProgram::evaluate(const RelationInputs& inputs,int decimals,bool dimensions_only,double degrees_per_angle_unit) const {
@@ -426,6 +495,13 @@ std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const Relatio
         if(original==inputs.end())fail(*definitions->second.front()->expression,"No active assignment or previous value.",name);
         return values[name]=original->second.value;
     };
+    if(!physical_only)for(const auto& check:data_->requirements) {
+        const auto active=std::ranges::all_of(check.guards,[&](const Guard& guard){
+            return truth(document::evaluate(guard.condition,lookup,decimals,degrees_per_angle_unit),*guard.condition)==guard.expected;
+        });
+        if(active&&!truth(document::evaluate(check.condition,lookup,decimals,degrees_per_angle_unit),*check.condition))
+            fail(*check.condition,"The required condition is not satisfied.");
+    }
     for(const auto& [name,rows]:assignments)if(physical_only?(name!="color"&&depends_on_physical(name)):(!dimensions_only||dimension(name)))static_cast<void>(lookup(name));
     if(physical_only)std::erase_if(output,[&](const auto& value){return value.first=="color"||!depends_on_physical(value.first);});
     return output;
@@ -447,6 +523,7 @@ RelationValue quantity_type(const Node& node,const std::function<RelationValue(c
     if(e.op.starts_with("call:")) {
         for(const auto& value:args)static_cast<void>(number(value,e));
         const auto fn=e.op.substr(5);
+        if(fn=="on_step"||fn=="one_of") {check_numeric_arguments(args,e);return {false};}
         if(fn=="sqrt")for(auto& power:result.units){if(power%2)fail(e,"Incompatible units.");power/=2;}
         else if(fn=="min"||fn=="max")for(std::size_t i=1;i<args.size();++i){result.units=compatible(result,args[i],e);result.literal&=args[i].literal;}
         else if(fn=="round") {if(args.size()>1&&args[1].units!=std::array<int,3>{})fail(e,"Invalid rounding precision.");}

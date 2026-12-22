@@ -13,7 +13,7 @@ class RelationSyntax final : public QSyntaxHighlighter {
 public:
     explicit RelationSyntax(QTextDocument* document):QSyntaxHighlighter(document){}
     void highlightBlock(const QString& text) override {
-        static const QRegularExpression words(QStringLiteral("\\b(if|elseif|else|endif|and|or|not|true|false)\\b"));
+        static const QRegularExpression words(QStringLiteral("\\b(if|elseif|else|endif|and|or|not|true|false|require)\\b"));
         static const QRegularExpression names(QStringLiteral("\\b[a-zA-Z_][a-zA-Z_0-9.]*(?=\\s*\\()"));
         static const QRegularExpression numbers(QStringLiteral("\\b(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\\b"));
         const auto mark=[&](const QRegularExpression& expression,QColor color,bool bold=false){

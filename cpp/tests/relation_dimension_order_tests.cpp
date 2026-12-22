@@ -22,6 +22,7 @@ template<class Doc> void verify(bool reverse,bool vertical,double sign) {
     doc.dimension_identifiers.synchronize(reverse?std::vector{parameter(extent),parameter(contact)}:std::vector{parameter(contact),parameter(extent)});
     const auto symbol=[&](const auto& d){return doc.dimension_identifiers.identifier(s.id,"dimension:"+d.id);};
     doc.relations=symbol(contact)+" = travel\n"+symbol(extent)+" = travel + "+std::to_string(sign)+"\n";
+    doc.relations+="require(abs("+symbol(contact)+") <= 18)\n";
     for(double target:{12.,18.,8.}) {
         doc.user_parameters["travel"]=std::to_string(sign*target);
         workspace::apply_relation_dimensions(doc,{});
@@ -32,6 +33,16 @@ template<class Doc> void verify(bool reverse,bool vertical,double sign) {
         const auto saved=current.serialized();workspace::apply_relation_dimensions(doc,{});check(doc.sketches.front().serialized()==saved,"Unchanged Relations changed solved geometry");
         doc.sketches.front()=sketcher::Sketch::from_serialized(saved);
     }
+    const auto before=doc.sketches.front().serialized();
+    doc.user_parameters["travel"]=std::to_string(sign*18.1);
+    bool blocked=false;
+    try {workspace::apply_relation_dimensions(doc,{});}
+    catch(const document::RelationError& error){blocked=error.line==3;}
+    check(blocked&&doc.sketches.front().serialized()==before,"A failed requirement published dimensions");
+    doc.user_parameters["travel"]=std::to_string(sign*15);
+    workspace::apply_relation_dimensions(doc,{});
+    const auto* repaired=doc.sketches.front().find_point(point);
+    check(std::abs((vertical?repaired->y:repaired->x)-sign*15)<1e-8,"Cannot recover from a failed requirement");
     auto invalid=doc;invalid.relations=symbol(contact)+" = "+std::to_string(sign*20)+"\n"+symbol(extent)+" = "+std::to_string(sign*9)+"\n";
     bool rejected=false;try{workspace::apply_relation_dimensions(invalid,{});}catch(const std::invalid_argument&){rejected=true;}
     check(rejected,"Impossible final relation contact was accepted");
