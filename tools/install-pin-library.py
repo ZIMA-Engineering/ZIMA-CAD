@@ -26,7 +26,7 @@ def install(stage, renders):
     identities = set()
     for i, folder, d, length, _ in pins['variants']():
         iso = pins['ISO'][i]
-        filename = f"{pins['CODES'][i]}-ISO{iso}-D{d:g}x{length:g}.prtz"
+        filename = pins['pin_filename'](i, d, length)
         part = stage/folder/filename
         record = records.pop(filename)
         assert record['stock'] == f'Ø{d:g}x{length:g}'

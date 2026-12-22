@@ -56,7 +56,7 @@ def main():
                 continue
             if args.sample and not (d == 8 and length == (60 if i == 5 else 32)):
                 continue
-            path = stage/folder/f"{pins['CODES'][i]}-ISO{iso}-D{d:g}x{length:g}.prtz"
+            path = stage/folder/pins['pin_filename'](i, d, length)
             width = max(r*2 for r, z in pins['profile'](i, d, length, values)[0])
             thumbnail(native, path, path.parent/'0000-index/thumbnails'/(path.name+'.png'), width, length)
     finally:

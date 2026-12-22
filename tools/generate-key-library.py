@@ -39,6 +39,19 @@ def verify_seating_color(native, feature):
     return face
 
 
+def key_filename(standard, disc, b, h, length):
+    if not (0 < b < 100 and 0 < h < 100 and 0 < length < (100 if disc else 1000)
+            and int(length) == length):
+        raise ValueError(f'Unsupported key size {b} x {h} x {length}')
+    if disc:
+        if float(f'{b:.1f}') != b or float(f'{h:.1f}') != h:
+            raise ValueError(f'Unsupported Woodruff section {b} x {h}')
+        return f'WK-{standard}-{b:04.1f}x{h:04.1f}x{int(length):02d}.prtz'
+    if int(b) != b or int(h) != h:
+        raise ValueError(f'Unsupported parallel section {b} x {h}')
+    return f'PK-{standard}-{int(b):02d}x{int(h):02d}x{int(length):03d}.prtz'
+
+
 def variants(retaining_only=False):
     catalogs = json.loads((ROOT/'resources/data/mech/keyways.json').read_text(encoding='utf-8'))['catalogues']
     result = []
@@ -56,7 +69,7 @@ def variants(retaining_only=False):
                         continue
                     b, h = row['width'], row['height']
                     length = interval[0]
-                    result.append(dict(filename=f'PK-{standard}-{b:g}x{h:g}x{length:g}.prtz',
+                    result.append(dict(filename=key_filename(standard, False, b, h, length),
                         woodruff=False, width=b, height=h, length=length, standard=standard,
                         edge_chamfer=0, retaining_count=count, retaining=retaining,
                         provenance=catalog['source'], length_interval=interval))
@@ -79,7 +92,7 @@ def variants(retaining_only=False):
             else:
                 length = row['disc_diameter']
             standard = 'DIN6888-A' if disc else 'DIN6885-1-A'
-            filename = f'{"WK" if disc else "PK"}-{standard}-{b:g}x{h:g}x{length:g}.prtz'
+            filename = key_filename(standard, disc, b, h, length)
             if any(v['filename'] == filename for v in result):
                 continue
             result.append(dict(filename=filename, woodruff=disc, width=b, height=h,

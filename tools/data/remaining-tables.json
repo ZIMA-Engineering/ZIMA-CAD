@@ -22066,7 +22066,7 @@
           ]
         },
         {
-          "path": "thumbnails/PK-DIN6885-1-A-10x8x45.png",
+          "path": "thumbnails/PK-DIN6885-1-A-10x08x045.png",
           "caption": "parallel_native_model",
           "aspect_ratio": [
             640,
@@ -22074,7 +22074,7 @@
           ]
         },
         {
-          "path": "thumbnails/PK-CSN022575-8x7x20.png",
+          "path": "thumbnails/PK-CSN022575-08x07x020.png",
           "caption": "parallel_retaining_one_model",
           "aspect_ratio": [
             320,
@@ -22082,7 +22082,7 @@
           ]
         },
         {
-          "path": "thumbnails/PK-CSN022570-10x8x50.png",
+          "path": "thumbnails/PK-CSN022570-10x08x050.png",
           "caption": "parallel_retaining_two_model",
           "aspect_ratio": [
             320,
@@ -22710,7 +22710,7 @@
           ]
         },
         {
-          "path": "thumbnails/WK-DIN6888-A-6x9x22.png",
+          "path": "thumbnails/WK-DIN6888-A-06.0x09.0x22.png",
           "caption": "woodruff_native_model",
           "aspect_ratio": [
             640,

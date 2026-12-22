@@ -1193,6 +1193,22 @@ change. Tree Insert here markers use red. Semantic icon colors remain explicit.
   established `metadata.ini` and localized HTML index filenames.
 - This requirement was explicitly agreed with the user on 2026-10-16.
 
+## Numeric sorting of engineering library filenames (mandatory)
+
+- Within each product series, pad every size field with leading zeroes to a
+  consistent width. When a dimension can be fractional, keep a fixed number
+  of decimal places for the entire field, including whole sizes. Never round
+  away a valid size. Sorting filenames alphabetically must order the dimensions
+  numerically, including diameters, widths, heights and lengths.
+- Use the same formatting for individual and generated Parts, their generators,
+  thumbnails, metadata keys and catalogue references. For example, use
+  `DP-ISO2338-D02.5x008.prtz`, `DP-ISO2338-D02.5-generated.prtz` and
+  `PK-DIN6885-1-A-08x07x025.prtz`. Keep ordinary engineering notation in
+  stock and BOM values and preserve all document and Family identifiers.
+- Check ordering, collisions and link integrity before installation. Only
+  migrate factory files within the requested scope. Leave user copies alone.
+- The user requested this convention on 2026-12-22.
+
 ## Engineering library mass publication (mandatory)
 
 - Before completing or publishing an authored or modified native model in the

@@ -1,0 +1,198 @@
+[CachedBodies]
+data={"compression":"zstd-base64","data":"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","format":"zima-shared-cache-v2","uncompressed_bytes":85668}
+definition_fingerprint=0784cc8129b9f1a2d9038de575cb2db30e628032593bbe136a969b82c3d79cd0
+encoding=zima-final-body-result-v2
+
+[Children.01a26fec61ab7c31b9eef330ce999170]
+items=01a26fec61ab7c31b9eef330ce99918f
+
+[Container.01a26fec61ab7c31b9eef330ce999170]
+TYPE=FEATURE
+combine_mode=+
+id=01a26fec61ab7c31b9eef330ce999170
+kind=container
+name=Extrude 01
+param.cpp_history={"combine":"add","container_origin":{"children":[{"id":"01a26fec61ab7c31b9eef330ce999170:origin:point","key":"point","kind":"point","locked":true,"name":"Point 0,0,0","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:axis:x","key":"axis:x","kind":"axis","locked":true,"name":"X Axis","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:axis:y","key":"axis:y","kind":"axis","locked":true,"name":"Y Axis","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:axis:z","key":"axis:z","kind":"axis","locked":true,"name":"Z Axis","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:plane:xy","key":"plane:xy","kind":"plane","locked":true,"name":"XY Plane","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:plane:yz","key":"plane:yz","kind":"plane","locked":true,"name":"YZ Plane","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"},{"id":"01a26fec61ab7c31b9eef330ce999170:origin:plane:xz","key":"plane:xz","kind":"plane","locked":true,"name":"XZ Plane","parent_id":"01a26fec61ab7c31b9eef330ce999170:origin"}],"id":"01a26fec61ab7c31b9eef330ce999170:origin","locked":true,"name":"Container Origin","parent_id":"01a26fec61ab7c31b9eef330ce999170"},"feature":{"automatic_name":"Extrude 01","axis_segment_id":"01a26fec61ab7c31b9eef330ce99918a","centroid_centerline":false,"individual_centroid_centerlines":false,"origin_centerline":false,"profile_plane_offset":0.0,"profile_source":"internal","result_type":"solid","show_point":false,"show_text":false,"sides":[{"angle_degrees":360.0,"draft_angle_degrees":0.0,"extrusion_extent":"length","length":1.0,"operation":"revolution","rotation_extent":"full","targets":[]},{"angle_degrees":90.0,"draft_angle_degrees":0.0,"extrusion_extent":"length","length":1.0,"operation":"none","rotation_extent":"angle","targets":[]}],"sketch_id":"01a26fec61ab7c31b9eef330ce99916f","symmetric":false,"thin_mode":"one_side","thin_thickness":1.0,"type":"modeling"},"feature_id":"01a26fec61ab7c31b9eef330ce99918f","feature_parent_id":"01a26fec61ab7c31b9eef330ce999170","id":"01a26fec61ab7c31b9eef330ce999170","name":"Extrude 01","origin_point_visible":false,"origin_text_visible":false,"placement":{"absolute_rotation_x":0.0,"absolute_rotation_y":0.0,"absolute_rotation_z":0.0,"orientation_back":false,"orientation_quarter_turns":0,"reference_valid":true,"references":[],"rotation_offset_x":0.0,"rotation_offset_y":0.0,"rotation_offset_z":0.0,"rotation_x":0.0,"rotation_y":-0.0,"rotation_z":0.0,"value_locks":[],"x":0.0,"y":0.0,"z":0.0},"suppressed":false,"type":"feature","value_locks":[]}
+param.cpp_kind=history
+rx=0.000000
+ry=-0.000000
+rz=0.000000
+show_auxiliary_geometry=false
+suppressed=false
+tree_exposure=public
+user_visible=true
+x=0.000000
+y=0.000000
+z=0.000000
+
+[Containers]
+items=01a26fec61ab7c31b9eef330ce999170
+
+[Document]
+appearance={"bodies":{},"body":{"color":"#B9C2CC","metallic":0.0,"roughness":0.55},"groups":[],"owners":{}}
+bending_tool_default=null
+body_color=#B9C2CC
+body_history={"active":"01a26fec61ab7c31b9eef330ce99916e","bodies":[{"cursor":1,"dependencies":[],"derived_copy":null,"entries":[{"id":"01a26fec61ab7c31b9eef330ce999170","kind":0}],"id":"01a26fec61ab7c31b9eef330ce99916e","link":null,"name":"Body 1","placement":{"absolute_rotation_x":0.0,"absolute_rotation_y":0.0,"absolute_rotation_z":0.0,"orientation_back":false,"orientation_quarter_turns":0,"reference_valid":true,"references":[{"branch_sources":[],"flip":false,"instance_path":"","offset":0.0,"offset_locked":false,"orientation_drives_rotation":false,"orientation_only":false,"orientation_role":"none","owner_id":"01a26fec61ab7c31b9eef330ce999190:origin","semantic_key":"origin:plane:xy","solution_branch":0,"supports_offset":true,"use_angle":false,"use_axis":false},{"branch_sources":[],"flip":false,"instance_path":"","offset":0.0,"offset_locked":false,"orientation_drives_rotation":false,"orientation_only":false,"orientation_role":"none","owner_id":"01a26fec61ab7c31b9eef330ce999190:origin","semantic_key":"origin:plane:xz","solution_branch":0,"supports_offset":true,"use_angle":false,"use_axis":false},{"branch_sources":[],"flip":false,"instance_path":"","offset":0.0,"offset_locked":false,"orientation_drives_rotation":false,"orientation_only":false,"orientation_role":"none","owner_id":"01a26fec61ab7c31b9eef330ce999190:origin","semantic_key":"origin:plane:yz","solution_branch":0,"supports_offset":true,"use_angle":false,"use_axis":false},{"branch_sources":[],"flip":false,"instance_path":"","offset":0.0,"offset_locked":false,"orientation_drives_rotation":true,"orientation_only":true,"orientation_role":"front","owner_id":"01a26fec61ab7c31b9eef330ce999190:origin","semantic_key":"origin:plane:xz","solution_branch":0,"supports_offset":false,"use_angle":false,"use_axis":false},{"branch_sources":[],"flip":false,"instance_path":"","offset":0.0,"offset_locked":false,"orientation_drives_rotation":true,"orientation_only":true,"orientation_role":"top","owner_id":"01a26fec61ab7c31b9eef330ce999190:origin","semantic_key":"origin:plane:xy","solution_branch":0,"supports_offset":false,"use_angle":false,"use_axis":false}],"rotation_offset_x":0.0,"rotation_offset_y":0.0,"rotation_offset_z":0.0,"rotation_x":0.0,"rotation_y":-0.0,"rotation_z":0.0,"value_locks":[],"x":0.0,"y":0.0,"z":0.0},"scale":null,"suppressed":false,"visible":true}],"booleans":[],"cursor":1,"order":["01a26fec61ab7c31b9eef330ce99916e"]}
+body_properties=[]
+calculated_definition=zima-part-definition-sha256-v1
+calculated_scope=null
+dimension_identifiers={"entries":[{"key":"dimension:01a26fec61ab7c31b9eef330ce999180","number":8,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"dimension:01a26fec61ab7c31b9eef330ce999182","number":9,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"dimension:01a26fec61ab7c31b9eef330ce999183","number":10,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"dimension:01a26fec61ab7c31b9eef330ce999185","number":11,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"dimension:01a26fec61ab7c31b9eef330ce999187","number":12,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"dimension:01a26fec61ab7c31b9eef330ce99918d","number":13,"owner":"01a26fec61ab7c31b9eef330ce99916f"},{"key":"parameter:direction","number":21,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:rotation_x","number":4,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:rotation_y","number":5,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:rotation_z","number":6,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:x","number":1,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:y","number":2,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:placement:z","number":3,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:profile_offset","number":7,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side0_angle","number":16,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side0_draft_angle","number":19,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side0_length","number":14,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side0_up_to_angle_correction","number":24,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side0_up_to_length_correction","number":22,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side1_angle","number":17,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side1_draft_angle","number":20,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side1_length","number":15,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side1_up_to_angle_correction","number":25,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:side1_up_to_length_correction","number":23,"owner":"01a26fec61ab7c31b9eef330ce999170"},{"key":"parameter:thin_thickness","number":18,"owner":"01a26fec61ab7c31b9eef330ce999170"}],"next":26}
+dimension_layouts=[]
+document_id=01a26fec61ab7c31b9eef330ce999190
+family={"evaluated":{},"parent":"","row":""}
+family_table={"bindings":{},"columns":[],"instances":[]}
+flexibility=[]
+form_corner_finish=false
+form_outward=false
+format_version=69
+history_cursor=1
+measurements=[]
+name=HDP-ISO8734-D08.0x045
+named_views=[]
+reference_errors={}
+removed_reference_states={}
+sections=[]
+sketch_truss=null
+sketch_views={}
+surface_wire_visibility={}
+symbol_annotations=[]
+symbol_editor_definition=null
+type=part
+
+[DocumentPrecision]
+angular_tolerance=0.001
+decimal_places=9
+linear_tolerance=0.001
+mesh_deflection=0.1
+sheet_cut_tolerance=0.05
+
+[DocumentUnits]
+Angle=deg
+Length=mm
+Mass=kg
+Stress=MPa
+Temperature=C
+Time=s
+
+[Entity.01a26fec61ab7c31b9eef330ce99918f]
+combine_mode=+
+id=01a26fec61ab7c31b9eef330ce99918f
+kind=feature
+name=Extrude 01
+param.cpp_feature_id=01a26fec61ab7c31b9eef330ce99918f
+param.feature={"automatic_name":"Extrude 01","axis_segment_id":"01a26fec61ab7c31b9eef330ce99918a","centroid_centerline":false,"individual_centroid_centerlines":false,"origin_centerline":false,"profile_plane_offset":0.0,"profile_source":"internal","result_type":"solid","show_point":false,"show_text":false,"sides":[{"angle_degrees":360.0,"draft_angle_degrees":0.0,"extrusion_extent":"length","length":1.0,"operation":"revolution","rotation_extent":"full","targets":[]},{"angle_degrees":90.0,"draft_angle_degrees":0.0,"extrusion_extent":"length","length":1.0,"operation":"none","rotation_extent":"angle","targets":[]}],"sketch_id":"01a26fec61ab7c31b9eef330ce99916f","symmetric":false,"thin_mode":"one_side","thin_thickness":1.0,"type":"modeling"}
+param.feature_id=01a26fec61ab7c31b9eef330ce99918f
+param.feature_parent_id=01a26fec61ab7c31b9eef330ce999170
+param.operation=add
+param.origin_point_visible=false
+param.origin_text_visible=false
+param.unit=mm
+param.value_locks=[]
+rx=0.000000
+ry=0.000000
+rz=0.000000
+show_auxiliary_geometry=false
+suppressed=false
+tree_exposure=internal
+user_visible=true
+x=0.000000
+y=0.000000
+z=0.000000
+
+[Material]
+Name=Hardened steel
+
+[MaterialDescriptions]
+MASS_DENSITY\cs=Hustota
+MASS_DENSITY\de=Massendichte
+MASS_DENSITY\en=Mass density
+MASS_DENSITY\fr=Masse volumique
+MASS_DENSITY\it=Densità
+MASS_DENSITY\pl=Gęstość
+MASS_DENSITY\ru=Плотность
+
+[MaterialProperties]
+MASS_DENSITY=7.85e-6
+
+[MaterialUnits]
+MASS_DENSITY=kg/mm^3
+
+[Relations]
+Data="mass = model.mass\nstock = \"Ø\" & (2 * d9) & \"x\" & d12\n"
+
+[Sketch.01a26fec61ab7c31b9eef330ce99916f]
+data={"arcs":[{"center":"01a26fec61ab7c31b9eef330ce99917b","centerline":false,"construction":false,"end":"01a26fec61ab7c31b9eef330ce999177","end_angle":-1.0808390005411683,"id":"01a26fec61ab7c31b9eef330ce99917c","radius":8.5,"start":"01a26fec61ab7c31b9eef330ce999179","start_angle":-1.5707963267948966,"visible_in_3d":true}],"bsplines":[],"circles":[],"constraints":[{"first":"01a26fec61ab7c31b9eef330ce99917b","geometry":"sketch_axis:y","id":"01a26fec61ab7c31b9eef330ce99917d","kind":"point_on_line","second":"","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999172","geometry":"sketch_axis:y","id":"01a26fec61ab7c31b9eef330ce99917e","kind":"point_on_line","second":"","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999172","geometry":"sketch_axis:x","id":"01a26fec61ab7c31b9eef330ce99917f","kind":"point_on_line","second":"","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999173","geometry":"sketch_axis:x","id":"01a26fec61ab7c31b9eef330ce999181","kind":"point_on_line","second":"","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999175","geometry":"01a26fec61ab7c31b9eef330ce999178","id":"01a26fec61ab7c31b9eef330ce999184","kind":"vertical","second":"01a26fec61ab7c31b9eef330ce999177","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999179","geometry":"sketch_axis:y","id":"01a26fec61ab7c31b9eef330ce999186","kind":"point_on_line","second":"","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999188","geometry":"","id":"01a26fec61ab7c31b9eef330ce99918b","kind":"point_reference","second":"sketch_origin","second_geometry":"","suppressed":false,"tangent_internal":false},{"first":"01a26fec61ab7c31b9eef330ce999188","geometry":"01a26fec61ab7c31b9eef330ce99918a","id":"01a26fec61ab7c31b9eef330ce99918c","kind":"vertical","second":"01a26fec61ab7c31b9eef330ce999189","second_geometry":"","suppressed":false,"tangent_internal":false}],"corner_radii":[],"curve_supports":[],"curve_trims":[],"dimension_layouts":[],"dimensions":[{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"01a26fec61ab7c31b9eef330ce999173","geometry":"sketch_axis:y","id":"01a26fec61ab7c31b9eef330ce999180","keep_trailing_zeros":false,"kind":"distance_x","locked":false,"lower_tolerance":"","prefix":"","second":"","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":3.303332099679081,"value_unit":""},{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"01a26fec61ab7c31b9eef330ce999175","geometry":"sketch_axis:y","id":"01a26fec61ab7c31b9eef330ce999182","keep_trailing_zeros":false,"kind":"distance_x","locked":false,"lower_tolerance":"","prefix":"","second":"","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":4.0,"value_unit":""},{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"01a26fec61ab7c31b9eef330ce999175","geometry":"sketch_axis:x","id":"01a26fec61ab7c31b9eef330ce999183","keep_trailing_zeros":false,"kind":"distance_y","locked":false,"lower_tolerance":"","prefix":"","second":"","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":-2.6,"value_unit":""},{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"","geometry":"01a26fec61ab7c31b9eef330ce99917c","id":"01a26fec61ab7c31b9eef330ce999185","keep_trailing_zeros":false,"kind":"radius","locked":false,"lower_tolerance":"","prefix":"","second":"","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":8.5,"value_unit":""},{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"01a26fec61ab7c31b9eef330ce999179","geometry":"sketch_axis:x","id":"01a26fec61ab7c31b9eef330ce999187","keep_trailing_zeros":false,"kind":"distance_y","locked":false,"lower_tolerance":"","prefix":"","second":"","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":-45.0,"value_unit":""},{"angle_presentation_reversed":false,"angle_sector":-1,"annotation_decimals":3,"display_text_override":"","driving":true,"first":"01a26fec61ab7c31b9eef330ce999188","geometry":"","id":"01a26fec61ab7c31b9eef330ce99918d","keep_trailing_zeros":false,"kind":"distance","locked":false,"lower_tolerance":"","prefix":"","second":"01a26fec61ab7c31b9eef330ce999189","second_geometry":"","single_tolerance":"","solution_side":1,"suffix":"","suppressed":false,"symmetric_tolerance":"","third_geometry":"","tolerance_mode":"","upper_tolerance":"","value":1.0,"value_unit":""}],"ellipses":[],"elliptical_arcs":[],"external_references":[],"format":"zima-cad-cpp-sketch","id":"01a26fec61ab7c31b9eef330ce99916f","import_blocks":[],"name":"Pin meridian","offsets":[],"owner_container_id":"01a26fec61ab7c31b9eef330ce999170","plane":"xz","plane_auto":false,"plane_offset":0.0,"plane_reference_owner_id":"","points":[{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999172","visible_in_3d":true,"x":0.0,"y":0.0},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999173","visible_in_3d":true,"x":3.303332099679081,"y":0.0},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999175","visible_in_3d":true,"x":4.0,"y":-2.6},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999177","visible_in_3d":true,"x":4.0,"y":-44.0},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999179","visible_in_3d":true,"x":5.204748896376251e-16,"y":-45.0},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce99917b","visible_in_3d":true,"x":0.0,"y":-36.5},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999188","visible_in_3d":true,"x":0.0,"y":0.0},{"centerline":false,"construction":false,"fixed":false,"id":"01a26fec61ab7c31b9eef330ce999189","visible_in_3d":true,"x":0.0,"y":1.0}],"resolved_normal":[0.0,1.0,0.0],"resolved_origin":[0.0,0.0,0.0],"resolved_x_axis":[1.0,0.0,0.0],"resolved_y_axis":[0.0,0.0,-1.0],"segments":[{"centerline":false,"construction":false,"first":"01a26fec61ab7c31b9eef330ce999172","id":"01a26fec61ab7c31b9eef330ce999174","second":"01a26fec61ab7c31b9eef330ce999173","visible_in_3d":true},{"centerline":false,"construction":false,"first":"01a26fec61ab7c31b9eef330ce999173","id":"01a26fec61ab7c31b9eef330ce999176","second":"01a26fec61ab7c31b9eef330ce999175","visible_in_3d":true},{"centerline":false,"construction":false,"first":"01a26fec61ab7c31b9eef330ce999175","id":"01a26fec61ab7c31b9eef330ce999178","second":"01a26fec61ab7c31b9eef330ce999177","visible_in_3d":true},{"centerline":false,"construction":false,"first":"01a26fec61ab7c31b9eef330ce999179","id":"01a26fec61ab7c31b9eef330ce99917a","second":"01a26fec61ab7c31b9eef330ce999172","visible_in_3d":true},{"centerline":true,"construction":true,"first":"01a26fec61ab7c31b9eef330ce999188","id":"01a26fec61ab7c31b9eef330ce99918a","second":"01a26fec61ab7c31b9eef330ce999189","visible_in_3d":true}],"suppressed":false,"symbols":[],"texts":[],"version":36}
+
+[Sketches]
+items=01a26fec61ab7c31b9eef330ce99916f
+
+[UserParameterLabels]
+approved_by\cs=schvalil
+approved_by\de=Genehmigt von
+approved_by\en=Approved
+approved_by\fr=Approuvé par
+approved_by\ru=Утвердил
+date\cs=datum
+date\de=Datum
+date\en=Date
+date\fr=Date
+date\ru=Дата
+drawn_by\cs=kreslil
+drawn_by\de=Gezeichnet von
+drawn_by\en=Drew
+drawn_by\fr=Dessiné par
+drawn_by\ru=Разработал
+mass\cs=Hmotnost [kg]
+mass\de=Masse [kg]
+mass\en=Mass [kg]
+mass\fr=Masse [kg]
+mass\it=Massa [kg]
+mass\pl=Masa [kg]
+mass\ru=Масса [kg]
+material\cs=Materiál
+material\de=Material
+material\en=Material
+material\fr=Matériau
+material\it=Materiale
+material\pl=Materiał
+material\ru=Материал
+name\cs=Název
+name\de=Name
+name\en=Name
+name\fr=Nom
+name\it=Nome
+name\pl=Nazwa
+name\ru=Наименование
+quantity\cs=Množství
+quantity\de=Menge
+quantity\en=Quantity
+quantity\fr=Quantité
+quantity\it=Quantità
+quantity\pl=Ilość
+quantity\ru=Количество
+revision\cs=verze
+revision\de=Version
+revision\en=Version
+revision\fr=Version
+revision\ru=Версия
+standard\cs=Norma
+standard\de=Norm
+standard\en=Standard
+standard\fr=Norme
+standard\it=Norma
+standard\pl=Norma
+standard\ru=Стандарт
+stock\cs=Polotovar
+stock\de=Rohteil
+stock\en=Stock
+stock\fr=Ébauche
+stock\it=Grezzo
+stock\pl=Półfabrykat
+stock\ru=Заготовка
+
+[UserParameterValues]
+Data={"approved_by":{"":""},"date":{"":""},"drawn_by":{"":""},"mass":{"":"0.017394792"},"material":{"":"Hardened steel"},"name":{"cs":"Kalený válcový kolík","de":"Gehärteter Zylinderstift","en":"Hardened parallel pin","fr":"Goupille cylindrique trempée","it":"Spina cilindrica temprata","pl":"Kołek walcowy hartowany","ru":"Закалённый цилиндрический штифт"},"quantity":{"":"-"},"revision":{"":"00"},"standard":{"":"ISO 8734"},"stock":{"":"Ø8x45"}}
+
+[UserParameters]
+Order=name, standard, stock, material, quantity, drawn_by, approved_by, revision, date, mass
+

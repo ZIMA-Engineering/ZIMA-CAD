@@ -25,7 +25,7 @@ struct Model {
         const auto body=part.body_history.create_body("Body 1");
         part.body_history.activate(body);
         part.document_precision["decimal_places"]="9";
-        const auto pin=Part::load("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/03-DOWELS/02-SOFT/DP-ISO2338-D8x32.prtz");
+        const auto pin=Part::load("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/03-DOWELS/02-SOFT/DP-ISO2338-D08.0x032.prtz");
         part.user_parameter_labels=pin.user_parameter_labels;
         part.user_parameter_values["name"]=description;
         part.user_parameters["name"]=description.at("en");

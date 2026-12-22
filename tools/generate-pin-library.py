@@ -39,6 +39,12 @@ LABELS = {
 }
 
 
+def pin_filename(i, d, length):
+    if not (0 < d < 100 and float(f'{d:.1f}') == d and 0 < length < 1000 and int(length) == length):
+        raise ValueError(f'Unsupported pin size {d} x {length}')
+    return f'{CODES[i]}-ISO{ISO[i]}-D{d:04.1f}x{int(length):03d}.prtz'
+
+
 def localize(params):
     for p in params:
         if p['key'] in LABELS:
@@ -225,7 +231,7 @@ def independent_volume(points,arcs,angle,opening):
 def author(native,row,stage):
     i,folder,d,length,values=row
     run=native.run
-    path=stage/folder/f'{CODES[i]}-ISO{ISO[i]}-D{d:g}x{length:g}.prtz'
+    path=stage/folder/pin_filename(i,d,length)
     path.parent.mkdir(parents=True,exist_ok=True)
     run('new',type='part',name='Blank-'+path.stem)
     points,arcs,angle,size=profile(i,d,length,values)
