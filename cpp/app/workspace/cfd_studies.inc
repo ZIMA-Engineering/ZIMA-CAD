@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../air_source_placement.hpp"
 #include <zima/kernel/stable_id.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <QCheckBox>
@@ -52,6 +53,8 @@ std::string study_choice(const QComboBox& box,int index) {
     return std::to_string(index);
 }
 void study_settings(QDialog& dialog, Study& row, bool restore) {
+    if(!restore)if(auto* source=dynamic_cast<AirSourcePlacement*>(&dialog);source&&source->has_frame())
+        row.settings["tunnelFrame"]=source->stored_frame();
     const auto option=[&](QWidget* w){return row.settings.find(w->objectName().toStdString());};
     for(auto* box:dialog.findChildren<QComboBox*>()) {
         const auto key=box->objectName();
@@ -122,7 +125,8 @@ void AssemblyWorkspaceWindow::open_cfd_study(QTreeWidgetItem* item,bool remove) 
         return;
     }
     QScopedValueRollback<std::string> editing(editing_cfd_study_,id);
-    const auto* name=found->kind=="profile"?"airfoilFlowAction":found->kind=="wing"?"finiteWingAction":"windTunnelAction";
+    const auto* name=found->kind=="profile"?"airfoilFlowAction":found->kind=="wing"?"finiteWingAction":
+        found->settings.contains("tunnelFrame")?"externalFlowAction":"windTunnelAction";
     if(auto* action=findChild<QAction*>(name))action->trigger();
 }
 void AssemblyWorkspaceWindow::bind_cfd_study(QDialog* dialog) {
@@ -137,7 +141,7 @@ void AssemblyWorkspaceWindow::bind_cfd_study(QDialog* dialog) {
     } else {
         row.id=kernel::make_stable_id();
         row.kind=dialog->objectName()=="airfoilDialog"?"profile":dialog->objectName()=="finiteWingDialog"?"wing":"tunnel";
-        const auto label=row.kind=="profile"?tr("2D study"):row.kind=="wing"?tr("3D study"):tr("Wind tunnel");
+        const auto label=row.kind=="profile"?tr("2D study"):(row.kind=="wing"||dialog->property("externalAir").toBool())?tr("3D study"):tr("Wind tunnel");
         int number=0;
         do row.name=(label+QStringLiteral(" %1").arg(++number,2,10,QChar('0'))).toStdString();
         while(std::ranges::find(*rows,row.name,&Study::name)!=rows->end());

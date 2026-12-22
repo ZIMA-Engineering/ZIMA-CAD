@@ -3381,6 +3381,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_airfoil_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1"
         TIMEOUT 420 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    if(ZIMA_ENABLE_FEM_MESHER)
+        add_test(NAME zima_external_air_ui_contract COMMAND zima-cad-cpp --verify-startup)
+        set_tests_properties(zima_external_air_ui_contract PROPERTIES
+            ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1;ZIMA_VERIFY_EXTERNAL_AIR=1"
+            TIMEOUT 420 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+    endif()
     add_test(NAME zima_venturi_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_venturi_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_VENTURI=1"

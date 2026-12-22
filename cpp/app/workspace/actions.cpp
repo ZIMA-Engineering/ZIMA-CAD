@@ -7,6 +7,7 @@
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
 #include <QDockWidget>
+#include <QTabWidget>
 #include "../sketch_geometry_roles.hpp"
 #include "../file_manager_tab.hpp"
 #include "ordinary_selection.hpp"
@@ -426,7 +427,8 @@ void AssemblyWorkspaceWindow::create_actions() {
     application_actions_[0]->setChecked(true);
 
     applications->addSeparator();
-    auto* flow = applications->addAction(resource_icon("cfd"),tr("CFD – Venturi tube…"));
+    // Keep old editors reachable for saved studies and regression fixtures.
+    auto* flow = new QAction(resource_icon("cfd"),tr("CFD – Venturi tube…"),this);
     flow->setObjectName("venturiFlowAction");
     connect(flow, &QAction::triggered, this, [this] {
         if (properties_dialog_ || tree_edit_dialog_ || section_dialog_ || !active_sketch_id_.empty()) return;
@@ -443,13 +445,64 @@ void AssemblyWorkspaceWindow::create_actions() {
     airfoil->setObjectName("airfoilFlowAction");
     connect(airfoil,&QAction::triggered,this,[this]{open_airfoil_study(false);});
     const auto add_cfd_dialog=[&](const QString& name,const char* id,auto create) {
-        auto* action=applications->addAction(resource_icon("cfd"),name);
+        auto* action=new QAction(resource_icon("cfd"),name,this);
+        if(std::string_view(id)=="externalFlowAction")applications->addAction(action);
         action->setObjectName(id);
         connect(action,&QAction::triggered,this,[this,create] {
             if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
             const auto* item=tree_->currentItem();
             auto* dialog=create(item);
+            if(!dialog)return;
             properties_dialog_=dialog;
+            if(auto* source=dynamic_cast<AirSourcePlacement*>(dialog);source&&source->has_frame()) {
+                // A pressure plot replaces the viewer packet. Always resolve
+                // placement against the published CAD geometry, even on edit.
+                kernel::ViewerReferenceGeometry geometry;
+                const auto& id=workspace_.active_document_id();
+                if(auto* part=workspace_.open_part(id)) {
+                    const auto& doc=part->session.document();
+                    const auto& boundaries=part->session.calculated_boundaries();
+                    if(!boundaries.empty())geometry=boundaries.back().mesh.original_references;
+                    append_reference_geometry(geometry,doc.origin_viewer_mesh().original_references);
+                    append_reference_geometry(geometry,doc.body_origin_reference_geometry());
+                    append_reference_geometry(geometry,doc.history_origin_reference_geometry_before({}));
+                    append_reference_geometry(geometry,doc.construction_viewer_mesh().original_references);
+                    append_reference_geometry(geometry,doc.sketch_placement_reference_geometry());
+                } else if(auto* assembly=workspace_.open_assembly(id)) {
+                    const auto& doc=assembly->session.document();
+                    geometry=viewer_->triangle_scalar_field().empty()?viewer_->mesh().original_references:
+                        doc.build_scene().original_references;
+                    append_reference_geometry(geometry,doc.origin_viewer_mesh().original_references);
+                    append_reference_geometry(geometry,doc.construction_viewer_mesh().original_references);
+                }
+                set_primitive_reference_geometry(std::move(geometry));
+                primitive_reference_dialog_=source;
+                primitive_parameter_owner_id_="cfd:air-source";
+                source->set_reference_request_callback([this](std::size_t row){start_primitive_reference_selection(row);});
+                source->set_reference_highlights_changed_callback([this,source] {
+                    viewer_->set_constraint_reference_highlights({},highlighted_reference_edge_keys(*source));
+                });
+                bind_local_origin_selection(dialog);
+                source->attach_frame_buttons();
+                if(auto* tabs=dialog->findChild<QTabWidget*>())
+                    connect(tabs,&QTabWidget::currentChanged,dialog,[this](int page) {
+                        if(page==0) {
+                            set_local_origin_selection_mode(false);
+                            if(pending_primitive_reference_index_)static_cast<void>(finish_active_reference_selection());
+                        }
+                    });
+                source->bind_frame(primitive_reference_index(),[this](int n){primitive_translation_dof_=n;});
+                connect(dialog,&QDialog::finished,this,[this,source] {
+                    if(primitive_reference_dialog_!=source)return;
+                    set_local_origin_selection_mode(false);
+                    pending_primitive_reference_index_.reset();primitive_reference_auto_advance_=false;
+                    primitive_parameter_owner_id_.clear();
+                    primitive_reference_dialog_=nullptr;set_primitive_reference_geometry({});
+                    viewer_->set_constraint_reference_highlights({},{});
+                    viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
+                    tree_->setProperty("commandSelectionActive",false);
+                });
+            }
             connect(dialog,&QDialog::finished,this,[this,dialog](int code) {
                 if(properties_dialog_==dialog)properties_dialog_=nullptr;
                 if(code!=QDialog::Accepted||!viewer_||dialog->objectName()!="windTunnelDialog")return;
@@ -463,6 +516,20 @@ void AssemblyWorkspaceWindow::create_actions() {
             dialog->show();
         });
     };
+    add_cfd_dialog(tr("Create 3D study…"),"externalFlowAction",[this](const QTreeWidgetItem* item)->QDialog* {
+        std::string frame;
+        if(!editing_cfd_study_.empty()) {
+            const auto* rows=study_rows(workspace_,workspace_.active_document_id());
+            if(!rows)return nullptr;
+            const auto found=std::ranges::find(*rows,editing_cfd_study_,&Study::id);
+            if(found==rows->end()||!found->settings.contains("tunnelFrame"))return nullptr;
+            frame=found->settings.at("tunnelFrame");
+            try{(void)nlohmann::json::parse(frame).get<document::Placement>();}
+            catch(const std::exception&){state_->setText(tr("Repair the air source placement."));return nullptr;}
+        }
+        return create_wind_tunnel_dialog(this,*viewer_,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
+            item?item->data(0,Qt::UserRole+1).toString():QString{},application_settings_.translations,true,frame);
+    });
     add_cfd_dialog(tr("Create 3D study…"),"finiteWingAction",[this](const QTreeWidgetItem* item) {
         return create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             application_settings_.translations);

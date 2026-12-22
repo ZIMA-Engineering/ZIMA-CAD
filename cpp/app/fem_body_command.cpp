@@ -643,8 +643,17 @@ void AssemblyWorkspaceWindow::open_airfoil_study(bool from_fem) {
 #endif
     if(from_fem&&!target)return;
     const auto* item=tree_->currentItem();
+    // Retain the equation example only for old studies that explicitly used it.
+    const auto legacy=[&](const auto* state) {
+        if(!state||editing_cfd_study_.empty())return false;
+        const auto& studies=state->session.document().cfd_studies;
+        const auto it=std::ranges::find(studies,editing_cfd_study_,&document::CfdStudy::id);
+        return it!=studies.end()&&it->kind=="profile"&&it->source=="|";
+    };
+    const auto& id=workspace_.active_document_id();
     auto* dialog=create_airfoil_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
-        application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"),target);
+        application_settings_.translations,application_settings_.resolved_paths.value("SketchEquations"),target,
+        legacy(workspace_.open_part(id))||legacy(workspace_.open_assembly(id)));
     if(!from_fem)bind_cfd_study(dialog);
     properties_dialog_=dialog;
     connect(dialog,&QDialog::finished,this,[this,dialog,target](int code) {

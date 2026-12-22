@@ -111,6 +111,14 @@ TunnelBox frame(double mm,const TunnelSettings& s) {
     }
     for(double v:{mm,s.inlet_mm,s.outlet_mm,s.vertical_mm,s.side_mm})
         if(!std::isfinite(v)||v<=0.)throw std::invalid_argument("Invalid tunnel clearance or length unit");
+    if(s.orientation) {
+        const auto [normal,up]=*s.orientation;
+        const gp_Vec x=gp_Vec(normal.x,normal.y,normal.z)*(s.reverse?-1.:1.),y(up.x,up.y,up.z);
+        const auto point=[](gp_Vec v){return Vec3{v.X(),v.Y(),v.Z()};};
+        if(!(std::abs(x.Magnitude()-1.)<1.e-9&&std::abs(y.Magnitude()-1.)<1.e-9&&std::abs(x.Dot(y))<1.e-9))
+            throw std::invalid_argument("Invalid wind direction");
+        return {point(x),up,point(x.Crossed(y)),{},{}};
+    }
     if(!(std::abs(s.azimuth_deg)<=180.)||!(std::abs(s.elevation_deg)<=90.))
         throw std::invalid_argument("Invalid wind direction");
     const double a=s.azimuth_deg*std::numbers::pi/180.,b=s.elevation_deg*std::numbers::pi/180.;

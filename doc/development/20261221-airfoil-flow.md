@@ -1,6 +1,32 @@
-# Airfoil and finite-wing studies
+# CFD studies on model geometry
 
-Double-click **CFD** below **FEM** in the Part or Assembly tree. The context menu also opens individual studies directly. The active Body toolbar stays dedicated to modeling. **Create 2D study** opens a temporary analysis. It accepts the built-in NACA 0012 example, an available document Sketch or a straight section through a calculated material Body in a Part. Select a Sketch in the Tree to preselect it. With no explicit selection the dialog prefers an available model section. **Save equation** writes the example for the Sketch equation editor. **Export loads** writes a CSV for the current case. Closing the study leaves the model and its history unchanged. There is no new persisted study format.
+Double-click **CFD** in the Part or Assembly tree. The regular commands are **Create 2D study** and **Create 3D study**. A new 2D study uses a document Sketch or a straight section through a calculated material Body in a Part. Select a Sketch in the Tree to preselect it. With no explicit selection the dialog prefers an available section. The 2D calculation and pressure transfer continue to use their own window. Equation examples are available to previously saved example studies. Use the Sections group to create a section.
+
+## External air in the model View
+
+Select a calculated solid Body, or one Body of one placed Part in an Assembly. A representative skeleton must contain material. The source key includes the instance path and Body ID. Repeated occurrences remain distinct. The calculation uses the published geometry at that occurrence. Regenerate stale dependencies explicitly.
+
+In **Air source**, place the frame using references, a whole Origin or numeric values. Local +Z points downstream by default. Local +Y supplies the up direction. Reverse flips the stream. The offset origin defines the reference point for the pressure moment. The external box encloses the selected Body with four clearance settings. No inlet Sketch is needed.
+
+Set the air state, speed, inner and outer mesh sizes. **Solve 3D flow** computes the potential field. Choose surface pressure, streamline speed or a section display and confirm with **OK**. The pressure view supports a monochrome streamline overlay. The speed view colors the paths themselves. Seeds per side sets the number of inlet samples in each direction without remeshing. Pressure is relative to free stream. A streamline follows the constant velocity in its tetrahedron to the next face and continues through its recorded neighbor. A wall, zero velocity or the tracing limit ends the path.
+
+Pressure-only force uses the oriented boundary area vectors of the air mesh. The displayed moment is the sum of the cross products of the triangle centroid offsets with their pressure forces. The vectors use model XYZ axes. Reference area and length enable normalization by dynamic pressure times area and by that quantity times length. Mesh asymmetry and domain boundaries can produce residual pressure forces even on symmetric bodies. Check flux balance, residuals and sensitivity to mesh and box size. This low-speed steady inviscid model has no circulation or viscous drag model. It does not predict lift, total drag, separation, turbulence or stall.
+
+The existing study settings store the placement and display inputs. Accepting a study inserts or edits one CFD Tree item. Cancel leaves it untouched. Mesh and field results are session data. Recompute after reopening a file. Legacy finite-wing and sketched tunnel studies retain their original editors. Their corresponding sections below document these legacy workflows.
+
+The three Parts in the CFD example folder all have 8 m² planform area. The 8 m rectangular example includes a section. The 8 m elliptical and 4 m delta examples are embedded imported solids. The closed NACA 0012 half-profile uses x/c = t². Elliptical sections scale with the cosine of the span angle. Delta sections taper linearly to tips on the straight trailing edge. The analysis does not assume any of those planforms.
+
+### External air verification on Windows, 2026-12-22
+
+The native volume tests check uniform flow at three seed densities, a pressure resultant and its moment after shifting the reference. The external air UI test uses temporary copies of the three distributed Parts, checks that the default frame points along X, verifies the full Origin and Cancel, and checks reuse of the solution when switching display modes. It checks each of 49 paths per case against the four half-spaces of each traversed tetrahedron, then confirms and reopens the study, edits the air source, saves and reloads the Part and checks all five placement references. One Windows release-mode run at 20 m/s gave the following results. Timings include the solve action and path checks, exclude loading the Part and are not performance guarantees.
+
+| Planform | Tetrahedra | Elapsed | Reported residual |
+| --- | ---: | ---: | ---: |
+| Rectangular | 76,401 | 5.49 s | 9.86 × 10⁻⁸ |
+| Elliptical | 103,697 | 4.03 s | 9.26 × 10⁻⁸ |
+| Delta | 272,794 | 17.93 s | 9.83 × 10⁻⁸ |
+
+The airfoil GUI regression checks an empty document, model section and Sketch, all seven UI languages, pressure transfer, an invalid open profile and two occurrences of the same Part in an Assembly. Changing the occurrence invalidates the domain and field. These tests check equations and the user workflow. They do not establish mesh independence or validate results against wind tunnel measurements. This change was tested on Windows only.
 
 ## Source and calculation
 
@@ -111,7 +137,7 @@ The graph shows signed Y displacement in µm at the leading and trailing edges v
   example, replacement, repeated transfer, Cancel, removal and seven catalogs.
   Matching resultants do not establish displacement or stress convergence.
 
-## Finite-wing study
+## Legacy finite-wing study
 
 Open **CFD → Create 3D study**. Select the built-in profile, a Sketch
 or a Body section using the same profile rules as in 2D. Enter the full
@@ -225,7 +251,7 @@ of each CSV reproduced lift and induced drag to within 0.003%. STEP
 round trips through the local CLI returned one calculated solid per file.
 No independent volume CFD, wind-tunnel, Linux or macOS validation was run.
 
-## Wind tunnel geometry
+## Legacy wind tunnel geometry
 
 Open a calculated Part or Assembly and use **CFD → Wind tunnel**.
 The [8 m NACA 0012 example](../../www/0300-documentation/work-examples/10-CFD/NACA-0012-8m.prtz)

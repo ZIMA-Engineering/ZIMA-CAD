@@ -29,7 +29,7 @@ NATIVE_EXAMPLES = (
      ("Wankel.asmz", "Housing.prtz", "Eccentric.prtz", "Rotor.prtz")),
     ("09-WANKEL-GEARED", "f7ef0887-1c71-4d05-b4bc-09d3ff53bcdd", WANKEL_GEARED,
      ("Wankel-Geared.asmz", "Housing.prtz", "Eccentric.prtz", "Rotor.prtz", "Pinion.prtz")),
-    ("10-CFD", "f7faec21-b54e-47ce-81ec-2f376e26bbaf", CFD, ("NACA-0012-8m.prtz",)),
+    ("10-CFD", "f7faec21-b54e-47ce-81ec-2f376e26bbaf", CFD, ("NACA-0012-8m.prtz", "NACA-0012-Ellipse-8m.prtz", "NACA-0012-Delta-4m.prtz")),
 )
 for folder, identity, translations, native_files in NATIVE_EXAMPLES:
     assert set(translations) == set(CONTENT)

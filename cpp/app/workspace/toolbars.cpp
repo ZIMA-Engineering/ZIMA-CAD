@@ -672,9 +672,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(cfd) {
             add_command(selection_action_);
             add_command(findChild<QAction*>("airfoilFlowAction"));
-            add_command(findChild<QAction*>("finiteWingAction"));
-            add_command(findChild<QAction*>("windTunnelAction"));
-            add_command(findChild<QAction*>("venturiFlowAction"));
+            add_command(findChild<QAction*>("externalFlowAction"));
             return;
         }
         if(WireFemWorkspace::active(*this)){

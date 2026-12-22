@@ -30,7 +30,9 @@ struct VolumeFlow {
     std::optional<WingLift> lift;
     // Piecewise constant world velocities for one m/s inlet speed.
     std::vector<Vec3> velocity;
-    std::vector<AirSkin> skin;
+    std::vector<AirSkin> skin,inlet;
+    // Opposite vertex -> adjacent cell. A boundary has no neighbour.
+    std::vector<Tetra> neighbours;
     double air_mm3{},material_mm3{},inlet_m2{},outlet_m2{},residual{},max_flux_error_mm2{};
     unsigned iterations{};
 };
@@ -39,6 +41,18 @@ using Iteration=std::function<void(unsigned,double)>;
                                    const WingWake* wake=nullptr);
 [[nodiscard]] double relative_pressure(Vec3 unit_velocity,double speed,double density);
 void write_air_vtu(std::ostream&,const AirMesh&,const VolumeFlow&,double speed,double density);
+struct PressureLoad {
+    Vec3 force_n, moment_nm;
+};
+// Integrate on the outward boundary of the fluid. Moments use world axes.
+[[nodiscard]] PressureLoad pressure_load(const AirMesh&,const VolumeFlow&,double speed,
+                                         double density,Vec3 reference_mm);
+struct AirPath {
+    std::vector<Vec3> points_mm;
+    std::vector<std::uint32_t> cells;
+};
+// Trace the computed cellwise constant velocity, stopping at exterior faces.
+[[nodiscard]] std::vector<AirPath> streamlines(const AirMesh&,const VolumeFlow&,const TunnelBox&,unsigned count);
 struct AirSlice {
     std::vector<Vec3> vertices;
     std::vector<std::uint32_t> triangles,owners;

@@ -10,62 +10,12 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     owner.show();
     flush();
     QElapsedTimer timer;
-    timer.start();
-    action->trigger();
-    flush();
-    QPointer<QDialog> dialog=owner.findChild<QDialog*>("airfoilDialog");
-    auto* d=dynamic_cast<AirfoilDialog*>(dialog.data());
-    require(d&&d->isVisible(),"Open flow");
-    std::cout<<"First presentation "<<timer.elapsed()<<" ms"<<std::endl;
-    auto* chart=dynamic_cast<TimeSeriesChart*>(d->findChild<QWidget*>("airfoilChart"));
-    auto* mode=d->findChild<QComboBox*>("airfoilField");
-    auto* angle=d->findChild<QDoubleSpinBox*>("airfoilAngle");
-    auto* speed=d->findChild<QDoubleSpinBox*>("airfoilSpeed");
-    auto* play=d->findChild<QAction*>("airfoilPlayAction");
-    auto* slider=d->findChild<QSlider*>("airfoilTimeline");
-    require(chart&&mode&&angle&&speed&&play&&slider,"Flow controls");
-    const auto pressure=[&]{return chart->value(chart->lines.at(0));};
-    const auto top=pressure();
-    const auto bottom=chart->value(chart->lines.at(1));
-    require(top<bottom,"Lift direction");
-    auto* altitude=d->findChild<QDoubleSpinBox*>("airAltitude");
-    altitude->setValue(11000.);
-    require(std::abs(pressure()/top-.363918/1.225)<2.e-6,"Atmospheric pressure scaling");
-    altitude->setValue(0.);
-    mode->setCurrentIndex(3);
-    require(chart->unit=="°C"&&std::abs(pressure()-(15.+top/(1.225*3.5*flow::Air::R)))<1.e-7,
-            "Static temperature follows local kinetic energy");
-    mode->setCurrentIndex(0);
-    action->trigger();
-    require(owner.findChildren<QDialog*>("airfoilDialog").size()==1,"Duplicate tool");
-    timer.restart();
-    angle->setValue(-5.);flush();
-    std::cout<<"Change direction "<<timer.elapsed()<<" ms"<<std::endl;
-    require(std::abs(pressure()-bottom)<1.e-5,"Reverse wind");
-    angle->setValue(0.);
-    require(std::abs(pressure()-chart->value(chart->lines.at(1)))<1.e-5,"Symmetry");
-    angle->setValue(5.);
-    timer.restart();
-    speed->setValue(10.);flush();
-    std::cout<<"Change speed "<<timer.elapsed()<<" ms"<<std::endl;
-    require(std::abs(pressure()-.25*top)<1.e-5,"Pressure scaling");
-    mode->setCurrentIndex(1);
-    require(pressure()>10.&&chart->unit=="m/s","Surface speed");
-    speed->setValue(100.);
-    require(!play->isEnabled()&&chart->isHidden()&&!d->write_loads(tmp.filePath("invalid.csv")),"Air limit");
-    speed->setValue(20.);
-    chart->seek(60.);
-    require(chart->time==60.&&play->isEnabled(),"Probe");
-    play->trigger();
-    QEventLoop loop;
-    QTimer::singleShot(145,&loop,&QEventLoop::quit);
-    loop.exec();
-    require(slider->value()>0,"Playback");
-    slider->setValue(780);
-    require(play->isEnabled()&&slider->value()==780,"Seek and pause");
-    d->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
-    require(dialog.isNull(),"Cancel flow");
-
+    action->trigger();flush();
+    auto* empty=owner.findChild<QDialog*>("airfoilDialog");
+    require(empty&&empty->findChild<QComboBox*>("airfoilSource")->count()==0&&
+            !empty->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->isEnabled(),
+            "No fabricated profile without a model");
+    empty->reject();flush();
     const auto wing_file=[&](sketcher::Sketch sk,const QString& name,std::optional<document::FemElementOrder> order={},double half_span=250.) {
         auto part=document::PartDocument::create_default();
         part.physical_parameters["YOUNG_MODULUS"]="72.5";
@@ -183,6 +133,63 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     sketcher::set_equation(sk,{},flow::naca0012());
     sk.name="NACA 0012";
     require(open(wing_file(sk,"NACA-0012")),"Open wing");flush();
+    timer.start();
+    action->trigger();
+    flush();
+    QPointer<QDialog> dialog=owner.findChild<QDialog*>("airfoilDialog");
+    auto* d=dynamic_cast<AirfoilDialog*>(dialog.data());
+    require(d&&d->isVisible(),"Open flow");
+    d->findChild<QComboBox*>("airfoilSource")->setCurrentIndex(0);flush();
+    std::cout<<"First presentation "<<timer.elapsed()<<" ms"<<std::endl;
+    auto* chart=dynamic_cast<TimeSeriesChart*>(d->findChild<QWidget*>("airfoilChart"));
+    auto* mode=d->findChild<QComboBox*>("airfoilField");
+    auto* angle=d->findChild<QDoubleSpinBox*>("airfoilAngle");
+    auto* speed=d->findChild<QDoubleSpinBox*>("airfoilSpeed");
+    auto* play=d->findChild<QAction*>("airfoilPlayAction");
+    auto* slider=d->findChild<QSlider*>("airfoilTimeline");
+    require(chart&&mode&&angle&&speed&&play&&slider,"Flow controls");
+    const auto pressure=[&]{return chart->value(chart->lines.at(0));};
+    const auto top=pressure();
+    const auto bottom=chart->value(chart->lines.at(1));
+    require(top<bottom,"Lift direction");
+    auto* altitude=d->findChild<QDoubleSpinBox*>("airAltitude");
+    altitude->setValue(11000.);
+    require(std::abs(pressure()/top-.363918/1.225)<2.e-6,"Atmospheric pressure scaling");
+    altitude->setValue(0.);
+    mode->setCurrentIndex(3);
+    require(chart->unit=="°C"&&std::abs(pressure()-(15.+top/(1.225*3.5*flow::Air::R)))<1.e-7,
+            "Static temperature follows local kinetic energy");
+    mode->setCurrentIndex(0);
+    action->trigger();
+    require(owner.findChildren<QDialog*>("airfoilDialog").size()==1,"Duplicate tool");
+    timer.restart();
+    angle->setValue(-5.);flush();
+    std::cout<<"Change direction "<<timer.elapsed()<<" ms"<<std::endl;
+    require(std::abs(pressure()-bottom)<1.e-5,"Reverse wind");
+    angle->setValue(0.);
+    require(std::abs(pressure()-chart->value(chart->lines.at(1)))<1.e-5,"Symmetry");
+    angle->setValue(5.);
+    timer.restart();
+    speed->setValue(10.);flush();
+    std::cout<<"Change speed "<<timer.elapsed()<<" ms"<<std::endl;
+    require(std::abs(pressure()-.25*top)<1.e-5,"Pressure scaling");
+    mode->setCurrentIndex(1);
+    require(pressure()>10.&&chart->unit=="m/s","Surface speed");
+    speed->setValue(100.);
+    require(!play->isEnabled()&&chart->isHidden()&&!d->write_loads(tmp.filePath("invalid.csv")),"Air limit");
+    speed->setValue(20.);
+    chart->seek(60.);
+    require(chart->time==60.&&play->isEnabled(),"Probe");
+    play->trigger();
+    QEventLoop loop;
+    QTimer::singleShot(145,&loop,&QEventLoop::quit);
+    loop.exec();
+    require(slider->value()>0,"Playback");
+    slider->setValue(780);
+    require(play->isEnabled()&&slider->value()==780,"Seek and pause");
+    d->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+    require(dialog.isNull(),"Cancel flow");
+
     if(!capture.isEmpty()) {
         QFile txt(capture+"/NACA-0012.txt");
         require(txt.open(QIODevice::WriteOnly|QIODevice::Truncate),"Write equation");
@@ -203,6 +210,112 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(group()&&group()->background(0).color()==QColor("#4DD811")&&button->isChecked(),"Activate CFD from Tree");
     };
     enter_cfd();
+#ifdef ZIMA_ENABLE_FEM_MESHER
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EXTERNAL_AIR")) {
+        owner.resize(1580,1060);flush();
+        auto* flow_action=owner.findChild<QAction*>("externalFlowAction");
+        auto* viewer=dynamic_cast<viewer::MeshView*>(owner.findChild<QWidget*>("modelWorkspace"));
+        require(flow_action&&viewer,"External flow action and viewport");
+        const auto folder=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/
+            "www/0300-documentation/work-examples/10-CFD";
+        for(auto name:{"NACA-0012-8m.prtz","NACA-0012-Ellipse-8m.prtz","NACA-0012-Delta-4m.prtz"}) {
+            const auto file=tmp.filePath(name);
+            require(QFile::copy(QString::fromStdString((folder/name).string()),file)&&open(file),"Open real air example");
+            flush();enter_cfd();
+            using Visibility=viewer::ReferenceVisibility;
+            for(auto v:{Visibility::Origins,Visibility::Points,Visibility::Axes,Visibility::Planes,Visibility::Sketches,Visibility::Dimensions})
+                viewer->set_reference_visibility(v,false);
+            viewer->set_view_direction({.6,.8,1.});
+            viewer->fit_all();flush();
+            if(!capture.isEmpty())viewer->grab().save(capture+"/"+name+"-body.png");
+            const auto show=[&] {
+                flow_action->trigger();flush();
+                auto* panel=dynamic_cast<WindTunnelDialog*>(owner.findChild<QDialog*>("windTunnelDialog"));
+                require(panel&&panel->isVisible()&&panel->has_frame(),"Open external air study");
+                return panel;
+            };
+            std::cout<<"External air "<<name<<std::endl;
+            auto* panel=show();
+            panel->findChild<QTabWidget*>()->setCurrentIndex(1);flush();
+            auto* origin=panel->findChild<QPushButton*>("containerDefaultOriginButton");
+            require(origin,"Air source whole origin");
+            origin->click();flush();
+            auto f=nlohmann::json::parse(panel->stored_frame()).get<document::Placement>();
+            require(f.references.size()==5,"Whole Origin supplies three planes and an orientation");
+            require(origin->parentWidget()==panel->findChild<QPushButton*>("containerOriginSelectionButton")->parentWidget(),
+                    "Default Origin belongs on the placement page");
+            if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-frame.png");
+            panel->reject();flush();
+            panel=show();
+            require(nlohmann::json::parse(panel->stored_frame()).get<document::Placement>().references.empty(),
+                    "Cancel must discard frame changes");
+            auto* pick=panel->findChild<QComboBox*>("tunnelSource");
+            require(pick&&pick->count()==1&&pick->currentIndex()==0,"Single calculated body");
+            require(!panel->findChild<QComboBox*>("tunnelInletSketch")->isVisible()&&
+                    !panel->findChild<QCheckBox*>("tunnelWake")->isVisible(),"No specialised wing controls");
+            panel->findChild<QDoubleSpinBox*>("tunnelRefArea")->setValue(8.);
+            panel->findChild<QDoubleSpinBox*>("tunnelRefLength")->setValue(1.);
+            auto* solve=panel->findChild<QPushButton*>("tunnelSolve");
+            timer.restart();solve->click();flush();
+            auto data=panel->solution();
+            require(bool(data)&&!data->field.lift,"Solve actual body without predefined wing");
+            const auto box=panel->domain()->box;
+            require(std::abs(box.x.x-1.)<1.e-10,"Default source normal");
+            const auto lines=flow::streamlines(data->mesh,data->field,box,7);
+            require(lines.size()==49,"Actual body streamline seeds");
+            for(const auto& l:lines)for(std::size_t j=0;j<l.cells.size();++j) {
+                const auto& t=data->mesh.cells.at(l.cells[j]);
+                for(const auto& v:{l.points_mm[j],l.points_mm[j+1]})for(int k=0;k<4;++k) {
+                    const auto point=[&](int i){return data->mesh.nodes_mm[t[i%4]];};
+                    const auto a=point(k+1),b=point(k+2),c=point(k+3);
+                    const double nx=(b.y-a.y)*(c.z-a.z)-(b.z-a.z)*(c.y-a.y);
+                    const double ny=(b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z);
+                    const double nz=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+                    const auto dist=(v.x-a.x)*nx+(v.y-a.y)*ny+(v.z-a.z)*nz;
+                    require(dist*(k%2?-1.:1.)<1.e-5*std::hypot(nx,ny,nz),"Streamline crossed a wall");
+                }
+            }
+            std::cout<<"External solve "<<timer.elapsed()<<" ms, "<<data->mesh.cells.size()<<" T4, "
+                     <<panel->findChild<QLabel*>("tunnelBalance")->text().toStdString()<<std::endl;
+            auto* display=panel->findChild<QComboBox*>("tunnelDisplay");
+            const bool colored=std::string_view(name).find("Ellipse")!=std::string_view::npos;
+            auto* overlay=panel->findChild<QCheckBox*>("tunnelPaths");
+            require(!overlay->isChecked(),"Pressure is clear by default");
+            if(std::string_view(name).find("Delta")!=std::string_view::npos)overlay->click();
+            display->setCurrentIndex(int(colored?AirDisplay::StreamSpeed:AirDisplay::Surface));
+            const bool show_overlay=overlay->isChecked()&&!colored;
+            require(panel->solution()==data&&!solve->isEnabled(),"Display must reuse field");
+            if(!capture.isEmpty())panel->grab().save(capture+"/"+name+"-panel.png");
+            panel->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            require(!viewer->triangle_scalar_field().empty()&&show_overlay==!viewer->transient_edges().empty(),"Publish on model");
+            flush();
+            if(!capture.isEmpty())viewer->grab().save(capture+"/"+name+"-view.png");
+            auto* tree=owner.findChild<QTreeWidget*>("documentTree");
+            QTreeWidgetItem* study=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="cfd-study")study=*it;
+            require(study,"Study in CFD tree");
+            tree->setCurrentItem(study);tree->itemDoubleClicked(study,0);flush();
+            panel=dynamic_cast<WindTunnelDialog*>(owner.findChild<QDialog*>("windTunnelDialog"));
+            require(panel&&panel->has_frame()&&panel->solution()==data&&
+                panel->findChild<QDoubleSpinBox*>("tunnelRefArea")->value()==8.,"Study accepts edit and retains results");
+            panel->findChild<QTabWidget*>()->setCurrentIndex(1);flush();
+            panel->findChild<QPushButton*>("containerDefaultOriginButton")->click();flush();
+            auto* ok=panel->buttons()->button(QDialogButtonBox::Ok);
+            require(ok->isEnabled(),"Placed air source can be confirmed");
+            ok->click();flush();
+            auto* save=owner.findChild<QAction*>("saveDocumentAction");
+            require(save&&save->isEnabled(),"Study can be saved");
+            save->trigger();flush();
+            const auto part=document::PartDocument::load(std::filesystem::u8path(file.toStdString()));
+            require(part.cfd_studies.size()==1,"One study remains after editing");
+            const auto& study_row=part.cfd_studies.front();
+            const auto stored=nlohmann::json::parse(study_row.settings.at("tunnelFrame")).get<document::Placement>();
+            require(stored.references.size()==5&&study_row.settings.at("tunnelRefArea")=="8",
+                    "Air source references and load settings survived native reopen");
+        }
+        return 0;
+    }
+#endif
     const auto* section=owner.findChild<QAction*>("createSectionAction");
     const auto buttons=owner.findChildren<QToolButton*>("applicationCommandButton");
     require(section&&std::ranges::any_of(buttons,[&](auto* b){return b->defaultAction()==action;})&&
@@ -228,14 +341,15 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(dialog&&dialog->isVisible(),"Reopen");
         auto* source=dialog->findChild<QComboBox*>("airfoilSource");
         require(source&&source->count()>=2,"Native profile");
-        require(source->currentIndex()==2&&source->currentData(Qt::UserRole+1).isValid(),"Default to actual section");
-        require(source->itemText(0)==settings.qt_translations.value("NACA 0012 – example sketch"),"Translated example");
-        source->setCurrentIndex(1);
+        require(source->currentIndex()==1&&source->currentData(Qt::UserRole+1).isValid(),"Default to actual section");
+        require(source->itemData(0).isValid()&&!dialog->findChild<QPushButton*>("airfoilSave")->isVisible(),
+                "Only real geometry in new studies");
+        source->setCurrentIndex(0);
         chart=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("airfoilChart"));
         require(chart&&!chart->isHidden()&&std::abs(pressure()-top)<1.e-5,"Saved sketch");
-        require(source->count()==3,"Missing body section");
+        require(source->count()==2,"Missing body section");
         timer.restart();
-        source->setCurrentIndex(2);flush();
+        source->setCurrentIndex(1);flush();
         require(!chart->isHidden()&&std::abs(pressure()-top)<.02,"Saved wing section");
         std::cout<<lang<<" section "<<timer.elapsed()<<" ms, pressure difference "<<pressure()-top<<" Pa"<<std::endl;
         for (const auto* theme:{"light","dark"}) {
@@ -344,7 +458,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             tree->setCurrentItem(study);tree->itemDoubleClicked(study,0);flush();
             dialog=owner.findChild<QDialog*>("airfoilDialog");
             require(dialog&&dialog->findChild<QDoubleSpinBox*>("airfoilSpeed")->value()==12.&&
-                    dialog->findChild<QComboBox*>("airfoilSource")->currentIndex()==2,"CFD study reload");
+                    dialog->findChild<QComboBox*>("airfoilSource")->currentIndex()==1,"CFD study reload");
             dialog->reject();flush();
         }
     }
@@ -684,8 +798,8 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     dialog=owner.findChild<QDialog*>("airfoilDialog");
     require(dialog,"Cambered wing study");
     auto* profile=dialog->findChild<QComboBox*>("airfoilSource");
-    require(profile&&profile->count()==3,"Cambered section missing");
-    profile->setCurrentIndex(2);
+    require(profile&&profile->count()==2,"Cambered section missing");
+    profile->setCurrentIndex(1);
     dialog->findChild<QDoubleSpinBox*>("airfoilAngle")->setValue(0.);
     dialog->findChild<QPushButton*>("airfoilFem")->click();
     dialog->findChild<QPushButton*>("airfoilSolve")->click();flush();
@@ -794,11 +908,11 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             if(QString(lang)!="cs"){dialog->reject();flush();}
         }
         auto* src=dialog->findChild<QComboBox*>("airfoilSource");
-        require(src->currentIndex()==2,"Select wing section");
-        src->setCurrentIndex(0);
+        require(src->currentIndex()==1,"Select wing section");
+        src->setCurrentIndex(-1);
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-        require(dialog&&!clear->isVisible(),"Reject example on real mesh");
-        src->setCurrentIndex(2);flush();
+        require(dialog&&!clear->isVisible(),"Reject missing profile on real mesh");
+        src->setCurrentIndex(1);flush();
         require(dialog->findChild<QLabel*>("propertiesSubmitError")->isHidden(),"Stale profile error");
         if(!capture.isEmpty())require(dialog->grab().save(capture+"/mesh-cs.png"),"Mesh capture");
         timer.restart();
@@ -899,10 +1013,10 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     require(dialog,"Assembly study");
     auto* layout=dialog->findChild<QComboBox*>("airfoilSource");
     chart=dynamic_cast<TimeSeriesChart*>(dialog->findChild<QWidget*>("airfoilChart"));
-    require(layout&&layout->count()==3&&chart,"Layout sketches");
-    layout->setCurrentIndex(2);
-    require(chart->isHidden()&&!dialog->findChild<QPushButton*>("airfoilExport")->isEnabled(),"Invalid open profile");
+    require(layout&&layout->count()==2&&chart,"Layout sketches");
     layout->setCurrentIndex(1);
+    require(chart->isHidden()&&!dialog->findChild<QPushButton*>("airfoilExport")->isEnabled(),"Invalid open profile");
+    layout->setCurrentIndex(0);
     require(!chart->isHidden()&&std::abs(pressure()-top)<1.e-5,"Assembly profile");
     dialog->reject();flush();
     tunnel_action->trigger();flush();
@@ -931,7 +1045,9 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     while(*it&&(*it)->data(0,Qt::UserRole).toString().toStdString()!=rig.components[1].occurrence_id)++it;
     require(*it,"Second wing tree row");
     tree->setCurrentItem(*it);flush();
-    tunnel_action->trigger();flush();
+    auto* external_action=owner.findChild<QAction*>("externalFlowAction");
+    require(external_action,"3D assembly study action");
+    external_action->trigger();flush();
     dialog=owner.findChild<QDialog*>("windTunnelDialog");
     auto* rig_panel=dynamic_cast<WindTunnelDialog*>(dialog.data());
     require(rig_panel&&!rig_panel->domain(),"Assembly session");

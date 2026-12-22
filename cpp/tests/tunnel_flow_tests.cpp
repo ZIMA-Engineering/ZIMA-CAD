@@ -24,6 +24,26 @@ static void uniform_tunnel() {
     check(r.velocity.size()==6&&r.skin.empty()&&std::abs(r.air_mm3-1.)<1.e-14&&
           std::abs(r.inlet_m2-1.e-6)<1.e-17&&r.max_flux_error_mm2==0.,"Empty tunnel");
     for(auto v:r.velocity)check(v==box.x&&flow::relative_pressure(v,20.,1.225)==0.,"Uniform air");
+    for(unsigned count:{3u,7u,11u}) {
+        const auto lines=flow::streamlines(cube,r,box,count);
+        check(lines.size()==count*count,"Inlet grid");
+        for(const auto& line:lines) {
+            check(line.points_mm.size()==line.cells.size()+1&&line.points_mm.front().x==0.
+                  &&std::abs(line.points_mm.back().x-1.)<1.e-12,"Through flow");
+            for(std::size_t i=0;i<line.cells.size();++i) {
+                const auto a=line.points_mm[i],b=line.points_mm[i+1];
+                check(a.x<b.x&&a.y==b.y&&a.z==b.z&&r.velocity.at(line.cells[i])==box.x,"Straight uniform streamline");
+            }
+        }
+    }
+    flow::AirMesh sample;
+    sample.nodes_mm={{0.,0.,0.},{1000.,0.,0.},{0.,1000.,0.}};
+    flow::VolumeFlow field;
+    field.velocity={{0.,0.,0.}};field.skin={{{0,1,2},0}};
+    const auto l=flow::pressure_load(sample,field,10.,1.2,{0.,0.,0.});
+    const auto shifted=flow::pressure_load(sample,field,20.,1.2,{1000.,0.,0.});
+    check(l.force_n.z==30.&&l.moment_nm.x==10.&&l.moment_nm.y==-10.&&
+          shifted.force_n.z==120.&&shifted.moment_nm.y==80.,"Pressure force, speed scaling and lever arm");
     const auto area=[&](flow::Vec3 normal,double d) {
         const auto cut=flow::cut_air(cube,normal,d);
         double sum=0.;

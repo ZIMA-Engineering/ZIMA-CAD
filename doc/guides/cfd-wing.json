@@ -1,51 +1,86 @@
 {
   "cs": {
     "title": "CFD",
-    "intro": "Křídlo NACA 0012 o rozpětí 8 m má tětivu 1 m. Díl obsahuje příčný řez a dvě skici vstupu do tunelu.",
-    "run": "Otevřete díl a ve stromu poklepejte na CFD. Ve 2D studii vyberte řez tělesem Wing. V aerodynamickém tunelu vyberte obdélníkovou nebo kruhovou skicu vstupu a délku 7 000 mm. Pro odhad vztlaku zapněte cirkulaci a úplav, spočítejte 3D proudění a potvrďte OK. Výpočet nezahrnuje viskozitu ani odtržení proudu.",
+    "intro": "Porovnejte tři křídla s profilem NACA 0012 a stejnou půdorysnou plochou 8 m². Obdélníkové a eliptické křídlo mají rozpětí 8 m, delta 4 m.",
+    "run": "V dílu otevřete CFD a vytvořte 3D studii. Vyberte těleso, nastavte rychlost a natočte zdroj tak, aby jeho místní osa +Z mířila po proudu. Zadejte vztažnou plochu 8 m², spusťte výpočet a zvolte tlak na povrchu nebo rychlost na proudnicích. Potvrďte OK. Nevazký model bez cirkulace nepočítá vztlak, celkový odpor ani odtržení proudu. Pro 2D studii použijte řez obdélníkovým křídlem.",
     "name": "Příklad",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Eliptické křídlo",
+      "NACA-0012-Delta-4m": "Delta křídlo"
+    },
+    "download": "Stáhnout tři křídla",
+    "files": "Každý díl lze otevřít samostatně. Eliptické a delta křídlo obsahují importovaná tělesa."
   },
   "en": {
     "title": "CFD",
-    "intro": "This NACA 0012 wing has an 8 m span and a 1 m chord. The Part includes a cross section and two tunnel inlet sketches.",
-    "run": "Open the Part and double-click CFD in the tree. Choose the Wing section for the 2D study. For the wind tunnel, select the rectangular or circular inlet sketch and set a length of 7,000 mm. To estimate lift, enable circulation and wake, solve the 3D flow and press OK. The model omits viscosity and flow separation.",
+    "intro": "Compare three NACA 0012 wings with the same planform area of 8 m². The rectangular and elliptical wings span 8 m. The delta wing spans 4 m.",
+    "run": "Open CFD in the Part and create a 3D study. Select the body, set the speed and point the source’s local +Z axis downstream. Enter 8 m² as the reference area, solve and choose surface pressure or streamline speed. Confirm with OK. This inviscid model without circulation cannot predict lift, total drag or separation. For a 2D study, use the section in the rectangular wing.",
     "name": "Example",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Elliptical wing",
+      "NACA-0012-Delta-4m": "Delta wing"
+    },
+    "download": "Download all three wings",
+    "files": "Open each Part independently. The elliptical and delta wings contain imported solids."
   },
   "de": {
     "title": "CFD",
-    "intro": "Der NACA-0012-Flügel hat 8 m Spannweite und 1 m Profiltiefe. Das Teil enthält einen Querschnitt und zwei Einlassskizzen.",
-    "run": "Öffnen Sie das Teil und doppelklicken Sie im Baum auf CFD. Wählen Sie für die 2D-Studie den Schnitt durch Wing. Wählen Sie im Windkanal die rechteckige oder runde Einlassskizze und eine Länge von 7.000 mm. Aktivieren Sie für die Auftriebsschätzung Zirkulation und Nachlauf, berechnen Sie die 3D-Strömung und bestätigen Sie mit OK. Das Modell berücksichtigt weder Viskosität noch Strömungsablösung.",
+    "intro": "Vergleichen Sie drei Flügel mit NACA-0012-Profil und je 8 m² Grundrissfläche. Rechteck- und Ellipsenflügel haben 8 m Spannweite, der Deltaflügel 4 m.",
+    "run": "Öffnen Sie CFD im Teil und erstellen Sie eine 3D-Studie. Wählen Sie den Körper, stellen Sie die Geschwindigkeit ein und richten Sie die lokale +Z-Achse der Quelle in Strömungsrichtung aus. Geben Sie 8 m² als Bezugsfläche ein, starten Sie die Berechnung und wählen Sie Oberflächendruck oder Geschwindigkeit entlang der Stromlinien. Bestätigen Sie mit OK. Das reibungsfreie Modell ohne Zirkulation kann Auftrieb, Gesamtwiderstand und Strömungsablösung nicht vorhersagen. Nutzen Sie für die 2D-Studie den Schnitt im Rechteckflügel.",
     "name": "Beispiel",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Ellipsenflügel",
+      "NACA-0012-Delta-4m": "Deltaflügel"
+    },
+    "download": "Alle drei Flügel herunterladen",
+    "files": "Jedes Teil lässt sich einzeln öffnen. Ellipsen- und Deltaflügel enthalten importierte Volumenkörper."
   },
   "fr": {
     "title": "CFD",
-    "intro": "Cette aile NACA 0012 a une envergure de 8 m et une corde de 1 m. La pièce contient une coupe transversale et deux esquisses d’entrée.",
-    "run": "Ouvrez la pièce et double-cliquez sur CFD dans l’arbre. Sélectionnez la coupe de Wing pour l’étude 2D. Dans la soufflerie, choisissez l’esquisse rectangulaire ou circulaire et une longueur de 7 000 mm. Pour estimer la portance, activez la circulation et le sillage, calculez l’écoulement 3D et validez par OK. Le modèle néglige la viscosité et le décollement de l’écoulement.",
+    "intro": "Comparez trois ailes de profil NACA 0012 de même surface en plan de 8 m². Les ailes rectangulaire et elliptique ont une envergure de 8 m, l’aile delta de 4 m.",
+    "run": "Dans la pièce, ouvrez CFD et créez une étude 3D. Choisissez le corps, réglez la vitesse et orientez l’axe local +Z de la source vers l’aval. Saisissez une surface de référence de 8 m², lancez le calcul et choisissez la pression de surface ou la vitesse sur les lignes de courant. Validez par OK. Ce modèle non visqueux sans circulation ne prédit ni la portance, ni la traînée totale, ni le décollement. Pour l’étude 2D, utilisez la coupe de l’aile rectangulaire.",
     "name": "Exemple",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Aile elliptique",
+      "NACA-0012-Delta-4m": "Aile delta"
+    },
+    "download": "Télécharger les trois ailes",
+    "files": "Chaque pièce s’ouvre séparément. Les ailes elliptique et delta contiennent des solides importés."
   },
   "ru": {
     "title": "CFD",
-    "intro": "Крыло NACA 0012 имеет размах 8 м и хорду 1 м. В детали есть поперечное сечение и два эскиза входа в трубу.",
-    "run": "Откройте деталь и дважды щёлкните CFD в дереве. Для двумерного расчёта выберите сечение тела Wing. В аэродинамической трубе выберите прямоугольный или круглый эскиз входа и длину 7 000 мм. Для оценки подъёмной силы включите циркуляцию и след, рассчитайте трёхмерное течение и нажмите OK. Модель не учитывает вязкость и отрыв потока.",
+    "intro": "Сравните три крыла с профилем NACA 0012 и одинаковой площадью в плане 8 м². Размах прямоугольного и эллиптического крыльев равен 8 м, треугольного — 4 м.",
+    "run": "Откройте CFD в детали и создайте 3D-исследование. Выберите тело, задайте скорость и направьте локальную ось +Z источника по потоку. Задайте опорную площадь 8 м², запустите расчёт и выберите давление на поверхности или скорость вдоль линий тока. Нажмите ОК. Невязкая модель без циркуляции не позволяет оценить подъёмную силу, полное сопротивление или отрыв потока. Для 2D-исследования используйте сечение прямоугольного крыла.",
     "name": "Пример",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Эллиптическое крыло",
+      "NACA-0012-Delta-4m": "Треугольное крыло"
+    },
+    "download": "Скачать все три крыла",
+    "files": "Каждую деталь можно открыть отдельно. Эллиптическое и треугольное крылья содержат импортированные твёрдые тела."
   },
   "it": {
     "title": "CFD",
-    "intro": "L’ala NACA 0012 ha un’apertura di 8 m e una corda di 1 m. La parte include una sezione trasversale e due schizzi di ingresso.",
-    "run": "Apri la parte e fai doppio clic su CFD nell’albero. Per lo studio 2D seleziona la sezione del corpo Wing. Nella galleria del vento scegli lo schizzo rettangolare o circolare e una lunghezza di 7.000 mm. Per stimare la portanza, attiva circolazione e scia, calcola il flusso 3D e conferma con OK. Il modello trascura la viscosità e il distacco del flusso.",
+    "intro": "Confronta tre ali con profilo NACA 0012 e la stessa superficie in pianta di 8 m². Le ali rettangolare ed ellittica hanno un’apertura di 8 m, quella a delta di 4 m.",
+    "run": "Apri CFD nella parte e crea uno studio 3D. Scegli il corpo, imposta la velocità e orienta l’asse locale +Z della sorgente nel verso del flusso. Inserisci 8 m² come superficie di riferimento, avvia il calcolo e scegli la pressione superficiale o la velocità lungo le linee di corrente. Conferma con OK. Il modello non viscoso senza circolazione non prevede la portanza, la resistenza totale o il distacco del flusso. Per lo studio 2D usa la sezione dell’ala rettangolare.",
     "name": "Esempio",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Ala ellittica",
+      "NACA-0012-Delta-4m": "Ala a delta"
+    },
+    "download": "Scarica le tre ali",
+    "files": "Ogni parte si apre separatamente. Le ali ellittica e a delta contengono solidi importati."
   },
   "pl": {
     "title": "CFD",
-    "intro": "Skrzydło NACA 0012 ma rozpiętość 8 m i cięciwę 1 m. Część zawiera przekrój poprzeczny i dwa szkice wlotu.",
-    "run": "Otwórz część i kliknij dwukrotnie CFD w drzewie. W analizie 2D wybierz przekrój bryły Wing. W tunelu aerodynamicznym wybierz prostokątny lub kołowy szkic wlotu i długość 7 000 mm. Aby oszacować siłę nośną, włącz cyrkulację i ślad, oblicz przepływ 3D i zatwierdź przyciskiem OK. Model pomija lepkość i oderwanie przepływu.",
+    "intro": "Porównaj trzy skrzydła o profilu NACA 0012 i tej samej powierzchni w rzucie 8 m². Skrzydła prostokątne i eliptyczne mają rozpiętość 8 m, a skrzydło delta 4 m.",
+    "run": "Otwórz CFD w części i utwórz badanie 3D. Wybierz bryłę, ustaw prędkość i skieruj lokalną oś +Z źródła zgodnie z kierunkiem przepływu. Wprowadź powierzchnię odniesienia 8 m², uruchom obliczenia i wybierz ciśnienie na powierzchni lub prędkość wzdłuż linii prądu. Zatwierdź przyciskiem OK. Model nielepki bez cyrkulacji nie przewiduje siły nośnej, oporu całkowitego ani oderwania strugi. Do badania 2D użyj przekroju skrzydła prostokątnego.",
     "name": "Przykład",
-    "parts": {}
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Skrzydło eliptyczne",
+      "NACA-0012-Delta-4m": "Skrzydło delta"
+    },
+    "download": "Pobierz trzy skrzydła",
+    "files": "Każdą część można otworzyć osobno. Skrzydła eliptyczne i delta zawierają importowane bryły."
   }
 }

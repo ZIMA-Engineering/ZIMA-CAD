@@ -96,7 +96,10 @@ struct TunnelSession:QObject {
     }
 };
 
-class WindTunnelDialog final:public ui::PropertiesSubWindow {
+class WindTunnelDialog final:public AirSourcePlacement {
+    const bool external_;
+    QTabWidget* pages_{};
+    void frame_changed()override{refresh();}
     const workspace::Workspace& live_;
     std::string id_;
     std::uint64_t revision_{};
@@ -122,7 +125,9 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     QComboBox* display_;
     QPushButton *solve_,*vtu_;
     QLabel* balance_;
-    QCheckBox* wake_;
+    QCheckBox *wake_,*paths_;
+    QSpinBox* seeds_;
+    QDoubleSpinBox *area_,*chord_;
     QLabel* note_;
     bool running_{};
     std::atomic_bool stop_{};
@@ -155,6 +160,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
             mm_=document::length_unit_mm(state->session.document().document_units.at("Length"));
             session_=TunnelSession::for_document(parent,state->runtime_identity);
             const auto& doc=state->session.document();
+            if(external_)return;
             for(const auto& sk:doc.sketches) {
                 if(!usable(doc,sk))continue;
                 if constexpr(requires {doc.body_history;}) {
@@ -224,11 +230,16 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     flow::TunnelSettings inputs() const {
         flow::TunnelSettings s;
         s.reverse=reverse_->isChecked();
-        if(inlet_profile_) {
+        if(inlet_profile_&&!external_) {
             s.inlet=inlet_profile_;
             s.length_mm=length_->value();
         } else {
             s.azimuth_deg=azimuth_->value();s.elevation_deg=elevation_->value();
+            if(external_) {
+                const auto f=kernel::annotation_frame({},{frame_.rotation_x,frame_.rotation_y,frame_.rotation_z});
+                s.orientation=std::array<kernel::Vec3,2>{f.axes[2],f.axes[1]};
+                s.azimuth_deg=s.elevation_deg=0.;
+            }
             s.inlet_mm=inlet_->value();s.outlet_mm=outlet_->value();
             s.side_mm=side_->value();s.vertical_mm=vertical_->value();
         }
@@ -236,7 +247,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
     }
     const TunnelSource& selected() const {return sources_.at(source_->currentIndex());}
     const PreparedTunnel* result() const {
-        if(!valid_profile_||source_->currentIndex()<0)return nullptr;
+        if(!frame_valid_||!valid_profile_||source_->currentIndex()<0)return nullptr;
         const auto request=inputs();
         for(const auto* saved:std::array<const std::optional<PreparedTunnel>*,2>{&draft_,&session_->accepted})
             if(*saved&&(*saved)->matches(selected(),mm_,request))return &**saved;
@@ -245,14 +256,17 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
 #ifdef ZIMA_ENABLE_FEM_MESHER
     void refresh_solution(bool ok) {
         const auto data=ok?solution():nullptr;
-        note_->setText(wake_->isChecked()
+        note_->setText(external_?tr("Inviscid estimate. No lift, total drag, turbulence or separation prediction. Check mesh and domain sensitivity."):wake_->isChecked()
             ?tr("Straight wing only. Prescribed wake and lifting-line estimate without viscosity, stall or drag. Session only.")
             :tr("Steady incompressible potential flow without circulation or viscosity. No lift or drag prediction. Session only."));
         vtu_->setEnabled(bool(data));
         solve_->setEnabled(ok&&!data);
         display_->setEnabled(ok);
         const auto field=AirDisplay(display_->currentIndex());
-        across_->setEnabled(ok&&field!=AirDisplay::None&&field!=AirDisplay::Surface);
+        across_->setEnabled(ok&&field!=AirDisplay::None&&field!=AirDisplay::Surface&&field!=AirDisplay::StreamSpeed);
+        paths_->setVisible(external_&&field==AirDisplay::Surface);
+        paths_->setEnabled(ok);
+        seeds_->setEnabled(ok&&(field==AirDisplay::StreamSpeed||(field==AirDisplay::Surface&&paths_->isChecked())));
         if(!data) {
             balance_->setText(tr("Solve to display results in the 3D view after OK."));
             return;
@@ -265,6 +279,20 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
                  locale().toString(speed*f.outlet_m2,'g',8));
         if(speed*data->peak>=.3*air_->state().sound_speed())
             text+="   "+tr("Local Mach ≥ 0.3. Check compressibility.");
+        if(external_) {
+            const auto loads=flow::pressure_load(data->mesh,f,speed,air_->state().density(),
+                {frame_.x*mm_,frame_.y*mm_,frame_.z*mm_});
+            const auto triple=[this](kernel::Vec3 p,double factor=1.) {
+                return QStringLiteral("(%1, %2, %3)").arg(locale().toString(p.x*factor,'g',5),
+                    locale().toString(p.y*factor,'g',5),locale().toString(p.z*factor,'g',5));
+            };
+            const auto q=.5*air_->state().density()*speed*speed;
+            text+="\n"+tr("Pressure only · XYZ   F %1 N   M %2 N·m")
+                .arg(triple(loads.force_n),triple(loads.moment_nm));
+            if(area_->value()>0.&&chord_->value()>0.)
+                text+="\n"+QStringLiteral("Cᶠ %1    Cᵐ %2").arg(triple(loads.force_n,1./(q*area_->value())),
+                    triple(loads.moment_nm,1./(q*area_->value()*chord_->value())));
+        }
         if(f.lift) {
             const double scale=.5*air_->state().density()*speed*speed*f.lift->area_m2;
             text+="\n"+tr("Lift from circulation %1 N  ·  CL %2  ·  Surface pressure integral %3 N")
@@ -339,7 +367,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
         if(!ready_)return;
         show_submission_error({});
         air_->report(speed_->value(),std::nullopt);
-        const auto ok=valid_profile_&&source_->currentIndex()>=0&&current();
+        const auto ok=frame_valid_&&valid_profile_&&source_->currentIndex()>=0&&current();
         export_->setEnabled(ok);
 #ifdef ZIMA_ENABLE_FEM_MESHER
         refresh_solution(ok);
@@ -347,7 +375,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(ok);
         if(!ok) {
             if(current()){view_.set_transient_edges({});preview_.reset();}
-            report_->setText(!valid_profile_?tr("Select one closed rectangle or circle for the tunnel inlet."):tr("Open a calculated solid or regenerate the model and reopen the tunnel."));
+            report_->setText(!frame_valid_?tr("Repair the air source placement."):!valid_profile_?tr("Select one closed rectangle or circle for the tunnel inlet."):tr("Open a calculated solid or regenerate the model and reopen the tunnel."));
             return;
         }
         const auto& mesh=selected().solid.get().mesh;
@@ -373,7 +401,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
             tr("Preview   ·   Length × width × height   ≈ %1").arg(size));
     }
     bool prepare() {
-        if(!valid_profile_||source_->currentIndex()<0||!current()) {refresh();return false;}
+        if(!frame_valid_||!valid_profile_||source_->currentIndex()<0||!current()) {refresh();return false;}
         if(result())return true;
         const auto request=inputs();
         const auto source=selected();
@@ -399,7 +427,7 @@ class WindTunnelDialog final:public ui::PropertiesSubWindow {
         if(draft_&&calculated==&*draft_)session_->accepted=std::move(draft_);
 #ifdef ZIMA_ENABLE_FEM_MESHER
         if(!valid_solution)session_->accepted->solution.reset();
-        session_->display={AirDisplay(display_->currentIndex()),across_->value()};
+        session_->display={AirDisplay(display_->currentIndex()),across_->value(),external_&&paths_->isChecked(),unsigned(seeds_->value())};
         setProperty("publishFlow",bool(session_->accepted->solution)&&session_->display.field!=AirDisplay::None);
 #endif
         session_->air.speed=speed_->value();
@@ -470,13 +498,13 @@ public:
         return false;
     }
     WindTunnelDialog(QWidget* parent,viewer::MeshView& view,const workspace::Workspace& live,const QString& selection,
-                     const QString& path,const QMap<QString,QString>& translations)
-        :PropertiesSubWindow(tr("CFD – Wind tunnel"),parent),live_(live),id_(live.active_document_id()),view_(view),
+                     const QString& path,const QMap<QString,QString>& translations,bool external=false,const std::string& saved_frame={})
+        :AirSourcePlacement(external?tr("3D study – External air flow"):tr("CFD – Wind tunnel"),parent),external_(external),live_(live),id_(live.active_document_id()),view_(view),
           previous_camera_(view.camera_state()),previous_edges_(view.transient_edges()) {
         using R=viewer::ReferenceVisibility;
         for(auto kind:{R::Origins,R::Axes,R::Planes,R::Sketches}) {
             visibility_[kind]=view_.reference_visible(kind);
-            view_.set_reference_visibility(kind,false);
+            if(!external_)view_.set_reference_visibility(kind,false);
         }
         connect(this,&QDialog::finished,this,[this] {
             for(const auto& [kind,visible]:visibility_)view_.set_reference_visibility(kind,visible);
@@ -486,9 +514,24 @@ public:
             }
         });
         setObjectName("windTunnelDialog");
+        setProperty("externalAir",external_);
         setAttribute(Qt::WA_DeleteOnClose);
         set_initial_size({490,0});
         auto* layout=content_layout();
+        if(external_) {
+            pages_=new QTabWidget(this);
+            layout->addWidget(pages_);
+            auto* settings=new QWidget(pages_);
+            pages_->addTab(settings,tr("External air flow"));
+            layout=new QVBoxLayout(settings);
+            auto* page=new QWidget(pages_);
+            pages_->addTab(page,tr("Air source"));
+            auto* frame_layout=new QVBoxLayout(page);
+            auto* hint=new QLabel(tr("Flow follows local +Z. The source origin is the moment reference point."),page);
+            hint->setWordWrap(true);frame_layout->addWidget(hint);
+            install_source_frame(frame_layout,saved_frame);
+            frame_layout->addStretch();
+        }
         auto* grid=new QGridLayout;
         layout->addLayout(grid);
         const auto field=[&](int row,int col,const QString& title,QWidget* control,int columns=1) {
@@ -507,7 +550,7 @@ public:
         try {collect(parent,selection.toStdString(),path.toStdString());}catch(const std::exception&){sources_.clear();source_->clear();}
         const auto* saved=session_&&session_->accepted?&*session_->accepted:nullptr;
         const auto initial=saved?saved->settings:flow::TunnelSettings{};
-        if(initial.inlet&&!profile_->currentIndex()) {
+        if(!external_&&initial.inlet&&!profile_->currentIndex()) {
             const auto key=QString::fromStdString(initial.inlet->sketch_id);
             int i=profile_->findData(key);
             if(i<0) {
@@ -516,7 +559,8 @@ public:
             }
             profile_->setCurrentIndex(i);
         }
-        field(1,0,tr("Inlet sketch"),profile_,3);
+        if(external_) {profile_->hide();profile_->clear();profile_->addItem(tr("Automatic around the body"));}
+        else field(1,0,tr("Inlet sketch"),profile_,3);
         const auto spin=[&](const char* id,double value,double low,double high,const QString& unit) {
             auto* s=new ui::DecimalDoubleSpinBox(this);
             s->setObjectName(id);s->setDecimals(2);s->setRange(low,high);s->setSuffix(unit);
@@ -525,14 +569,17 @@ public:
         };
         speed_=spin("tunnelSpeed",saved?session_->air.speed:20.,.01,100.," m/s");
         length_=spin("tunnelLength",initial.inlet?initial.length_mm:7000.,.01,1.e7," mm");
-        field(2,0,tr("Extrusion length"),length_);
+        if(external_)length_->hide();else field(2,0,tr("Extrusion length"),length_);
         field(2,1,tr("Air speed"),speed_);
         export_=new QPushButton(tr("Export air volume…"),this);
         grid->addWidget(export_,10,0,1,2);
         azimuth_=spin("tunnelAzimuth",initial.azimuth_deg,-180.,180.,"°");
         elevation_=spin("tunnelElevation",initial.elevation_deg,-90.,90.,"°");
-        field(4,0,tr("Direction in XY"),azimuth_);
-        field(4,1,tr("Tilt towards +Z"),elevation_);
+        if(external_){azimuth_->hide();elevation_->hide();}
+        else {
+            field(4,0,tr("Direction in XY"),azimuth_);
+            field(4,1,tr("Tilt towards +Z"),elevation_);
+        }
         reverse_=new QCheckBox(tr("Reverse direction"),this);
         reverse_->setObjectName("tunnelReverse");reverse_->setChecked(initial.reverse);
         grid->addWidget(reverse_,3,0,1,2);
@@ -563,15 +610,34 @@ public:
         display_=new QComboBox(this);display_->setObjectName("tunnelDisplay");
         display_->addItems({tr("Geometry only"),tr("Speed section"),tr("Pressure section"),
                             tr("Mesh section"),tr("Surface pressure"),tr("Downwash section")});
-        display_->setCurrentIndex(int(saved?session_->display.field:AirDisplay::Speed));
+        if(external_)display_->addItem(tr("Streamline speed"));
+        display_->setCurrentIndex(int(external_?AirDisplay::Surface:
+            saved&&session_->display.field!=AirDisplay::StreamSpeed?session_->display.field:AirDisplay::Speed));
         connect(display_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         field(8,0,tr("3D view"),display_);
         across_=spin("tunnelAcross",saved?session_->display.across:50.,.01,99.99," %");
         field(8,1,tr("Across tunnel"),across_);
         wake_=new QCheckBox(tr("Wing circulation and wake"),this);
         wake_->setObjectName("tunnelWake");
-        wake_->setChecked(initial_solution&&initial_solution->field.lift.has_value());
-        grid->addWidget(wake_,9,0,1,2);
+        paths_=new QCheckBox(tr("Show streamlines"),this);paths_->setObjectName("tunnelPaths");
+        // An overlay is optional. Leave the pressure map unobstructed by default.
+        paths_->setChecked(false);
+        seeds_=new QSpinBox(this);seeds_->setObjectName("tunnelSeeds");seeds_->setRange(3,19);seeds_->setSingleStep(2);seeds_->setValue(7);
+        connect(paths_,&QCheckBox::toggled,this,[this]{refresh();});
+        connect(seeds_,&QSpinBox::valueChanged,this,[this]{refresh();});
+        wake_->setChecked(!external_&&initial_solution&&initial_solution->field.lift.has_value());
+        if(external_) {
+            wake_->hide();
+            grid->addWidget(paths_,9,0,1,2);
+            field(2,0,tr("Seeds per side"),seeds_);
+            area_=spin("tunnelRefArea",0.,0.,1.e10," m²");
+            chord_=spin("tunnelRefLength",0.,0.,1.e8," m");
+            for(auto* s:{area_,chord_}){s->setDecimals(6);s->setSpecialValueText(tr("Not specified"));}
+            field(4,0,tr("Reference area"),area_);field(4,1,tr("Reference length"),chord_);
+        } else {
+            paths_->setObjectName({});seeds_->setObjectName({});
+            paths_->hide();seeds_->hide();grid->addWidget(wake_,9,0,1,2);
+        }
         connect(wake_,&QCheckBox::toggled,this,[this]{refresh();});
 #endif
         air_=new AirControls(this,[this]{refresh();},true);layout->addWidget(air_);

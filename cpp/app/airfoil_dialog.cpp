@@ -1,5 +1,8 @@
 #include "airfoil_dialog.hpp"
 #include "finite_wing_dialog.hpp"
+#include "air_source_placement.hpp"
+#include <QTabWidget>
+#include <QSpinBox>
 #include "tunnel_air_mesh.hpp"
 #include <zima/viewer/mesh_view.hpp>
 #include <sstream>
@@ -376,7 +379,8 @@ protected:
     }
     flow::Airfoil read_profile() {
         source_frame_.reset();
-        if(!source_->currentIndex()) {
+        if(source_->currentIndex()<0)throw std::invalid_argument("No profile selected");
+        if(!source_->currentData().isValid()) {
             auto sk=sketcher::Sketch::create_default();
             sketcher::set_equation(sk,{},flow::naca0012());
             return flow::sketch_airfoil(sk,1.);
@@ -591,7 +595,7 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         density=air.density();
         note_->setText(temperature?tr("Static air temperature outside the boundary layer. This is not the skin temperature."):
             tr("Steady inviscid air, ρ = %1 kg/m³. Δp relative to the free stream. No separation or stall prediction. Playback is illustrative.").arg(locale().toString(density)));
-        save_->setEnabled(!source_->currentIndex());
+        save_->setEnabled(source_->currentIndex()>=0&&!source_->currentData().isValid());
         QString error;
         try {
             if(geometry) {
@@ -621,7 +625,7 @@ class AirfoilDialog final:public ui::PropertiesSubWindow, private PlaybackContro
         if(geometry) {
             part_material_.reset();
             manual_material_=false;
-            if(source_->currentIndex()>0&&live_.open_part(owner_)) {
+            if(source_->currentData().isValid()&&live_.open_part(owner_)) {
                 const auto m=fem_elastic_material(workspace::material_data(live_,owner_));
                 if(m.young_MPa>=young_->minimum()&&m.young_MPa<=young_->maximum()&&
                    m.poisson>=poisson_->minimum()&&m.poisson<=poisson_->maximum())part_material_=m;
@@ -682,7 +686,7 @@ public:
         return out.status()==QTextStream::Ok&&file.commit();
     }
     AirfoilDialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
-                  const QMap<QString,QString>& translations,const QString& directory,std::shared_ptr<AirfoilMeshTarget> target)
+                  const QMap<QString,QString>& translations,const QString& directory,std::shared_ptr<AirfoilMeshTarget> target,bool legacy_example)
         :PropertiesSubWindow(tr("CFD – 2D airfoil study"),parent),AirfoilSource(this,live,selection,std::move(target)) {
         setObjectName("airfoilDialog");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -703,8 +707,8 @@ public:
             return s;
         };
         field(0,0,tr("Profile"),source_,3);
-        // Prefer a selected source, then the active model section. The built-in
-        // NACA example stays explicitly selectable when studying a real Part.
+        // Preserve a selected source, otherwise prefer a real section.
+        // AirfoilSource also serves the legacy finite-wing editor.
         if(!source_->currentIndex()) {
             for(int i=1;i<source_->count();++i)if(source_->itemData(i,Qt::UserRole+1).isValid()) {
                 source_->setCurrentIndex(i);
@@ -713,6 +717,11 @@ public:
         }
         save_=new QPushButton(tr("Save equation…"),this);
         save_->setObjectName("airfoilSave");
+        if(!legacy_example) {
+            source_->removeItem(0);
+            source_->setPlaceholderText(tr("Missing CFD source"));
+            save_->hide();
+        }
         export_=new QPushButton(tr("Export loads…"),this);
         export_->setObjectName("airfoilExport");
         export_->setToolTip(tr("Panel pressures, forces and moments per metre of span. Coordinates and moments are relative to the leading edge."));
@@ -829,7 +838,7 @@ public:
             if(on&&!source_frame_) {
                 int i=source_->findData(QString::fromStdString(target_->source_id),Qt::UserRole+1);
                 if(i<0)i=source_->findData(true,Qt::UserRole+2);
-                if(i>0)source_->setCurrentIndex(i);
+                if(i>=0)source_->setCurrentIndex(i);
             }
             invalidate_fem();
         });
@@ -866,7 +875,7 @@ public:
                 air_->restore(*previous);
                 speed_->setValue(previous->speed);
                 angle_->setValue(previous->angle);
-                for(int i=1;i<source_->count();++i)
+                for(int i=0;i<source_->count();++i)
                     if(source_->itemData(i).toString().toStdString()==previous->profile_id&&
                         (source_->itemData(i,Qt::UserRole+2).toBool()||
                          source_->itemData(i,Qt::UserRole+1).toString().toStdString()==target_->source_id)) {
@@ -890,8 +899,8 @@ void display_tunnel_result(QDialog* dialog,viewer::MeshView& view) {
 }
 
 QDialog* create_wind_tunnel_dialog(QWidget* parent,viewer::MeshView& view,const workspace::Workspace& live,const QString& selection,
-                                  const QString& path,const QMap<QString,QString>& translations) {
-    return new WindTunnelDialog(parent,view,live,selection,path,translations);
+                                  const QString& path,const QMap<QString,QString>& translations,bool external,const std::string& frame) {
+    return new WindTunnelDialog(parent,view,live,selection,path,translations,external,frame);
 }
 
 QDialog* create_finite_wing_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
@@ -901,8 +910,8 @@ QDialog* create_finite_wing_dialog(QWidget* parent,const workspace::Workspace& l
 
 QDialog* create_airfoil_dialog(QWidget* parent,const workspace::Workspace& live,const QString& selection,
                                const QMap<QString,QString>& translations,const QString& directory,
-                               std::shared_ptr<AirfoilMeshTarget> target) {
-    return new AirfoilDialog(parent,live,selection,translations,directory,std::move(target));
+                               std::shared_ptr<AirfoilMeshTarget> target,bool legacy_example) {
+    return new AirfoilDialog(parent,live,selection,translations,directory,std::move(target),legacy_example);
 }
 
 #include "airfoil_ui_verification.inc"

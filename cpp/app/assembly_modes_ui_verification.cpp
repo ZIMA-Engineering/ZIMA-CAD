@@ -1028,8 +1028,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check_authoring();
             window.cfd_mode_button_->click();flush();check_modes();
             const QList<QAction*> flow_commands{window.findChild<QAction*>("airfoilFlowAction"),
-                window.findChild<QAction*>("finiteWingAction"),window.findChild<QAction*>("windTunnelAction"),
-                window.section_action_,window.findChild<QAction*>("venturiFlowAction")};
+                window.findChild<QAction*>("externalFlowAction")};
             check(window.cfd_mode_button_->isChecked()&&!prototype->isEnabled()&&
                 window.command_insert_menu_->actions()==flow_commands,"CFD command scope is incorrect");
             for(auto* action:flow_commands)check(action&&action->isEnabled()&&toolbar->actions().contains(action),

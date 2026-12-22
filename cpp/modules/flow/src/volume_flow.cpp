@@ -172,6 +172,8 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         require(v.x>=l.x-tol&&v.y>=l.y-tol&&v.z>=l.z-tol&&v.x<=h.x+tol&&v.y<=h.y+tol&&v.z<=h.z+tol);
         local.push_back(v);
     }
+    const Index end=std::numeric_limits<Index>::max();
+    out.neighbours.resize(mesh.cells.size(),Tetra{end,end,end,end});
     std::vector<Cell> cells(mesh.cells.size());
     std::vector<Face> faces;
     faces.reserve(2*mesh.cells.size()+100);
@@ -197,6 +199,11 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
                 else {
                     auto& face=faces[it->second];
                     require(!face.shared&&dot(face.area,area)<0.);
+                    const auto& original=cells[face.cell].faces;
+                    const auto opposite=std::find(original.begin(),original.end(),it->second);
+                    require(opposite!=original.end()&&face.cell!=c);
+                    out.neighbours[face.cell][opposite-original.begin()]=c;
+                    out.neighbours[c][i]=face.cell;
                     face.shared=true;
                 }
                 cell.area[i]=area;
@@ -296,7 +303,7 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
         double error=dot(f.area,out.velocity[c]);
         if(f.shared)error-=dot(f.area,out.velocity[f.cell]);
         else if(f.patch==Patch::Outlet){out.outlet_m2+=error*1.e-6;continue;}
-        else if(f.patch==Patch::Inlet){out.inlet_m2-=error*1.e-6;error-=dot(f.area,box.x);}
+        else if(f.patch==Patch::Inlet){out.inlet.push_back({f.nodes,c});out.inlet_m2-=error*1.e-6;error-=dot(f.area,box.x);}
         out.max_flux_error_mm2=std::max(out.max_flux_error_mm2,std::abs(error));
     }
     require(out.inlet_m2>0.&&std::abs(out.outlet_m2-out.inlet_m2)<1.e-6*out.inlet_m2);
@@ -305,6 +312,75 @@ VolumeFlow solve_air(const AirMesh& mesh,const TunnelBox& box,const Iteration& r
 
 double relative_pressure(Vec3 v,double speed,double density) {
     return .5*density*speed*speed*(1.-dot(v,v));
+}
+
+PressureLoad pressure_load(const AirMesh& mesh,const VolumeFlow& field,double speed,double density,Vec3 ref) {
+    PressureLoad load{};
+    for(const auto& face:field.skin) {
+        const auto a=mesh.nodes_mm.at(face.nodes[0]),b=mesh.nodes_mm.at(face.nodes[1]),c=mesh.nodes_mm.at(face.nodes[2]);
+        const auto area=cross(b-a,c-a)*.5e-6;
+        const auto force=area*relative_pressure(field.velocity.at(face.cell),speed,density);
+        load.force_n=load.force_n+force;
+        load.moment_nm=load.moment_nm+cross(((a-ref)+(b-ref)+(c-ref))*(1./3000.),force);
+    }
+    return load;
+}
+
+std::vector<AirPath> streamlines(const AirMesh& mesh,const VolumeFlow& flow,const TunnelBox& box,unsigned count) {
+    require(count>0&&count<=25&&mesh.cells.size()==flow.neighbours.size()&&flow.velocity.size()==mesh.cells.size());
+    const auto end=std::numeric_limits<Index>::max();
+    const auto diagonal=norm(box.high-box.low);
+    const double eps=diagonal*1.e-11;
+    std::vector<AirPath> paths;
+    // Each face velocity has continuous normal flux. Walking across actual
+    // tetrahedron faces avoids any interpolation through a thin solid wall.
+    for(unsigned row=0;row<count;++row)for(unsigned col=0;col<count;++col) {
+        // Stay off symmetry planes and shared seed edges.
+        const double u=(row+.487)/count,v=(col+.513)/count;
+        const auto seed=box.world({box.low.x,std::lerp(box.low.y,box.high.y,u),std::lerp(box.low.z,box.high.z,v)});
+        Index cell=end;
+        for(const auto& f:flow.inlet) {
+            const auto a=mesh.nodes_mm[f.nodes[0]],b=mesh.nodes_mm[f.nodes[1]],c=mesh.nodes_mm[f.nodes[2]];
+            const auto inside=[&](Vec3 p,Vec3 q){return dot(cross(q-p,seed-p),box.x)<=eps*norm(q-p);};
+            if(inside(a,b)&&inside(b,c)&&inside(c,a)){cell=f.cell;break;}
+        }
+        AirPath path;
+        Vec3 p=seed;
+        Index previous=end;
+        double length=0.;
+        for(int pass=0;cell!=end&&pass<4096&&length<4.*diagonal;++pass) {
+            const auto& t=mesh.cells[cell];
+            const auto velocity=flow.velocity[cell];
+            const double speed=norm(velocity);
+            if(!(speed>1.e-10))break;
+            const auto direction=velocity*(1./speed);
+            double distance=std::numeric_limits<double>::infinity();
+            Index next=end;
+            for(unsigned k=0;k<4;++k) {
+                const auto adjacent=flow.neighbours[cell][k];
+                if(previous!=end&&adjacent==previous)continue;
+                const auto a=mesh.nodes_mm[t[(k+1)%4]];
+                auto n=cross(mesh.nodes_mm[t[(k+2)%4]]-a,mesh.nodes_mm[t[(k+3)%4]]-a);
+                if(k%2)n=n*(-1.);
+                const double outward=dot(n,direction);
+                if(outward<=1.e-11*norm(n))continue;
+                const double step=dot(n,a-p)/outward;
+                if(step>=-eps&&step<distance){distance=std::max(0.,step);next=adjacent;}
+            }
+            if(!std::isfinite(distance))break;
+            if(distance>eps) {
+                if(path.points_mm.empty())path.points_mm.push_back(p);
+                p=p+direction*distance;
+                path.points_mm.push_back(p);
+                path.cells.push_back(cell);
+                length+=distance;
+            }
+            previous=cell;
+            cell=next;
+        }
+        if(!path.cells.empty())paths.push_back(std::move(path));
+    }
+    return paths;
 }
 
 AirSlice cut_air(const AirMesh& mesh,Vec3 normal,double offset) {

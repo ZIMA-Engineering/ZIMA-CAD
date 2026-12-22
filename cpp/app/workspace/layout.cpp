@@ -3035,7 +3035,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 // Activate the exact branch before dispatching its existing command.
                 QMap<QAction*,QAction*> commands;
-                for(const auto* name:{"airfoilFlowAction","finiteWingAction","windTunnelAction"})
+                for(const auto* name:{"airfoilFlowAction","externalFlowAction"})
                     if(auto* action=findChild<QAction*>(name)) {
                         auto* entry=menu.addAction(action->icon(),action->text());
                         entry->setObjectName(action->objectName());

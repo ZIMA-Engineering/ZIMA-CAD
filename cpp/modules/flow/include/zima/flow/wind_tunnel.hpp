@@ -24,6 +24,8 @@ struct TunnelSettings {
     double inlet_mm=2000.,outlet_mm=4000.,side_mm=1000.,vertical_mm=1000.;
     std::optional<TunnelInlet> inlet;
     double length_mm{};
+    // External source normal and up vector, resolved in document coordinates.
+    std::optional<std::array<Vec3,2>> orientation;
     bool operator==(const TunnelSettings&) const = default;
 };
 struct TunnelBox {
