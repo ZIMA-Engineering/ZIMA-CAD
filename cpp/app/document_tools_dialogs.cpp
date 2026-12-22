@@ -1166,6 +1166,69 @@ MaterialDialog::MaterialDialog(
   }
   delete old_top;
   content_layout()->removeWidget(material_pages_);
+  auto* exchange=new QPushButton("CSV / JSON",material_pages_);
+  material_pages_->setCornerWidget(exchange);
+  exchange->setObjectName("materialExchange");
+  auto* menu=new QMenu(exchange);
+  exchange->setMenu(menu);
+  const auto import_title=settings_.text("menu.file.import","Import…");
+  const auto export_title=settings_.text("menu.file.export","Export…");
+  const auto exchange_error=settings_.text("material.exchange_error","Check the file format, material data and units.");
+  connect(menu->addAction(import_title),&QAction::triggered,this,[this,import_title,exchange_error]{
+      const auto path=open_file(this,import_title,library_directory_,"CSV / JSON (*.csv *.json)",settings_.translations);
+      if(path.isEmpty())return;
+      try{
+          const auto material=document::load_material_exchange(std::filesystem::u8path(path.toStdString()));
+          if(!abandon_library_edits())return;
+          data_={};
+          data_.physical_parameters=material.properties;
+          data_.physical_parameter_units=material.units;
+          data_.descriptions=material.descriptions;
+          library_path_.clear();
+          library_bytes_.clear();
+          library_signature_.clear();
+          if(library_files_){QSignalBlocker block(library_files_);library_files_->setCurrentItem(nullptr);}
+          library_label_->setText(QDir::toNativeSeparators(path));
+          populate();
+      }catch(const std::exception&){QMessageBox::warning(this,windowTitle(),exchange_error);}
+  });
+  for(const auto& type:{QStringLiteral("CSV"),QStringLiteral("JSON")}){
+      connect(menu->addAction(type+" · "+export_title),&QAction::triggered,this,[this,type,export_title,exchange_error]{
+          try{
+              const auto pending=read_material_table();
+              const auto bytes=document::serialize_material_exchange(
+                  {pending.physical_parameters,pending.physical_parameter_units,pending.descriptions},type=="CSV");
+              const auto ext=type.toLower();
+              const auto path=save_file(this,export_title,library_directory_,type+" (*."+ext+")",ext,settings_.translations);
+              if(path.isEmpty())return;
+              if(QFileInfo(path).suffix().toLower()!=ext){QMessageBox::warning(this,windowTitle(),exchange_error);return;}
+              if(!library_writable_(QFileInfo(path).absolutePath(),false)){
+                  QMessageBox::warning(this,windowTitle(),tr("The destination is read-only or protected."));
+                  return;
+              }
+              QFile file(path);
+              if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly)){
+                  QMessageBox::warning(this,windowTitle(),QFileInfo::exists(path)?
+                      tr("A file with this name already exists."):file.errorString());
+                  return;
+              }
+              if(file.write(bytes.data(),qint64(bytes.size()))!=qint64(bytes.size())||!file.flush()){
+                  const auto error=file.errorString();
+                  file.remove();
+                  QMessageBox::warning(this,windowTitle(),error);
+              }
+          }catch(const std::exception&){QMessageBox::warning(this,windowTitle(),exchange_error);}
+      });
+  }
+  menu->addSeparator();
+  connect(menu->addAction(settings_.text("material.mechanical","Add mechanical properties")),&QAction::triggered,this,[this]{
+      auto previous=data_;
+      try{
+          data_=read_material_table();
+          add_mechanical_properties();
+          populate();
+      }catch(const std::exception& error){data_=std::move(previous);QMessageBox::warning(this,windowTitle(),QString::fromUtf8(error.what()));}
+  });
   const auto save_as_callback=[this] {
 
     try {
@@ -1416,9 +1479,20 @@ void MaterialDialog::save_library_material(const DocumentToolData &data,
   if (library_changed_)
     library_changed_();
 }
+void MaterialDialog::add_mechanical_properties() {
+  for(const std::string key:{"YIELD_STRENGTH","PROOF_STRENGTH_0_2","TENSILE_STRENGTH","ELONGATION_PERCENT",
+                             "ELONGATION_GAUGE_LENGTH","FATIGUE_LIMIT","FATIGUE_CONDITIONS"}){
+      if(!data_.physical_parameters.try_emplace(key,"").second)continue;
+      if(key.ends_with("STRENGTH")||key=="PROOF_STRENGTH_0_2"||key=="FATIGUE_LIMIT")
+          data_.physical_parameter_units[key]="MPa";
+      data_.descriptions[key][settings_.language.toStdString()]=
+          settings_.text(QString::fromStdString("material."+key),QString::fromStdString(key)).toStdString();
+  }
+}
 void MaterialDialog::new_library_material() {
   data_ = {};
   data_.physical_parameters["MATERIAL_NAME"] = tr("New material").toStdString();
+  add_mechanical_properties();
   library_path_.clear();
   library_bytes_.clear();
   populate();

@@ -18,8 +18,28 @@ void verify(const fs::path& directory) {
         const auto roundtrip=directory/"roundtrip.matz";
         write(roundtrip,document::serialize_material_library(data));
         require(document::load_material_library(roundtrip)==data,"Material serialization changed properties, units or descriptions");
+        for(const auto& extension:{".csv",".json"}){
+            auto path=directory/(std::string("exchange")+extension);
+            write(path,document::serialize_material_exchange(data,path.extension()==".csv"));
+            require(document::load_material_exchange(path)==data,"Exchange changed material properties, units or descriptions");
+        }
     }
-    require(count==64,"Bundled material coverage incomplete");
+    require(count==68,"Bundled material coverage incomplete");
+    const auto csv=directory/"sample.csv",json=directory/"sample.json";
+    write(csv,"property;value;unit;description.cs\r\nMATERIAL_NAME;\"A;\"\"B\"\"\";;Jméno\r\nYIELD_STRENGTH;235;MPa;Mez kluzu");
+    require(document::load_material_exchange(csv).properties.at("MATERIAL_NAME")=="A;\"B\"","Quoted text was not restored");
+    auto reject=[&](const auto& file,const auto& text){
+        write(file,text);
+        try{static_cast<void>(document::load_material_exchange(file));}
+        catch(const std::exception&){return;}
+        throw std::runtime_error("Malformed exchange material accepted");
+    };
+    reject(csv,"property,value,unit\nMATERIAL_NAME,A,\nMATERIAL_NAME,B,");
+    reject(csv,"property,value,unit\nMATERIAL_NAME,\"unfinished,");
+    reject(csv,"property,value,unit\nMATERIAL_NAME,A,\nYIELD_STRENGTH,235,mm");
+    reject(csv,"property,value,unit\nMATERIAL_NAME,A,\nYIELD_STRENGTH,NaN,MPa");
+    reject(json,R"({"properties":[{"key":"MATERIAL_NAME","value":"A","value":"B"}]})");
+    reject(json,R"({"properties":[{"key":"MATERIAL_NAME","value":"A"},{"key":"BAD=KEY","value":"B"}]})");
     for(const auto& [relative,density]:std::initializer_list<std::pair<const char*,double>>{
         {"07_wood/solid_timber/Spruce-MC12.matz",440},
         {"07_wood/solid_timber/Pine-MC12.matz",470},

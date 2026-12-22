@@ -7,4 +7,6 @@ namespace zima::document {
 [[nodiscard]] MaterialData load_material_library(const std::filesystem::path&);
 // Serialize validated material data in the existing native UTF-8 format.
 [[nodiscard]] std::string serialize_material_library(const MaterialData&);
+[[nodiscard]] std::string serialize_material_exchange(const MaterialData&,bool csv);
+[[nodiscard]] MaterialData load_material_exchange(const std::filesystem::path&);
 }

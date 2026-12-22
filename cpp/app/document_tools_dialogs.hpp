@@ -196,6 +196,7 @@ private:
     void open_library_material(const QString&);
     void save_library_material(const DocumentToolData&,const QString&,bool copy);
     void new_library_material();
+    void add_mechanical_properties();
     bool library_mode_{};
     QString library_directory_,library_path_,library_signature_;
     QByteArray library_bytes_;

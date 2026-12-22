@@ -9,6 +9,13 @@ HARDNESS = 70 Shore A
 MASS_DENSITY = kg/mm^3
 
 [ParameterDescriptions]
+MATERIAL_NAME\cs = Název materiálu
+MATERIAL_NAME\en = Material name
+MATERIAL_NAME\de = Werkstoffname
+MATERIAL_NAME\fr = Nom du matériau
+MATERIAL_NAME\ru = Название материала
+MATERIAL_NAME\pl = Nazwa materiału
+MATERIAL_NAME\it = Nome del materiale
 MASS_DENSITY\cs = Hustota
 MASS_DENSITY\en = Mass density
 MASS_DENSITY\de = Massendichte

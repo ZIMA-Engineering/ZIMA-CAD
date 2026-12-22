@@ -10,6 +10,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QLineEdit>
+#include <QMenu>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPushButton>
@@ -59,6 +60,9 @@ verify_material_manager(QApplication &application, QWidget &parent,
   const auto density = [&](zima::app::MaterialDialog &dialog) {
     auto *table = dialog.findChild<QTableWidget *>("materialTable");
     check(table, "Missing shared material table");
+    auto* exchange=dialog.findChild<QPushButton*>("materialExchange");
+    check(exchange&&exchange->menu()&&exchange->menu()->actions().size()==5,"Missing exchange actions");
+    check(exchange->menu()->actions().first()->text()==settings.text("menu.file.import","Import…"),"Incorrect import translation");
     for (int row = 0; row < table->rowCount(); ++row)
       if (table->item(row, 1) && table->item(row, 1)->text() == "MASS_DENSITY")
         return table->item(row, 2);
@@ -209,6 +213,10 @@ verify_material_manager(QApplication &application, QWidget &parent,
     const auto created =
         zima::document::load_material_library(std::filesystem::u8path(
             fixture.filePath("New material.matz").toStdString()));
+    check(created.properties.at("YIELD_STRENGTH").empty()&&created.units.at("PROOF_STRENGTH_0_2")=="MPa"&&
+          created.properties.at("TENSILE_STRENGTH").empty()&&created.properties.at("ELONGATION_PERCENT").empty()&&
+          created.properties.at("FATIGUE_LIMIT").empty()&&created.descriptions.at("FATIGUE_CONDITIONS").contains(settings.language.toStdString()),
+          "New material mechanical properties missing or invented");
     check(created.properties.contains("MATERIAL_NAME")&&created.properties.at("MASS_DENSITY")=="7.900000E-06"&&created.units.at("MASS_DENSITY")=="kg/mm^3",
           "New material was not saved and reopened");
     dialog.reject();

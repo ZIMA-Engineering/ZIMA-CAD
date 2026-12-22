@@ -32,6 +32,9 @@ std::vector<std::string> stored_material_units(const std::string& property) {
 }
 }
 std::vector<std::string> material_unit_choices(const std::string& property) {
+    if(property=="ELONGATION_PERCENT"||property=="FATIGUE_CONDITIONS"||property=="ELONGATION_GAUGE_LENGTH")return {""};
+    if(property=="YIELD_STRENGTH"||property=="PROOF_STRENGTH_0_2"||
+       property=="TENSILE_STRENGTH"||property=="FATIGUE_LIMIT")return stored_material_units("YOUNG_MODULUS");
     if(property=="YOUNG_MODULUS_1"||property=="YOUNG_MODULUS_2"||property=="YOUNG_MODULUS_3"||
        property=="SHEAR_MODULUS_12"||property=="SHEAR_MODULUS_13"||property=="SHEAR_MODULUS_23")
         return material_unit_choices("YOUNG_MODULUS");
