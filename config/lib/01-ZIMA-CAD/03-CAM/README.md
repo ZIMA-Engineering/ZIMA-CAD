@@ -25,6 +25,15 @@ machine, tool and workholding directory paths, resolved relative to configuratio
   working feed 10000 mm/min and rapid feed 20000 mm/min. These are editable
   example limits, not the specification of a particular machine. Its empty
   active Body is available for optional presentation geometry.
+- `Machines/Turning/Two_axis_lathe.prtz` is an editable X/Z turning example.
+  X travel is −10 to 200 mm and Z travel is −500 to 50 mm. The example uses
+  a 4,000 rpm spindle limit, 3,000 mm/min maximum cutting feed and
+  12,000 mm/min rapid feed. These values illustrate the data model.
+  Import the machine for setup review. Turning tool paths are unavailable.
+- `Fixtures/Chucks/Spindle_three_jaw.prtz` is a separate reference Part with
+  five solid Bodies. A Ø110 mm spindle and Ø160 mm chuck share a Ø40 mm bore.
+  The chuck face is at Z=0. Three 48 × 16 × 28 mm jaws at 120° intervals
+  leave a Ø50 mm opening. The machine import does not place or spin this Part.
 
 All standard start-Part Parameters remain available. `stock`/Polotovar and
 Norma retain their descriptive meanings; users may enter a tool description,
@@ -44,11 +53,9 @@ The dedicated mm/in start-tool templates create fresh cutting/shank Body IDs,
 activate the cutting Body and preserve ordinary Part ownership. Role parameters
 store stable Body/Sketch IDs independently of their editable display names.
 
-This checkpoint covers native definitions, editing and paths. Selection/import
-into a CAM setup, validation of authored envelopes, clamping-Sketch collision
-checks and the tool/operation editor are subsequent integration work. A Sketch-only
-vise must not be treated as a validated solid collision fixture by the current
-calculation path.
+Importing a machine or tool copies its definition into the setup draft.
+Use clamping Sketches for contact and exclusion checks. Fixture Bodies are
+separate collision obstacles. A Sketch-only vise has no solid collision volume.
 
 Authoring sources and verification are recorded in
 [`doc/verification/20261124-cam-library-definitions.md`](../../../doc/verification/20261124-cam-library-definitions.md).

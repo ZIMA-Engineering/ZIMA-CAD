@@ -81,6 +81,12 @@ int main(int argc,char** argv) {
         field<QComboBox>(dialog,"camMachineKind")->setCurrentIndex(1);
         field<QSpinBox>(dialog,"camMachineAxes")->setValue(2);
         check(dialog->pending_value().kind==cam::MachineKind::Turning&&dialog->pending_value().axes==2,"Machine capabilities cannot be authored");
+        auto* travel=field<QTableWidget>(dialog,"camMachineTravel");
+        check(!travel->isRowHidden(0)&&travel->isRowHidden(1)&&!travel->isRowHidden(2),"Two-axis lathe must show only X and Z");
+        field<QSpinBox>(dialog,"camMachineAxes")->setValue(3);
+        check(!travel->isRowHidden(1)&&dialog->pending_value().minimum.y==committed.minimum.y&&
+            dialog->pending_value().maximum.y==committed.maximum.y,"Axis count edit lost Y travel");
+        field<QSpinBox>(dialog,"camMachineAxes")->setValue(2);
         dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush(application);
         check(commits==2&&committed.kind==cam::MachineKind::Milling&&committed.axes==3,"Cancel committed machine capabilities");
 

@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <limits>
+#include <numbers>
 
 using namespace zima;
 namespace {
@@ -160,6 +161,32 @@ void verify_library(){
     auto machine=document::cam_library_machine(source);
     check(machine.axes==3&&machine.maximum_feed_mm_min==10000&&machine.maximum_spindle_rpm==12000&&machine.rapid_mm_min==20000&&machine.postprocessor_id=="generic", "Machine library capabilities differ");
     source.user_parameters["cam_machine_axes"]="3.5";rejects([&]{static_cast<void>(document::cam_library_machine(source));});
+    source=document::PartDocument::load(root/"Machines/Turning/Two_axis_lathe.prtz");
+    const auto lathe=document::cam_library_machine(source);
+    check(lathe.kind==cam::MachineKind::Turning&&lathe.axes==2&&lathe.minimum.x==-10&&lathe.maximum.x==200&&
+        lathe.minimum.z==-500&&lathe.maximum.z==50&&lathe.maximum_spindle_rpm==4000&&
+        lathe.maximum_feed_mm_min==3000&&lathe.rapid_mm_min==12000&&lathe.postprocessor_id=="generic",
+        "Two-axis lathe library capabilities differ");
+    bool blocked=false;
+    try{static_cast<void>(cam::compile({},lathe,{},{}));}
+    catch(const cam::ProgramError& e){blocked=e.code==cam::Error::UnsupportedMachine;}
+    check(blocked,"Lathe was accepted by the milling compiler");
+    std::vector<kernel::BodyResult> boundaries;
+    const auto chuck=document::PartDocument::load(root/"Fixtures/Chucks/Spindle_three_jaw.prtz",&boundaries);
+    check(chuck.body_history.bodies().size()==5&&chuck.history.size()==5&&!boundaries.empty()&&
+        boundaries.back().calculation_errors.empty(),"Spindle fixture lost its editable Bodies");
+    const auto& jaws=chuck.sketches;
+    check(jaws.size()==5&&jaws[0].circles.size()==2&&jaws[1].circles.size()==2,"Missing spindle or chuck bore");
+    for(int i=0;i<3;++i) {
+        const auto angle=i*2.*std::numbers::pi/3.;
+        const auto& jaw=jaws[i+2];
+        check(jaw.segments.size()==4&&jaw.points.size()==4,"Incomplete chuck jaw");
+        for(const auto& p:jaw.points) {
+            const double x=p.x*std::cos(angle)+p.y*std::sin(angle),y=p.y*std::cos(angle)-p.x*std::sin(angle);
+            check((std::abs(x-25)<1e-6||std::abs(x-73)<1e-6)&&std::abs(std::abs(y)-8)<1e-6,
+                "Jaw is off the nominal 50 mm clamping circle");
+        }
+    }
     check(kernel::body_calculation_count.load()==count,"Library definition import regenerated geometry");
 }
 }

@@ -9,6 +9,7 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <iostream>
 #include <numbers>
 
@@ -172,19 +173,74 @@ void vise(const fs::path& output,workspace::NativeTemplateSettings settings) {
     }
     std::cout<<"Vise: two native Sketches, fixed Y=0, moving Y=opening, upper Z=0, repeated edits and reopen passed\n";
 }
-void machine(const fs::path& output,workspace::NativeTemplateSettings settings) {
-    Author a(output);const auto path=output/"lib/01-ZIMA-CAD/03-CAM/Machines/Milling/Three_axis_mill.prtz";
+void spindle(const fs::path& output,workspace::NativeTemplateSettings settings) {
+    Author a(output);
+    const auto path=output/"lib/01-ZIMA-CAD/03-CAM/Fixtures/Chucks/Spindle_three_jaw.prtz";
     a.create(path,settings);
-    a.labeled("cam_machine_axes","3",{"pocet os","Axis count","Anzahl Achsen","Nombre d’axes","Число осей"});
-    a.labeled("cam_maximum_spindle_rpm","12000",{"maximalni otacky [1/min]","Maximum spindle speed [1/min]","Maximale Drehzahl [1/min]","Vitesse maximale de broche [1/min]","Максимальная частота вращения [1/мин]"});
-    a.labeled("cam_maximum_feed_mm_min","10000",{"maximalni posuv [mm/min]","Maximum feed [mm/min]","Maximaler Vorschub [mm/min]","Avance maximale [mm/min]","Максимальная подача [мм/мин]"});
-    a.labeled("cam_rapid_mm_min","20000",{"rychloposuv [mm/min]","Rapid feed [mm/min]","Eilgang [mm/min]","Avance rapide [mm/min]","Быстрый ход [мм/мин]"});
-    a.parameters({{"cam_machine_kind","milling"},{"cam_postprocessor","generic"},
-        {"cam_minimum_x_mm","-500"},{"cam_maximum_x_mm","500"},
+    const auto base=a.doc().body_history.active_body_id();
+    run(a.host,"body.set",{{"body",base},{"name","Spindle"}});
+    // Z=0 is the front face of the chuck. The positive Z side faces the tool.
+    const auto profile=[&](const std::string& name){
+        if(name!="Spindle")run(a.host,"body.create",{{"name",name}});
+        return run(a.host,"sketch.create",{{"name",name+" section"},{"plane","XY"}}).at("sketch").get<std::string>();
+    };
+    const auto extrude=[&](const std::string& sketch,const std::string& name,double z,double length){
+        document::FeatureParameters parameters;
+        parameters.sides[0].length=length;
+        parameters.profile_plane_offset=z;
+        auto data=document::serialize_feature_parameters(parameters);
+        for(auto& side:data["sides"])if(side["operation"]=="extrusion")side["operation"]="extrude";
+        data.erase("sketch_id");
+        run(a.host,"feature.create",{{"sketch",sketch},{"name",name},{"parameters",data}});
+    };
+    const auto sleeve=[&](const std::string& name,double radius,double z,double length){
+        const auto sketch=profile(name);
+        for(double r:{radius,20.})run(a.host,"sketch.circle.create",{{"sketch",sketch},{"center",{0,0}},{"radius_mm",r}});
+        extrude(sketch,name+" sleeve",z,length);
+    };
+    sleeve("Spindle",55.,-150.,90.);
+    sleeve("Chuck",80.,-60.,60.);
+    for(int i=0;i<3;++i) {
+        const auto name="Jaw "+std::to_string(i+1);
+        const auto sketch=profile(name);
+        const auto angle=i*2.*std::numbers::pi/3.;
+        const auto point=[&](double x,double y){
+            return std::array{x*std::cos(angle)-y*std::sin(angle),x*std::sin(angle)+y*std::cos(angle)};
+        };
+        const std::array corners{point(25,-8),point(73,-8),point(73,8),point(25,8)};
+        for(int j=0;j<4;++j)run(a.host,"sketch.segment.create",{{"sketch",sketch},{"first",corners[j]},
+            {"second",corners[(j+1)%4]},{"snap_mm",1e-6}});
+        extrude(sketch,name+" block",0.,28.);
+    }
+    run(a.host,"body.activate",{{"body",base}});
+    run(a.host,"regenerate");run(a.host,"save");
+    std::vector<kernel::BodyResult> boundaries;
+    const auto saved=document::PartDocument::load(path,&boundaries);
+    require(saved.body_history.bodies().size()==5&&saved.history.size()==5&&!boundaries.empty()&&
+            boundaries.back().calculation_errors.empty(),"Incomplete spindle fixture");
+    auto body=boundaries.back();
+    a.kernel.ensure_body_properties(body);
+    const auto expected=std::numbers::pi*((55*55-20*20)*90+(80*80-20*20)*60)+3*48*16*28;
+    require(std::abs(body.volume-expected)<1.e-5,"Unexpected spindle volume "+std::to_string(body.volume));
+    std::cout<<"Spindle and three jaws, volume "<<body.volume<<" mass "<<saved.user_parameters.at("mass")<<std::endl;
+}
+void machine(const fs::path& output,workspace::NativeTemplateSettings settings,bool turning) {
+    Author a(output);
+    const auto path=output/"lib/01-ZIMA-CAD/03-CAM/Machines"/
+        (turning?"Turning/Two_axis_lathe.prtz":"Milling/Three_axis_mill.prtz");
+    a.create(path,settings);
+    a.labeled("cam_machine_axes",turning?"2":"3",{"pocet os","Axis count","Anzahl Achsen","Nombre d’axes","Число осей"});
+    a.labeled("cam_maximum_spindle_rpm",turning?"4000":"12000",{"maximalni otacky [1/min]","Maximum spindle speed [1/min]","Maximale Drehzahl [1/min]","Vitesse maximale de broche [1/min]","Максимальная частота вращения [1/мин]"});
+    a.labeled("cam_maximum_feed_mm_min",turning?"3000":"10000",{"maximalni posuv [mm/min]","Maximum feed [mm/min]","Maximaler Vorschub [mm/min]","Avance maximale [mm/min]","Максимальная подача [мм/мин]"});
+    a.labeled("cam_rapid_mm_min",turning?"12000":"20000",{"rychloposuv [mm/min]","Rapid feed [mm/min]","Eilgang [mm/min]","Avance rapide [mm/min]","Быстрый ход [мм/мин]"});
+    // The existing machine record requires three ordered intervals. Only X
+    // and Z are active on the two-axis lathe.
+    a.parameters({{"cam_machine_kind",turning?"turning":"milling"},{"cam_postprocessor","generic"},
+        {"cam_minimum_x_mm",turning?"-10":"-500"},{"cam_maximum_x_mm",turning?"200":"500"},
         {"cam_minimum_y_mm","-500"},{"cam_maximum_y_mm","500"},
-        {"cam_minimum_z_mm","-500"},{"cam_maximum_z_mm","500"}});
+        {"cam_minimum_z_mm","-500"},{"cam_maximum_z_mm",turning?"50":"500"}});
     run(a.host,"regenerate");run(a.host,"save");const auto saved=document::PartDocument::load(path);
-    require(saved.body_history.bodies().size()==1&&saved.history.empty()&&saved.user_parameters.at("cam_machine_axes")=="3","Machine definition lost metadata or editable Body");
+    require(saved.body_history.bodies().size()==1&&saved.history.empty()&&saved.user_parameters.at("cam_machine_axes")== (turning?"2":"3"),"Machine definition lost metadata or editable Body");
     std::cout<<"Machine: generic parameters and ordinary editable Body saved/reopened\n";
 }
 }
@@ -194,12 +250,14 @@ int main(int argc,char** argv) {
         const auto root=fs::absolute(argv[1]),output=fs::absolute(argv[2]);
         for(const auto* path:{"templates/START_TOOL_mm.toolz","templates/START_TOOL_in.toolz",
                 "lib/01-ZIMA-CAD/03-CAM/Tools/Milling/End_mill_10.toolz","lib/01-ZIMA-CAD/03-CAM/Fixtures/Vises/Parallel_jaws.prtz",
-                "lib/01-ZIMA-CAD/03-CAM/Machines/Milling/Three_axis_mill.prtz"})
+                "lib/01-ZIMA-CAD/03-CAM/Machines/Milling/Three_axis_mill.prtz",
+                "lib/01-ZIMA-CAD/03-CAM/Fixtures/Chucks/Spindle_three_jaw.prtz",
+                "lib/01-ZIMA-CAD/03-CAM/Machines/Turning/Two_axis_lathe.prtz"})
             require(!fs::exists(output/path),"Refusing to overwrite existing library asset: "+(output/path).string());
         templates(root,output);workspace::NativeTemplateSettings settings{output/"templates","START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};
         // Ordinary Part creation reads the committed template, tool creation the
         // newly authored dedicated template. Never modify either source in place.
         settings.part_template=root/"config/templates/START_PART_mm.prtz";
-        tool(output,settings);vise(output,settings);machine(output,settings);return 0;
+        tool(output,settings);vise(output,settings);machine(output,settings,false);machine(output,settings,true);spindle(output,settings);return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

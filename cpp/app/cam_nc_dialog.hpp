@@ -1,7 +1,11 @@
 #pragma once
 #include <zima/document/cam_definition.hpp>
 #include <zima/ui/properties_subwindow.hpp>
+#include "playback_controls.hpp"
 #include <QCheckBox>
+#include <QComboBox>
+#include <QTimer>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QLabel>
 #include <QListWidget>
@@ -36,7 +40,7 @@ inline std::vector<kernel::ViewerEdge> cam_tool_wire(const cam::Tool& tool,cam::
             for(const auto& s:stations)side.points.push_back({origin.x+s.radius_mm*std::cos(angle),origin.y+s.radius_mm*std::sin(angle),origin.z+s.z_mm});edges.push_back(std::move(side));}}
     return edges;
 }
-class CamNcDialog final : public ui::PropertiesSubWindow {
+class CamNcDialog final : public ui::PropertiesSubWindow, private PlaybackControls {
 public:
     using Present=std::function<void(std::vector<kernel::ViewerEdge>,bool)>;
     std::function<void(const std::string&)> export_program;
@@ -50,19 +54,68 @@ public:
         lines_=new QListWidget(this);lines_->setObjectName("camNcLines");lines_->setMinimumHeight(220);content_layout()->addWidget(lines_,1);
         for(std::size_t i=0;i<program_.lines.size();++i){auto* row=new QListWidgetItem(QString::number(i+1)+"  "+QString::fromStdString(program_.lines[i]),lines_);
             row->setData(Qt::UserRole,QString::fromStdString(program_.line_block_ids[i]));}
-        connect(lines_,&QListWidget::currentRowChanged,this,[this](int){fraction_->setValue(0);present();});
-        auto* row=new QHBoxLayout;content_layout()->addLayout(row);previous_=new QPushButton(this);next_=new QPushButton(this);previous_->setObjectName("camNcPrevious");next_->setObjectName("camNcNext");row->addWidget(previous_);row->addWidget(next_);
-        fraction_=new QSlider(Qt::Horizontal,this);fraction_->setObjectName("camNcFraction");fraction_->setRange(0,1000);row->addWidget(fraction_,1);
-        connect(previous_,&QPushButton::clicked,this,[this]{step(-1);});connect(next_,&QPushButton::clicked,this,[this]{step(1);});connect(fraction_,&QSlider::valueChanged,this,[this]{present();});
-        remaining_=new QCheckBox(this);remaining_->setObjectName("camNcRemaining");content_layout()->addWidget(remaining_);connect(remaining_,&QCheckBox::toggled,this,[this]{present();});
+        // Motion IDs occur once, in program order. Keep the original text
+        // rows so spindle/feed changes are visible but consume no travel time.
+        for(int i=0;i<lines_->count()&&motion_rows_.size()<program_.motions.size();++i) {
+            const auto& m=program_.motions[motion_rows_.size()];
+            if(program_.line_block_ids[i]!=m.block_id)continue;
+            motion_rows_.push_back(i);
+            times_.push_back(times_.back()+60.*cam::length_mm(m)/m.feed_mm_min);
+        }
+        add_playback(this,content_layout(),"camNc");
+        auto* row=new QHBoxLayout;
+        content_layout()->addLayout(row);
+        previous_=new QPushButton(this);next_=new QPushButton(this);
+        previous_->setObjectName("camNcPrevious");next_->setObjectName("camNcNext");
+        row->addWidget(previous_);row->addWidget(next_);
+        fraction_=new QSlider(Qt::Horizontal,this);
+        fraction_->setObjectName("camNcFraction");fraction_->setRange(0,1000);row->addWidget(fraction_,1);
+        auto* options=new QHBoxLayout;
+        content_layout()->addLayout(options);
+        remaining_=new QCheckBox(this);remaining_->setObjectName("camNcRemaining");
+        options->addWidget(remaining_,1);
+        speed_label_=new QLabel(this);options->addWidget(speed_label_);
+        auto* speed=new QComboBox(this);speed->setObjectName("camNcSpeed");options->addWidget(speed);
+        speed_label_->setBuddy(speed);
+        for(double rate:{.25,.5,1.,2.,5.,10.,50.})speed->addItem(locale().toString(rate)+" ×",rate);
+        speed->setCurrentIndex(speed->findData(1.));
+        connect(speed,&QComboBox::currentIndexChanged,this,[this,speed]{
+            if(timer_.isActive()) {
+                advance();
+                start_seconds_=seconds_;
+                clock_.restart();
+            }
+            rate_=speed->currentData().toDouble();
+        });
+        timer_.setInterval(33);
+        connect(&timer_,&QTimer::timeout,this,[this]{advance();});
+        connect(play_,&QAction::triggered,this,[this]{
+            if(seconds_>=duration())seconds_=0.;
+            start_seconds_=seconds_;
+            clock_.start();timer_.start();seek(seconds_);
+        });
+        connect(pause_,&QAction::triggered,this,[this]{pause();});
+        connect(stop_,&QAction::triggered,this,[this]{timer_.stop();seek(0.);});
+        connect(this,&QDialog::finished,&timer_,qOverload<>(&QTimer::stop));
+        connect(timeline_,&QSlider::sliderPressed,this,[this]{pause();});
+        connect(timeline_,&QSlider::valueChanged,this,[this](int value){
+            timer_.stop();seek(duration()*(value/1000.));
+        });
+        connect(lines_,&QListWidget::currentRowChanged,this,[this](int){select_fraction(0.);});
+        connect(lines_,&QListWidget::itemPressed,this,[this]{pause();});
+        connect(previous_,&QPushButton::clicked,this,[this]{step(-1);});
+        connect(next_,&QPushButton::clicked,this,[this]{step(1);});
+        connect(fraction_,&QSlider::sliderPressed,this,[this]{pause();});
+        connect(fraction_,&QSlider::valueChanged,this,[this](int value){select_fraction(value/1000.);});
+        connect(remaining_,&QCheckBox::toggled,this,[this]{present();});
         export_=new QPushButton(this);export_->setObjectName("camNcExport");content_layout()->addWidget(export_,0,Qt::AlignLeft);
-        connect(export_,&QPushButton::clicked,this,[this]{if(export_program)export_program(program_text());});
+        connect(export_,&QPushButton::clicked,this,[this]{pause();if(export_program)export_program(program_text());});
         collisions_=new QListWidget(this);collisions_->setObjectName("camNcCollisions");collisions_->setMaximumHeight(130);content_layout()->addWidget(collisions_);
         for(const auto& c:result_->collisions){auto* item=new QListWidgetItem(collisions_);item->setData(Qt::UserRole,QString::fromStdString(c.block_id));}
         for(const auto& w:result_->warnings){auto* item=new QListWidgetItem(collisions_);item->setData(Qt::UserRole,QString::fromStdString(w.block_id));}
         for(const auto& c:result_->contacts)new QListWidgetItem(collisions_);
         collisions_->setFixedHeight(std::min(5,collisions_->count())*(fontMetrics().height()+8)+2*collisions_->frameWidth());
-        connect(collisions_,&QListWidget::currentRowChanged,this,[this](int row){if(row<0)return;const auto id=collisions_->item(row)->data(Qt::UserRole).toString().toStdString();for(int i=0;i<int(program_.line_block_ids.size());++i)if(program_.line_block_ids[i]==id){lines_->setCurrentRow(i);break;}});
+        connect(collisions_,&QListWidget::currentRowChanged,this,[this](int row){if(row<0)return;pause();const auto id=collisions_->item(row)->data(Qt::UserRole).toString().toStdString();for(int i=0;i<int(program_.line_block_ids.size());++i)if(program_.line_block_ids[i]==id){lines_->setCurrentRow(i);break;}});
         retranslate();set_initial_size({680,0});present();
     }
     const cam::CompiledProgram& program()const{return program_;}
@@ -74,13 +127,86 @@ private:
     std::shared_ptr<const document::CamCalculated> result_;Present present_;cam::CompiledProgram program_;std::vector<kernel::ViewerEdge> paths_;
     std::map<std::string,QString> clampings_;
     QLabel *help_{},*report_{};QListWidget *lines_{},*collisions_{};QPushButton *previous_{},*next_{},*export_{};QSlider* fraction_{};QCheckBox* remaining_{};
-    const cam::Motion* motion()const {const auto row=lines_->currentRow();if(row<0)return nullptr;const auto& id=program_.line_block_ids.at(row);const auto found=std::ranges::find(program_.motions,id,&cam::Motion::block_id);return found==program_.motions.end()?nullptr:&*found;}
-    void step(int direction){for(int row=lines_->currentRow()+direction;row>=0&&row<lines_->count();row+=direction){const auto& id=program_.line_block_ids[row];if(std::ranges::any_of(program_.motions,[&](const auto& m){return m.block_id==id;})){lines_->setCurrentRow(row);return;}}}
-    void present(){auto edges=paths_;const auto* selected=motion();fraction_->setEnabled(selected!=nullptr);
-        if(selected){for(auto& edge:edges)if(edge.reference.semantic_key==selected->block_id)edge.color="#00D1FF";
-            const auto tool=std::ranges::find(result_->tools,selected->tool_id,&cam::Tool::id);if(tool!=result_->tools.end()){auto wire=cam_tool_wire(*tool,cam::point_at(*selected,fraction_->value()/1000.));edges.insert(edges.end(),std::make_move_iterator(wire.begin()),std::make_move_iterator(wire.end()));}}
-        present_(std::move(edges),remaining_->isChecked());}
+    QLabel* speed_label_{};
+    QTimer timer_;
+    QElapsedTimer clock_;
+    std::vector<int> motion_rows_;
+    std::vector<double> times_{0.};
+    double start_seconds_{},seconds_{},phase_{},rate_{1.};
+    double duration()const{return times_.back();}
+    void update_transport() {
+        const bool available=duration()>0.&&std::isfinite(duration());
+        show_playback(timer_.isActive(),available?seconds_/duration():0.,available?duration():0.);
+        if(!available)play_->setEnabled(false);
+        timeline_->setEnabled(available);stop_->setEnabled(available);
+    }
+    void pause() {
+        timer_.stop();update_transport();
+    }
+    void advance() {
+        // Each run at a constant speed has one clock origin, independent of frame rate.
+        seek(start_seconds_+clock_.nsecsElapsed()*1.e-9*rate_);
+    }
+    void seek(double seconds) {
+        if(motion_rows_.empty())return;
+        seconds_=std::clamp(seconds,0.,duration());
+        std::size_t index=motion_rows_.size()-1;
+        phase_=1.;
+        if(seconds_<duration()) {
+            const auto end=std::upper_bound(times_.begin(),times_.end(),seconds_);
+            index=std::size_t(end-times_.begin()-1);
+            phase_=(seconds_-times_[index])/(times_[index+1]-times_[index]);
+        } else timer_.stop();
+        if(lines_->currentRow()!=motion_rows_[index]) {
+            const QSignalBlocker block(lines_);
+            lines_->setCurrentRow(motion_rows_[index]);
+        }
+        present();
+    }
+    void select_fraction(double value) {
+        timer_.stop();
+        const int row=lines_->currentRow();
+        const auto it=std::lower_bound(motion_rows_.begin(),motion_rows_.end(),row);
+        const auto i=std::size_t(it-motion_rows_.begin());
+        phase_=it!=motion_rows_.end()&&*it==row?value:0.;
+        seconds_=phase_>0.?std::lerp(times_[i],times_[i+1],phase_):times_[i];
+        present();
+    }
+    void step(int direction) {
+        pause();
+        const auto row=lines_->currentRow();
+        if(direction>0) {
+            const auto it=std::upper_bound(motion_rows_.begin(),motion_rows_.end(),row);
+            if(it!=motion_rows_.end())lines_->setCurrentRow(*it);
+        } else {
+            const auto it=std::lower_bound(motion_rows_.begin(),motion_rows_.end(),row);
+            if(it!=motion_rows_.begin())lines_->setCurrentRow(*std::prev(it));
+        }
+    }
+    void present() {
+        update_transport();
+        auto edges=paths_;
+        const auto row=lines_->currentRow();
+        const auto it=std::lower_bound(motion_rows_.begin(),motion_rows_.end(),row);
+        const bool selected=it!=motion_rows_.end()&&*it==row;
+        fraction_->setEnabled(selected);
+        {const QSignalBlocker block(fraction_);fraction_->setValue(qRound(phase_*1000.));}
+        if(selected) {
+            const auto i=std::size_t(it-motion_rows_.begin());
+            const auto& move=program_.motions[i];
+            edges[i].color="#00D1FF";
+            const auto tool=std::ranges::find(result_->tools,move.tool_id,&cam::Tool::id);
+            if(tool!=result_->tools.end()) {
+                auto wire=cam_tool_wire(*tool,cam::point_at(move,phase_));
+                edges.insert(edges.end(),std::make_move_iterator(wire.begin()),std::make_move_iterator(wire.end()));
+            }
+        }
+        present_(std::move(edges),remaining_->isChecked());
+    }
     void retranslate(){set_internal_title(tr("Generic NC program"));help_->setText(tr("Generic NC requires a controller postprocessor before machine use. Select a motion line to inspect the tool; stepping does not recalculate material."));
+        play_->setText(tr("Start playback"));pause_->setText(tr("Pause playback"));stop_->setText(tr("Stop playback"));
+        speed_label_->setText(tr("Playback speed"));timeline_->setAccessibleName(tr("Animation time"));
+        update_transport();
         previous_->setText(tr("Previous motion"));next_->setText(tr("Next motion"));remaining_->setText(tr("Show calculated remaining stock"));
         export_->setText(tr("Export generic NC text…"));
         report_->setText(tr("Removed material: %1 mm³. Collisions: %2. Missing target material: %3 mm³. Clamping warnings: %4.").arg(result_->removed_mm3,0,'g',10).arg(result_->collisions.size()).arg(result_->missing_target_mm3,0,'g',10).arg(result_->warnings.size()));collisions_->setVisible(collisions_->count()>0);

@@ -121,7 +121,12 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         auto* origin=dialog->findChild<QPushButton*>("containerDefaultOriginButton");check(origin&&origin->isEnabled(),"CAM has no default Origin entry");origin->click();flush();
         check(document::placement_references_use_whole_origin(dialog->pending_value().cam->work_frame.references),"CAM whole-Origin placement failed");
         dialog->findChild<QPushButton*>("camEditMachine")->click();flush();auto* machine=dynamic_cast<CamMachineDialog*>(window.properties_dialog_);check(machine&&!dialog->isVisible(),"Machine did not open within CAM draft");
+        choose_file(machine->findChild<QPushButton*>("camImportMachine"),library/"Machines/Turning/Two_axis_lathe.prtz");
+        check(machine->pending_value().kind==cam::MachineKind::Turning&&machine->pending_value().axes==2&&
+            machine->findChild<QTableWidget*>("camMachineTravel")->isRowHidden(1)&&session.revision()==revision,
+            "Lathe import lost XZ mode or committed the draft");
         choose_file(machine->findChild<QPushButton*>("camImportMachine"),library/"Machines/Milling/Three_axis_mill.prtz");
+        check(!machine->findChild<QTableWidget*>("camMachineTravel")->isRowHidden(1),"Mill import did not restore Y");
         check(machine->pending_value().maximum_spindle_rpm==12000&&machine->pending_value().postprocessor_id=="generic"&&session.revision()==revision,"Machine library import lost capabilities or committed the setup");
         machine->findChild<QDoubleSpinBox*>("camMaximumFeed")->setValue(2345.125);machine->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(current()==dialog&&dialog->pending_value().cam->machine.maximum_feed_mm_min==2345.125&&session.revision()==revision,"Machine edit committed the parent or lost changes");
@@ -253,7 +258,50 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         choose_file(nc->findChild<QPushButton*>("camNcExport"),exported);QFile nc_file(QString::fromStdString(document::path_to_utf8(exported)));
         check(nc_file.open(QIODevice::ReadOnly)&&nc_file.readAll().toStdString()==nc->program_text(),"Generic NC export differs from the calculated program");nc_file.close();
         nc->findChild<QPushButton*>("camNcNext")->click();nc->findChild<QSlider*>("camNcFraction")->setValue(700);nc->findChild<QCheckBox*>("camNcRemaining")->setChecked(true);flush();
-        check(session.revision()==inspection_revision&&kernel::body_calculation_count.load()==nc_count,"NC stepping recalculated geometry or modified the document");
+        auto* play=nc->findChild<QToolButton*>("camNcPlayButton");
+        auto* pause=nc->findChild<QToolButton*>("camNcPauseButton");
+        auto* stop=nc->findChild<QToolButton*>("camNcStopButton");
+        auto* speed=nc->findChild<QComboBox*>("camNcSpeed");
+        auto* timeline=nc->findChild<QSlider*>("camNcTimeline");
+        auto* fraction=nc->findChild<QSlider*>("camNcFraction");
+        auto* lines=nc->findChild<QListWidget*>("camNcLines");
+        check(play&&pause&&stop&&speed&&timeline&&fraction&&lines&&play->isEnabled(),"Missing NC transport");
+        const auto& moves=nc->program().motions;
+        check(moves.size()>1&&fraction->value()==700,"NC stepping lost the selected move");
+        const auto current_block=[&]{return lines->currentItem()->data(Qt::UserRole).toString().toStdString();};
+        stop->click();
+        check(current_block()==moves.front().block_id&&timeline->value()==0&&fraction->value()==0,"NC stop did not rewind");
+        play->click();wait.restart();
+        while(timeline->value()==0&&wait.elapsed()<3000){flush();QThread::msleep(5);}
+        pause->click();const auto paused=timeline->value();
+        check(paused>0&&paused<1000&&play->isEnabled(),"NC clock did not advance");
+        QThread::msleep(55);flush();
+        check(timeline->value()==paused,"Paused NC clock moved");
+        double full=0.;
+        for(const auto& move:moves)full+=60.*cam::length_mm(move)/move.feed_mm_min;
+        timeline->setValue(1000);
+        check(current_block()==moves.back().block_id&&fraction->value()==1000,"NC timeline missed the last endpoint");
+        timeline->setValue(650);
+        double t=full*.65;
+        for(const auto& move:moves) {
+            const double seconds=60.*cam::length_mm(move)/move.feed_mm_min;
+            if(t<seconds) {
+                check(current_block()==move.block_id&&std::abs(fraction->value()-1000*t/seconds)<=.51,
+                    "Global NC seek ignored the individual feeds");
+                break;
+            }
+            t-=seconds;
+        }
+        play->click();speed->setCurrentIndex(speed->findData(50.));wait.restart();
+        while(pause->isEnabled()&&wait.elapsed()<10000){flush();QThread::msleep(5);}
+        check(play->isEnabled()&&timeline->value()==1000&&fraction->value()==1000&&
+            current_block()==moves.back().block_id,"NC playback did not reach the exact final move");
+        play->click();
+        check(timeline->value()==0&&pause->isEnabled(),"NC restart did not rewind");
+        fraction->setValue(700);flush();
+        check(play->isEnabled()&&fraction->value()==700,"Manual NC positioning did not pause playback");
+        check(session.revision()==inspection_revision&&kernel::body_calculation_count.load()==nc_count,
+            "NC playback recalculated geometry or modified the document");
         check(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"cam-nc-program.png"))),"CAM NC capture failed");nc->reject();flush();
         window.calculate_cam_body();flush();check(dynamic_cast<CamNcDialog*>(window.properties_dialog_)&&session.revision()==inspection_revision,"Current CAM recalculated or made an Undo transaction");window.properties_dialog_->reject();flush();
         const auto cancellation_input=workspace::prepare_cam_calculation(window.workspace_,doc.document_id,id);bool cancellation_published=false;
@@ -298,6 +346,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 reported->warnings.push_back({cam::ClampingWarningKind::ContactLoss,motion.operation_id,motion.block_id,motion.tool_id,definition.clampings.front().id,0,10,190});
                 auto* translated_nc=new CamNcDialog(reported,[](auto,bool){},&window);translated_nc->show();flush();
                 check(translated_nc->findChild<QPushButton*>("camNcNext")->text()==settings.qt_translations.value("Next motion"),"NC inspector text did not follow language");
+                check(translated_nc->findChild<QToolButton*>("camNcPlayButton")->text()==settings.qt_translations.value("Start playback")&&
+                    translated_nc->findChild<QToolButton*>("camNcPauseButton")->text()==settings.qt_translations.value("Pause playback")&&
+                    translated_nc->findChild<QToolButton*>("camNcStopButton")->text()==settings.qt_translations.value("Stop playback"),
+                    "NC transport text did not follow language");
                 auto* reports=translated_nc->findChild<QListWidget*>("camNcCollisions");reports->setCurrentRow(0);flush();
                 check(translated_nc->findChild<QListWidget*>("camNcLines")->currentItem()->data(Qt::UserRole).toString().toStdString()==motion.block_id,"Clamping warning selected the wrong NC block");
                 translated_nc->reject();flush();

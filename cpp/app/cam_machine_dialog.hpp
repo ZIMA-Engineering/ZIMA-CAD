@@ -31,9 +31,9 @@ public:
         label(form,QT_TR_NOOP("Název"),name);connect(name,&QLineEdit::textChanged,this,[this](const auto& text){pending_.name=text.toStdString();clear_status();});
         kind_=new QComboBox(this);kind_->setObjectName("camMachineKind");kind_->addItem({});kind_->addItem({});
         kind_->setCurrentIndex(pending_.kind==cam::MachineKind::Milling?0:1);label(form,QT_TR_NOOP("Machining type"),kind_);
-        connect(kind_,&QComboBox::currentIndexChanged,this,[this](int i){pending_.kind=i==0?cam::MachineKind::Milling:cam::MachineKind::Turning;clear_status();});
+        connect(kind_,&QComboBox::currentIndexChanged,this,[this](int i){pending_.kind=i==0?cam::MachineKind::Milling:cam::MachineKind::Turning;refresh_travel();clear_status();});
         auto* axes=new QSpinBox(this);axes->setObjectName("camMachineAxes");axes->setRange(2,5);axes->setValue(int(pending_.axes));axes->setMaximumWidth(96);label(form,QT_TR_NOOP("Axis count"),axes);
-        connect(axes,&QSpinBox::valueChanged,this,[this](int value){pending_.axes=unsigned(value);clear_status();});
+        connect(axes,&QSpinBox::valueChanged,this,[this](int value){pending_.axes=unsigned(value);refresh_travel();clear_status();});
         auto* post=new QLineEdit(QString::fromStdString(pending_.postprocessor_id),this);post->setObjectName("camMachinePostprocessor");label(form,QT_TR_NOOP("Postprocessor identifier"),post);
         connect(post,&QLineEdit::textChanged,this,[this](const QString& text){pending_.postprocessor_id=text.toStdString();clear_status();});
         auto* capability=new QLabel(this);capability->setObjectName("camMachineCapability");capability->setWordWrap(true);content_layout()->addWidget(capability);
@@ -62,7 +62,7 @@ public:
         auto* note=new QLabel(this);note->setWordWrap(true);content_layout()->addWidget(note);
         translate_.push_back([note]{note->setText(tr("Travel limits apply to the tool mounting point in machine coordinates. Cutting feed and spindle commands are checked against these limits."));});
         status_=new QLabel(this);status_->setObjectName("camMachineStatus");status_->setWordWrap(true);content_layout()->addWidget(status_);
-        retranslate();set_initial_size({600,590});
+        retranslate();refresh_travel();set_initial_size({600,590});
     }
     const cam::Machine& pending_value()const{return pending_;}
     void replace_machine(cam::Machine value){
@@ -74,7 +74,7 @@ public:
         const std::array<std::pair<const char*,double>,9> values{{{"camMinimumX",pending_.minimum.x},{"camMinimumY",pending_.minimum.y},{"camMinimumZ",pending_.minimum.z},
             {"camMaximumX",pending_.maximum.x},{"camMaximumY",pending_.maximum.y},{"camMaximumZ",pending_.maximum.z},{"camMaximumFeed",pending_.maximum_feed_mm_min},
             {"camRapidFeed",pending_.rapid_mm_min},{"camMaximumSpindle",pending_.maximum_spindle_rpm}}};
-        for(const auto& [name,n]:values){auto* spin=findChild<QDoubleSpinBox*>(name);const QSignalBlocker block(spin);spin->setValue(n);}clear_status();
+        for(const auto& [name,n]:values){auto* spin=findChild<QDoubleSpinBox*>(name);const QSignalBlocker block(spin);spin->setValue(n);}refresh_travel();clear_status();
     }
 protected:
     bool submit()override {
@@ -91,6 +91,14 @@ private:
     cam::Machine pending_;std::function<void(cam::Machine)> commit_;
     std::vector<std::function<void()>> translate_;QComboBox* kind_{};QTableWidget* travel_{};QLabel* status_{};
     std::string error_key_;
+    void refresh_travel() {
+        // Keep the stored Y limits when changing the type. Leave an invalid
+        // range visible until it has been corrected.
+        const bool xz=pending_.kind==cam::MachineKind::Turning&&pending_.axes==2&&
+            pending_.minimum.y<pending_.maximum.y;
+        travel_->setRowHidden(1,xz);
+        travel_->setFixedHeight(134-(xz?travel_->verticalHeader()->defaultSectionSize():0));
+    }
     void clear_status(){error_key_.clear();if(status_)status_->clear();}
     bool error(const char* key){error_key_=key;status_->setText(tr(key));return false;}
     void label(QFormLayout* form,const char* key,QWidget* widget) {
