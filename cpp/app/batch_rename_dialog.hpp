@@ -189,7 +189,7 @@ public:
     BatchRenameDialog(const QStringList& checked, workspace::Workspace& live, const ApplicationSettings& settings,
         const QString& working, std::function<bool()> ready,
         std::function<void(const workspace::FileRenameResult&)> published, QWidget* parent)
-        :PropertiesSubWindow(tr("Přejmenovat…"),parent), live_(live), ready_(std::move(ready)),
+        :PropertiesSubWindow(tr("Batch rename…"),parent), live_(live), ready_(std::move(ready)),
          published_(std::move(published)),settings_(settings),working_(working) {
         setObjectName("batchRenameDialog");setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);set_centered_on_show();set_initial_size({810,650});

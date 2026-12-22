@@ -2287,6 +2287,8 @@
   "Aktivní": "Attivo",
   "Skrýt rovinu řezu": "Nascondi piano di sezione",
   "Vlastnosti řezu": "Proprietà della sezione",
+  "Batch rename…": "Rinomina in gruppo…",
+  "Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder.": "Selezionare almeno due file .prtz, .asmz, .drwz o .toolz nella stessa cartella con permessi di scrittura.",
   "Přejmenovat…": "Rinomina…",
   "Chybí vypočtený vstup závitu. Regenerujte Part.": "Manca l'ingresso filettato calcolato. Rigenerare la parte.",
   "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.": "Geometria memorizzata per la selezione del viso filettato manca. Rigenerare prima la Parte.",

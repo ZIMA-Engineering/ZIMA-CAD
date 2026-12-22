@@ -2287,6 +2287,8 @@
   "Aktivní": "Aktywne",
   "Skrýt rovinu řezu": "Ukryj płaszczyzna sekcji",
   "Vlastnosti řezu": "Właściwości sekcji",
+  "Batch rename…": "Zmień nazwy zbiorczo…",
+  "Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder.": "Zaznacz co najmniej dwa pliki .prtz, .asmz, .drwz lub .toolz w tym samym folderze z prawem zapisu.",
   "Přejmenovat…": "Zmień nazwę…",
   "Chybí vypočtený vstup závitu. Regenerujte Part.": "Brak danych wejściowych z kalkulacji gwintu. Regeneruj część.",
   "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.": "Geometria magazynowa dla wyboru ściany nitki jest brakująca. Najpierw zregeneruj część.",

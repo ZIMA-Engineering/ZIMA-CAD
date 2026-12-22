@@ -132,12 +132,16 @@ void verify_directory_loading(QApplication& application) {
 }
 void verify_checkbox_gestures(QApplication& application) {
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create checkbox fixture");
-    for(int i=0;i<4;++i)touch(fixture.filePath(QString("file-%1.txt").arg(i)));
+    for(int i=0;i<4;++i)touch(fixture.filePath(i==3?QString("file-3.txt"):QString("file-%1.prtz").arg(i)));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
     zima::app::FileManagerTab manager(settings,fixture.path());
     manager.resize(1100,700);manager.show();application.processEvents();
     auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     check(table&&table->topLevelItemCount()==4,"Checkbox fixture rows missing");
+    auto* batch=manager.findChild<QPushButton*>("fileManagerBatchRename");
+    check(batch&&batch->isVisible()&&!batch->isEnabled(),"Batch rename must be visible and initially disabled");
+    QStringList requested;
+    manager.batch_file_rename_requested=[&](const QStringList& paths){requested=paths;};
     int opened{};manager.open_file_requested=[&](const QString&){++opened;};
     ItemGeometryProbe probe;
     const auto position=[&](int row,bool checkbox) {
@@ -179,6 +183,13 @@ void verify_checkbox_gestures(QApplication& application) {
             check(state(0)==desired&&state(1)==desired,"Group checkbox press chose the wrong state");
             mouse(QEvent::MouseButtonRelease,at);
             check(state(0)==desired&&state(1)==desired,"Group checkbox release toggled the rows a second time");
+            check(batch->isEnabled()==(desired==Qt::Checked),"Batch rename did not follow group clicks");
+            if(pass==0){
+                requested.clear();
+                QTest::mouseClick(batch,Qt::LeftButton);
+                check(requested==QStringList{fixture.filePath("file-0.prtz"),fixture.filePath("file-1.prtz")},
+                    "Batch rename did not receive exactly the checked files in preview order");
+            }
             check(state(2)==Qt::Unchecked&&state(3)==Qt::Unchecked&&table->selectedItems().size()==2,
                 "Checkbox gesture changed unselected rows or selection");
         }
@@ -201,12 +212,20 @@ void verify_checkbox_gestures(QApplication& application) {
             QKeyEvent press(QEvent::KeyPress,Qt::Key_Space,Qt::NoModifier);
             QKeyEvent release(QEvent::KeyRelease,Qt::Key_Space,Qt::NoModifier);
             QApplication::sendEvent(table,&press);QApplication::sendEvent(table,&release);application.processEvents();
+            check(batch->isEnabled()==(desired==Qt::Checked),"Batch rename did not follow Space");
             check(state(0)==desired&&state(1)==desired&&state(2)==Qt::Unchecked,
                 "Space no longer toggles the selected checkbox group");
         }
     }
+    clear();click(0,true);
+    check(!batch->isEnabled(),"Single file enabled batch rename");
+    click(1,true);click(3,true);
+    check(!batch->isEnabled(),"Mixed file types enabled batch rename");
+    click(3,true);check(batch->isEnabled(),"Removing the unsupported file did not restore batch rename");
+    manager.reload_settings(settings);application.processEvents();
+    check(!batch->isEnabled(),"Batch rename kept stale checked paths after reload");
     check(!opened,"Checkbox operations opened a file");
-    for(int i=0;i<4;++i){QFile file(fixture.filePath(QString("file-%1.txt").arg(i)));check(file.open(QIODevice::ReadOnly)&&file.readAll()=="synthetic","Checkbox operation modified a file");}
+    for(int i=0;i<4;++i){QFile file(fixture.filePath(i==3?QString("file-3.txt"):QString("file-%1.prtz").arg(i)));check(file.open(QIODevice::ReadOnly)&&file.readAll()=="synthetic","Checkbox operation modified a file");}
     std::cout<<"File checkbox gestures: real Ctrl/Shift selection, repeated press/release, mixed states, double-click, single rows and Space passed\n";
 }
 QTreeWidget* open_source_group(zima::app::FileManagerTab& manager,bool factory=false){
@@ -648,7 +667,7 @@ void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& ap
     first.resize(3400,original_size.height());application.processEvents();
     check(slider->width()>=initialWidth+300,"Thumbnail slider did not grow with the file pane");
     int previous=slider->geometry().right();
-    for(const char* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerDelete"}) {
+    for(const char* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerBatchRename","fileManagerDelete"}) {
         auto* button=first.findChild<QPushButton*>(name);
         check(button&&button->x()>previous&&button->width()<=button->sizeHint().width()+2,"File action order or compact width is incorrect");
         check(slider->geometry().center().y()==button->geometry().center().y(),"File action row alignment changed");previous=button->geometry().right();
@@ -1569,6 +1588,10 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
                   context->accessibleName()==context->text()&&context->toolTip()==context->text()+QLatin1Char('\n')+
                   translations.qt_translations.value("Zobrazit celý zdroj a vybrat pracovní adresář"),
                   "File Manager context action did not use the selected language");
+            auto* batch=localized.findChild<QPushButton*>("fileManagerBatchRename");
+            check(batch&&batch->text()==translations.qt_translations.value("Batch rename…")&&
+                  batch->toolTip()==translations.qt_translations.value("Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder."),
+                  "Batch rename label or help did not use the selected language");
             check(localized.findChild<QPushButton*>("fileManagerCopy")->text()==translations.qt_translations.value("Kopírovat do pracovního adresáře")&&
                   localized.findChild<QPushButton*>("fileManagerMove")->text()==translations.qt_translations.value("Přesunout do pracovního adresáře"),
                   "Working-directory transfers did not use the selected language");

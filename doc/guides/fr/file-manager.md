@@ -20,7 +20,7 @@ Cliquez sur le titre pour réduire ou développer la liste sous l’arborescence
 
 ## Renommer ensemble des fichiers liés
 
-Cochez au moins deux fichiers natifs du même dossier. Sur une ligne cochée, choisissez **Renommer…**. Sélectionnez un dossier parent contenant les assemblages et les dessins associés. Les documents fermés hors de ce dossier sont exclus de la recherche.
+Cochez au moins deux fichiers (.prtz, .asmz, .drwz ou .toolz) dans un même dossier. Cliquez sur **Renommer en lot…** dans la barre du bas ou dans le menu contextuel d’une ligne cochée. Sélectionnez un dossier parent contenant les assemblages et les dessins associés. Les documents fermés hors de ce dossier sont exclus de la recherche.
 
 Dans `ZE0026-0100-0001`, sélectionnez `01` aux positions 8 et 9 et remplacez ces caractères par `02`. Les suffixes `0001` et `0002` restent inchangés. Pour une série, indiquez le premier nombre et le pas. Vérifiez l’aperçu et les dessins de même nom, gardez la sauvegarde activée, cliquez sur **Vérifier les liens** puis sur **OK**.
 

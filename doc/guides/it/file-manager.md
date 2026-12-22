@@ -20,7 +20,7 @@ Fai clic sull’intestazione sotto l’albero per espandere o comprimere l’ele
 
 ## Rinominare insieme i file collegati
 
-Selezionare almeno due file nativi nella stessa cartella. Su una riga selezionata scegliere **Rinomina…**. Scegliere una cartella superiore che contenga gli assiemi e i disegni collegati. I documenti chiusi esterni a questa cartella sono esclusi dalla ricerca.
+Selezionare almeno due file (.prtz, .asmz, .drwz o .toolz) nella stessa cartella. Scegliere **Rinomina in gruppo…** nella barra inferiore o nel menu contestuale di una riga selezionata. Scegliere una cartella superiore che contenga gli assiemi e i disegni collegati. I documenti chiusi esterni a questa cartella sono esclusi dalla ricerca.
 
 In `ZE0026-0100-0001` selezionare `01` nelle posizioni 8 e 9 e sostituirlo con `02`. I suffissi `0001` e `0002` rimangono invariati. Per una sequenza indicare il primo numero e il passo. Verificare l’anteprima e i disegni omonimi, lasciare attivo il backup, scegliere **Verifica collegamenti** e confermare con **OK**.
 

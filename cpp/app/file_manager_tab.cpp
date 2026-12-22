@@ -2265,7 +2265,13 @@ void FileManagerTab::build_ui(){
     int initial_size=96;if(!column_settings_path(settings_).isEmpty()){QSettings layout(column_settings_path(settings_),QSettings::IniFormat);initial_size=layout.value("Thumbnails/ColumnSize",std::max(96,layout.value("Thumbnails/Size",96).toInt())).toInt();}thumbnail_size->setValue(initial_size);files_->setIconSize({thumbnail_size->value(),thumbnail_size->value()});
     connect(thumbnail_size,&QSlider::valueChanged,this,[this](int size){files_->setIconSize({size,size});files_->setColumnWidth(file_preview_column,size+4);if(!column_settings_path(settings_).isEmpty()){QSettings layout(column_settings_path(settings_),QSettings::IniFormat);layout.setValue("Thumbnails/ColumnSize",size);}});
     actions->addWidget(new_directory_);
-    copy_=operation(tr("Kopírovat do pracovního adresáře"),"fileManagerCopy");copy_->setIcon(resource_icon("file-copy"));move_=operation(tr("Přesunout do pracovního adresáře"),"fileManagerMove");move_->setIcon(resource_icon("file-move"));remove_=operation(tr("Smazat…"),"fileManagerDelete");remove_->setIcon(resource_icon("delete"));files_layout->addLayout(actions);
+    copy_=operation(tr("Kopírovat do pracovního adresáře"),"fileManagerCopy");copy_->setIcon(resource_icon("file-copy"));
+    move_=operation(tr("Přesunout do pracovního adresáře"),"fileManagerMove");move_->setIcon(resource_icon("file-move"));
+    auto* batch_rename=operation(tr("Batch rename…"),"fileManagerBatchRename");
+    batch_rename->setIcon(resource_icon("rename"));
+    batch_rename->setEnabled(false);
+    batch_rename->setToolTip(tr("Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder."));
+    remove_=operation(tr("Smazat…"),"fileManagerDelete");remove_->setIcon(resource_icon("delete"));files_layout->addLayout(actions);
     connect(copy_,&QPushButton::clicked,this,[this]{copy_selected(false);});connect(move_,&QPushButton::clicked,this,[this]{copy_selected(true);});connect(remove_,&QPushButton::clicked,this,&FileManagerTab::delete_selected);
     files_->setItemDelegate(new ParameterDelegate([this](const QModelIndex& index){save_parameter(index);},gallery,files_));
     static_cast<FileTable*>(files_)->preview_requested=[this](const QModelIndex& index){
@@ -2288,7 +2294,7 @@ void FileManagerTab::build_ui(){
     if(purpose_!=Purpose::Browse) {
         files_->setSelectionMode(QAbstractItemView::SingleSelection);
         files_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        for(auto* button:{new_directory_,copy_,move_,remove_})button->hide();
+        for(auto* button:{new_directory_,copy_,move_,batch_rename,remove_})button->hide();
         filters_->hide();source_settings->setVisible(false);
         for(auto it=type_filters_.begin();it!=type_filters_.end();++it)
             it.value()->setVisible(purpose_==Purpose::DxfBlock?it.key()=="dxf":
@@ -2297,8 +2303,33 @@ void FileManagerTab::build_ui(){
             select_component_file(item?item->data(0,Qt::UserRole).toString():QString{});
         });
     } else {
+        const auto can_batch_rename=[this](const QStringList& paths){
+            return paths.size()>1 && batch_file_rename_requested &&
+                std::ranges::all_of(paths,[this](const QString& entry){
+                    const QFileInfo info(entry);
+                    return info.isFile() && info.absolutePath()==current_directory_ &&
+                        QStringList{"prtz","asmz","drwz","toolz"}.contains(info.suffix().toLower());
+                }) && file_manager_can_write(settings_,working_directory_,current_directory_);
+        };
+        // Group checkbox gestures block the widget signals. Observe the model and
+        // evaluate the checked paths once after the whole gesture.
+        auto* batch_update=new QTimer(this);
+        batch_update->setSingleShot(true);
+        connect(files_->model(),&QAbstractItemModel::dataChanged,this,
+            [this,batch_update](const QModelIndex& first,const QModelIndex&,const QList<int>& roles){
+                if(!refreshing_files_ && first.column()==0 && roles.contains(Qt::CheckStateRole))
+                    batch_update->start(0);
+            });
+        connect(files_->model(),&QAbstractItemModel::modelReset,batch_rename,[batch_rename]{batch_rename->setEnabled(false);});
+        connect(batch_update,&QTimer::timeout,this,[this,batch_rename,can_batch_rename]{
+            batch_rename->setEnabled(can_batch_rename(selected_paths()));
+        });
+        connect(batch_rename,&QPushButton::clicked,this,[this,can_batch_rename]{
+            const auto paths=selected_paths();
+            if(can_batch_rename(paths))batch_file_rename_requested(paths);
+        });
         files_->setContextMenuPolicy(Qt::CustomContextMenu);
-        connect(files_,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
+        connect(files_,&QWidget::customContextMenuRequested,this,[this,can_batch_rename](const QPoint& point){
             const auto* item=files_->itemAt(point);
             const QString path=item?item->data(0,Qt::UserRole).toString():current_directory_;
             const QFileInfo file(path);
@@ -2325,16 +2356,11 @@ void FileManagerTab::build_ui(){
                 connect(open,&QAction::triggered,this,[this,path]{open_entry(path);});
                 menu.addSeparator();
             }
-            auto* rename=menu.addAction(resource_icon("rename"),tr("Přejmenovat…"));
+            const bool batch=checked.contains(path) && can_batch_rename(checked);
+            auto* rename=menu.addAction(resource_icon("rename"),batch?tr("Batch rename…"):tr("Přejmenovat…"));
             rename->setObjectName("fileManagerRenameFile");
-            const bool batch=checked.size()>1 && checked.contains(path) && batch_file_rename_requested &&
-                std::ranges::all_of(checked,[&](const QString& entry){
-                    const QFileInfo info(entry);
-                    return info.isFile() && info.absolutePath()==file.absolutePath() &&
-                        QStringList{"prtz","asmz","drwz","toolz"}.contains(info.suffix().toLower());
-                });
-            rename->setEnabled((batch || (single && (!native || native_file_rename_requested))) &&
-                file_manager_can_write(settings_,working_directory_,file.absolutePath()));
+            rename->setEnabled(batch || (single && (!native || native_file_rename_requested) &&
+                file_manager_can_write(settings_,working_directory_,file.absolutePath())));
             auto* copy_name=menu.addAction(resource_icon("file-copy"),tr("Copy name"));
             copy_name->setObjectName("fileManagerCopyName");copy_name->setEnabled(single);
             copy_name->setToolTip(tr("Copy the file name without its extension."));

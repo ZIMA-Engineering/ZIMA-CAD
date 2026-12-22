@@ -2287,6 +2287,8 @@
   "Aktivní": "Aktivní",
   "Skrýt rovinu řezu": "Skrýt rovinu řezu",
   "Vlastnosti řezu": "Vlastnosti řezu",
+  "Batch rename…": "Hromadné přejmenování…",
+  "Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder.": "Zaškrtněte alespoň dva soubory .prtz, .asmz, .drwz nebo .toolz v jedné složce s právem zápisu.",
   "Přejmenovat…": "Přejmenovat…",
   "Chybí vypočtený vstup závitu. Regenerujte Part.": "Chybí vypočtený vstup závitu. Regenerujte Part.",
   "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.": "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.",

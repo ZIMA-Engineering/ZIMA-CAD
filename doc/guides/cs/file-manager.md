@@ -20,7 +20,7 @@ Příkazem **Přidat z katalogu…** načtete celý strom složek ITEM nebo HIWI
 
 ## Hromadné přejmenování se zachováním vazeb
 
-Zaškrtněte alespoň dva nativní soubory v jedné složce. Na označeném řádku otevřete **Přejmenovat…**. Vyberte nadřazenou složku zahrnující i související sestavy a výkresy. Uzavřené dokumenty mimo ni se neprohledají.
+Zaškrtněte alespoň dva soubory (.prtz, .asmz, .drwz nebo .toolz) v jedné složce. Klikněte na **Hromadné přejmenování…** na spodní liště nebo v nabídce zaškrtnutého řádku. Vyberte nadřazenou složku zahrnující i související sestavy a výkresy. Uzavřené dokumenty mimo ni se neprohledají.
 
 V ukázce `ZE0026-0100-0001` označte `01` na pozicích 8 a 9 a nahraďte je `02`. Koncovky `0001` a `0002` zůstanou zachované. Pro číselnou řadu zadejte první číslo a krok. Zkontrolujte náhled včetně stejnojmenných výkresů, ponechte zapnutou zálohu, použijte **Zkontrolovat vazby** a potvrďte **OK**.
 

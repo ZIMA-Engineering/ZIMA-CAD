@@ -2287,6 +2287,8 @@
   "Aktivní": "Aktiv",
   "Skrýt rovinu řezu": "Schnittebene ausblenden",
   "Vlastnosti řezu": "Schnitteigenschaften",
+  "Batch rename…": "Stapelumbenennung…",
+  "Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder.": "Markieren Sie mindestens zwei Dateien (.prtz, .asmz, .drwz oder .toolz) im selben beschreibbaren Ordner.",
   "Přejmenovat…": "Umbenennen…",
   "Chybí vypočtený vstup závitu. Regenerujte Part.": "Berechnete Gewindeeingabe fehlt. Regenerieren Sie das Teil.",
   "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.": "Gespeicherte Geometrie zur Gewindeflächenauswahl fehlt. Regenerieren Sie zuerst das Teil.",

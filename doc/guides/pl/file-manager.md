@@ -20,7 +20,7 @@ Kliknij nagłówek pod drzewem, aby zwinąć lub rozwinąć listę katalogów.
 
 ## Wspólna zmiana nazw powiązanych plików
 
-Zaznacz co najmniej dwa pliki natywne w jednym folderze. W zaznaczonym wierszu wybierz **Zmień nazwę…**. Wybierz folder nadrzędny zawierający powiązane złożenia i rysunki. Zamknięte dokumenty poza nim są pomijane.
+Zaznacz co najmniej dwa pliki (.prtz, .asmz, .drwz lub .toolz) w jednym folderze. Wybierz **Zmień nazwy zbiorczo…** na dolnym pasku lub w menu kontekstowym zaznaczonego wiersza. Wybierz folder nadrzędny zawierający powiązane złożenia i rysunki. Zamknięte dokumenty poza nim są pomijane.
 
 W nazwie `ZE0026-0100-0001` zaznacz `01` na pozycjach 8 i 9 i zastąp je przez `02`. Końcówki `0001` i `0002` pozostaną bez zmian. Dla serii podaj pierwszy numer i krok. Sprawdź podgląd wraz z rysunkami o tych samych nazwach, pozostaw włączoną kopię zapasową, kliknij **Sprawdź powiązania** i zatwierdź przyciskiem **OK**.
 

@@ -2287,6 +2287,8 @@
   "Aktivní": "Actif",
   "Skrýt rovinu řezu": "Masquer le plan de coupe",
   "Vlastnosti řezu": "Propriétés de la coupe",
+  "Batch rename…": "Renommer en lot…",
+  "Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder.": "Cochez au moins deux fichiers .prtz, .asmz, .drwz ou .toolz dans un même dossier accessible en écriture.",
   "Přejmenovat…": "Renommer…",
   "Chybí vypočtený vstup závitu. Regenerujte Part.": "L’entrée calculée du filetage manque. Régénérez la pièce.",
   "Pro výběr ploch závitu chybí uložená geometrie. Nejprve regenerujte Part.": "La géométrie enregistrée pour sélectionner les faces filetées manque. Régénérez d’abord la pièce.",

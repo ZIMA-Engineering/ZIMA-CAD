@@ -107,6 +107,35 @@ int verify_file_manager_workspace(QApplication& application) {
         auto* table=window.findChild<QTreeWidget*>("fileManagerFiles");check(table,"File Manager file table missing");
         auto* live_manager=dynamic_cast<zima::app::FileManagerTab*>(files->currentWidget());check(live_manager,"Active File Manager is missing");
         auto* retained_view=live_manager->findChild<QTabWidget*>("fileManagerViews");check(retained_view&&retained_view->currentIndex()==1,"New File Manager did not start in Files");
+        {
+            QTemporaryDir batch_folder(directory.filePath("batch-XXXXXX"));
+            check(batch_folder.isValid(),"Cannot isolate the batch rename test");
+            for(const auto* name:{"ITEM-01.prtz","ITEM-02.prtz"})
+                zima::document::PartDocument::create_default().save(
+                    std::filesystem::path(batch_folder.filePath(name).toStdWString()));
+            live_manager->navigate(batch_folder.path());flush();
+            auto* batch=live_manager->findChild<QPushButton*>("fileManagerBatchRename");
+            check(batch&&batch->isVisible()&&!batch->isEnabled()&&table->topLevelItemCount()==2,
+                "Batch rename must be visible and wait for checked native files");
+            for(int i=0;i<2;++i)table->topLevelItem(i)->setCheckState(0,Qt::Checked);
+            flush();
+            check(batch->isEnabled(),"Two checked Parts did not enable batch rename");
+            batch->click();flush();
+            auto* dialog=window.findChild<QDialog*>("batchRenameDialog");
+            auto* preview=dialog?dialog->findChild<QTableWidget*>("batchRenamePreview"):nullptr;
+            check(dialog&&dialog->isVisible()&&preview&&preview->rowCount()==2,
+                "Batch rename did not open the shared two-file preview");
+            for(int row=0;row<2;++row)
+                check(preview->item(row,0)&&preview->item(row,0)->text()==table->topLevelItem(row)->text(0),
+                    "Batch preview order differs from the checked files");
+            dialog->reject();flush();
+            check(!window.findChild<QDialog*>("batchRenameDialog")&&
+                QFileInfo::exists(batch_folder.filePath("ITEM-01.prtz"))&&
+                QFileInfo::exists(batch_folder.filePath("ITEM-02.prtz")),"Cancel changed a batch source");
+            live_manager->navigate(directory.path());flush();
+            check(!batch->isEnabled(),"Directory navigation retained the old batch");
+            std::cout<<"File Manager batch rename preview and Cancel passed\n";
+        }
         auto parameter_request=nlohmann::json{{"command","document.parameters.get"},{"arguments",{{"document",document.toString().toStdString()}}}};auto rows=window.execute_console_command(QString::fromStdString(parameter_request.dump())).data.at("parameters");for(auto& row:rows)if(row.at("key")=="name")row["values"][""]="Unsaved name from the open Part";
         auto parameter_change=nlohmann::json{{"command","document.parameters.set"},{"arguments",{{"document",document.toString().toStdString()},{"parameters",rows}}}};check(window.execute_console_command(QString::fromStdString(parameter_change.dump())).ok,"Cannot prepare an unsaved native parameter change");live_manager->navigate(directory.path(),false);flush();check_window_menu(window);
         check(zima::document::PartDocument::load(std::filesystem::u8path(part_path.toStdString())).user_parameters.at("name")!="Unsaved name from the open Part","Parameter inspection unexpectedly saved the open document");
