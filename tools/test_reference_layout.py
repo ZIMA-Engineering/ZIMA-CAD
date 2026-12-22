@@ -108,8 +108,35 @@ class LogicalReferences(unittest.TestCase):
         # pressed-wing, formed-nose and spherical-washer additions.
         # Two chain drive topics added, retired E-design redirect removed.
         # Three previously empty retainer categories now have dimension tables.
-        self.assertEqual(pages,306)
+        # Five rolling bearing families have independent dimension tables.
+        self.assertEqual(pages,311)
         self.assertGreater(sections,pages)
+
+    def test_rolling_bearing_dimensions_and_sources(self):
+        data=generator.load_data(ROOT/'tools/data/remaining-tables.json')
+        root='09-BEARINGS/02-ROLLING'
+        pages={p['path']:p for p in data['pages'] if p['path']==root or p['path'].startswith(root+'/')}
+        sizes={'01-BALL':9,'02-CYLINDRICAL':3,'03-NEEDLE':3,'04-TAPERED':3,'05-SPHERICAL':3}
+        for folder,count in sizes.items():
+            page=pages[f'{root}/{folder}']
+            self.assertEqual(len(page['rows']),count)
+            for name,*values in page['rows']:
+                self.assertEqual(len(values)+1,len(page['headers']))
+                self.assertTrue(all(float(v)>0 for v in values),name)
+                self.assertLess(float(values[0]),float(values[1]),name)
+        self.assertEqual(pages[root+'/04-TAPERED']['headers'][3:],['br_mm_T','br_mm_B','br_mm_C'])
+        self.assertEqual(pages[root+'/03-NEEDLE']['headers'][1:],['br_mm_Fw','br_mm_Ew','br_mm_Bc'])
+        for page in pages.values():
+            self.assertTrue(page['sources'])
+            for key in page['sources']:
+                self.assertTrue(data['sources'][key]['url'].startswith('https://www.iso.org/standard/'),key)
+            for lang in data['languages']:
+                view=html.fromstring(generator.render(data,page,lang))
+                self.assertEqual(len(view.xpath('//footer/a')),len(page['sources']))
+                if page['path']==root:
+                    hrefs=view.xpath('//ul[@class="topics"]//a/@href')
+                    for folder in sizes:
+                        self.assertIn(f'../{folder}/0000-index/index_{lang}.html',hrefs)
 
     def test_analytical_examples_and_unit_factors(self):
         # Independent examples check dimensional conversions used by new pages.

@@ -4454,13 +4454,13 @@
       "C₀ e P₀ dalla specifica del cuscinetto pertinente"
     ],
     "life_note": [
-      "Základní L₁₀ odpovídá 90% spolehlivosti. Mazání, nečistoty, proměnlivé zatížení, statické rázy a mezní otáčky vyžadují samostatné posouzení a katalog. C není přípustné zatížení.",
-      "Basic L₁₀ corresponds to 90% reliability. Lubrication, contamination, variable loads, static shocks and limiting speed need separate assessment and catalogue data. C is not an allowable load.",
-      "Grund-L₁₀ entspricht 90% Zuverlässigkeit. Schmierung, Verschmutzung, wechselnde Lasten, statische Stöße und Grenzdrehzahl gesondert mit Katalog beurteilen. C ist keine zulässige Last.",
-      "L₁₀ de base correspond à 90% de fiabilité. Lubrification, contamination, charges variables, chocs statiques et vitesse limite exigent analyse et catalogue. C n’est pas une charge admissible.",
-      "Базовое L₁₀ соответствует надёжности 90%. Смазка, загрязнение, переменные нагрузки, статические удары и предельные обороты требуют отдельной оценки и каталога. C не является допустимой нагрузкой.",
-      "Podstawowa trwałość L₁₀ odpowiada niezawodności 90%. Smarowanie, zanieczyszczenia, obciążenia zmienne, udary statyczne i prędkość graniczna wymagają osobnej oceny i danych katalogowych. C nie określa obciążenia dopuszczalnego.",
-      "La durata nominale L₁₀ corrisponde a un’affidabilità del 90%. Lubrificazione, contaminazione, carichi variabili, urti statici e velocità limite richiedono valutazioni separate e dati di catalogo. C non è un carico ammissibile."
+      "Základní L₁₀ odpovídá 90% spolehlivosti. Mazání, nečistoty, proměnlivé zatížení, statické rázy a mezní otáčky vyžadují samostatné posouzení. C není přípustné zatížení.",
+      "Basic L₁₀ corresponds to 90% reliability. Lubrication, contamination, variable loads, static shocks and limiting speed need separate assessment. C is not an allowable load.",
+      "Grund-L₁₀ entspricht 90% Zuverlässigkeit. Schmierung, Verschmutzung, wechselnde Lasten, statische Stöße und Grenzdrehzahl gesondert beurteilen. C ist keine zulässige Last.",
+      "L₁₀ de base correspond à 90% de fiabilité. Lubrification, contamination, charges variables, chocs statiques et vitesse limite exigent analyse. C n’est pas une charge admissible.",
+      "Базовое L₁₀ соответствует надёжности 90%. Смазка, загрязнение, переменные нагрузки, статические удары и предельные обороты требуют отдельной оценки. C не является допустимой нагрузкой.",
+      "Podstawowa trwałość L₁₀ odpowiada niezawodności 90%. Smarowanie, zanieczyszczenia, obciążenia zmienne, udary statyczne i prędkość graniczna wymagają osobnej oceny. C nie określa obciążenia dopuszczalnego.",
+      "La durata nominale L₁₀ corrisponde a un’affidabilità del 90%. Lubrificazione, contaminazione, carichi variabili, urti statici e velocità limite richiedono valutazioni separate. C non è un carico ammissibile."
     ],
     "title_09-BEARINGS/00-LIFE": [
       "Valivá ložiska · trvanlivost",
@@ -4499,13 +4499,13 @@
       "Diametro esterno"
     ],
     "bearing_D_meaning": [
-      "Rozměr ložiska; konkrétní výrobek podle katalogu",
-      "Bearing dimension; specific product in catalogue",
-      "Lagermaß; konkretes Produkt im Katalog",
-      "Dimension du roulement; produit précis selon catalogue",
-      "Размер подшипника; изделие по каталогу",
-      "Wymiar łożyska, konkretny wyrób w katalogu",
-      "Dimensione del cuscinetto, prodotto specifico a catalogo"
+      "Rozměr ložiska; ne tolerance uložení",
+      "Bearing dimension; not a fit tolerance",
+      "Lagermaß; keine Passungstoleranz",
+      "Dimension du roulement; pas tolérance d’ajustement",
+      "Размер подшипника; не допуск посадки",
+      "Wymiar łożyska, nie tolerancja pasowania",
+      "Dimensione del cuscinetto, non tolleranza di accoppiamento"
     ],
     "bearing_B": [
       "Šířka",
@@ -4517,13 +4517,13 @@
       "Larghezza"
     ],
     "bearing_B_meaning": [
-      "Radiální ložisko; axiální provedení má jinou geometrii",
-      "Radial bearing; thrust styles have other geometry",
-      "Radiallager; Axialbauarten haben andere Geometrie",
-      "Roulement radial; géométrie différente pour butées",
-      "Радиальный подшипник; упорные имеют иную геометрию",
-      "Łożysko poprzeczne. Łożyska wzdłużne mają inną geometrię",
-      "Cuscinetto radiale. I tipi assiali hanno geometria diversa"
+      "Šířka radiálního ložiska nebo jeho vnitřního kroužku",
+      "Width of the radial bearing or its inner ring",
+      "Breite des Radiallagers oder seines Innenrings",
+      "Largeur du roulement radial ou de sa bague intérieure",
+      "Ширина радиального подшипника или его внутреннего кольца",
+      "Szerokość łożyska poprzecznego lub jego pierścienia wewnętrznego",
+      "Larghezza del cuscinetto radiale o del suo anello interno"
     ],
     "title_09-BEARINGS/00-DIMENSIONS": [
       "Ložiska · rozměrové značky",
@@ -6279,6 +6279,285 @@
       "Одинарное кольцо [мм]. Стальная серия поставщика. d1 — отверстие, d2 — диаметр пальца, d3 — диаметр проволоки.",
       "Pojedyncze oczko [mm]. Stalowa seria dostawcy. d1 oznacza otwór, d2 średnicę sworznia, d3 drut.",
       "Occhiello singolo [mm]. Serie in acciaio del fornitore. d1 indica il foro, d2 il diametro del perno e d3 il filo."
+    ],
+    "br_ball": [
+      "Kuličková ložiska",
+      "Ball bearings",
+      "Kugellager",
+      "Roulements à billes",
+      "Шарикоподшипники",
+      "Łożyska kulkowe",
+      "Cuscinetti a sfere"
+    ],
+    "br_cyl": [
+      "Válečková ložiska",
+      "Cylindrical roller bearings",
+      "Zylinderrollenlager",
+      "Roulements à rouleaux cylindriques",
+      "Цилиндрические роликоподшипники",
+      "Łożyska walcowe",
+      "Cuscinetti a rulli cilindrici"
+    ],
+    "br_needle": [
+      "Jehlová ložiska",
+      "Needle roller bearings",
+      "Nadellager",
+      "Roulements à aiguilles",
+      "Игольчатые подшипники",
+      "Łożyska igiełkowe",
+      "Cuscinetti a rullini"
+    ],
+    "br_taper": [
+      "Kuželíková ložiska",
+      "Tapered roller bearings",
+      "Kegelrollenlager",
+      "Roulements à rouleaux coniques",
+      "Конические роликоподшипники",
+      "Łożyska stożkowe",
+      "Cuscinetti a rulli conici"
+    ],
+    "br_sphere": [
+      "Soudečková ložiska",
+      "Spherical roller bearings",
+      "Pendelrollenlager",
+      "Roulements à rotule sur rouleaux",
+      "Сферические роликоподшипники",
+      "Łożyska baryłkowe",
+      "Cuscinetti orientabili a rulli"
+    ],
+    "br_deep": [
+      "Radiální jednořadá kuličková ložiska",
+      "Single-row deep groove ball bearings",
+      "Einreihige Rillenkugellager",
+      "Roulements rigides à billes à une rangée",
+      "Однорядные радиальные шарикоподшипники",
+      "Jednorzędowe łożyska kulkowe zwykłe",
+      "Cuscinetti radiali rigidi a una corona di sfere"
+    ],
+    "br_axial": [
+      "Jednosměrná axiální kuličková ložiska",
+      "Single-direction thrust ball bearings",
+      "Einseitig wirkende Axial-Rillenkugellager",
+      "Butées à billes à simple effet",
+      "Одинарные упорные шарикоподшипники",
+      "Łożyska kulkowe wzdłużne jednokierunkowe",
+      "Cuscinetti assiali a sfere a semplice effetto"
+    ],
+    "br_radial": [
+      "Radiální ložiska",
+      "Radial bearings",
+      "Radiallager",
+      "Roulements radiaux",
+      "Радиальные подшипники",
+      "Łożyska poprzeczne",
+      "Cuscinetti radiali"
+    ],
+    "br_thrust": [
+      "Axiální ložiska",
+      "Thrust bearings",
+      "Axiallager",
+      "Butées",
+      "Упорные подшипники",
+      "Łożyska wzdłużne",
+      "Cuscinetti assiali"
+    ],
+    "br_cage": [
+      "Radiální jehlové klece bez kroužků",
+      "Radial needle roller and cage assemblies without rings",
+      "Radiale Nadelkränze ohne Ringe",
+      "Cages à aiguilles radiales sans bagues",
+      "Радиальные игольчатые сепараторы без колец",
+      "Złożenia igiełkowe poprzeczne bez pierścieni",
+      "Gabbie radiali a rullini senza anelli"
+    ],
+    "br_solid": [
+      "Jehlová ložiska s obráběnými kroužky",
+      "Needle roller bearings with machined rings",
+      "Nadellager mit spanend gefertigten Ringen",
+      "Roulements à aiguilles à bagues usinées",
+      "Игольчатые подшипники с механически обработанными кольцами",
+      "Łożyska igiełkowe z pierścieniami obrabianymi skrawaniem",
+      "Cuscinetti a rullini con anelli lavorati"
+    ],
+    "br_axcage": [
+      "Axiální jehlové klece a podložky",
+      "Thrust needle roller and cage assemblies and washers",
+      "Axial-Nadelkränze und Scheiben",
+      "Cages axiales à aiguilles et rondelles",
+      "Упорные игольчатые сепараторы и шайбы",
+      "Złożenia igiełkowe wzdłużne i podkładki",
+      "Gabbie assiali a rullini e ralle"
+    ],
+    "br_dimensions": [
+      "Hlavní rozměry",
+      "Boundary dimensions",
+      "Hauptabmessungen",
+      "Dimensions d’encombrement",
+      "Габаритные размеры",
+      "Wymiary główne",
+      "Dimensioni d’ingombro"
+    ],
+    "br_tols": [
+      "Geometrie a tolerance",
+      "Geometry and tolerances",
+      "Geometrie und Toleranzen",
+      "Géométrie et tolérances",
+      "Геометрия и допуски",
+      "Geometria i tolerancje",
+      "Geometria e tolleranze"
+    ],
+    "br_norms": [
+      "Přehled norem ISO",
+      "ISO standards by application",
+      "ISO-Normen nach Anwendung",
+      "Normes ISO par application",
+      "Стандарты ISO по применению",
+      "Normy ISO według zastosowania",
+      "Norme ISO per applicazione"
+    ],
+    "br_type": [
+      "Provedení",
+      "Design",
+      "Bauart",
+      "Type",
+      "Исполнение",
+      "Odmiana",
+      "Esecuzione"
+    ],
+    "br_designation": [
+      "Označení",
+      "Designation",
+      "Bezeichnung",
+      "Désignation",
+      "Обозначение",
+      "Oznaczenie",
+      "Designazione"
+    ],
+    "br_sample": [
+      "Vybrané rozměry v mm. Shodné vnější rozměry nezaručují shodnou únosnost ani zaměnitelnost.",
+      "Selected sizes in mm. Matching boundary dimensions alone do not ensure equal load ratings or interchangeability.",
+      "Ausgewählte Maße in mm. Gleiche Hauptabmessungen allein gewährleisten weder gleiche Tragzahlen noch Austauschbarkeit.",
+      "Dimensions choisies en mm. Des dimensions identiques ne garantissent ni les mêmes charges de base ni l’interchangeabilité.",
+      "Некоторые размеры в мм. Совпадение габаритов не гарантирует равную грузоподъёмность и взаимозаменяемость.",
+      "Wybrane wymiary w mm. Jednakowe wymiary nie gwarantują równej nośności ani zamienności.",
+      "Dimensioni scelte in mm. Ingombri uguali non garantiscono la stessa capacità di carico o l’intercambiabilità."
+    ],
+    "br_ballnote": [
+      "B je šířka radiálního ložiska. T je celková výška axiálního ložiska.",
+      "B is the radial bearing width. T is the total thrust bearing height.",
+      "B ist die Breite des Radiallagers. T ist die Gesamthöhe des Axiallagers.",
+      "B est la largeur du roulement radial. T est la hauteur totale de la butée.",
+      "B — ширина радиального подшипника. T — полная высота упорного подшипника.",
+      "B oznacza szerokość łożyska poprzecznego. T to całkowita wysokość łożyska wzdłużnego.",
+      "B indica la larghezza del cuscinetto radiale. T è l’altezza totale del cuscinetto assiale."
+    ],
+    "br_tapnote": [
+      "U jednořadého ložiska je T celková šířka, B šířka vnitřního kroužku a C šířka vnějšího kroužku.",
+      "For a single row, T is the total width, B the inner ring width and C the outer ring width.",
+      "Beim einreihigen Lager bezeichnet T die Gesamtbreite, B die Innenringbreite und C die Außenringbreite.",
+      "Pour une rangée, T désigne la largeur totale, B celle de la bague intérieure et C celle de la bague extérieure.",
+      "Для однорядного подшипника T — общая ширина, B — ширина внутреннего кольца, C — наружного.",
+      "Dla jednego rzędu T oznacza całkowitą szerokość, B szerokość pierścienia wewnętrznego, a C zewnętrznego.",
+      "Per una corona, T indica la larghezza totale, B quella dell’anello interno e C quella dell’anello esterno."
+    ],
+    "br_cagenote": [
+      "Fw a Ew udávají průměry pod jehlami a přes jehly. Poslední rozměr je šířka klece.",
+      "The first two diameters are measured under and over the needles. The last dimension is the cage width.",
+      "Die ersten beiden Durchmesser liegen unter und über den Nadeln. Das letzte Maß ist die Käfigbreite.",
+      "Les deux diamètres se mesurent sous et sur les aiguilles. La dernière cote est la largeur de cage.",
+      "Первые два диаметра измерены под иглами и по иглам. Последний размер — ширина сепаратора.",
+      "Pierwsze dwie średnice mierzy się pod igiełkami i nad nimi. Ostatni wymiar to szerokość koszyka.",
+      "I primi due diametri sono misurati sotto e sopra i rullini. L’ultima quota è la larghezza della gabbia."
+    ],
+    "br_mm_d": [
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]"
+    ],
+    "br_mm_D": [
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]"
+    ],
+    "br_mm_B": [
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]"
+    ],
+    "br_mm_C": [
+      "C [mm]",
+      "C [mm]",
+      "C [mm]",
+      "C [mm]",
+      "C [mm]",
+      "C [mm]",
+      "C [mm]"
+    ],
+    "br_mm_T": [
+      "T [mm]",
+      "T [mm]",
+      "T [mm]",
+      "T [mm]",
+      "T [mm]",
+      "T [mm]",
+      "T [mm]"
+    ],
+    "br_mm_Fw": [
+      "Fw [mm]",
+      "Fw [mm]",
+      "Fw [mm]",
+      "Fw [mm]",
+      "Fw [mm]",
+      "Fw [mm]",
+      "Fw [mm]"
+    ],
+    "br_mm_Ew": [
+      "Ew [mm]",
+      "Ew [mm]",
+      "Ew [mm]",
+      "Ew [mm]",
+      "Ew [mm]",
+      "Ew [mm]",
+      "Ew [mm]"
+    ],
+    "br_mm_Bc": [
+      "Bc [mm]",
+      "Bc [mm]",
+      "Bc [mm]",
+      "Bc [mm]",
+      "Bc [mm]",
+      "Bc [mm]",
+      "Bc [mm]"
+    ],
+    "br_life": [
+      "ISO 281 pro dynamickou únosnost a trvanlivost. ISO 76 pro statickou únosnost.",
+      "ISO 281 covers dynamic load ratings and rating life. ISO 76 covers static load ratings.",
+      "ISO 281 behandelt dynamische Tragzahlen und Lebensdauer. ISO 76 behandelt statische Tragzahlen.",
+      "ISO 281 traite des charges dynamiques de base et de la durée nominale. ISO 76 traite des charges statiques de base.",
+      "ISO 281 определяет динамическую грузоподъёмность и расчётный ресурс. ISO 76 определяет статическую грузоподъёмность.",
+      "ISO 281 dotyczy nośności dynamicznej i trwałości nominalnej. ISO 76 dotyczy nośności statycznej.",
+      "ISO 281 riguarda il carico dinamico di base e la durata nominale. ISO 76 riguarda il carico statico di base."
+    ],
+    "updated_20261222": [
+      "Kontrola zpracování 22. 12. 2026",
+      "Presentation checked 22 Dec 2026",
+      "Darstellung geprüft am 22.12.2026",
+      "Présentation vérifiée le 22 décembre 2026",
+      "Оформление проверено 22.12.2026",
+      "Prezentację sprawdzono 22 grudnia 2026",
+      "Presentazione verificata il 22 dicembre 2026"
     ]
   },
   "sources": {
@@ -6329,10 +6608,6 @@
     "iso15": {
       "label": "ISO 15:2017",
       "url": "https://www.iso.org/standard/69977.html"
-    },
-    "skf_life": {
-      "label": "SKF — Bearing life",
-      "url": "https://www.skf.com/binaries/pub12/Images/0901d196807026e8-100-700_SKF_bearings_and_mounted_products_2018_tcm_12-314117.pdf"
     },
     "iso3601": {
       "label": "ISO 3601-1:2012 + Cor 1:2012 + Amd 1:2019",
@@ -8097,6 +8372,42 @@
     "retainer_single": {
       "label": "Fasteners Fixings and Tools · R clips",
       "url": "https://www.fastenersfixingsandtools.co.uk/assets/file/pdf/RCLIP%20DIN11024.pdf"
+    },
+    "iso104": {
+      "label": "ISO 104:2015",
+      "url": "https://www.iso.org/standard/62974.html"
+    },
+    "iso355": {
+      "label": "ISO 355:2019",
+      "url": "https://www.iso.org/standard/73836.html"
+    },
+    "iso492": {
+      "label": "ISO 492:2023",
+      "url": "https://www.iso.org/standard/80376.html"
+    },
+    "iso199": {
+      "label": "ISO 199:2023",
+      "url": "https://www.iso.org/standard/81447.html"
+    },
+    "iso76": {
+      "label": "ISO 76:2006",
+      "url": "https://www.iso.org/standard/38101.html"
+    },
+    "iso1206": {
+      "label": "ISO 1206:2023",
+      "url": "https://www.iso.org/standard/85375.html"
+    },
+    "iso3030": {
+      "label": "ISO 3030:2022",
+      "url": "https://www.iso.org/standard/73478.html"
+    },
+    "iso3031": {
+      "label": "ISO 3031:2021",
+      "url": "https://www.iso.org/standard/73479.html"
+    },
+    "iso12043": {
+      "label": "ISO 12043:2007",
+      "url": "https://www.iso.org/standard/44031.html"
     }
   },
   "pages": [
@@ -23065,9 +23376,16 @@
         "full_standard"
       ],
       "sources": [
+        "iso15",
+        "iso104",
+        "iso355",
+        "iso492",
+        "iso199",
+        "iso1206",
+        "iso3030",
+        "iso3031",
         "iso281",
-        "skf_life",
-        "iso15"
+        "iso76"
       ],
       "figures": [
         {
@@ -23124,9 +23442,63 @@
           ],
           "source_path": "09-BEARINGS/02-ROLLING/02-DIMENSIONS",
           "heading": "title_09-BEARINGS/00-DIMENSIONS"
+        },
+        {
+          "heading": "br_norms",
+          "headers": [
+            "br_type",
+            "br_dimensions",
+            "br_tols"
+          ],
+          "rows": [
+            [
+              {
+                "key": "br_radial"
+              },
+              "ISO 15",
+              "ISO 492"
+            ],
+            [
+              {
+                "key": "br_thrust"
+              },
+              "ISO 104",
+              "ISO 199"
+            ],
+            [
+              {
+                "key": "br_taper"
+              },
+              "ISO 355",
+              "ISO 492"
+            ],
+            [
+              {
+                "key": "br_solid"
+              },
+              "ISO 1206",
+              "ISO 1206"
+            ],
+            [
+              {
+                "key": "br_cage"
+              },
+              "ISO 3030",
+              "ISO 3030"
+            ],
+            [
+              {
+                "key": "br_axcage"
+              },
+              "ISO 3031",
+              "ISO 3031"
+            ]
+          ]
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "review": "br_life",
+      "updated_label": "updated_20261222"
     },
     {
       "path": "10-SEALS",
@@ -31611,6 +31983,324 @@
       "id": "b569ccc3-d840-5729-a20e-3c37f3f6c9b4",
       "sections": [],
       "freeze_header": true
+    },
+    {
+      "path": "09-BEARINGS/02-ROLLING/01-BALL",
+      "title": "br_ball",
+      "heading": "br_deep",
+      "headers": [
+        "br_designation",
+        "br_mm_d",
+        "br_mm_D",
+        "br_mm_B"
+      ],
+      "rows": [
+        [
+          "6004",
+          "20",
+          "42",
+          "12"
+        ],
+        [
+          "6204",
+          "20",
+          "47",
+          "14"
+        ],
+        [
+          "6304",
+          "20",
+          "52",
+          "15"
+        ],
+        [
+          "6005",
+          "25",
+          "47",
+          "12"
+        ],
+        [
+          "6205",
+          "25",
+          "52",
+          "15"
+        ],
+        [
+          "6305",
+          "25",
+          "62",
+          "17"
+        ],
+        [
+          "6006",
+          "30",
+          "55",
+          "13"
+        ],
+        [
+          "6206",
+          "30",
+          "62",
+          "16"
+        ],
+        [
+          "6306",
+          "30",
+          "72",
+          "19"
+        ]
+      ],
+      "notes": [
+        "br_ballnote",
+        "br_sample"
+      ],
+      "sources": [
+        "iso15",
+        "iso492",
+        "iso104",
+        "iso199"
+      ],
+      "sections": [
+        {
+          "heading": "br_axial",
+          "headers": [
+            "br_designation",
+            "br_mm_d",
+            "br_mm_D",
+            "br_mm_T"
+          ],
+          "rows": [
+            [
+              "51104",
+              "20",
+              "35",
+              "10"
+            ],
+            [
+              "51105",
+              "25",
+              "42",
+              "11"
+            ],
+            [
+              "51106",
+              "30",
+              "47",
+              "11"
+            ]
+          ]
+        }
+      ],
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
+    },
+    {
+      "path": "09-BEARINGS/02-ROLLING/02-CYLINDRICAL",
+      "title": "br_cyl",
+      "heading": "br_radial",
+      "headers": [
+        "br_designation",
+        "br_mm_d",
+        "br_mm_D",
+        "br_mm_B"
+      ],
+      "rows": [
+        [
+          "NU204",
+          "20",
+          "47",
+          "14"
+        ],
+        [
+          "NU205",
+          "25",
+          "52",
+          "15"
+        ],
+        [
+          "NU206",
+          "30",
+          "62",
+          "16"
+        ]
+      ],
+      "notes": [
+        "br_sample"
+      ],
+      "sources": [
+        "iso15",
+        "iso492",
+        "iso12043"
+      ],
+      "sections": [],
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
+    },
+    {
+      "path": "09-BEARINGS/02-ROLLING/03-NEEDLE",
+      "title": "br_needle",
+      "heading": "br_cage",
+      "headers": [
+        "br_designation",
+        "br_mm_Fw",
+        "br_mm_Ew",
+        "br_mm_Bc"
+      ],
+      "rows": [
+        [
+          "K25×30×17",
+          "25",
+          "30",
+          "17"
+        ],
+        [
+          "K30×35×13",
+          "30",
+          "35",
+          "13"
+        ],
+        [
+          "K30×35×17",
+          "30",
+          "35",
+          "17"
+        ]
+      ],
+      "notes": [
+        "br_cagenote",
+        "br_sample"
+      ],
+      "sources": [
+        "iso3030",
+        "iso3031",
+        "iso1206"
+      ],
+      "sections": [
+        {
+          "heading": "br_norms",
+          "headers": [
+            "br_type",
+            "br_dimensions",
+            "br_tols"
+          ],
+          "rows": [
+            [
+              {
+                "key": "br_solid"
+              },
+              "ISO 1206",
+              "ISO 1206"
+            ],
+            [
+              {
+                "key": "br_cage"
+              },
+              "ISO 3030",
+              "ISO 3030"
+            ],
+            [
+              {
+                "key": "br_axcage"
+              },
+              "ISO 3031",
+              "ISO 3031"
+            ]
+          ]
+        }
+      ],
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
+    },
+    {
+      "path": "09-BEARINGS/02-ROLLING/04-TAPERED",
+      "title": "br_taper",
+      "heading": "br_radial",
+      "headers": [
+        "br_designation",
+        "br_mm_d",
+        "br_mm_D",
+        "br_mm_T",
+        "br_mm_B",
+        "br_mm_C"
+      ],
+      "rows": [
+        [
+          "30204",
+          "20",
+          "47",
+          "15.25",
+          "14",
+          "12"
+        ],
+        [
+          "30205",
+          "25",
+          "52",
+          "16.25",
+          "15",
+          "13"
+        ],
+        [
+          "30206",
+          "30",
+          "62",
+          "17.25",
+          "16",
+          "14"
+        ]
+      ],
+      "notes": [
+        "br_tapnote",
+        "br_sample"
+      ],
+      "sources": [
+        "iso355",
+        "iso492"
+      ],
+      "sections": [],
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
+    },
+    {
+      "path": "09-BEARINGS/02-ROLLING/05-SPHERICAL",
+      "title": "br_sphere",
+      "heading": "br_radial",
+      "headers": [
+        "br_designation",
+        "br_mm_d",
+        "br_mm_D",
+        "br_mm_B"
+      ],
+      "rows": [
+        [
+          "22205",
+          "25",
+          "52",
+          "18"
+        ],
+        [
+          "22206",
+          "30",
+          "62",
+          "20"
+        ],
+        [
+          "22207",
+          "35",
+          "72",
+          "23"
+        ]
+      ],
+      "notes": [
+        "br_sample"
+      ],
+      "sources": [
+        "iso15",
+        "iso492"
+      ],
+      "sections": [],
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     }
   ],
   "curated_source_tables": {
