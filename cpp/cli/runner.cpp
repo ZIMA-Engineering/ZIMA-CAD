@@ -24,6 +24,7 @@ Usage:
 Options:
   --working-directory DIR   Existing directory for relative document paths.
   --mcp                     Local MCP server over stdio. Read-only by default.
+  --mcp-live                Connect to the opted-in CAD console using ZIMA_CAD_MCP_LIVE_TOKEN.
   --mcp-document FILE       Open a native document at server startup.
   --mcp-write               Allow AI edits inside the specified working directory.
   --config FILE             Base config.ini (project config.ini overrides it).
@@ -42,7 +43,7 @@ No input mode opens a GUI. --stdin ends at EOF; it prints no interactive prompt.
 struct Options {
     fs::path working=fs::current_path(),config,script;
     std::vector<std::string> commands;
-    bool stdin_mode{},keep_going{},help{},mcp{},mcp_write{};
+    bool stdin_mode{},keep_going{},help{},mcp{},mcp_write{},mcp_live{};
     std::string mcp_document;
 };
 Options parse(const std::vector<std::string>& arguments){
@@ -66,6 +67,7 @@ Options parse(const std::vector<std::string>& arguments){
             result.script=fs::absolute(fs::u8path(next())).lexically_normal();
         }else if(option=="--stdin")result.stdin_mode=true;
         else if(option=="--mcp")result.mcp=true;
+        else if(option=="--mcp-live")result.mcp_live=true;
         else if(option=="--mcp-write")result.mcp_write=true;
         else if(option=="--mcp-document")result.mcp_document=next();
         else if(option=="--keep-going")result.keep_going=true;
@@ -73,7 +75,8 @@ Options parse(const std::vector<std::string>& arguments){
     }
     if(result.help){if(arguments.size()!=1)throw std::invalid_argument("Use --help on its own");return result;}
     const int modes=static_cast<int>(!result.commands.empty())+static_cast<int>(!result.script.empty())+static_cast<int>(result.stdin_mode)+static_cast<int>(result.mcp);
-    if(!result.mcp&&(result.mcp_write||!result.mcp_document.empty()))throw std::invalid_argument("MCP options require --mcp");
+    if(result.mcp_live&&!result.mcp_document.empty())throw std::invalid_argument("Live MCP uses the active GUI document");
+    if(!result.mcp&&(result.mcp_live||result.mcp_write||!result.mcp_document.empty()))throw std::invalid_argument("MCP options require --mcp");
     if(result.mcp_write&&!working_seen)throw std::invalid_argument("--mcp-write requires an explicit --working-directory");
     if(result.mcp&&result.keep_going)throw std::invalid_argument("--keep-going is not an MCP option");
     if(modes!=1)throw std::invalid_argument("Select exactly one input mode: --command, --script, --stdin or --mcp (see --help)");
@@ -119,7 +122,7 @@ int run(const std::vector<std::string>& arguments,const fs::path& executable,
         adapters.translate=[&](const char* source){return settings.translate(source);};
         command_host::Host host(workspace,kernel,options.working,std::move(adapters));
         if(options.mcp){
-            McpServer server(host,settings,options.mcp_write,options.mcp_document);
+            McpServer server(workspace,host,settings,options.mcp_write,options.mcp_document,options.mcp_live,options.working);
             std::string line;
             bool too_large=false;
             while(read_line(input,line,too_large)){

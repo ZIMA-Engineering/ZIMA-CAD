@@ -18,6 +18,8 @@
 #endif
 #include <zima/command_host/host.hpp>
 #include <QApplication>
+#include <QProcess>
+#include <QUuid>
 #include <QElapsedTimer>
 #include <QThread>
 #include <QTemporaryDir>
@@ -529,7 +531,54 @@ void verifyHostAndConsole(const QString& directory) {
     ai.view=&view;
     ai.point_at=[](QPoint p){return QJsonObject{{"owner_id","Body1"},{"instance_path","root/part"},
         {"semantic_key",QString("Edge%1").arg(p.x())},{"kind","edge"}};};
+    const auto liveCli=qEnvironmentVariable("ZIMA_TEST_LIVE_CLI");
+    if(!liveCli.isEmpty()){
+        qputenv("ZIMA_CAD_MCP_LIVE","1");
+        qputenv("ZIMA_CAD_MCP_LIVE_TOKEN",QUuid::createUuid().toByteArray(QUuid::WithoutBraces));
+    }
     app::CommandConsole console(execute,ai);console.resize(850,600);console.show();QCoreApplication::processEvents();
+    if(!liveCli.isEmpty()){
+        QProcess peer;
+        peer.setProcessChannelMode(QProcess::SeparateChannels);
+        peer.start(liveCli,{"--config",QDir::current().absoluteFilePath("config/config.ini"),"--working-directory",
+                            ai.working_directory(),"--mcp","--mcp-live","--mcp-write"});
+        check(peer.waitForStarted(),"MCP bridge could not start");
+        auto rpc=[&](QString method,QJsonObject params,bool notify=false){
+            QJsonObject msg{{"jsonrpc","2.0"},{"method",method},{"params",params}};
+            if(!notify)msg["id"]=7;
+            peer.write(QJsonDocument(msg).toJson(QJsonDocument::Compact)+'\n');
+            if(notify)return QJsonObject{};
+            waitFor([&]{return peer.canReadLine()||peer.state()==QProcess::NotRunning;});
+            if(!peer.canReadLine())std::cerr<<peer.readAllStandardError().constData();
+            auto out=QJsonDocument::fromJson(peer.readLine()).object();
+            check(out.contains("result"),"Bad reply from live CLI");
+            return out["result"].toObject();
+        };
+        rpc("initialize",{{"protocolVersion","2025-11-25"},{"capabilities",QJsonObject{}},
+                           {"clientInfo",QJsonObject{{"name","integration"},{"version","1"}}}});
+        rpc("notifications/initialized",{},true);
+        check(rpc("tools/list",{})["tools"].toArray().size()==3,"Live console offered headless tools");
+        auto tool=[&](QString name,QJsonObject args=QJsonObject{}){
+            auto r=rpc("tools/call",{{"name",name},{"arguments",args}});
+            return QJsonDocument::fromJson(r["content"].toArray().first().toObject()["text"].toString().toUtf8()).object();
+        };
+        auto capture=tool("cad_context");
+        check(capture["cad"].toObject()["active_document"]==QString::fromStdString(part),"Wrong live Part");
+        check(tool("cad_command",request("save",{}))["code"]=="access_denied","Live client bypassed GUI review");
+        mode=Access::WorkingDirectory;
+        check(tool("cad_command",request("history.list",{}))["code"]=="context_changed","Live client followed new permissions");
+        tool("cad_context");
+        check(tool("cad_command",request("history.list",{}))["ok"].toBool(),"Missing live history");
+        run("activate "+QString::fromStdString(inside));
+        check(tool("cad_command",request("save",{}))["code"]=="context_changed","Live client silently followed another document");
+        run("activate "+QString::fromStdString(part));
+        mode=Access::Review;
+        peer.closeWriteChannel();
+        waitFor([&]{return peer.state()==QProcess::NotRunning;});
+        check(peer.exitCode()==0,"Live process failed");
+        qunsetenv("ZIMA_CAD_MCP_LIVE");qunsetenv("ZIMA_CAD_MCP_LIVE_TOKEN");
+        std::cout<<"MCP desktop handshake, access and document guards passed\n";
+    }
     auto* input=console.findChild<QLineEdit*>("commandConsoleInput");auto* allow=console.findChild<QPushButton*>("consoleAiAllow");
     auto* draft=console.findChild<QPlainTextEdit*>("consoleAiInput");
     const auto enter=[&](const QString& value){

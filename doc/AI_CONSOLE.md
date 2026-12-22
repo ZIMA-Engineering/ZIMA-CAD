@@ -1,7 +1,12 @@
 # AI in the CAD console
 
 For a separate headless workspace, see [MCP for external clients](MCP.md).
-The controls below apply to the desktop console.
+The controls below apply to the desktop console. The optional
+[live MCP bridge](MCP.md#connecting-to-a-live-desktop) shares this console's
+active document with one local client. Enabling the console alone does not
+open a listener. Live writes require working-directory access in the desktop
+preferences and a matching writable client. Review mode permits reads only
+through the bridge.
 
 The desktop console can use Codex as an engineering collaborator through the
 official [Codex App Server](https://learn.chatgpt.com/docs/app-server).

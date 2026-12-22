@@ -143,10 +143,22 @@ CadAi::CommandSession::Reply CadAi::CommandSession::call(const QString& name, co
         if (args.size() != 2 || !args["search"].isString() || offset < 0 || offset > catalog_.size() || int(offset) != offset)
             return error("invalid_arguments", "Expected search text and a nonnegative integer offset.");
         QJsonArray matches, page;
-        for (const auto& value : catalog_) {
-            const auto command = value.toObject();
-            if ((command["name"].toString() + ' ' + command["description"].toString()).contains(args["search"].toString(), Qt::CaseInsensitive)) matches.append(value);
+        const auto term=args["search"].toString().trimmed().toLower();
+        static const QMap<QString,QString> aliases{
+            {"extrude","feature."},{"extrusion","feature."},{"revolve","feature."},{"vysunutí","feature."},
+            {"round","fillet."},{"zaoblení","fillet."},{"bevel","chamfer."},{"sražení","chamfer."},
+            {"drill","hole."},{"otvor","hole."},{"skica","sketch."},{"kružnice","sketch.circle."},
+            {"array","pattern."},{"pole","pattern."},{"mate","component."},{"kusovník","bom"},
+            {"závit","thread"},{"section","section."},{"family table","document.family."}};
+        QJsonArray exact,prefix,other;
+        for(const auto& value:catalog_){
+            const auto command=value.toObject();
+            const auto key=command["name"].toString();
+            if(key==term)exact.append(value);
+            else if(key.startsWith(term)||(aliases.contains(term)&&key.contains(aliases.value(term))))prefix.append(value);
+            else if(key.contains(term)||command["description"].toString().contains(term,Qt::CaseInsensitive))other.append(value);
         }
+        for(const auto& group:{exact,prefix,other})for(const auto& value:group)matches.append(value);
         for (int i = int(offset); i < std::min(int(offset) + 12, int(matches.size())); ++i) page.append(matches[i]);
         return {{ {"commands", page}, {"total", matches.size()},
             {"nextOffset", offset + page.size() < matches.size() ? QJsonValue(offset + page.size()) : QJsonValue(QJsonValue::Null)} }, true};

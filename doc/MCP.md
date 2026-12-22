@@ -6,9 +6,10 @@ input and output. No HTTP port, Python runtime, login or API key is required by
 the server. The client controls its own model and network connections.
 
 For the active desktop tabs, dictation and 3D pointing, use the
-[AI console](AI_CONSOLE.md). The external process cannot see unsaved desktop
-edits or pick objects in the viewer. Save and close a desktop document before
-opening it in another process. Normal document reservations still apply.
+[AI console](AI_CONSOLE.md). A standalone session cannot see unsaved desktop
+edits. Save and close a desktop document before opening it independently.
+Normal document reservations still apply. The optional [live bridge](#connecting-to-a-live-desktop)
+uses the desktop session directly.
 
 ## Start with a read-only document
 
@@ -87,6 +88,92 @@ prompt, subscription or remote-execution endpoints.
 - Read `isError` and the JSON in the text content. Modern calls also return
   `structuredContent`. An unsupported command or denied action is a tool error.
   Malformed requests and unknown tool names are JSON-RPC errors.
+
+## Using the modelling tools
+
+In a standalone session, follow `nextCursor` on `tools/list` by passing
+`{"cursor":"model"}`. The first page keeps the three original tools. Modern
+clients include the current workspace ID in every modelling tool call.
+Use `cad_context` with `{"detail":"compact"}` or `{"detail":"detailed"}` for
+model information. Inspect the returned revision before editing.
+
+Start with a private trial of a new Part in a writable scratch project.
+The following object is the argument to `cad_dry_run`. Send the same arguments
+to `cad_batch` only if you want to keep the result.
+
+```json
+{
+  "commands": [
+    {"command":"new","arguments":{"type":"part","name":"Sample"}},
+    {"id":"s","command":"sketch.create","arguments":{"plane":"XY","name":"Profile"}},
+    {"command":"sketch.circle.create","arguments":{"sketch":"$s.sketch","center":[0,0],"radius_mm":50}},
+    {"id":"f","command":"feature.create","arguments":{"sketch":"$s.sketch"}}
+  ],
+  "expect":{"valid":true,"solid_count":1,"bounding_box_mm":[100,100,50]}
+}
+```
+
+- A batch uses one active document. Steps can reuse prior results by ID.
+  Supply `expected_revision` to guard an existing document. Batches default
+  to atomic rollback. Keep the defaults unless a partial edit is intended.
+  Use `cad_command` separately to open, save, export or navigate. Check
+  `committed`, including on failure. Reduce the page size on large queries.
+- `cad_script` adds a bounded JSON program to this mechanism. Use `set`,
+  `repeat`, `if`, `call`, `assert` and expressions such as
+  `{"$math":["cos","$angle"]}` (radians). Limits include 256 CAD operations,
+  2,048 instructions and a 120,000 ms maximum timeout checked between steps.
+  A single native calculation can overrun its time budget.
+- `cad_checkpoint`, `cad_checkpoint_list`, `cad_restore` and
+  `cad_checkpoint_delete` manage named in-memory states. Restore needs the
+  same writable document and editing context. Use `cad_delta` with a
+  `checkpoint` or `since_revision` for a summary of tracked changes.
+  These records expire with the session. Save important work explicitly.
+- `cad_topology` measures the exact calculated Part. A `fragment` identifies
+  one current result piece. A split can produce two fragments sharing the same
+  `native_reference`. Use the latter for original-source bindings. If it is
+  null, stop and request a different reference. A command that works on a
+  particular input edge still requires that exact edge. Query again after any
+  edit. Use `scope: "original"` for the native reference catalogue.
+- `cad_validate` checks the calculated Part. Request `level: "deep"` for
+  additional self-intersection analysis. `cad_dependencies` takes an object
+  ID. `cad_diagnose` trials a command privately and can probe a failing
+  fillet. Review the trial before submitting any correction. `cad_snapshot`
+  returns PNG image blocks for inspection. Its pixels carry no reference IDs.
+- `cad_parametric_test` tests Part dimensions or Family Table instances on
+  private copies. For the sample above use
+  `{"parameters":{"parameter:side0_length":[28,43,50]}}`.
+  Supply `combination_mode: "zip"` for aligned rows or use the default
+  Cartesian product. For an open generic use `{"instances":["6205-2RS"]}`
+  or omit both inputs for all rows, up to 256 trials. Compare `passed`,
+  `tested` and `requested`. Check `stable_references` and
+  `missing_originals` per case. The test checks the Part's dependency
+  graph and original identities. It cannot certify downstream Drawings or
+  Assembly clearances. Pagination limits the returned cases only.
+- `cad_components` distinguishes occurrences by `instance_path` and supports
+  coordinate conversion. `cad_catalog` searches the configured factory
+  library. Try `{"kind":"bearing","bore_mm":25,"outside_mm":52,"width_mm":15}`.
+  Select an exact Family Table row before use.
+
+[Recorded requests and responses](verification/20261223-mcp-samples.json)
+and [verification scope](development/20261223-mcp.md) show how to reproduce
+the examples.
+
+## Connecting to a live desktop
+
+The live bridge is off by default. Give one trusted desktop and one CLI a
+fresh shared random secret (32 to 256 bytes) in `ZIMA_CAD_MCP_LIVE_TOKEN`.
+Set `ZIMA_CAD_MCP_LIVE=1` for the desktop before launching it. Keep the secret
+out of arguments, saved project files, logs and other processes. Run the
+client with `--mcp --mcp-live`. Omit `--mcp-document`. This connection
+uses the active desktop workspace, including unsaved edits and the desktop
+selection. Start with `cad_context`. Only the three console tools are exposed.
+
+The bridge permits writes only with the desktop's working-directory access,
+`--mcp-write` and the same explicit working directory. Review mode stays
+read-only on this bridge. A busy desktop can reject a request. Refresh context
+after changing tabs. If a connection drops during a command, inspect the
+document before deciding whether to repeat it. Stop the desktop and clear
+the environment settings to disable the listener.
 
 See the [shared CAD command guide](CAD_COMMAND_LINE.md) and
 [Windows verification](verification/20261213-mcp-drawings-guides.md).

@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "aitools.h"
+#include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMessageAuthenticationCode>
+#include <QScopedValueRollback>
+#include <QUuid>
+#include <QPointer>
+
+namespace CadAi::Live {
+inline QByteArray token(){
+    const auto value=qgetenv("ZIMA_CAD_MCP_LIVE_TOKEN");
+    return value.size()>=32&&value.size()<=256?value:QByteArray{};
+}
+inline QString endpoint(const QByteArray& key){
+    return "zima-cad-"+QString::fromLatin1(QCryptographicHash::hash(key,QCryptographicHash::Sha256).toHex().left(32));
+}
+inline QByteArray proof(const QByteArray& data,const QByteArray& key){
+    return QMessageAuthenticationCode::hash(data,key,QCryptographicHash::Sha256).toHex();
+}
+inline QByteArray encode(const QJsonObject& value){
+    return QJsonDocument(value).toJson(QJsonDocument::Compact)+'\n';
+}
+inline CommandSession::Reply failure(const QString& code){
+    return {QJsonObject{{"code",code},{"ok",false}},false};
+}
+
+// No remote command language. Send one of the three console calls on one
+// user-local channel. A disconnected transport must never retry an edit.
+class Client {
+    QLocalSocket socket_;
+    QByteArray line(int timeout){
+        while(!socket_.canReadLine()){
+            if(socket_.bytesAvailable()>1024*1024||!socket_.waitForReadyRead(timeout))return {};
+        }
+        return socket_.readLine(1024*1024);
+    }
+public:
+    bool connectToConsole(bool write,const QString& path){
+        const auto key=token();
+        if(key.isEmpty())return false;
+        socket_.connectToServer(endpoint(key));
+        if(!socket_.waitForConnected(3000))return false;
+        auto greeting=QJsonDocument::fromJson(line(3000)).object();
+        auto nonce=greeting["nonce"].toString().toLatin1();
+        if(nonce.size()!=36||greeting["proof"].toString().toLatin1()!=proof("server:"+nonce,key))return false;
+        socket_.write(encode({{"proof",QString::fromLatin1(proof("client:"+nonce,key))},{"write",write},{"directory",path}}));
+        return QJsonDocument::fromJson(line(3000)).object()["connected"].toBool();
+    }
+    CommandSession::Reply call(const QString& name,const QJsonObject& args){
+        if(socket_.state()!=QLocalSocket::ConnectedState)return failure("live_disconnected");
+        if(socket_.write(encode({{"tool",name},{"arguments",args}}))<0)return failure("live_disconnected");
+        const auto value=QJsonDocument::fromJson(line(120000)).object();
+        if(!value["data"].isObject()){
+            socket_.abort();
+            return failure("live_result_unknown");
+        }
+        return {value["data"].toObject(),value["success"].toBool()};
+    }
+};
+
+class Server final:public QLocalServer {
+public:
+    using Execute=std::function<CommandSession::Reply(const QString&,const QJsonObject&,bool,const QString&,bool)>;
+    Server(QObject* parent,Execute execute):QLocalServer(parent){
+        const auto key=token();
+        if(key.isEmpty())return;
+        setSocketOptions(QLocalServer::UserAccessOption);
+        setMaxPendingConnections(1);
+        connect(this,&QLocalServer::newConnection,this,[this,key,execute]{
+            auto* client=nextPendingConnection();
+            if(!client)return;
+            connect(client,&QLocalSocket::disconnected,client,&QObject::deleteLater);
+            if(peer_&&peer_->state()!=QLocalSocket::UnconnectedState){client->abort();return;}
+            peer_=client;
+            client->setReadBufferSize(65537);
+            const auto nonce=QUuid::createUuid().toString(QUuid::WithoutBraces).toLatin1();
+            client->write(encode({{"nonce",QString::fromLatin1(nonce)},{"proof",QString::fromLatin1(proof("server:"+nonce,key))}}));
+            connect(client,&QLocalSocket::readyRead,client,[this,client,key,nonce,execute,ready=false,first=true,
+                    writable=false,directory=QString{}]() mutable {
+                while(client->canReadLine()){
+                    auto line=client->readLine();
+                    auto msg=QJsonDocument::fromJson(line).object();
+                    if(line.size()>65536||msg.isEmpty()||client->bytesToWrite()>1024*1024){client->abort();return;}
+                    if(!ready){
+                        if(msg["proof"].toString().toLatin1()!=proof("client:"+nonce,key)){client->abort();return;}
+                        writable=msg["write"].toBool();
+                        directory=msg["directory"].toString();
+                        ready=true;client->write(encode({{"connected",true}}));continue;
+                    }
+                    const auto name=msg["tool"].toString();
+                    auto result=failure("live_busy");
+                    if(!busy_&&(name=="cad_command"||name=="cad_context"||name=="cad_help")&&msg["arguments"].isObject()){
+                        QScopedValueRollback guard(busy_,true);
+                        try{
+                            result=execute(name,msg["arguments"].toObject(),writable,directory,first);
+                            if(result.success)first=false;
+                        }catch(...){result=failure("live_execution_failed");}
+                    }
+                    client->write(encode({{"data",result.data},{"success",result.success}}));
+                }
+                if(client->bytesAvailable()>65536)client->abort();
+            });
+        });
+        if(!listen(endpoint(key)))qWarning("MCP live channel unavailable");
+    }
+private:
+    QPointer<QLocalSocket> peer_;
+    bool busy_=false;
+};
+}

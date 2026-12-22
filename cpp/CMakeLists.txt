@@ -1024,8 +1024,11 @@ target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_
 install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
-add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp cli/mcp_server.cpp)
-target_link_libraries(zima-cad-cli PRIVATE zima_command_host zima_ai)
+add_library(zima_mcp STATIC cli/mcp_server.cpp cli/mcp_automation.cpp cli/mcp_geometry.cpp)
+target_link_libraries(zima_mcp PUBLIC zima_command_host zima_ai PRIVATE TKBRep TKTopAlgo TKGeomBase TKBO TKMath)
+target_compile_options(zima_mcp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
+add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp)
+target_link_libraries(zima-cad-cli PRIVATE zima_mcp)
 target_link_libraries(zima-cad-cli PRIVATE zima_update_client)
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
     add_custom_command(TARGET zima-cad-cli POST_BUILD
@@ -2193,8 +2196,8 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_mcp_stdio COMMAND zima_mcp_stdio_tests "$<TARGET_FILE:zima-cad-cli>")
     set_tests_properties(zima_mcp_stdio PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
 
-    add_executable(zima_cpp_cli_process_tests tests/cli_process_tests.cpp cli/runner.cpp cli/settings.cpp cli/mcp_server.cpp)
-    target_link_libraries(zima_cpp_cli_process_tests PRIVATE zima_command_host zima_ai Qt6::Core)
+    add_executable(zima_cpp_cli_process_tests tests/cli_process_tests.cpp cli/runner.cpp cli/settings.cpp)
+    target_link_libraries(zima_cpp_cli_process_tests PRIVATE zima_mcp Qt6::Core)
     # The protocol matrix exceeds MSVC's standard COFF section limit.
     target_compile_options(zima_cpp_cli_process_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     # Its single native protocol matrix also retains many complete document

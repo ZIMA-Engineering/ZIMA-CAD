@@ -70,11 +70,16 @@ QJsonObject snapshot(Host& host, const QJsonArray& roots) {
             {"protectedDirectories",roots}};
 }
 
-QJsonArray tools(bool current) {
+QJsonArray tools(bool current,bool live=false) {
     QJsonArray result;
     for (const auto& entry : CadAi::toolDefinitions()) {
         auto tool = entry.toObject();
         tool.remove("type");
+        if(!live&&tool["name"]=="cad_context"){
+            auto schema=tool["inputSchema"].toObject();
+            schema["properties"]=QJsonObject{{"detail",QJsonObject{{"type","string"},{"enum",QJsonArray{"compact","detailed"}}}}};
+            tool["inputSchema"]=schema;
+        }
         if (current && tool["name"] == "cad_command") {
             auto schema = tool["inputSchema"].toObject();
             auto properties = schema["properties"].toObject();
@@ -91,7 +96,7 @@ QJsonArray tools(bool current) {
 }
 }
 
-McpServer::McpServer(Host& host, const Settings& settings, bool writable, const std::string& document)
+McpServer::McpServer(workspace::Workspace& workspace,Host& host, const Settings& settings, bool writable, const std::string& document, bool live, const std::filesystem::path& directory)
     : workspace_id_(QUuid::createUuid().toString(QUuid::WithoutBraces)),
       session_([&host](const QString& text) {
               return host.with_write_check([](const auto&){ return false; },
@@ -101,7 +106,13 @@ McpServer::McpServer(Host& host, const Settings& settings, bool writable, const 
           [writable] { return writable ? CadAi::Access::WorkingDirectory : CadAi::Access::ReadOnly; },
           [&host](const QString& text, const CadAi::CommandSession::WriteCheck& check) {
               return host.with_write_check(check,[&]{ return host.execute_text(text.toStdString()); });
-          }) {
+          }),automation_(workspace,session_,writable,settings) {
+    if(live){
+        live_=std::make_unique<CadAi::Live::Client>();
+        if(!live_->connectToConsole(writable,QString::fromStdU16String(directory.u16string())))
+            throw std::runtime_error("MCP live channel unavailable");
+        return;
+    }
     if (!document.empty()) {
         const auto request = Json{{"command","open"},{"arguments",{{"path",document}}}};
         const auto opened = host.with_write_check([](const auto&){ return false; },
@@ -170,23 +181,40 @@ QByteArray McpServer::receive(const std::string& line, bool too_large) {
     }
     if (!current && phase_ != Phase::Ready) return error(-32002,"Server not initialized");
     if (method == "tools/list") {
+        if(live_){
+            if(params.contains("cursor")&&params["cursor"]!="")return error(-32602,"Unknown cursor");
+            return success({{"tools",tools(current,true)}});
+        }
+        if (params["cursor"]=="model")return success({{"tools",McpAutomation::tools(current)}});
         if (params.contains("cursor") && params["cursor"] != "") return error(-32602,"Unknown cursor");
-        return success({{"tools",tools(current)}});
+        return success({{"tools",tools(current)},{"nextCursor","model"}});
     }
     if (method != "tools/call") return error(-32601,"Method not found");
     const auto name = params["name"].toString();
-    if (name != "cad_help" && name != "cad_context" && name != "cad_command")
+    if(live_&&McpAutomation::handles(name))return error(-32602,"Unknown live tool");
+    if (name != "cad_help" && name != "cad_context" && name != "cad_command" && !McpAutomation::handles(name))
         return error(-32602,"Unknown tool");
     if (params.contains("arguments") && !params["arguments"].isObject()) return error(-32602,"Invalid tool arguments");
     auto args = params["arguments"].toObject();
-    if (current && name == "cad_command" && args.take("workspace") != workspace_id_)
+    if (current && (name == "cad_command" || McpAutomation::handles(name)) && args.take("workspace") != workspace_id_)
         return error(-32602,"Use the workspace ID from cad_context");
     try {
-        auto reply = session_.call(name,args);
+        auto detail=!live_&&name=="cad_context"?args.take("detail"):QJsonValue(QJsonValue::Undefined);
+        auto reply = live_?live_->call(name,args):McpAutomation::handles(name)?automation_.call(name,args):session_.call(name,args);
+        if(name=="cad_context"&&reply.success&&!detail.isUndefined()){
+            if(detail!="compact"&&detail!="detailed")return error(-32602,"Invalid detail");
+            reply.data["model"]=object(automation_.summary({{"detail",detail.toString().toStdString()}}));
+        }
+        if(!live_&&(name=="cad_command"||name=="cad_batch"||name=="cad_script"||name=="cad_restore"))automation_.record_command(args,reply);
         if (name == "cad_context" && reply.success) reply.data["workspace"] = workspace_id_;
+        auto media=reply.data.take("images").toArray();
         const auto text = QString::fromUtf8(QJsonDocument(reply.data).toJson(QJsonDocument::Compact));
         QJsonObject result{{"content",QJsonArray{QJsonObject{{"type","text"},{"text",text}}}},
                            {"isError",!reply.success}};
+        if(!media.isEmpty()){
+            media.prepend(result["content"].toArray().at(0));
+            result["content"]=media;
+        }
         if (current) result["structuredContent"] = reply.data;
         return success(result);
     } catch (const std::exception&) {

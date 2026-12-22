@@ -1,6 +1,7 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <zima/kernel/surface_wrap.hpp>
 #include <zima/kernel/figure_mesh.hpp>
+#include <zima/kernel/calculated_topology.hpp>
 #include <zima/kernel/occt_surface_data.hpp>
 #include <zima/kernel/worm_gear_geometry.hpp>
 #include <zima/kernel/face_milled_gear_domain.hpp>
@@ -20429,6 +20430,17 @@ bool restore_calculated_body_face_mesh(BodyResult& body,double mesh_deflection) 
 BodyResult make_weld_result(const TopoDS_Shape& shape,const std::string& owner) {
     auto result=make_result(shape,{},{},{});
     result.source_fingerprint="weld:"+dependency_fingerprint(owner+":"+result.kernel_shape.get());
+    return result;
+}
+
+CalculatedTopology calculated_topology(const BodyResult& body) {
+    if(body.kernel_faces.empty() && body.kernel_edges.empty())
+        throw std::invalid_argument("missing_topology_bindings");
+    auto bound=placed_bound_face_geometry(body,true);
+    CalculatedTopology result;
+    result.shape=std::move(bound.shape);
+    for(auto& face:bound.faces)result.faces.emplace_back(std::move(face.shape),std::move(face.reference));
+    for(auto& edge:bound.edges)result.edges.emplace_back(std::move(edge.shape),std::move(edge.reference));
     return result;
 }
 

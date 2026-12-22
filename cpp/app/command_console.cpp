@@ -1,4 +1,6 @@
 #include "command_console.hpp"
+#include <liveconnection.hpp>
+#include <QFileInfo>
 #include "aiprovider.h"
 #include "dictation.h"
 #include "resource_icon.hpp"
@@ -119,6 +121,28 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         ai_session_=std::make_unique<CadAi::CommandSession>(execute_,ai_options_.snapshot,[this] {
             return ai_options_.preferences ? ai_options_.preferences().access : CadAi::Access::Review;
         },ai_options_.restricted_execute);
+        // Explicitly opt in at GUI startup. Never inherit headless authority:
+        // the live channel also needs the GUI setting and the same project.
+        if(!CadAi::Live::token().isEmpty()&&qEnvironmentVariableIntValue("ZIMA_CAD_MCP_LIVE")==1){
+            auto access=[this]{
+                return ai_options_.preferences?ai_options_.preferences().access:CadAi::Access::ReadOnly;
+            };
+            auto permit=std::make_shared<bool>(false);
+            auto session=std::make_shared<CadAi::CommandSession>(execute_,ai_options_.snapshot,[access,permit]{
+                return *permit&&access()==CadAi::Access::WorkingDirectory?
+                    CadAi::Access::WorkingDirectory:CadAi::Access::ReadOnly;
+            },ai_options_.restricted_execute);
+            new CadAi::Live::Server(this,[this,session,permit](const QString& name,const QJsonObject& args,
+                                                            bool write,const QString& path,bool first){
+                if(ai_pending_||local_executing_||QApplication::activeModalWidget()||QApplication::activePopupWidget())
+                    return CadAi::Live::failure("live_busy");
+                QScopedValueRollback guard(local_executing_,true);
+                *permit=write&&!path.isEmpty()&&ai_options_.working_directory&&
+                    QFileInfo(path).isDir()&&QFileInfo(path)==QFileInfo(ai_options_.working_directory());
+                if(first||name=="cad_context")session->begin(points_,point_context_);
+                return session->call(name,args);
+            });
+        }
         permissions_=new QLabel(this);
         permissions_->setObjectName("consoleAiAccess");
         permissions_->setTextFormat(Qt::PlainText);

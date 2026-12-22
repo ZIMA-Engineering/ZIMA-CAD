@@ -2,6 +2,9 @@
 
 For an external AI client use [MCP over stdio](MCP.md). The `--mcp` input
 mode speaks JSON-RPC. Use `--stdin` for ordinary CAD command lines.
+Add `--mcp-live` only to connect to an explicitly enabled desktop console.
+That mode uses the active GUI document. Keep `--mcp-document` and the
+[modelling tools](MCP.md#using-the-modelling-tools) for standalone sessions.
 
 `zima-cad-cli` runs the same commands as the CAD console. It uses
 `command_host::Host`, Workspace, and existing native operations without creating

@@ -34,6 +34,17 @@ public:
     void cancel();
     Reply call(const QString& name, const QJsonObject& arguments);
     Reply decide(bool allow);
+    // A synchronous, host-owned memory transaction kept the directory and
+    // grant. Refresh its revision without reloading the command catalogue.
+    void resync_workspace() {
+        if (!active_ || pending() || !points_.isEmpty() || (setting_ && setting_()!=access_))
+            throw std::logic_error("inactive_request");
+        captured_=snapshot_();
+    }
+    bool can_restore_active() const {
+        return current() && access_==Access::WorkingDirectory && !pending() &&
+            canChange({{"command","regenerate"},{"arguments",QJsonObject{}}});
+    }
     bool pending() const { return !pending_.isEmpty(); }
 private:
     bool current() const;
