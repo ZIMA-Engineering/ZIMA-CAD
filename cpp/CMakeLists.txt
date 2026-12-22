@@ -907,6 +907,9 @@ add_executable(zima-cad-cpp
     app/assembly_navigation_ui_verification.cpp
     app/pattern_exclusion_ui_verification.cpp
     app/planar_pattern_ui_verification.cpp
+    app/gui_verification.cpp
+    app/application_tools_ui_verification.cpp
+    app/sheet_state_ui_verification.cpp
     app/bend_side_ui_verification.cpp
     app/sweep_sketch_frame_ui_verification.cpp
     ${ZIMA_WORKSPACE_SOURCES}
@@ -3373,10 +3376,12 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FAMILY_ONLY=1;ZIMA_VERIFY_FAMILY_LABELS_ONLY=1"
         TIMEOUT 120 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_body_scale_ui_contract COMMAND zima-cad-cpp --verify-startup)
-    add_test(NAME zima_cpp_cam_body_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/cam-body-ui-contract")
+    add_test(NAME zima_cpp_cam_body_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/cam-body-ui-contract")
     set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
-        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
+        TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/cam-body-ui-contract")
     add_test(NAME zima_airfoil_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_airfoil_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1"
@@ -3619,7 +3624,9 @@ if(ZIMA_BUILD_TESTS)
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_OWNED_PROFILE_REFERENCE_ONLY=1"
         TIMEOUT 120)
-    add_test(NAME zima_cpp_application_tools_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/application-tools-ui-contract")
+    add_test(NAME zima_cpp_application_tools_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/application-tools-ui-contract")
     add_test(NAME zima_cpp_rectangle_external_contact_ui_contract COMMAND zima-cad-cpp --verify-startup)
     add_test(NAME zima_cpp_circle_alignment_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_circle_alignment_ui_contract PROPERTIES
@@ -3631,7 +3638,7 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_RECTANGLE_EXTERNAL_CONTACT_ONLY=1"
         TIMEOUT 180 RUN_SERIAL TRUE)
     set_tests_properties(zima_cpp_application_tools_ui_contract PROPERTIES
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/application-tools-ui-contract"
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_APPLICATION_TOOLS_ONLY=1"
         TIMEOUT 120)
     add_test(NAME zima_cpp_surface_profile_ui_contract COMMAND zima-cad-cpp --verify-startup)
@@ -4331,7 +4338,7 @@ if(ZIMA_BUILD_TESTS)
         --working-directory "${CMAKE_BINARY_DIR}/sheet-state-ui-contract")
     set_tests_properties(zima_cpp_sheet_state_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_SHEET_STATE_ONLY=1"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/sheet-state-ui-contract" TIMEOUT 120 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/solid-state-ui-contract")
     add_test(NAME zima_cpp_solid_state_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/solid-state-ui-contract")

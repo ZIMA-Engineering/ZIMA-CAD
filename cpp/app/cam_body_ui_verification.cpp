@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include "gui_verification.hpp"
 #include "cam_body_dialog.hpp"
 #include "cam_machine_dialog.hpp"
 #include "cam_tools_dialog.hpp"
@@ -51,7 +52,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             QTimer timeout;timeout.setSingleShot(true);QObject::connect(&timeout,&QTimer::timeout,[&]{timed_out=true;if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
             choose.start();timeout.start(10000);trigger->click();choose.stop();timeout.stop();flush();check(chosen&&!timed_out,"CAM library/export file chooser failed");
         };
-        const auto library=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/01-ZIMA-CAD/03-CAM";
+        const auto paths = gui_verification_paths();
+        const auto library = paths.config / "lib/01-ZIMA-CAD/03-CAM";
+        const auto locale_directory = QString::fromStdString(document::path_to_utf8(paths.config / "localization"));
+        constexpr const char* languages[]{"cs", "en", "de", "fr", "ru", "it", "pl"};
         auto doc=document::PartDocument::create_default();auto stock_feature=test::rectangular_feature(doc,{20,10,6});
         auto target_feature=test::rectangular_feature(doc,{20,10,4});auto fixture_feature=test::rectangular_feature(doc,{30,14,2});doc.history={stock_feature,target_feature,fixture_feature};
         document::BodyHistoryGraph graph;const auto stock=graph.create_body("Authored stock");graph.insert({document::PartHistoryKind::Feature,stock_feature.id});
@@ -176,9 +180,9 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(document::cam_intent_key(*reopened.body_history.find(id)->cam)==document::cam_intent_key(*session.document().body_history.find(id)->cam),"Native reopen changed CAM definition");
         check(kernel::body_calculation_count.load()==count&&document::serialize_body_result(session.calculated_boundaries().back().body_outputs.at(stock))==material,"CAM setup interaction recalculated or changed CAD geometry");
         window.show_cam_body_properties(id);flush();dialog=current();
-        QTemporaryDir temporary;check(temporary.isValid(),"Missing settings directory");const auto localization=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/localization";
-        for(const auto* language:{"cs","en","de","fr","ru"}){
-            QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);config.setValue("Application/Language",language);config.setValue("Paths/Localization",QString::fromStdString(localization.generic_string()));config.sync();
+        QTemporaryDir temporary;check(temporary.isValid(),"Missing settings directory");
+        for (const auto* language : languages) {
+            QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);config.setValue("Application/Language",language);config.setValue("Paths/Localization",locale_directory);config.sync();
             auto settings=ApplicationSettings::load(temporary.path());apply_application_translations(application,settings);flush();
             for(const auto* theme:{"light","dark"}){settings.theme=theme;apply_application_appearance(application,settings);flush();
                 check(dialog->windowTitle()==settings.qt_translations.value("CAM setup properties"),"CAM title did not follow language");
@@ -311,10 +315,8 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(!window.properties_dialog_&&!cancellation_published&&session.revision()==inspection_revision,"Cancelled CAM calculation published or did not close");
         check(kernel::body_calculation_count.load()==count,"CAM calculation regenerated source CAD geometry");
         {
-            const auto locale_directory=QString::fromStdString(document::path_to_utf8(
-                std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/localization"));
             QTemporaryDir config;
-            for(const auto* language:{"cs","en","de","fr","ru"}) {
+            for (const auto* language : languages) {
                 QSettings ini(config.filePath("config.ini"),QSettings::IniFormat);
                 ini.setValue("Application/Language",language);ini.setValue("Paths/Localization",locale_directory);ini.sync();
                 auto settings=ApplicationSettings::load(config.path());apply_application_translations(application,settings);
@@ -435,7 +437,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             check(!std::filesystem::exists(output_path/(std::string("tool-template-")+unit+".prtz")),"Tool save silently changed the extension");
         }
         {
-            const auto tool_path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/lib/01-ZIMA-CAD/03-CAM/Tools/Milling/End_mill_10.toolz";
+            const auto tool_path=library / "Tools/Milling/End_mill_10.toolz";
             check(window.open_document_path(QString::fromStdString(document::path_to_utf8(tool_path))),"Factory tool did not open in the GUI");flush();
             window.viewer_->fit_all();flush();
             check(window.viewer_->grabFramebuffer().save(QString::fromStdString(document::path_to_utf8(directory/"cam-library-tool.png"))),"Tool framebuffer capture failed");

@@ -80,6 +80,26 @@ is separate work so it does not obscure a verifiable code move.
 This stage changed no document formats, start templates, config values, placement
 rules, geometry identities or calculation algorithms.
 
+## GUI verification
+
+The `--verify-startup` dispatcher in [main_workspace.cpp](../cpp/app/main_workspace.cpp)
+calls the following independently compiled checks. Run them with
+`ctest --test-dir <build> -R "zima_cpp_(application_tools|sheet_state|cam_body)_ui_contract" --output-on-failure`.
+
+| Test | Source | Directory under the CMake build |
+| --- | --- | --- |
+| Application modes, Flat, Sheet Cut, Revolution and Bend | [application_tools_ui_verification.cpp](../cpp/app/application_tools_ui_verification.cpp) | `application-tools-ui-contract` |
+| Folded and developed states, twisted sheets and repeated occurrences | [sheet_state_ui_verification.cpp](../cpp/app/sheet_state_ui_verification.cpp) | `sheet-state-ui-contract` |
+| CAM setup, tool library and NC playback | [cam_body_ui_verification.cpp](../cpp/app/cam_body_ui_verification.cpp) | `cam-body-ui-contract` |
+
+[gui_verification.cpp](../cpp/app/gui_verification.cpp) provides the common Body
+activation action and test input paths. A development build reads fixtures and
+factory data from its checkout. A portable build reads fixtures from the matching
+`source/<version>/cpp/tests/fixtures` and factory data from its runtime `config`.
+For a manual run, set the test's environment flag from CMake and pass a fresh
+directory to `--working-directory`. The checks write documents and captures
+there, including `sheet-cut-properties.png` and `sheet-metal-settings.png`.
+
 ## Move verification
 
 Baseline commit: `35f7509`. Comparison covered all 386 method/helper/template/local-

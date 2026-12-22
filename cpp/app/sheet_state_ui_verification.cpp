@@ -1,11 +1,58 @@
+#include "gui_verification.hpp"
+
+#include "assembly_workspace_window.hpp"
+#include "document_tools_dialogs.hpp"
+#include "primitive_properties_dialog.hpp"
+#include "sheet_state_dialog.hpp"
+
+#include <zima/document/bend.hpp>
+#include <zima/document/file_path.hpp>
+#include <zima/kernel/annotation_layout.hpp>
+#include <zima/kernel/axis_display.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/sheet_attachment_reference.hpp>
+#include <zima/viewer/mesh_view.hpp>
+#include <zima/workspace/model_calculation.hpp>
+
+#include <QAction>
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QOpenGLWidget>
+#include <QPainter>
+#include <QPushButton>
+#include <QSettings>
+#include <QTableWidget>
+#include <QTimer>
+#include <QToolBar>
+#include <QTreeWidget>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace zima::app {
+
 int verify_sheet_state_ui(QApplication& application,const std::filesystem::path& directory) {
-    using namespace zima;
     const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_SHEET_AXIS_FILE");!file.isEmpty()) {
             std::vector<kernel::BodyResult> calculated;
-            const auto part=document::PartDocument::load(file.toStdString(),&calculated);
+            const auto part=document::PartDocument::load(std::filesystem::u8path(file.toStdString()),&calculated);
             check(!calculated.empty(),"Sheet axis fixture has no calculated packet.");
             const auto& mesh=calculated.back().mesh;
             std::vector<kernel::ViewerPoint> endpoints;
@@ -14,7 +61,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                     if(point.reference.owner_id==axis.reference.owner_id&&kernel::axis_endpoint_parent_key(point.reference.semantic_key)==axis.reference.semantic_key)
                         endpoints.push_back(point);
             check(endpoints.size()>=2,"Sheet state has no current axis endpoints.");
-            app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));window.resize(1366,850);window.show();flush();
+            app::AssemblyWorkspaceWindow window(QString::fromStdString(document::path_to_utf8(directory)));window.resize(1366,850);window.show();flush();
             for(int reopen=0;reopen<2;++reopen) {
                 check(window.open_document_path(file),"Sheet axis document cannot open.");flush();
                 check(activate_test_body(application,window,part.body_history.bodies().front().scope.id),"Sheet axis Body activation failed.");flush();
@@ -46,7 +93,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                     check(std::hypot(pending.placement.x-endpoint.position.x,pending.placement.y-endpoint.position.y,pending.placement.z-endpoint.position.z)<1e-7,"Sheet endpoint Point preview uses the old material frame.");
                     dialog->reject();flush();check(window.execute_console_command("documents").data==revision,"Sheet endpoint inspection changed the document.");
                 }
-                window.grab().save(QString::fromStdString((directory/("sheet-axis-"+std::to_string(reopen)+".png")).string()));
+                window.grab().save(QString::fromStdString(document::path_to_utf8((directory/("sheet-axis-"+std::to_string(reopen)+".png")))));
                 check(window.execute_console_command("close").ok,"Sheet axis document cannot close.");flush();
             }
             std::cout<<"Sheet axis GUI: current-state endpoints, real mouse references, exact position/identity, Cancel and native reopen passed\n";
@@ -65,7 +112,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
             kernel::OcctKernel kernel;const auto calculated=kernel.evaluate_history(part.kernel_operations());
             const auto fixture=directory/(context?"sheet-state-context":"sheet-state-part");std::filesystem::create_directories(fixture);
-            QSettings fixture_settings(QString::fromStdString((fixture/"config.ini").string()),QSettings::IniFormat);
+            QSettings fixture_settings(QString::fromStdString(document::path_to_utf8((fixture/"config.ini"))),QSettings::IniFormat);
             fixture_settings.setValue("SheetMetal/FlatVariantSuffix","_flat");fixture_settings.sync();
             const auto path=fixture/"source.prtz";part.save(path,calculated);
             auto assembly=assembly::AssemblyDocument::create_default();std::string active_path,passive_path;
@@ -77,8 +124,8 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                 assembly=setup.open_assembly(id)->session.document();assembly.find_occurrence(second)->placement={85,0,0,0,0,0};assembly.save(assembly_path);
                 active_path=assembly::InstancePath{{first}}.encoded();passive_path=assembly::InstancePath{{second}}.encoded();open_path=assembly_path;
             }
-            app::AssemblyWorkspaceWindow window(QString::fromStdString(fixture.string()));window.resize(1200,850);window.show();
-            check(window.open_document_path(QString::fromStdString(open_path.string())),"Cannot open the sheet state GUI fixture.");flush();
+            app::AssemblyWorkspaceWindow window(QString::fromStdString(document::path_to_utf8(fixture)));window.resize(1200,850);window.show();
+            check(window.open_document_path(QString::fromStdString(document::path_to_utf8(open_path))),"Cannot open the sheet state GUI fixture.");flush();
             if(context)check(window.activate_occurrence_for_test(active_path),"Cannot activate sheet Part in Assembly.");flush();
             check(activate_test_body(application,window,body),"Cannot activate the sheet state body.");flush();
             auto* sheet_mode=window.findChild<QAction*>("applicationModeAction2");
@@ -198,7 +245,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                     check(dimension&&dimension->display_text_override.ends_with(index==1?"L":"R"),"Twisted Sheet direction label is stale.");
                     check_axis(twist);
                 }
-                window.grab().save(QString::fromStdString((directory/(context?"twist-attached-context.png":"twist-attached-profile.png")).string()));
+                window.grab().save(QString::fromStdString(document::path_to_utf8((directory/(context?"twist-attached-context.png":"twist-attached-profile.png")))));
                 check(window.execute_console_command("documents").data==before_creation,"Twisted Sheet draft View edits changed the document.");
                 std::cout<<"Twisted Sheet draft View edits passed, context="<<context<<std::endl;
                 if(context) {
@@ -371,7 +418,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
                     painter.drawPixmap(column*120+48,65,action->icon().pixmap(24,24));
                     painter.drawText(QRect(column*120,100,120,28),Qt::AlignCenter,action->text());++column;
                 }
-                painter.end();icons.save(QString::fromStdString((directory/"sheet-command-icons.png").string()));
+                painter.end();icons.save(QString::fromStdString(document::path_to_utf8((directory/"sheet-command-icons.png"))));
                 auto* piping=window.findChild<QAction*>("applicationModeAction4");
                 check(piping&&!piping->isVisible(),"Retired Piping mode is still visible.");
             }
@@ -440,7 +487,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             unfold_action->trigger();flush();check(dialog(),"Cannot restart Unbend after Cancel.");
             dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();check(!dialog(),"Unbend OK failed to commit.");
             check(std::ranges::any_of(view->mesh().axes,[&](const auto& axis){return axis.reference.instance_path==active_path&&axis.reference.semantic_key.starts_with("sheet-bend-line:from:");}),"View did not receive the active bend line.");
-            window.grab().save(QString::fromStdString((fixture/"sheet-state-bend-line.png").string()));
+            window.grab().save(QString::fromStdString(document::path_to_utf8((fixture/"sheet-state-bend-line.png"))));
             auto* selection_action=window.findChild<QAction*>("viewSelectionAction");
             check(selection_action,"Missing ordinary View Selection action.");
             check(selection_action->isChecked(),"Unbend did not restore ordinary View Selection.");
@@ -471,7 +518,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& dimension) {
                     return dimension.reference.owner_id==path_sketch_id;
                 }),"Double-click lost authored dimensions of an unfolded sheet feature.");
-            window.grab().save(QString::fromStdString((fixture/"authored-wire-unfolded.png").string()));
+            window.grab().save(QString::fromStdString(document::path_to_utf8((fixture/"authored-wire-unfolded.png"))));
             check(inspect_wire()==authored_wire,"Unbend moved the authored inspection wire.");
             // Parameter inspection rebuilt the Tree. Reacquire the state row
             // by persisted identity rather than using its retired UI pointer.
@@ -488,7 +535,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             dialog()->findChild<QCheckBox*>("sheetStateIndividual")->setChecked(true);flush();
             const auto unfolded_hit=hit();check(unfolded_hit.has_value(),"Derived Unbend geometry cannot select its source for Bend Back.");
             click(*unfolded_hit,Qt::LeftButton);check(dialog()->selected()==std::vector<std::string>{feature.id},"Derived source ancestry was lost in View selection.");
-            window.grab().save(QString::fromStdString((fixture/"sheet-state-properties.png").string()));
+            window.grab().save(QString::fromStdString(document::path_to_utf8((fixture/"sheet-state-properties.png"))));
             QMouseEvent middle(QEvent::MouseButtonDblClick,*unfolded_hit,QPointF(view->mapToGlobal(unfolded_hit->toPoint())),Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
             QApplication::sendEvent(view,&middle);flush();check(!dialog(),"Bend Back middle-button double-click did not commit.");
             check(inspect_wire()==authored_wire,"Bend Back changed the authored inspection wire.");
@@ -546,7 +593,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             return 0;
         }
         {
-            auto part=document::PartDocument::load("cpp/tests/fixtures/sheet/tilted-cone-with-bends.prtz");
+            auto part=document::PartDocument::load(gui_verification_paths().fixtures / "sheet/tilted-cone-with-bends.prtz");
             auto unbend=document::PartDocument::create_sketch_container();unbend.feature_kind=document::FeatureKind::Unbend;unbend.name="Rozvinout";
             part.insert_history_entry(document::PartHistoryKind::Feature,unbend.id);part.history.push_back(unbend);
             kernel::OcctKernel kernel;const auto calculated=workspace::calculate_part_with_resolved_references(kernel,part);
@@ -555,8 +602,8 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             check(rotation!=part.history.end(),"Tilted cone has no source feature.");
             const auto fixture=directory/"sheet-state-cone";std::filesystem::create_directories(fixture);
             const auto path=fixture/"tilted-cone.prtz";part.save(path,calculated);
-            app::AssemblyWorkspaceWindow window(QString::fromStdString(fixture.string()));window.resize(1200,850);window.show();
-            check(window.open_document_path(QString::fromStdString(path.string())),"Cannot open the tilted-cone GUI fixture.");flush();
+            app::AssemblyWorkspaceWindow window(QString::fromStdString(document::path_to_utf8(fixture)));window.resize(1200,850);window.show();
+            check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Cannot open the tilted-cone GUI fixture.");flush();
             check(activate_test_body(application,window,part.body_history.bodies().front().scope.id),"Cannot activate the tilted-cone body.");flush();
             window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
             auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));check(view,"Missing tilted-cone View.");
@@ -564,7 +611,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             const auto rotation_visible=[&] {return std::ranges::any_of(view->mesh().axes,[&](const auto& a){return a.reference.owner_id==rotation->id&&a.reference.semantic_key=="axis:primary";});};
             check(!rotation_visible(),"Unfolded cone displays its rotation axis.");
             check(std::ranges::count_if(view->mesh().axes,[](const auto& a){return a.reference.semantic_key.starts_with("sheet-bend-line:from:");})==3,"Unfolded model is missing one of its three bend lines.");
-            window.grab().save(QString::fromStdString((fixture/"tilted-cone-unfolded.png").string()));
+            window.grab().save(QString::fromStdString(document::path_to_utf8((fixture/"tilted-cone-unfolded.png"))));
             window.findChild<QAction*>("showAxesAction")->setChecked(true);flush();
             const auto key="sheet-bend-line:from:"+rotation->id+":";
             const auto axis=std::ranges::find_if(view->mesh().axes,[&](const auto& a){return a.reference.semantic_key.starts_with(key);});
@@ -618,10 +665,12 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             check(dialog&&!dialog->findChild<QCheckBox*>("sheetStateIndividual")->isChecked(),"Bend Back did not default to processing all regions.");
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
             check(rotation_visible(),"Bend Back did not restore the cone rotation axis in View.");
-            view->fit_all();flush();window.grab().save(QString::fromStdString((fixture/"tilted-cone-folded.png").string()));
+            view->fit_all();flush();window.grab().save(QString::fromStdString(document::path_to_utf8((fixture/"tilted-cone-folded.png"))));
             window.hide();flush();
         }
         std::cout<<"Sheet state GUI: Part and repeated Assembly occurrences, common picking/filter, toggle, MMB, Cancel and OK passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<"Sheet state GUI: "<<error.what()<<'\n';return 1;}
 }
+
+} // namespace zima::app
