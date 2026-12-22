@@ -3,6 +3,9 @@
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/sketch_properties.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 #include <set>
@@ -15,6 +18,90 @@ namespace fs = std::filesystem;
 namespace {
 void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
+}
+
+void edit_shaft(const fs::path& directory) {
+    const auto file=directory/"shaft.prtz";
+    fs::copy_file("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS/01-SPLIT/SP-ISO1234-D3.2x032-generated.prtz",file);
+    workspace::Workspace live;
+    kernel::OcctKernel kernel;
+    std::vector<kernel::BodyResult> bodies;
+    auto part=document::PartDocument::load(file,&bodies);
+    const auto id=part.document_id;
+    const auto guide_id=part.history.front().id;
+    const auto diameter=part.sketches.front().dimensions.front().id;
+    const auto length_id=part.sketches.front().dimensions.at(1).id;
+    require(part.history.front().feature_kind==document::FeatureKind::Sketch,
+        "Shaft dimensions must have their own longitudinal Sketch");
+    live.add_part(std::move(part),std::move(bodies),file);
+    live.display_top_level(id);
+    live.activate(id);
+    const auto edit=[&](const std::string& target,double d,const std::string& key={}) {
+        const auto& doc=live.open_part(target)->session.document();
+        auto sketch=doc.sketches.front();
+        require(sketch.set_dimension_value(key.empty()?diameter:key,d),"Cannot edit split pin input");
+        require(workspace::commit_part_sketch_properties(live,kernel,target,std::move(sketch),
+            workspace::sketch_properties_placement(*doc.find_container(guide_id))),"No shaft edit committed");
+        static_cast<void>(workspace::regenerate_part(live,kernel,target));
+    };
+    const auto check=[&](const document::PartDocument& doc,double d,double length) {
+        const auto& sketch=doc.sketches.front();
+        const auto& gauge=sketch.segments.at(0);
+        const auto point=[&](const auto& key) {
+            const auto* p=sketch.find_point(key);
+            require(p!=nullptr,"Missing point on split pin gauge");
+            return sketch.world_point(p->x,p->y);
+        };
+        const auto a=point(gauge.first_point_id),b=point(gauge.second_point_id);
+        const auto center=point(sketch.circles.at(0).center_point_id);
+        const auto near=[](double x,double y){return std::abs(x-y)<1.e-7;};
+        require(sketch.owner_container_id==guide_id&&sketch.dimensions.front().id==diameter&&
+            near(center.x,0)&&near(center.y,0)&&near(center.z,0)&&near(std::abs(sketch.resolved_normal.x),1)&&
+            near(sketch.circles.front().radius,d/2),"Shaft section moved or changed diameter");
+        require(near(a.x,0)&&near(a.y,0)&&near(a.z,-d/2)&&near(b.x,0)&&near(b.y,0)&&near(b.z,length-d/2),
+            "Length must run from the eye neck to the straight short tip");
+        const auto& shank=doc.history.at(1).feature;
+        if(!shank.symmetric||!near(shank.sides[0].length,d/2))
+            throw std::runtime_error("Shaft radius after regeneration in "+doc.name+" at D="+
+                std::to_string(d)+" is "+std::to_string(shank.sides[0].length));
+    };
+    const auto current=[&](const std::string& target,double d) {
+        const auto& session=live.open_part(target)->session;
+        check(session.document(),d,32);
+        require(session.calculated_boundaries().back().calculation_errors.empty(),"Shaft edit failed");
+    };
+    current(id,20);
+    edit(id,40,length_id);
+    edit(id,36);
+    check(live.open_part(id)->session.document(),36,40);
+    edit(id,24);
+    edit(id,32,length_id);
+    current(id,24);
+    edit(id,20);
+    edit(id,24);current(id,24);
+    edit(id,16);current(id,16);
+    const auto straight=workspace::open_family_instance(live,kernel,id,"ISO1234-3.2x32-S");
+    current(straight,16);
+    edit(straight,22);current(straight,22);current(id,22);
+    require(workspace::step_document_history(live,id,workspace::HistoryDirection::Undo),"Shaft Undo failed");
+    current(id,16);current(straight,16);
+    require(workspace::step_document_history(live,id,workspace::HistoryDirection::Redo),"Shaft Redo failed");
+    current(id,22);current(straight,22);
+    const auto longer=workspace::open_family_instance(live,kernel,id,"ISO1234-3.2x40-B");
+    check(live.open_part(longer)->session.document(),22,40);
+    edit(longer,26);
+    current(id,26);current(straight,26);
+    check(live.open_part(longer)->session.document(),26,40);
+    bool rejected=false;
+    try {edit(longer,30);}
+    catch(const std::exception& e){rejected=std::string(e.what()).find("required condition")!=std::string::npos;}
+    require(rejected,"Shared shaft no longer fits the evaluated 32 mm variant");
+    current(id,26);current(straight,26);
+    check(live.open_part(longer)->session.document(),26,40);
+    const auto& generic=live.open_part(id)->session;
+    generic.document().save(file,generic.calculated_boundaries());
+    check(document::PartDocument::load(file),26,32);
+    check(workspace::read_family_part(nullptr,file,longer,bodies),26,40);
 }
 
 void states(const fs::path& directory) {
@@ -155,6 +242,7 @@ int main() try {
     const auto root=fs::canonical(fs::temp_directory_path());
     const auto dir=root/("zima-pins-"+document::PartDocument::create_default().document_id);
     require(fs::create_directory(dir),"Could not isolate pin test");
+    edit_shaft(dir);
     states(dir);
     for(bool generated:{false,true}) {
         verify(dir,false,generated);

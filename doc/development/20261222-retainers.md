@@ -26,9 +26,17 @@ For regeneration use `pins ROOT STAGE` with a fresh staging directory.
 ## ISO 1234 split pin prototype
 
 The generic is `SP-ISO1234-D3.2x032-generated.prtz`. Select 32 or 40 mm
-and a wrapped (B) or straight (S) state. Edit the diameter of the construction
-circle in the first profile to set the shaft diameter D. The origin remains
-on the shaft axis X. The shank runs along Z. The hole size is nominally
+and a wrapped (B) or straight (S) state. Double-click the first Sketch
+`ØD × L` in the Tree. Set the diameter of the construction circle to the
+shaft diameter D and regenerate. For example, Ø24 mm produces 12 mm of
+symmetric extrusion on each side. The extrusion is a relation output.
+Changing it directly only lasts until regeneration.
+
+The Sketch lies in YZ, normal to the shaft axis X. The origin stays on
+the shaft axis. Its construction segment measures L along the shank axis
+Z from the eye-side shaft surface at −D/2 to the shorter straight tip
+at L − D/2. The wrapped state keeps this straight length as its reference.
+The hole size is nominally
 3.2 mm. Two half-disks of radius 1.38 mm leave a 0.04 mm gap between
 flats. The symmetric extrusion spans D. The eye is separate and the
 longer leg extends 3.2 mm beyond the nominal length when straight.
@@ -44,6 +52,10 @@ shortest supported tip. Both revolution angles are relation-driven.
 
 The model accepts D = 14–28 mm for L = 32 mm and D = 18–36 mm for
 L = 40 mm in either state. These are geometric limits of the prototype.
+The shaft diameter is shared. It must fit the generic and all evaluated
+members of that file. For example, use a separate project copy with
+generic length 40 mm for a shaft larger than Ø28 mm. Set L before D
+and evaluate only the 40 mm rows in that copy.
 The Relations checks leave at least 4 mm of free length and keep the long
 leg clear of the eye. The 20 mm initial shaft is an example. This is a
 geometric representation without forming simulation, springback or a
@@ -68,6 +80,13 @@ distinguishes the lower and upper range limits and the mass headers use
 the selected UI language. Centre-hole pages belong to their own generator.
 
 ## Windows verification
+
+The split pin regression edits D in the standalone Sketch through the
+same workspace operation used by the View, regenerates and checks the
+world coordinates of both gauge points. It checks linked variants,
+Undo, Redo and saved geometry. A member edit now evaluates the merged
+generic's Relations after restoring its own row inputs. This keeps the
+generic extrusion and mass consistent with its own dimensions.
 
 The generator checks the split pin and linchpin solids after save and
 reopen with BRepCheck, independent volume and bounding-box calculations.

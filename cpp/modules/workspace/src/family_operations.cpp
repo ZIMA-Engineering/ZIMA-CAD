@@ -728,10 +728,12 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
 }
 std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
     const std::vector<kernel::BodyResult>& previous,const kernel::OcctKernel& kernel,
-    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true,bool* reused=nullptr) {
-    // A row inherits the parent's relations, but its dimensions, stock and
-    // mass depend on its own inputs. Do this only when evaluating a member.
-    const bool relations=!next.family.parent_id.empty()&&!next.relations.empty();
+    const std::vector<kernel::BodyResult>* shared=nullptr,bool reject_errors=true,bool* reused=nullptr,
+    bool merged_generic=false) {
+    // A member and the generic reconstructed by merge_member each need
+    // their own relation outputs after row overrides have been applied or
+    // removed. Direct generic edits keep their normal regeneration policy.
+    const bool relations=(merged_generic||!next.family.parent_id.empty())&&!next.relations.empty();
     if(relations)apply_relation_dimensions(next,document::physical_values(next,previous));
     const auto finish=[&](std::vector<kernel::BodyResult>& frames) {
         refresh_flexibility_definitions(next,frames);
@@ -842,7 +844,8 @@ bool commit_family_part(Workspace& live,const std::string& id,document::PartDocu
     },state);
     const kernel::OcctKernel kernel;
     bool base_reused=false;
-    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),kernel,nullptr,true,&base_reused);
+    auto base_calculated=evaluated_part(base,owner==id?calculated:parent->session.calculated_boundaries(),
+        kernel,nullptr,true,&base_reused,owner!=id);
     phase("base");
     auto rows=evaluated_rows(parent->session.document().family);if(owner!=id)rows.insert(source->session.document().family.row_id);
     base.family={};

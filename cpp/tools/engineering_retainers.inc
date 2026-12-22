@@ -141,28 +141,42 @@ void split(const fs::path& out) {
         for(auto& [lang,label]:row.labels)label.replace(3,3,"x40");
         m.table.instances.push_back(std::move(row));
     }
-    auto& shank=m.add("D / 2",Plane::XY,0);
-    shank.feature.symmetric=true;
-    shank.feature.sides[0].length=10;
-    for(int dir:{1,-1})half_disk(m.sketch(),dir*gap/2,wire,dir>0);
-    auto& section=m.sketch();
+    // The shaft axis is X. Measure the straight catalogue length along Z,
+    // from the eye-side intersection of the shank and the shaft surface.
+    auto& guide=m.part.history.emplace_back(Part::create_sketch_container());
+    guide.name="ØD × L";
+    m.part.insert_history_entry(document::PartHistoryKind::Feature,guide.id);
+    auto& section=m.part.sketches.emplace_back();
+    section.id=kernel::make_stable_id();
+    section.name=guide.name;
+    section.owner_container_id=guide.id;
+    section.plane=Plane::YZ;
+    section.plane_auto=false;
     const auto circle=section.add_circle(0,0,10,true);
     section.set_point_fixed(section.circles.back().center_point_id,true);
     auto diameter=section.create_circle_diameter_dimension(circle);
     diameter.lower_limit=14;
     diameter.upper_limit=36;
     section.apply_dimension(diameter);
-    const auto gauge=section.add_segment(0,-4,32,-4,1.e-8,true);
-    section.set_point_fixed(section.segments.back().first_point_id,true);
-    static_cast<void>(section.add_segment_constraint(gauge,sketcher::ConstraintKind::Horizontal));
+    const auto gauge=section.add_segment(0,-10,0,22,1.e-8,true);
+    const auto start=section.segments.back().first_point_id;
+    static_cast<void>(section.add_point_on_line_constraint(start,"sketch_axis:y"));
+    static_cast<void>(section.add_point_on_circle_constraint(start,circle));
+    static_cast<void>(section.add_segment_constraint(gauge,sketcher::ConstraintKind::Vertical));
     auto size=section.create_segment_dimension(gauge);
+    size.prefix="L = ";
     section.apply_dimension(size);
+    const auto diameter_id=m.symbol(section.id,"dimension:"+diameter.id);
     const auto length_id=m.symbol(section.id,"dimension:"+size.id);
     m.table.columns.push_back(length_id);
     m.table.bindings[length_id]={"dimension",section.id,"dimension:"+size.id};
     for(auto& row:m.table.instances)row.values[length_id]=row.name.find("x40")!=std::string::npos?"40":"32";
+    auto& shank=m.add("D / 2",Plane::XY,0);
+    shank.feature.symmetric=true;
+    shank.feature.sides[0].length=10;
+    for(int dir:{1,-1})half_disk(m.sketch(),dir*gap/2,wire,dir>0);
     const auto half=m.dim("side0_length");
-    m.drive("side0_length",m.symbol(section.id,"dimension:"+diameter.id)+" / 2");
+    m.drive("side0_length",diameter_id+" / 2");
     m.program<<"stock = \"3.2x\" & "<<length_id<<"\n";
     // Conservative envelope for both states. The longer tip must clear the eye.
     m.program<<"require(2 * "<<half<<" >= "<<length_id<<" / 2 - 2)\n";
@@ -278,7 +292,14 @@ void verify_split(const fs::path& file) {
         const double volume=check_mass(session.document(),session.calculated_boundaries());
         std::cout<<row.name<<" shaft "<<2*half<<" volume "<<volume<<std::endl;
         const auto& member=session.document();
-        require(pin_families::close(member.history.front().feature.sides[0].length,half),"Wrong shaft diameter");
+        const auto& guide=member.sketches.front();
+        const auto& gauge=guide.segments.front();
+        const auto* start=guide.find_point(gauge.first_point_id);
+        const auto* end=guide.find_point(gauge.second_point_id);
+        require(guide.plane==Plane::YZ&&start&&end&&std::abs(start->x)<1.e-7&&std::abs(end->x)<1.e-7&&
+            std::abs(start->y+half)<1.e-7&&std::abs(end->y+half-size)<1.e-7&&
+            std::abs(guide.circles.front().radius-half)<1.e-7,"Invalid longitudinal gauge");
+        require(pin_families::close(member.history.at(1).feature.sides[0].length,half),"Wrong shaft diameter");
         require(member.user_parameters.at("stock")==(longer?"3.2x40":"3.2x32")&&member.user_parameters.at("standard")=="ISO 1234",
             "Wrong split pin stock or standard");
         const auto box=solid(session.calculated_boundaries().back());

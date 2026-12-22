@@ -125,7 +125,7 @@ the requested dimension. Use Family Table rows to offer named choices that
 set several dimensions together. Existing numeric Sketch limits still apply.
 
 The expressions are stored as ordinary Relations text. Releases before
-2026122204 do not recognize these new expressions. Existing programs require
+2026122205 do not recognize these new expressions. Existing programs require
 no conversion.
 
 Source size is limited to 1 MiB, with at most 4096 assignments and checks combined, 512 tokens per
