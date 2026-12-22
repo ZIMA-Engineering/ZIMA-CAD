@@ -5453,13 +5453,19 @@ int verify_history_recovery_ui(QApplication& application, const std::filesystem:
         if (auto* primitive = dynamic_cast<zima::app::PrimitivePropertiesDialog*>(candidate); primitive && primitive->isVisible()) dialog = primitive;
     if (!verify(dialog != nullptr, "Earlier feature Properties did not open")) return 1;
     QPointer<QDialog> guard(dialog);
-    dialog->findChild<QDoubleSpinBox*>("extrusionHeight")->setValue(12);
+    // Saving the fixture promotes ordinary Extrusion definitions to Features.
+    if (!verify(dialog->container_id()==first.id &&
+                dialog->set_inline_parameter_value("side0_length",12.),
+                "The earlier profile has no editable first-side length")) return 1;
     dialog->buttons()->button(QDialogButtonBox::Ok)->click(); flush();
     if (!verify(!guard || !guard->isVisible(), "Later failure blocked earlier feature OK")) return 1;
     window.findChild<QAction*>("saveDocumentAction")->trigger(); flush();
     std::vector<zima::kernel::BodyResult> loaded;
     const auto saved = PartDocument::load(path, &loaded);
-    if (!verify((extrusion ? saved.find_container(first.id)->extrusion.length_forward : saved.find_container(first.id)->extrusion.length_forward) == 12 && !loaded.empty() &&
+    const auto* edited=saved.find_container(first.id);
+    if (!verify(edited && edited->feature_kind==FeatureKind::Feature &&
+                edited->feature.sides[0].length==12 && edited->feature.symmetric==!extrusion &&
+                !loaded.empty() &&
                 std::abs(loaded.back().volume - (extrusion ? 48 * std::acos(-1.0) : 2400)) < 1e-7 &&
                 loaded.back().calculation_errors.contains(broken.id), "Earlier edit or later diagnostic did not persist")) return 1;
     window.close(); flush();
