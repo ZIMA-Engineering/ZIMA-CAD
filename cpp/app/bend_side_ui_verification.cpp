@@ -6,6 +6,7 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <QAction>
+#include <QVariantAnimation>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -45,6 +46,14 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
         check(window.open_document_path(QString::fromStdWString(file.wstring())),"Revolution anchor fixture did not open");flush();
         run("body.activate",{{"body",body}});window.findChild<QAction*>("applicationModeAction2")->trigger();flush();
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));check(view,"Missing Revolution View");
+        // Fit and project the scripted mouse events only after the view has
+        // reached its requested orientation.
+        const auto finish_camera = [&] {
+            for (auto* animation : view->findChildren<QVariantAnimation*>())
+                if (animation->state() == QAbstractAnimation::Running)
+                    animation->setCurrentTime(animation->duration());
+            flush();
+        };
         const auto flat=run("flat.create",{{"width_mm",30.},{"height_mm",12.},{"thickness_mm",1.}}).at("container").get<std::string>();
         const auto found=std::ranges::find_if(view->mesh().edges,[&](const auto& e){return e.reference.owner_id==flat&&
             kernel::sheet_edge_role(e)==kernel::SheetEdgeRole::Boundary&&e.points.size()==2&&
@@ -153,7 +162,7 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
         const auto cross_axis=[&](double sign) {
             click(editor()->findChild<QPushButton*>("primitiveOwnSketchButton"));
             check(!editor(),"Missing attached Revolution Sketch");
-            window.findChild<QAction*>("sketchNormalViewAction")->trigger();flush();
+            window.findChild<QAction*>("sketchNormalViewAction")->trigger();flush();finish_camera();
             const auto initial=*window.active_sketch_for_test();
             view->fit_points({initial.world_point(-45,-20),initial.world_point(45,20)});flush();
             const auto axis=std::ranges::find(initial.segments,feature.revolution.axis_segment_id,&sketcher::SketchSegment::id);
@@ -235,7 +244,7 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             };
             const auto pick=[&](bool second) {
                 using namespace kernel::sheet_material;
-                view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+                view->set_standard_view(viewer::StandardView::Isometric);finish_camera();view->fit_all();flush();
                 // Pick well away from the midpoint on the outer skin of the
                 // 12 mm long roll, including the Boolean edge at the far end.
                 const auto& edges=view->mesh().edges;
