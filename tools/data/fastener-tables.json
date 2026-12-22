@@ -17199,6 +17199,222 @@
       "ČSN 02 1753 (1962) · чертёж нативной модели",
       "ČSN 02 1753 (1962) · rysunek modelu natywnego",
       "ČSN 02 1753 (1962) · disegno del modello nativo"
+    ],
+    "sec_nom": [
+      "Zástavbové modely. Závit je znázorněn jmenovitým průměrem, vnější jazýčky jsou rovné. Čísla KM a MB musí souhlasit.",
+      "Layout models. Nominal thread diameter, flat outer tabs. Match KM and MB numbers.",
+      "Einbaumodelle. Gewindenenndurchmesser und flache Außenlaschen. KM- und MB-Nummern müssen übereinstimmen.",
+      "Modèles d’encombrement. Diamètre nominal du filetage et languettes extérieures plates. Associer les mêmes numéros KM et MB.",
+      "Компоновочные модели. Номинальный диаметр резьбы, наружные лапки прямые. Номера KM и MB должны совпадать.",
+      "Modele do zabudowy. Średnica nominalna gwintu, płaskie zewnętrzne łapki. Numery KM i MB muszą się zgadzać.",
+      "Modelli di ingombro. Diametro nominale della filettatura e linguette esterne piane. Abbinare lo stesso numero KM e MB."
+    ],
+    "br_designation": [
+      "KM / MB",
+      "KM / MB",
+      "KM / MB",
+      "KM / MB",
+      "KM / MB",
+      "KM / MB",
+      "KM / MB"
+    ],
+    "updated_20261222": [
+      "Kontrola zpracování 22. 12. 2026",
+      "Presentation checked 22 Dec 2026",
+      "Darstellung geprüft am 22.12.2026",
+      "Présentation vérifiée le 22 décembre 2026",
+      "Оформление проверено 22.12.2026",
+      "Prezentację sprawdzono 22 grudnia 2026",
+      "Presentazione verificata il 22 dicembre 2026"
+    ],
+    "sec_KM-DIN981": [
+      "Pojistné matice KM",
+      "KM locknuts",
+      "KM-Nutmuttern",
+      "Écrous de serrage KM",
+      "Стопорные гайки KM",
+      "Nakrętki łożyskowe KM",
+      "Ghiere di bloccaggio KM"
+    ],
+    "sec_d [mm]": [
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]"
+    ],
+    "sec_P [mm]": [
+      "P [mm]",
+      "P [mm]",
+      "P [mm]",
+      "P [mm]",
+      "P [mm]",
+      "P [mm]",
+      "P [mm]"
+    ],
+    "sec_D [mm]": [
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]"
+    ],
+    "sec_D₁ [mm]": [
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]"
+    ],
+    "sec_h [mm]": [
+      "h [mm]",
+      "h [mm]",
+      "h [mm]",
+      "h [mm]",
+      "h [mm]",
+      "h [mm]",
+      "h [mm]"
+    ],
+    "sec_b [mm]": [
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]"
+    ],
+    "sec_t [mm]": [
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]"
+    ],
+    "sec_std_KM-DIN981": [
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2",
+      "DIN 981 · ISO 2982-2"
+    ],
+    "sec_MB-DIN5406": [
+      "Pojistné podložky MB",
+      "MB lock washers",
+      "MB-Sicherungsbleche",
+      "Rondelles-freins MB",
+      "Стопорные шайбы MB",
+      "Podkładki zabezpieczające MB",
+      "Rondelle di sicurezza MB"
+    ],
+    "sec_d₁ [mm]": [
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]"
+    ],
+    "sec_d₂ [mm]": [
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]"
+    ],
+    "sec_d₃ [mm]": [
+      "d₃ [mm]",
+      "d₃ [mm]",
+      "d₃ [mm]",
+      "d₃ [mm]",
+      "d₃ [mm]",
+      "d₃ [mm]",
+      "d₃ [mm]"
+    ],
+    "sec_b₂ [mm]": [
+      "b₂ [mm]",
+      "b₂ [mm]",
+      "b₂ [mm]",
+      "b₂ [mm]",
+      "b₂ [mm]",
+      "b₂ [mm]",
+      "b₂ [mm]"
+    ],
+    "sec_f [mm]": [
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]",
+      "f [mm]"
+    ],
+    "sec_s [mm]": [
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]"
+    ],
+    "sec_n": [
+      "n",
+      "n",
+      "n",
+      "n",
+      "n",
+      "n",
+      "n"
+    ],
+    "sec_std_MB-DIN5406": [
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2",
+      "DIN 5406 · ISO 2982-2"
+    ],
+    "dim_clear": [
+      "Vymazat filtry",
+      "Clear filters",
+      "Filter löschen",
+      "Effacer les filtres",
+      "Сбросить фильтры",
+      "Wyczyść filtry",
+      "Azzera filtri"
+    ],
+    "dim_hint": [
+      "Rozměr nebo rozsah v mm, např. 20–30",
+      "Size or range in mm, e.g. 20–30",
+      "Maß oder Bereich in mm, z. B. 20–30",
+      "Cote ou plage en mm, par ex. 20–30",
+      "Размер или диапазон в мм, например 20–30",
+      "Wymiar lub zakres w mm, np. 20–30",
+      "Misura o intervallo in mm, ad es. 20–30"
+    ],
+    "dim_find": [
+      "Hledat",
+      "Search",
+      "Suchen",
+      "Rechercher",
+      "Поиск",
+      "Szukaj",
+      "Cerca"
     ]
   },
   "sources": {
@@ -17573,6 +17789,10 @@
     "formed_nose_1962": {
       "label": "ČSN 02 1753 (1962)",
       "url": "https://nahledy.normy.biz/n.php?i=283"
+    },
+    "iso2982_sec": {
+      "label": "ISO 2982-2:2013",
+      "url": "https://www.iso.org/standard/60131.html"
     }
   },
   "pages": [
@@ -61185,6 +61405,273 @@
             "fr": "NTW-M08-REFERENCE_fr.png",
             "ru": "NTW-M08-REFERENCE_ru.png"
           }
+        }
+      ]
+    },
+    {
+      "path": "05-NUTS/13-KM",
+      "title": "sec_KM-DIN981",
+      "heading": "sec_std_KM-DIN981",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_P [mm]",
+        "sec_D [mm]",
+        "sec_D₁ [mm]",
+        "sec_h [mm]",
+        "sec_b [mm]",
+        "sec_t [mm]"
+      ],
+      "rows": [
+        [
+          "KM01",
+          "12",
+          "1",
+          "22",
+          "17",
+          "4",
+          "3",
+          "2"
+        ],
+        [
+          "KM02",
+          "15",
+          "1",
+          "25",
+          "21",
+          "5",
+          "4",
+          "2"
+        ],
+        [
+          "KM03",
+          "17",
+          "1",
+          "28",
+          "24",
+          "5",
+          "4",
+          "2"
+        ],
+        [
+          "KM04",
+          "20",
+          "1",
+          "32",
+          "26",
+          "6",
+          "4",
+          "2"
+        ],
+        [
+          "KM05",
+          "25",
+          "1.5",
+          "38",
+          "32",
+          "7",
+          "5",
+          "2"
+        ],
+        [
+          "KM06",
+          "30",
+          "1.5",
+          "45",
+          "38",
+          "7",
+          "5",
+          "2"
+        ],
+        [
+          "KM07",
+          "35",
+          "1.5",
+          "52",
+          "44",
+          "8",
+          "5",
+          "2"
+        ],
+        [
+          "KM08",
+          "40",
+          "1.5",
+          "58",
+          "50",
+          "9",
+          "6",
+          "2.5"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso2982_sec"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_KM-DIN981",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "KM-DIN981",
+          "kind": "km",
+          "standard": "DIN 981 · ISO 2982-2",
+          "dimensions": 7
+        }
+      ]
+    },
+    {
+      "path": "06-WASHERS/08-MB",
+      "title": "sec_MB-DIN5406",
+      "heading": "sec_std_MB-DIN5406",
+      "headers": [
+        "br_designation",
+        "sec_d₁ [mm]",
+        "sec_d₂ [mm]",
+        "sec_d₃ [mm]",
+        "sec_b₂ [mm]",
+        "sec_f [mm]",
+        "sec_b [mm]",
+        "sec_s [mm]",
+        "sec_n"
+      ],
+      "rows": [
+        [
+          "MB01",
+          "12",
+          "25",
+          "17",
+          "3",
+          "10.5",
+          "3",
+          "1",
+          "11"
+        ],
+        [
+          "MB02",
+          "15",
+          "28",
+          "21",
+          "4",
+          "13.5",
+          "4",
+          "1",
+          "11"
+        ],
+        [
+          "MB03",
+          "17",
+          "32",
+          "24",
+          "4",
+          "15.5",
+          "4",
+          "1",
+          "11"
+        ],
+        [
+          "MB04",
+          "20",
+          "36",
+          "26",
+          "4",
+          "18.5",
+          "4",
+          "1",
+          "11"
+        ],
+        [
+          "MB05",
+          "25",
+          "42",
+          "32",
+          "5",
+          "23",
+          "5",
+          "1.25",
+          "13"
+        ],
+        [
+          "MB06",
+          "30",
+          "49",
+          "38",
+          "5",
+          "27.5",
+          "5",
+          "1.25",
+          "13"
+        ],
+        [
+          "MB07",
+          "35",
+          "57",
+          "44",
+          "6",
+          "32.5",
+          "5",
+          "1.25",
+          "13"
+        ],
+        [
+          "MB08",
+          "40",
+          "62",
+          "50",
+          "6",
+          "37.5",
+          "6",
+          "1.25",
+          "13"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso2982_sec"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_MB-DIN5406",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "MB-DIN5406-N11",
+          "kind": "mb",
+          "standard": "DIN 5406 · ISO 2982-2",
+          "dimensions": 8,
+          "match": "11",
+          "field": 8
+        },
+        {
+          "stem": "MB-DIN5406-N13",
+          "kind": "mb",
+          "standard": "DIN 5406 · ISO 2982-2",
+          "dimensions": 8,
+          "match": "13",
+          "field": 8
         }
       ]
     }

@@ -950,6 +950,17 @@ document::PartDocument family_part_source(document::PartDocument base,std::vecto
     if(expected.empty()||expected==base.document_id)return base;
     for(const auto& [id,packet]:base.family.evaluated)if(packet->at("document_id")==expected)
         return document::PartDocument::from_serialized(*packet,&calculated);
+    // A read-only catalogue never acquires an evaluated row on disk.
+    // Rebuild only the exact persisted member ID, never a name or ordinal.
+    const auto prefix=base.document_id+":family:";
+    if(expected.starts_with(prefix)&&expected.size()>prefix.size()&&!base.family_table.empty()) {
+        const auto table=document::parse_family_table(base.family_table);
+        for(const auto& row:table.instances)if(prefix+row.id==expected) {
+            auto next=member(base,table,row);
+            calculated=evaluated_part(next,{},kernel::OcctKernel{},nullptr,true);
+            return document::DocumentSession(std::move(next),calculated).document();
+        }
+    }
     throw DrawingOperationError("source_identity","The source file does not contain the requested model or evaluated family variant.");
 }
 assembly::AssemblyDocument family_assembly_source(assembly::AssemblyDocument base,const std::string& expected,bool resolve_sources) {
@@ -1026,7 +1037,9 @@ std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kerne
             next=member(source->session.document(),table,*row);cache=evaluated_part(next,{},kernel,nullptr,false);
             document::DocumentSession prepared(next,cache);next=prepared.document();
             family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized(cache));
+            const bool keep_clean=live.part_read_only(id)&&!source->session.is_dirty();
             source->session.update_family_evaluated(std::move(family));
+            if(keep_clean)source->session.mark_saved();
         }
         const bool native_template=source->native_drawing_template;
         const auto symbol_definition=source->symbol_definition;

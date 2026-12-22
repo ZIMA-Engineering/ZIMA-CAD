@@ -45,6 +45,12 @@ tbody tr:nth-child(even) { background:var(--stripe); }
 .reference-figure { margin:8px 0 14px; text-align:left; font-size:13px; }
 .reference-figure img { display:block; max-width:min(100%,720px); max-height:25vh; width:auto; height:auto; margin:0 0 6px; background:white; object-fit:contain; object-position:left; }
 .reference-figure--wide img { max-width:100%; }
+@media screen {
+  .reference-figure > img[src="section.svg"] { max-height:clamp(280px,35vh,420px); }
+  .reference-figures-side-by-side--wrap .reference-figure:has(> img:is([src="49E1.svg"],[src="60E1.svg"])) {
+    flex:1 1 350px; min-width:min(100%,300px); max-width:600px;
+  }
+}
 sup { font-size:.74em; line-height:0; }
 sub { font-size:.74em; line-height:0; }
 .review-status { padding:8px 10px; border:2px solid var(--line); background:var(--head); font-size:13px; margin:0 0 12px; }

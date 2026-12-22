@@ -108,6 +108,7 @@ bool set_family_table(Workspace& live,const std::string& requested,document::Fam
     const auto name=metadata_detail::read(live,id,[](const auto& doc){return doc.name;});
     document::validate_family_table(values,name);
     validate_family_references(live,id,values);
+    live.require_part_write(id);
     const auto previous=family_table(live,id);
     for(auto& row:values.instances)if(row.id.empty()) {
         const auto old=std::ranges::find(previous.instances,row.name,&document::FamilyInstance::name);

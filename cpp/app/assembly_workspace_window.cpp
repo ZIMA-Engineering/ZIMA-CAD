@@ -2,6 +2,7 @@
 #include <zima/document/file_path.hpp>
 #include "workspace/workspace_internal.hpp"
 #include "window_title_icon.hpp"
+#include "file_manager_tab.hpp"
 #include "dxf/editor.hpp"
 #include "figures/figure_tab.hpp"
 #include "mechanism_motion_controller.hpp"
@@ -51,6 +52,7 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     }
     qApp->setProperty("zimaCadRoot",root);
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(working_directory_)));
+    workspace_.part_write_error=part_library_policy(application_settings_);
     workspace_.file_reservation=[this](const auto& path) {
         instance_.reserve_file(QString::fromStdString(document::path_to_utf8(path)));
     };

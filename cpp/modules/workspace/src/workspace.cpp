@@ -174,7 +174,7 @@ std::optional<std::vector<PersistedOccurrence>> persisted_occurrence_chain(
 }  // namespace
 
 Workspace::Workspace(const Workspace& other)
-    : file_reservation(other.file_reservation),
+    : file_reservation(other.file_reservation), part_write_error(other.part_write_error),
       family_transaction_active(other.family_transaction_active),
       drawing_edited_sources(other.drawing_edited_sources),
       documents_(other.documents_), native_part_cache_(other.native_part_cache_),
@@ -429,6 +429,21 @@ bool Workspace::remove(const std::string& document_id,
     return true;
 }
 
+bool Workspace::part_read_only(const std::string& id) const {
+    if(!part_write_error)return false;
+    const auto* part=open_part(id);
+    return part&&!part->path.empty()&&!part_write_error(part->path).empty();
+}
+
+void Workspace::require_part_write(const std::string& id,const std::filesystem::path& target) const {
+    if(!part_write_error)return;
+    const auto check=[&](const auto& file) {
+        if(!file.empty())if(auto reason=part_write_error(file);!reason.empty())throw std::invalid_argument(reason);
+    };
+    if(const auto* part=open_part(id))check(part->path);
+    check(target);
+}
+
 std::size_t Workspace::size() const { return documents_.size(); }
 
 DocumentState* Workspace::find(const std::string& document_id) {
@@ -436,8 +451,8 @@ DocumentState* Workspace::find(const std::string& document_id) {
         [&](const DocumentState& state) { return id_of(state) == document_id; });
     if(found==documents_.end())return nullptr;
     if(auto* part=std::get_if<PartState>(&*found)) {
-        part->session.commit_interceptor=[this,id=document_id](auto& next,auto& calculated){return commit_family_part(*this,id,next,calculated);};
-        part->session.metadata_commit_interceptor=[this,id=document_id](auto& next){return commit_family_part_metadata(*this,id,next);};
+        part->session.commit_interceptor=[this,id=document_id](auto& next,auto& calculated){require_part_write(id);return commit_family_part(*this,id,next,calculated);};
+        part->session.metadata_commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_part_metadata(*this,id,next);};
     }
     else if(auto* assembly=std::get_if<AssemblyState>(&*found))assembly->session.commit_interceptor=[this,id=document_id](auto& next){return commit_family_assembly(*this,id,next);};
     return &*found;
@@ -1736,6 +1751,7 @@ Workspace Workspace::snapshot_assembly_save_sources() const {
 
 Workspace Workspace::snapshot_model_sources(bool require_native_reads) const {
     Workspace result;
+    result.part_write_error=part_write_error;
     const auto part_copy=[](const PartState& part) {
         return PartState{part.session.current_state_copy(),part.path,part.source_geometry,part.source_generation,
             part.runtime_identity,part.background_import_source,part.native_drawing_template,part.symbol_definition,
@@ -1773,6 +1789,7 @@ zima::assembly::AssemblyDocument Workspace::prepare_assembly_reference_input(
     if(!open_assembly(assembly_document_id))
         throw std::invalid_argument("Cut operations require an open Assembly.");
     Workspace sources;
+    sources.part_write_error=part_write_error;
     sources.file_reservation=file_reservation;sources.family_transaction_active=family_transaction_active;
     sources.active_document_id_=active_document_id_;sources.displayed_document_id_=displayed_document_id_;
     sources.active_occurrence_path_=active_occurrence_path_;

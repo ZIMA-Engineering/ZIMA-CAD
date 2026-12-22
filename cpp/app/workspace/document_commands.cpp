@@ -913,7 +913,7 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     auto* dialog = new FamilyTableDialog(name, std::move(data), [this, id](DocumentToolData values) {
         static_cast<void>(zima::workspace::set_family_table(workspace_,id,zima::document::parse_family_table(values.family_table)));
         refresh_tabs();
-    }, application_settings_, this);
+    }, application_settings_, this, workspace_.part_read_only(id));
     dialog->setProperty("familyDocumentId",QString::fromStdString(id));
     dialog->setProperty("familyInstancePath",QString::fromStdString(
         id==active_owner ? workspace_.active_occurrence_path() : std::string{}));

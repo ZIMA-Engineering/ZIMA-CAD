@@ -1,0 +1,25 @@
+[Material]
+Name = NBR-70
+
+[Properties]
+MASS_DENSITY = 1.23E-06
+HARDNESS = 70 Shore A
+
+[PropertyUnits]
+MASS_DENSITY = kg/mm^3
+
+[ParameterDescriptions]
+MASS_DENSITY\cs = Hustota
+MASS_DENSITY\en = Mass density
+MASS_DENSITY\de = Massendichte
+MASS_DENSITY\fr = Masse volumique
+MASS_DENSITY\ru = Плотность
+MASS_DENSITY\pl = Gęstość
+MASS_DENSITY\it = Densità
+HARDNESS\cs = Tvrdost
+HARDNESS\en = Hardness
+HARDNESS\de = Härte
+HARDNESS\fr = Dureté
+HARDNESS\ru = Твёрдость
+HARDNESS\pl = Twardość
+HARDNESS\it = Durezza

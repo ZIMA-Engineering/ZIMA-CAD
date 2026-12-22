@@ -321,6 +321,7 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
 }
 
 void AssemblyWorkspaceWindow::save_active_document() {
+    if(workspace_.part_read_only(workspace_.active_document_id()))return;
     persist_sketch_views();
     if(workspace::is_symbol_document(workspace_,workspace_.active_document_id())){save_symbol_document(false);return;}
     if(template_sketch()||(workspace_.open_part(workspace_.active_document_id())&&workspace_.open_part(workspace_.active_document_id())->native_drawing_template)){save_template_document(false);return;}
@@ -427,6 +428,7 @@ void AssemblyWorkspaceWindow::save_active_document() {
 }
 
 void AssemblyWorkspaceWindow::save_active_document_as() {
+    if(workspace_.part_read_only(workspace_.active_document_id()))return;
     persist_sketch_views();
     if(workspace::is_symbol_document(workspace_,workspace_.active_document_id())){save_symbol_document(true);return;}
     if(template_sketch()||(workspace_.open_part(workspace_.active_document_id())&&workspace_.open_part(workspace_.active_document_id())->native_drawing_template)){save_template_document(true);return;}
@@ -522,6 +524,7 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
         next.translations=application_settings_.translations;
         next.qt_translations=application_settings_.qt_translations;
         application_settings_=std::move(next);
+        workspace_.part_write_error=part_library_policy(application_settings_);
         cad_rain_->configure(application_settings_.cad_rain,std::chrono::minutes(application_settings_.cad_rain_minutes));
         drawing_workspace_->set_formats_directory(application_settings_.resolved_paths.value("Formats"));
         drawing_workspace_->set_view_defaults(application_settings_);
@@ -796,6 +799,7 @@ void AssemblyWorkspaceWindow::show_global_settings(bool system_setup,bool first_
             next.qt_translations = application_settings_.qt_translations;
         }
         application_settings_ = std::move(next);
+        workspace_.part_write_error=part_library_policy(application_settings_);
         cad_rain_->configure(application_settings_.cad_rain,std::chrono::minutes(application_settings_.cad_rain_minutes));
         if(console_)console_->refresh_permissions();
         command_guidance_->set_guidance_enabled(application_settings_.vladimir);

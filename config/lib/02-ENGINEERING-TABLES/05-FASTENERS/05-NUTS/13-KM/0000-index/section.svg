@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+<pattern id="cut" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="9" height="9" fill="#eff5f8"/><path d="M0 0V9" stroke="#90a6b0" stroke-width="2"/></pattern></defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+.cut{stroke:#172634;stroke-linejoin:round;stroke-width:2.4;fill:url(#cut)}.edge{stroke:#172634;stroke-width:2.4;fill:none} .note{font:20px Arial,sans-serif}</style>
+<rect width="100%" height="100%" fill="white"/><circle class="face" cx="207" cy="204" r="110"/><circle class="hole" cx="207" cy="204" r="66"/><g transform="rotate(0 207 204)"><path class="hole" d="M190 92V109H224V92" stroke-linecap="butt"/></g><g transform="rotate(90 207 204)"><path class="hole" d="M190 92V109H224V92" stroke-linecap="butt"/></g><g transform="rotate(180 207 204)"><path class="hole" d="M190 92V109H224V92" stroke-linecap="butt"/></g><g transform="rotate(270 207 204)"><path class="hole" d="M190 92V109H224V92" stroke-linecap="butt"/></g><path class="ext" d="M186 94L34 94"/><path class="ext" d="M186 314L34 314"/><path class="dim" d="M41 94L41 314"/><text transform="translate(32 204) rotate(-90)">ØD</text><path class="ext" d="M190 90L190 31"/><path class="ext" d="M224 90L224 31"/><path class="dim" d="M190 38L224 38"/><text x="207" y="29">b</text><path class="leader" d="M416 112H352L302 195"/><text x="384" y="103">t</text><path class="ext" d="M141 208L141 377"/><path class="ext" d="M273 208L273 377"/><path class="dim" d="M141 370L273 370"/><text x="207" y="361">M d × P</text><path class="cut" d="M482,138L572,138L572,115L558,94L482,94Z"/><path class="cut" d="M482,270L572,270L572,293L558,314L482,314Z"/><path class="ext" d="M482 318L482 377"/><path class="ext" d="M572 297L572 377"/><path class="dim" d="M482 370L572 370"/><text x="527" y="361">h</text><path class="ext" d="M576 115L635 115"/><path class="ext" d="M576 293L635 293"/><path class="dim" d="M628 115L628 293"/><text transform="translate(619 204) rotate(-90)">ØD₁</text><path class="axis" d="M78 204L336 204"/><path class="axis" d="M207 75L207 333"/><path class="axis" d="M454 204L616 204"/></svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+<pattern id="cut" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="9" height="9" fill="#eff5f8"/><path d="M0 0V9" stroke="#90a6b0" stroke-width="2"/></pattern></defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+.cut{stroke:#172634;stroke-linejoin:round;stroke-width:2.4;fill:url(#cut)}.edge{stroke:#172634;stroke-width:2.4;fill:none} .note{font:20px Arial,sans-serif}</style>
+<rect width="100%" height="100%" fill="white"/><text class="note" x="49" y="45">1</text><path class="leader" d="M93 93L48 140"/><path class="edge" d="M93 93L218 93"/><path d="M106 104h112" class="ext" stroke-dasharray="11 5"/><path class="edge" d="M135,93L135,54L174,93Z"/><text class="note" x="112" y="84">a5</text><text class="note" x="195" y="83">80</text><text class="note" x="288" y="45">2</text><path class="leader" d="M332 93L287 140"/><path class="edge" d="M332 93L457 93"/><path d="M345 104h112" class="ext" stroke-dasharray="11 5"/><path class="edge" d="M374 93L374 54"/><path class="edge" d="M407 93L407 54"/><text class="note" x="522" y="45">3</text><path class="leader" d="M566 93L521 140"/><path class="edge" d="M566 93L691 93"/><path d="M579 104h112" class="ext" stroke-dasharray="11 5"/><path class="edge" d="M624 93L596 51"/><path class="edge" d="M624 93L652 51"/><text class="note" x="49" y="227">4</text><path class="leader" d="M93 275L48 322"/><path class="edge" d="M93 275L218 275"/><path d="M106 286h112" class="ext" stroke-dasharray="11 5"/><path class="edge" d="M151 275L151 233"/><path class="edge" d="M151 275L179 233"/><text class="note" x="288" y="227">5</text><path class="leader" d="M332 275L287 322"/><path class="edge" d="M332 275L457 275"/><path d="M345 286h112" class="ext" stroke-dasharray="11 5"/><path class="edge" d="M374,275L374,236L413,275Z"/><circle class="hole" cx="332" cy="275" r="10"/><rect class="face" x="501" y="315" width="159" height="27"/><rect class="face" x="543" y="211" width="27" height="104"/><path class="cut" d="M570,315L570,248L637,315Z"/><path class="dim" d="M570 315L603.5 281.5"/><text class="note" x="608" y="272">a</text><path class="ext" d="M570 319L570 378"/><path class="ext" d="M637 319L637 378"/><path class="dim" d="M570 371L637 371"/><text x="603.5" y="362">z</text></svg>

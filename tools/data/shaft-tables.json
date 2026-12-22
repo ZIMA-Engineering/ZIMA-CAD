@@ -5220,6 +5220,24 @@
       "Dₜ [mm]",
       "Dₜ [mm]",
       "Dₜ [mm]"
+    ],
+    "updated_20261222": [
+      "Kontrola zpracování 22. 12. 2026",
+      "Presentation checked 22 Dec 2026",
+      "Darstellung geprüft am 22.12.2026",
+      "Présentation vérifiée le 22 décembre 2026",
+      "Оформление проверено 22.12.2026",
+      "Prezentację sprawdzono 22 grudnia 2026",
+      "Presentazione verificata il 22 dicembre 2026"
+    ],
+    "sec_view": [
+      "Schéma · značky rozměrů podle tabulky",
+      "Diagram · dimension symbols used in the table",
+      "Schema · Maßzeichen der Tabelle",
+      "Schéma · symboles des cotes du tableau",
+      "Схема · обозначения размеров в таблице",
+      "Schemat · oznaczenia wymiarów w tabeli",
+      "Schema · simboli delle quote in tabella"
     ]
   },
   "sources": {
@@ -7354,16 +7372,62 @@
           "heading": "title_02-KNURLING_03_2_0"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "03-FINE",
       "title": "directory_03-FINE",
-      "headers": [],
-      "rows": [],
-      "notes": [],
+      "headers": [
+        "symbol",
+        "meaning"
+      ],
+      "rows": [
+        [
+          "D, z, R₁",
+          {
+            "key": "directory_03-FINE_01-STRAIGHT"
+          }
+        ],
+        [
+          "D, z, xm",
+          {
+            "key": "directory_03-FINE_02-INVOLUTE"
+          }
+        ],
+        [
+          "ei, es, EI, ES",
+          {
+            "key": "directory_03-FINE_03-ACCURACY"
+          }
+        ]
+      ],
+      "notes": [
+        "legacy_splines"
+      ],
       "sources": [],
-      "id": "7223c736-0eec-51d8-aca7-3523d022aadf"
+      "id": "7223c736-0eec-51d8-aca7-3523d022aadf",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "03-FINE/01-STRAIGHT",
@@ -7579,7 +7643,18 @@
       "source_path": "03-FINE/01-STRAIGHT/01-C03-R001",
       "id": "69fbbae7-c49e-54de-9d7b-671d00c87bb9",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "03-FINE/02-INVOLUTE",
@@ -7802,7 +7877,18 @@
           "heading": "directory_03-FINE_02-INVOLUTE-02"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../../05-INVOLUTE/0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "03-FINE/03-ACCURACY",
@@ -8109,7 +8195,18 @@
         }
       ],
       "freeze_header": true,
-      "continuous_table": true
+      "continuous_table": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT",
@@ -8151,8 +8248,12 @@
       ],
       "figures": [
         {
-          "path": "straight-spline.svg",
-          "caption": "caption_04-STRAIGHT"
+          "path": "section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/00-DIAGRAM",
@@ -8192,7 +8293,8 @@
           "heading": "straight_title"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/01-LIGHT",
@@ -8424,14 +8526,19 @@
       "heading": "logical_title_04-STRAIGHT/01-LIGHT_01_3_0",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/01-LIGHT/01-C04-R001",
       "id": "b9f44177-9005-5ad6-99ea-1d75644f1724",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/02-MEDIUM",
@@ -8723,14 +8830,19 @@
       "heading": "logical_title_04-STRAIGHT/02-MEDIUM_01_3_0",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/02-MEDIUM/01-C04-R001",
       "id": "0e1d397a-0132-5ffc-ac6d-71e03266b303",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/03-HEAVY",
@@ -8995,14 +9107,19 @@
       "heading": "logical_title_04-STRAIGHT/03-HEAVY_01_3_0",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/03-HEAVY/01-C04-R001",
       "id": "2ce900b2-ffff-57ad-9372-9f35f1b3f3a4",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/04-ROUGHNESS",
@@ -9051,15 +9168,20 @@
       "review": "historical",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/04-ROUGHNESS/01-C02-R001",
       "id": "29acf6ba-85c9-5aa5-92d3-1825c65f8277",
       "heading": "title_04-STRAIGHT/04-ROUGHNESS_01_1_0",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/05-ISO-FITS",
@@ -9122,15 +9244,20 @@
       "review": "source_data",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/05-ISO-FITS/01-C02-R001",
       "id": "74846197-f61d-52e2-b496-612f2ced3d35",
       "heading": "title_04-STRAIGHT/05-ISO-FITS_01_1_0",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "04-STRAIGHT/06-CSN-FITS",
@@ -9212,14 +9339,19 @@
       "heading": "logical_title_04-STRAIGHT/06-CSN-FITS_01_2_0",
       "figures": [
         {
-          "path": "../../0000-index/straight-spline.svg",
-          "caption": "own_schematic"
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "source_path": "04-STRAIGHT/06-CSN-FITS/01-C03-R001",
       "id": "261f494d-c0d8-52f5-a44b-dc73c2a1dcfd",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "updated_label": "updated_20261222"
     },
     {
       "path": "05-INVOLUTE",
@@ -10675,7 +10807,18 @@
           "heading": "iso4156_title"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "05-INVOLUTE/01-FITS",
@@ -10882,7 +11025,18 @@
           "heading": "title_05-INVOLUTE/01-FITS_03_1_0"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "05-INVOLUTE/02-DEVIATION",
@@ -12233,7 +12387,18 @@
           "source_path": "05-INVOLUTE/02-DEVIATION/23-C03-R001"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "05-INVOLUTE/03-RUNOUT",
@@ -12471,7 +12636,18 @@
           "heading": "title_05-INVOLUTE/03-RUNOUT_03_1_0"
         }
       ],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     },
     {
       "path": "05-INVOLUTE/04-ROUGHNESS",
@@ -12528,7 +12704,18 @@
       "id": "2901b722-5c12-5843-9581-05bcf66239fd",
       "heading": "title_05-INVOLUTE/04-ROUGHNESS_01_1_0",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "../../0000-index/section.svg",
+          "caption": "sec_view",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "updated_label": "updated_20261222"
     }
   ],
   "original_source_sha256": {

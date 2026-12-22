@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include "file_manager_tab.hpp"
 #include <zima/assembly/gear_alignment.hpp>
 #include "../tests/gear_alignment_fixture.hpp"
 #include <zima/document/component_source.hpp>
@@ -203,6 +204,29 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(cell->currentText().isEmpty()&&grid->item(1,4)->text().isEmpty()&&grid->rowCount()==3,
                     "Inheritance created a phantom Family row");
                 family->reject();flush();
+                auto policy_settings=settings;
+                const auto root=dir.filePath("catalogue");
+                check(QDir().mkpath(root+"/project"),"Missing catalogue fixture");
+                policy_settings.file_manager.sources.push_back({"library","Library",root,root,true,true,false});
+                policy_settings.file_manager.sources.push_back({"local","Local",root+"/project",root+"/project",true,false,false});
+                const auto policy=part_library_policy(policy_settings);
+                const auto blocked=[&](const QString& name){return policy(std::filesystem::u8path(name.toStdString()));};
+                check(blocked(root+"/EXAMPLE.PRTZ")==settings.text("Read only","Read only").toStdString()&&
+                      blocked(root+"/project/example.prtz").empty()&&blocked(root+"-copy/example.prtz").empty()&&
+                      blocked(root+"/example.asmz").empty(),"Incorrect library protection scope");
+                const auto before_read=commits;
+                family=new FamilyTableDialog("Base",data,[&](auto){++commits;},settings,&window,true);
+                family->set_references({ref});family->show();flush();
+                grid=family->findChild<QTableWidget*>("familyTableTable");
+                check(grid->rowCount()==2&&grid->editTriggers()==QAbstractItemView::NoEditTriggers&&
+                      !grid->cellWidget(1,4)->isEnabled()&&!grid->item(1,2)->flags().testFlag(Qt::ItemIsUserCheckable),
+                      "Read-only Family Table exposes edits");
+                std::string opened;
+                family->open_instance=[&](const std::string& value){opened=value;};
+                auto* open=family->findChild<QToolButton*>("tableRowOpen1");
+                check(open&&open->isEnabled(),"Read-only Family row cannot open");
+                open->click();flush();
+                check(commits==before_read&&opened=="Working","Read-only Family selection changed the table");
                 assembly::AssemblyDocument program_doc=assembly::AssemblyDocument::create_default();
                 program_doc.components.push_back(slide);
                 auto tool=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Point);

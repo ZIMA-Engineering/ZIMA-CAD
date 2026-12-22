@@ -70,27 +70,28 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
             command_guidance_->set_message(tr("Set your working directory. Then choose New File, Open File or File Manager."),false);
     }
     if (centralWidget() != nullptr) centralWidget()->update();
-    save_action_->setEnabled(has_document||render);
-    save_as_action_->setEnabled(has_document||render);
+    const bool writable=has_document&&!workspace_.part_read_only(workspace_.active_document_id());
+    save_action_->setEnabled(writable||render);
+    save_as_action_->setEnabled(writable||render);
     close_document_action_->setEnabled(has_document||web||files||preview||render);
     regenerate_document_action_->setVisible(has_document);
-    regenerate_document_action_->setEnabled(has_document);
+    regenerate_document_action_->setEnabled(writable);
     refresh_file_manager_action_->setVisible(files);
     refresh_file_manager_action_->setEnabled(files);
     fit_view_action_->setEnabled(has_document);
     selection_action_->setEnabled(has_document);
     selection_filter_combo_->setEnabled(has_document &&
         !workspace_.open_drawing(workspace_.active_document_id()));
-    import_action_->setEnabled(has_document);
+    import_action_->setEnabled(writable);
     export_action_->setEnabled(has_document||render);
-    parameters_action_->setEnabled(has_document);
+    parameters_action_->setEnabled(writable);
     const bool has_editable_model = has_document &&
         (workspace_.open_part(workspace_.active_document_id()) != nullptr ||
          workspace_.open_assembly(workspace_.active_document_id()) != nullptr);
-    material_action_->setEnabled(has_document&&workspace_.open_part(workspace_.active_document_id()) != nullptr);
-    relations_action_->setEnabled(has_editable_model);
-    family_table_action_->setEnabled(relations_action_->isEnabled());
-    file_settings_action_->setEnabled(has_editable_model);
+    material_action_->setEnabled(writable&&workspace_.open_part(workspace_.active_document_id()) != nullptr);
+    relations_action_->setEnabled(writable&&has_editable_model);
+    family_table_action_->setEnabled(has_editable_model);
+    file_settings_action_->setEnabled(writable&&has_editable_model);
     standard_views_menu_->menuAction()->setEnabled(has_document);
     for (auto* action : {wire_action_, hidden_edges_action_, no_hidden_edges_action_,
                          shaded_edges_action_, shaded_action_,
@@ -100,7 +101,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
         action->setEnabled(has_document);
     }
     update_application_actions();
-    if(command_insert_menu_)command_insert_menu_->setEnabled(has_document);
+    if(command_insert_menu_)command_insert_menu_->setEnabled(writable);
     if(undo_action_)undo_action_->setEnabled((has_document||render)&&undo_action_->isEnabled());
     if(redo_action_)redo_action_->setEnabled((has_document||render)&&redo_action_->isEnabled());
     if(render)if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
@@ -454,6 +455,16 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     tools_toolbar_->clear();
     if(auto* create=findChild<QAction*>("createMechanismAction"))create->setEnabled(false);
     if(active_render_page_)return;
+    if(confirmation_part&&workspace_.part_read_only(workspace_.active_document_id())) {
+        tools_toolbar_->addWidget(new QLabel(application_settings_.text("Read only","Read only"),tools_toolbar_));
+        tools_toolbar_->addAction(selection_action_);
+        if(!confirmation_part->session.document().family_table.empty())tools_toolbar_->addAction(family_table_action_);
+        for(auto* action:{save_action_,save_as_action_,regenerate_document_action_,import_action_,parameters_action_,
+                         material_action_,relations_action_,file_settings_action_,undo_action_,redo_action_})
+            if(action)action->setEnabled(false);
+        if(command_insert_menu_)command_insert_menu_->setEnabled(false);
+        return;
+    }
     if(active_sketch_id_.empty())sketch_edit_initial_.reset();
     else if(!sketch_edit_initial_||sketch_edit_initial_->id!=active_sketch_id_)
         if(const auto* sketch=active_sketch())sketch_edit_initial_=*sketch;

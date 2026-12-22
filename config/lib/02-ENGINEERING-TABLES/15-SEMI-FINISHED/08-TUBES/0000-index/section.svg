@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+<pattern id="cut" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="9" height="9" fill="#eff5f8"/><path d="M0 0V9" stroke="#90a6b0" stroke-width="2"/></pattern></defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+.cut{stroke:#172634;stroke-linejoin:round;stroke-width:2.4;fill:url(#cut)}.edge{stroke:#172634;stroke-width:2.4;fill:none} .note{font:20px Arial,sans-serif}</style>
+<rect width="100%" height="100%" fill="white"/><circle class="cut" cx="196" cy="210" r="100"/><circle class="hole" cx="196" cy="210" r="69"/><path class="leader" d="M386 110H322L280 210"/><text x="354" y="101">t</text><path class="axis" d="M82 210L310 210"/><path class="axis" d="M196 96L196 324"/><path class="ext" d="M96 214L96 373"/><path class="ext" d="M296 214L296 373"/><path class="dim" d="M96 366L296 366"/><text x="196" y="357">ØD</text><rect class="face" x="413" y="110" width="272" height="200"/><path class="axis" d="M396 210L702 210"/><rect class="cut" x="413" y="110" width="272" height="31"/><rect class="cut" x="413" y="279" width="272" height="31"/><rect x="414.5" y="142.5" width="269" height="135" fill="white"/><path class="axis" d="M396 210L702 210"/><path class="ext" d="M413 314L413 373"/><path class="ext" d="M685 314L685 373"/><path class="dim" d="M413 366L685 366"/><text x="549" y="357">L</text></svg>

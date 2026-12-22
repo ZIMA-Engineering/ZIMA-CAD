@@ -69,7 +69,9 @@ std::vector<zima::drawing::BomRow> build_bom_rows_for_source(
     if (workspace != nullptr) if (const auto* open = workspace->open_assembly(source_id))
         assembly = &open->session.document();
     if (assembly == nullptr && !source_path.empty() && source_extension(source_path) == ".asmz") {
-        loaded = read_family_assembly(workspace,source_path,source_id); assembly = &*loaded;
+        // BOM rows resolve their own metadata below, including uncached catalogue
+        // variants. Do not hydrate unrelated geometry before reading the rows.
+        loaded = read_family_assembly(workspace,source_path,source_id,false); assembly = &*loaded;
     }
     const auto append=[&](const std::string& id,std::filesystem::path path,const std::string& name,const std::string& occurrence,bool ignore_variant=false) {
         if(!path.empty()&&path.is_relative()&&!source_path.empty())path=source_path.parent_path()/path;

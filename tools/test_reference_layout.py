@@ -109,7 +109,9 @@ class LogicalReferences(unittest.TestCase):
         # Two chain drive topics added, retired E-design redirect removed.
         # Three previously empty retainer categories now have dimension tables.
         # Five rolling bearing families have independent dimension tables.
-        self.assertEqual(pages,311)
+        # Stock (13), rails (2), bushes (3), seals (4), KM/MB (2),
+        # fine spline overview and weld symbols.
+        self.assertEqual(pages,337)
         self.assertGreater(sections,pages)
 
     def test_rolling_bearing_dimensions_and_sources(self):

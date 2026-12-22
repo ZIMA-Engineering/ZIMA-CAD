@@ -30,6 +30,7 @@ struct StagingDirectory {
 std::vector<std::filesystem::path> Workspace::save_copy(
         const std::string& document_id, const fs::path& requested_target,
         const fs::path& drawing_search_directory, bool overwrite_library) const {
+    require_part_write(document_id,requested_target);
     const auto* source=find(document_id);
     if (!source) throw std::invalid_argument("Dokument není otevřený.");
     const auto* library=std::get_if<PartState>(source);
@@ -306,6 +307,7 @@ std::vector<std::filesystem::path> Workspace::save_copy(
     const auto staging_path=target.parent_path()/(".zima-copy-"+new_id);
     if (!fs::create_directory(native_file_io_path(staging_path))) throw std::runtime_error("Nelze připravit adresář pro kopii.");
     StagingDirectory staging{staging_path};
+    for (const auto& file:pending) require_part_write({},file.target);
     for (const auto& file:pending) reserve_file(file.target);
     for (const auto& file:pending) file.write(staging.path/file.target.filename());
     std::vector<fs::path> published;

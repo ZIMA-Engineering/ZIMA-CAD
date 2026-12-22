@@ -621,10 +621,11 @@ bool FamilyInstanceDialog::submit() {
 
 FamilyTableDialog::FamilyTableDialog(
     QString generic_name, DocumentToolData data, ToolDataAccepted accepted,
-    const ApplicationSettings& settings, QWidget* parent)
+    const ApplicationSettings& settings, QWidget* parent, bool read_only)
     : PropertiesSubWindow(settings.text("dialog.family_table.title", "Family Table"), parent),
       generic_name_(std::move(generic_name)), data_(std::move(data)),
       accepted_(std::move(accepted)), settings_(settings) {
+    read_only_=read_only;
     setObjectName("familyTableDialog");setMinimumSize(600,280);
     setProperty("expandBottomTable", true);
     set_initial_size(QSize(2280,440));setSizeGripEnabled(true);
@@ -674,7 +675,9 @@ FamilyTableDialog::FamilyTableDialog(
     connect(table_,&QTableWidget::itemChanged,this,[this](QTableWidgetItem* item){
         if(item->row()>0 && item->column()==2){store_labels();refresh_labels();}
     });
-    content_layout()->addWidget(new QLabel(settings.text("dialog.family_table.hint",
+    if(read_only_)content_layout()->addWidget(new QLabel(settings.text("Read only","Read only")+" · "+
+        settings.text("dialog.family_table.open","Open variant"),this));
+    else content_layout()->addWidget(new QLabel(settings.text("dialog.family_table.hint",
         "Click a base cell, then pick a solid in View. Double-click the solid to show its dimensions. Use the row header icon to open a variant."),this));
     content_layout()->addWidget(table_, 1);
     auto* actions=new QHBoxLayout;
@@ -703,8 +706,14 @@ FamilyTableDialog::FamilyTableDialog(
         QMenu menu(this);auto* action=menu.addAction(settings_.text("dialog.family_table.open","Open variant"));
         if(menu.exec(table_->viewport()->mapToGlobal(point))==action)open_row(item->row());
     });
-    if(columns_.empty())add_column();else refresh_references();
-    new TableEntryRows(table_,[this]{add_instance();},1,open_row,resource_icon("open"));
+    if(columns_.empty()&&!read_only_)add_column();else refresh_references();
+    if(read_only_) {
+        add->hide();remove->hide();table_->setColumnHidden(0,true);
+        table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        auto* header=entry_row_header(table_);
+        for(int row=1;row<table_->rowCount();++row)
+            header->set_open_action(row,resource_icon("open"),[open_row,row]{open_row(row);});
+    } else new TableEntryRows(table_,[this]{add_instance();},1,open_row,resource_icon("open"));
 }
 void FamilyTableDialog::add_position_column(const std::string& occurrence) {
     for(const auto& ref:references_)if(ref.binding.kind=="position"&&ref.binding.owner_id==occurrence) {
@@ -728,7 +737,7 @@ void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyRefere
         auto* action=menu->addAction(QString::number(++index)+"  "+QString::fromStdString(ref.owner_name).replace("&","&&"));
         connect(action,&QAction::triggered,this,[this,id=ref.binding.owner_id] {add_position_column(id);});
     }
-    add_position_->setVisible(!menu->isEmpty());
+    add_position_->setVisible(!read_only_&&!menu->isEmpty());
     for(auto& column:columns_)if(column) {
         const auto match=std::ranges::find_if(references_,[&](const auto& r){return r.binding==column->binding;});
         if(match!=references_.end()) {const auto saved_name=column->name;column=*match;column->name=saved_name;}
@@ -806,8 +815,15 @@ void FamilyTableDialog::refresh_references() {
             } else {if(auto* old=table_->cellWidget(row,c))old->hide();table_->removeCellWidget(row,c);}
         }
     }
+    if(read_only_) {
+        for(int r=0;r<table_->rowCount();++r)for(int c=0;c<table_->columnCount();++c) {
+            if(auto* item=table_->item(r,c))item->setFlags(item->flags()&~(Qt::ItemIsEditable|Qt::ItemIsUserCheckable));
+            if(r>0)if(auto* widget=table_->cellWidget(r,c))widget->setEnabled(false);
+        }
+    }
 }
 void FamilyTableDialog::arm_column(int column) {
+    if(read_only_)return;
     active_column_=column;refresh_references();if(entry_changed)entry_changed();
 }
 void FamilyTableDialog::choose_reference(const zima::workspace::FamilyReference& reference) {
@@ -863,7 +879,7 @@ void FamilyTableDialog::refresh_labels() {
         const auto* name=table_->item(row,1);auto* label=table_->item(row,3);
         const bool shared=table_->item(row,2)->checkState()==Qt::Checked;
         label->setText(name->data(Qt::UserRole+1).toMap().value(label_language_).toString());
-        label->setFlags(shared?Qt::ItemFlags(Qt::ItemIsSelectable):Qt::ItemIsEnabled|Qt::ItemIsSelectable|Qt::ItemIsEditable);
+        label->setFlags(read_only_?Qt::ItemFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable):shared?Qt::ItemFlags(Qt::ItemIsSelectable):Qt::ItemIsEnabled|Qt::ItemIsSelectable|Qt::ItemIsEditable);
         label->setToolTip(tr("Prázdná lokalizace použije název varianty."));
     }
 }
@@ -901,8 +917,10 @@ zima::document::FamilyTable FamilyTableDialog::read_table() const {
     zima::document::validate_family_table(result,generic_name_.toStdString());return result;
 }
 bool FamilyTableDialog::submit() {
-    store_labels();
-    data_.family_table=zima::document::serialize_family_table(read_table());accepted_(data_);
+    if(!read_only_) {
+        store_labels();
+        data_.family_table=zima::document::serialize_family_table(read_table());accepted_(data_);
+    }
     if(!requested_instance_.empty()&&open_instance)open_instance(requested_instance_);
     return true;
 }

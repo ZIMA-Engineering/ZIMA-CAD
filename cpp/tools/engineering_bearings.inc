@@ -44,7 +44,7 @@ Dim operator-(const Dim& a){return {-a.v,"(-"+a.expr+")"};}
 Dim operator*(const Dim& a,const Dim& b){return {a.v*b.v,"("+a.expr+" * "+b.expr+")"};}
 using Point=std::pair<Dim,Dim>;
 
-std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series) {
+std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series,bool bearing=true) {
     auto& guide=m.part.history.emplace_back(Part::create_sketch_container());
     guide.name="Boundary dimensions";
     m.part.insert_history_entry(document::PartHistoryKind::Feature,guide.id);
@@ -60,12 +60,12 @@ std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series) {
     for(std::size_t i=1;i<example->size();++i) {
         const double n=std::stod(example->at(i).get<std::string>());
         const auto d=[&]{
-            if(i<=2) {
+            if(bearing&&i<=2) {
                 const auto c=s.add_circle(0,0,n/2,true);
                 s.set_point_fixed(s.circles.back().center_point_id,true);
                 return s.create_circle_diameter_dimension(c);
             }
-            const double y=4.*(i-3);
+            const double y=4.*(bearing?i-3:i);
             const auto seg=s.add_segment(0,y,n,y,1e-8,true);
             s.set_point_fixed(s.segments.back().first_point_id,true);
             static_cast<void>(s.add_segment_constraint(seg,sketcher::ConstraintKind::Horizontal));
@@ -83,6 +83,7 @@ std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series) {
         for(std::size_t i=0;i<dimensions.size();++i)
             row.values[dimensions[i].expr]=item.at(i+1).get<std::string>();
     }
+    if(!bearing)return dimensions;
     const std::string suffix=series.closure.empty()?"":"-"+series.closure;
     for(auto& row:m.table.instances)row.name+=suffix;
     m.program<<"stock = \"Ø\" & "<<dimensions[0].expr<<" & \"x\" & "<<dimensions[1].expr

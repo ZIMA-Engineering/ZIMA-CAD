@@ -52,6 +52,8 @@ bool AssemblyWorkspaceWindow::part_element_context_menu_enabled(const std::strin
     const auto* part = workspace_.open_part(workspace_.active_document_id());
     if (!part) return true;
     const auto& document = part->session.document();
+    if (workspace_.part_read_only(workspace_.active_document_id())&&
+        (document.body_history.find(owner_id)||document.body_owner_for_object(owner_id)))return false;
     if (document.body_history.find(owner_id)) return true;
     const auto* body = document.body_owner_for_object(owner_id);
     return !body || body->scope.id == document.body_history.active_body_id();
@@ -69,6 +71,7 @@ bool AssemblyWorkspaceWindow::tree_item_context_menu_enabled(QTreeWidgetItem* it
 }
 
 bool AssemblyWorkspaceWindow::tree_item_reorder_enabled(QTreeWidgetItem* item) const {
+    if(workspace_.part_read_only(workspace_.active_document_id()))return false;
     if (!item || !item->parent() || properties_dialog_ || !active_sketch_id_.empty() ||
         part_rollback_ || assembly_cut_rollback_ || tree_->property("commandSelectionActive").toBool()) return false;
     const auto kind=item->data(0,Qt::UserRole+3).toString();

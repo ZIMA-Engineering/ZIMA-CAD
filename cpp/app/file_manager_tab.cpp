@@ -39,6 +39,7 @@
 #include <QFile>
 #include <QFileIconProvider>
 #include <QFileInfo>
+#include <zima/document/file_path.hpp>
 #include <QFileSystemModel>
 #include <QFormLayout>
 #include <QGridLayout>
@@ -1649,6 +1650,28 @@ static const FileManagerSource* file_manager_source_policy(const ApplicationSett
         if(!root.isEmpty()&&path_belongs_to(path,root)&&root.size()>length){length=root.size();policy=&source;}
     }
     return policy;
+}
+// Snapshot the same longest-root policy for worker-thread document loads and saves.
+std::function<std::string(const std::filesystem::path&)> part_library_policy(const ApplicationSettings& settings) {
+    std::vector<std::pair<QString,bool>> roots;
+    for(const auto& source:settings.file_manager.sources)if(source.enabled&&!source.resolved_path.isEmpty()) {
+        const QFileInfo info(source.resolved_path);
+        const auto canonical=info.canonicalFilePath();
+        roots.emplace_back(canonical.isEmpty()?info.absoluteFilePath():canonical,source.read_only);
+    }
+    const auto message=settings.text("Read only","Read only").toStdString();
+    return [roots=std::move(roots),message](const std::filesystem::path& file)->std::string {
+        if(file.empty()||QString::fromStdString(document::path_to_utf8(file.extension())).compare(".prtz",Qt::CaseInsensitive))return {};
+        std::error_code error;
+        const auto canonical=std::filesystem::weakly_canonical(file,error);
+        const auto path=QFileInfo(QString::fromStdString(document::path_to_utf8(error?file:canonical))).absoluteFilePath();
+        qsizetype length=-1;
+        bool locked=false;
+        for(const auto& [root,read_only]:roots)if(root.size()>length&&path_belongs_to(path,root)){
+            length=root.size();locked=read_only;
+        }
+        return locked?message:std::string{};
+    };
 }
 static bool file_manager_source_writable(const ApplicationSettings& settings,const QString& working,const QString& directory){
     if(const auto* source=file_manager_source_policy(settings,directory))return !source->read_only;

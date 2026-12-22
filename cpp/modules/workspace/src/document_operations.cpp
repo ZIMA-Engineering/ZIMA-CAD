@@ -56,6 +56,7 @@ DocumentSave prepare_document_save(const Workspace& workspace,
     const auto* state=workspace.find(id);
     if(!state)throw std::invalid_argument("Document is not open");
     if(target.empty())throw std::invalid_argument("Save path is empty");
+    workspace.require_part_write(id,target);
     workspace.reserve_file(target);
     DocumentSave job;
     job.receipt_.id_=id;job.receipt_.target_=target;job.receipt_.kind_=state->index();
@@ -246,7 +247,7 @@ namespace {
 bool document_needs_save_impl(const Workspace& workspace, const std::string& requested,
     std::set<std::string>& visited) {
     const auto id=family_owner(workspace,requested);
-    if(!visited.insert(id).second)return false;
+    if(!visited.insert(id).second||workspace.part_read_only(id))return false;
     const auto* state=workspace.find(id);
     if(!state)throw std::invalid_argument("Document is not open");
     if(const auto* assembly=std::get_if<AssemblyState>(state);assembly &&

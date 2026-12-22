@@ -6,6 +6,7 @@
 #include <QUrl>
 #include <QPixmap>
 #include <functional>
+#include <filesystem>
 #include <memory>
 
 class QAction;
@@ -28,6 +29,7 @@ class QWebEnginePage;
 
 namespace zima::app {
 
+std::function<std::string(const std::filesystem::path&)> part_library_policy(const ApplicationSettings&);
 bool file_manager_can_write(const ApplicationSettings&,const QString& working,
                             const QString& directory,bool parameter_edit=false);
 

@@ -1,4 +1,6 @@
 #include <zima/workspace/document_operations.hpp>
+#include <zima/workspace/native_documents.hpp>
+#include <fstream>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/drawing_sources.hpp>
@@ -157,27 +159,55 @@ void member_shaft(const fs::path& directory) {
 void states(const fs::path& directory) {
     kernel::OcctKernel kernel;
     const auto library=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS");
-    const auto check=[&](fs::path file,std::string initial,std::string other,std::string stock,std::string replacement={}) {
+    const auto check=[&](fs::path file,std::string initial,std::string other,std::string stock,std::string replacement={},bool locked=false) {
         const auto copy=directory/file.filename();
         fs::copy_file(library/file,copy);
         const auto path=directory/(file.stem().string()+".asmz");
+        const auto bytes=[&]{
+            std::ifstream input(copy,std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(input),{});
+        };
+        const auto before=bytes();
         std::string source,first,changed,occurrence;
         for(int pass=0;pass<3;++pass) {
             workspace::Workspace live;
             std::vector<kernel::BodyResult> bodies;
+            if(locked)live.part_write_error=[copy](const auto& file)->std::string{return file==copy?"Read only":"";};
             const auto part=document::PartDocument::load(copy,&bodies);
             source=part.document_id;
             live.add_part(part,bodies,copy);
             first=workspace::open_family_instance(live,kernel,source,initial,false);
             changed=workspace::open_family_instance(live,kernel,source,other,false);
             require(first!=changed,"Variant identity lost");
-            if(!pass) {
+            if(locked) {
+                const auto denied=[&](auto attempt){
+                    try{attempt();}catch(const std::invalid_argument& error){if(std::string(error.what())=="Read only")return;throw;}
+                    throw std::runtime_error("Catalogue change accepted");
+                };
+                auto& member=live.open_part(first)->session;
+                auto next=member.document();next.name="Unwanted";
+                denied([&]{member.commit_metadata(next);});
+                denied([&]{member.commit(next,member.calculated_boundaries());});
+                denied([&]{(void)workspace::prepare_document_save(live,source,copy);});
+                denied([&]{(void)live.save_copy(first,directory/"new.prtz");});
+                require(member.document().name!="Unwanted"&&!live.open_part(source)->session.is_dirty(),"Catalogue marked dirty");
+                workspace::Workspace project;
+                project.part_write_error=live.part_write_error;
+                project.add_part(part,bodies,directory/"project.prtz");
+                denied([&]{(void)workspace::prepare_document_save(project,source,copy);});
+                require(!project.part_read_only(source),"Project copy locked");
+                auto local=part;local.name="Project";
+                project.open_part(source)->session.commit_metadata(local);
+                require(project.open_part(source)->session.is_dirty(),"Project edit ignored");
+            } else if(!pass) {
                 // Inserting a Family member requires saving its evaluated
                 // record in the project copy of the generic before reopening.
                 const auto& generic=live.open_part(source)->session;
                 generic.document().save(copy,generic.calculated_boundaries());
             }
-            auto assembly=pass?assembly::AssemblyDocument::load(path):assembly::AssemblyDocument::create_default();
+            workspace::Workspace cold;
+            cold.part_write_error=live.part_write_error;
+            auto assembly=pass?assembly::AssemblyDocument::load(path,workspace::native_source_resolver(cold)):assembly::AssemblyDocument::create_default();
             const auto owner=assembly.document_id;
             live.add_assembly(std::move(assembly),path);
             live.display_top_level(owner);live.activate(owner);
@@ -195,7 +225,10 @@ void states(const fs::path& directory) {
                 require(workspace::step_document_history(live,owner,workspace::HistoryDirection::Undo)&&selected()==first,"Undo lost state");
                 require(workspace::step_document_history(live,owner,workspace::HistoryDirection::Redo)&&selected()==changed,"Redo lost state");
             }
-            session.document().save(path);
+            if(locked){
+                const auto saved=workspace::prepare_document_save(live,owner,path).write();
+                require(workspace::complete_document_save(live,saved)&&bytes()==before,"Saving assembly changed catalogue");
+            }else session.document().save(path);
             for(const auto* opened:{&live,static_cast<workspace::Workspace*>(nullptr)}) {
                 const auto rows=workspace::build_bom_rows_for_source(owner,path,opened);
                 require(rows.size()==1&&rows[0].quantity==1&&rows[0].source_document_id==selected()&&
@@ -207,7 +240,7 @@ void states(const fs::path& directory) {
     check("01-SPLIT/SP-ISO1234-D03.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
     check("11-LINCHPIN/LP-DIN11023-D08x42-generated.prtz","8x42-C","8x42-O","8x42");
     const fs::path rolling="../../09-BEARINGS/02-ROLLING";
-    check(rolling/"01-BALL/BB-ISO15-2Z-D25x52x15-generated.prtz","6205-2Z","6308-2Z","Ø25x52x15 2Z","Ø40x90x23 2Z");
+    check(rolling/"01-BALL/BB-ISO15-2Z-D25x52x15-generated.prtz","6205-2Z","6308-2Z","Ø25x52x15 2Z","Ø40x90x23 2Z",true);
     check(rolling/"04-TAPERED/TRB-ISO355-D25x52x16.25-generated.prtz","30205","30206","Ø25x52x16.25","Ø30x62x17.25");
 }
 

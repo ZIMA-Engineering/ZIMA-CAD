@@ -124,7 +124,7 @@ class FamilyTableDialog final : public zima::ui::PropertiesSubWindow {
 public:
     FamilyTableDialog(QString generic_name, DocumentToolData data,
                       ToolDataAccepted accepted,
-                      const ApplicationSettings& settings, QWidget* parent);
+                      const ApplicationSettings& settings, QWidget* parent, bool read_only=false);
     void set_references(std::vector<zima::workspace::FamilyReference>);
     void choose_reference(const zima::workspace::FamilyReference&);
     void add_position_column(const std::string& occurrence);
@@ -137,6 +137,7 @@ public:
 protected:
     bool submit() override;
 private:
+    bool read_only_{};
     void add_instance();
     void add_column();
     void refresh_references();

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+<pattern id="cut" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="9" height="9" fill="#eff5f8"/><path d="M0 0V9" stroke="#90a6b0" stroke-width="2"/></pattern></defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+.cut{stroke:#172634;stroke-linejoin:round;stroke-width:2.4;fill:url(#cut)}.edge{stroke:#172634;stroke-width:2.4;fill:none} .note{font:20px Arial,sans-serif}</style>
+<rect width="100%" height="100%" fill="white"/><path class="cut" d="M361 317L578.703 317A3.79714 3.79714 0 0 0 582.5 313.203L582.5 303.342A12.6571 12.6571 0 0 0 570.883 290.728L459.726 281.56L419.921 269.619A15.1886 15.1886 0 0 1 409.097 255.071L409.097 222.662A12.6571 12.6571 0 0 1 418.159 210.527L434.21 205.771A12.6571 12.6571 0 0 0 443.271 193.635L443.271 144.59A15.1886 15.1886 0 0 0 429.104 129.436A1012.57 1012.57 0 0 0 361 127.143A1012.57 1012.57 0 0 0 292.896 129.436A15.1886 15.1886 0 0 0 278.729 144.59L278.729 193.635A12.6571 12.6571 0 0 0 287.79 205.771L303.841 210.527A12.6571 12.6571 0 0 1 312.903 222.662L312.903 255.071A15.1886 15.1886 0 0 1 302.079 269.619L262.274 281.56L151.117 290.728A12.6571 12.6571 0 0 0 139.5 303.342L139.5 313.203A3.79714 3.79714 0 0 0 143.297 317L361 317Z"/><path class="axis" d="M361 111.143L361 338"/><path class="ext" d="M139.5 317L139.5 380"/><path class="ext" d="M582.5 317L582.5 380"/><path class="dim" d="M139.5 373L582.5 373"/><text x="361" y="364">B</text><path class="ext" d="M278.729 157.317L278.729 64.1429"/><path class="ext" d="M443.271 157.317L443.271 64.1429"/><path class="dim" d="M278.729 71.1429L443.271 71.1429"/><text x="361" y="62.1429">b</text><path class="ext" d="M365 127.143L645.5 127.143"/><path class="ext" d="M586.5 317L645.5 317"/><path class="dim" d="M638.5 127.143L638.5 317"/><text transform="translate(629.5 222.071) rotate(-90)">H</text><path class="dim" d="M312.903 239.159L409.097 239.159"/><path class="ext" d="M312.90285714285716 239.15857142857143H261.90285714285716"/><text class="note" x="280.903" y="230.159">s</text><text class="note" x="76" y="46">A65</text><circle class="hole" cx="361" cy="317" r="4"/><text class="note" x="342" y="343">0</text></svg>

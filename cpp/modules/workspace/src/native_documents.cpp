@@ -1,5 +1,6 @@
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/native_documents.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/assembly/file_relocation.hpp>
@@ -150,10 +151,18 @@ void PreparedNativeDocument::write(const std::filesystem::path& target,
 }
 assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspace& live) {
     struct Sources {
+        std::function<std::string(const std::filesystem::path&)> protected_part;
         std::map<std::string,assembly::PartOccurrence> parts;
         std::map<std::string,document::FamilyDocument> part_families;
         std::map<std::string,std::pair<assembly::AssemblyDocument,std::filesystem::path>> assemblies;
         std::set<std::string> visiting;
+        void cache_part(const document::PartDocument& doc,const std::vector<kernel::BodyResult>& cache,const std::filesystem::path& path) {
+            auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,path,document::component_source(doc,cache));
+            source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
+            assembly::capture_part_mass(source,doc);
+            assembly::capture_gear_source(source,doc);
+            parts.emplace(doc.document_id,std::move(source));
+        }
         bool resolve(assembly::PartOccurrence& component) {
             const auto separator=component.source_document_id.find(":family:");
             if(separator!=std::string::npos && !parts.contains(component.source_document_id) && !assemblies.contains(component.source_document_id)) {
@@ -162,19 +171,23 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                     for(const auto& [row,packet]:family->second.evaluated)if(packet->at("document_id")==component.source_document_id) {
                         std::vector<kernel::BodyResult> cache;
                         const auto doc=document::PartDocument::from_serialized(*packet,&cache);
-                        auto source=assembly::AssemblyDocument::create_part_occurrence(doc.name,doc.document_id,component.source_path,document::component_source(doc,cache));
-                        source.body_color=doc.body_color;source.face_colors=doc.face_colors;source.appearance=part_appearance(doc);
-                        assembly::capture_part_mass(source,doc);
-                        assembly::capture_gear_source(source,doc);
-                        parts.emplace(doc.document_id,std::move(source));break;
+                        cache_part(doc,cache,component.source_path);break;
                     }
-                    if(!parts.contains(component.source_document_id))throw std::runtime_error("Open Part family has no requested evaluated member");
+                    if(!parts.contains(component.source_document_id)&&(!protected_part||protected_part(component.source_path).empty()))
+                        throw std::runtime_error("Open Part family has no requested evaluated member");
                 } else if(const auto base=assemblies.find(parent);base!=assemblies.end()) {
                     for(const auto& [row,packet]:base->second.first.family.evaluated)if(packet->at("document_id")==component.source_document_id) {
                         assemblies.emplace(component.source_document_id,std::pair{assembly::AssemblyDocument::from_serialized(*packet),base->second.second});break;
                     }
                     if(!assemblies.contains(component.source_document_id))throw std::runtime_error("Open Assembly family has no requested evaluated member");
                 }
+            }
+            if(separator!=std::string::npos&&!parts.contains(component.source_document_id)&&
+               component.source_kind==assembly::ComponentSourceKind::Part&&protected_part&&
+               !protected_part(component.source_path).empty()&&std::filesystem::is_regular_file(component.source_path)) {
+                std::vector<kernel::BodyResult> cache;
+                const auto doc=read_family_part(nullptr,component.source_path,component.source_document_id,cache);
+                cache_part(doc,cache,component.source_path);
             }
             if(const auto found=parts.find(component.source_document_id);found!=parts.end()) {
                 if(component.source_kind!=assembly::ComponentSourceKind::Part)throw std::runtime_error("Component source type mismatch");
@@ -204,6 +217,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
         }
     };
     auto sources=std::make_shared<Sources>();
+    sources->protected_part=live.part_write_error;
     for(const auto& state:live.documents())std::visit([&](const auto& value) {
         using T=std::decay_t<decltype(value)>;
         if constexpr(std::is_same_v<T,PartState>) {
@@ -224,7 +238,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});
         }
     },state);
-    if(sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return {};
+    if(!sources->protected_part&&sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return {};
     return [sources](auto& component){return sources->resolve(component);};
 }
 

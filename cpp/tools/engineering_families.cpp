@@ -2,6 +2,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/document/material_library.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <BRepTools.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -212,8 +213,13 @@ void inspect(const fs::path& path) {
 #include "engineering_retainers.inc"
 #include "engineering_retainer_catalogue.inc"
 #include "engineering_bearings.inc"
+#include "engineering_sections.inc"
 }
 int main(int argc,char** argv) try {
+    if((argc==3||argc==4)&&(std::string_view(argv[1])=="sections"||std::string_view(argv[1])=="verify-sections")) {
+        sections::catalogue(argv[2],std::string_view(argv[1])=="verify-sections",argc>3?argv[3]:"");
+        return 0;
+    }
     if((argc==3||argc==4)&&(std::string_view(argv[1])=="bearings"||std::string_view(argv[1])=="verify-bearings")) {
         bearings::catalogue(argv[2],std::string_view(argv[1])=="verify-bearings",argc>3?argv[3]:"");
         return 0;

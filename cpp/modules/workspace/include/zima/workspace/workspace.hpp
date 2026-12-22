@@ -144,6 +144,11 @@ public:
     void reserve_file(const std::filesystem::path& path) const {
         if(file_reservation && !path.empty())file_reservation(path);
     }
+    // Empty result means writable. Installed by the host from its source policy.
+    std::function<std::string(const std::filesystem::path&)> part_write_error;
+    bool part_read_only(const std::string& id) const;
+    void require_part_write(const std::string& id,const std::filesystem::path& target={}) const;
+
     // Internal recursion guard for an explicitly committed family transaction.
     bool family_transaction_active{};
     // Pending source edits authored from a Drawing; runtime save coordination.

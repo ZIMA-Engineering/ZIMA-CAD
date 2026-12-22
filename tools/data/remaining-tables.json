@@ -6855,6 +6855,726 @@
       "Радиальные модели открыты либо снабжены двумя защитными шайбами (2Z) или двумя уплотнениями (2RS).",
       "Modele promieniowe są otwarte, obustronnie osłonięte blaszkami (2Z) lub obustronnie uszczelnione (2RS).",
       "Modelli radiali aperti, con due schermi metallici (2Z) o con due tenute (2RS)."
+    ],
+    "sec_nom": [
+      "Vybrané jmenovité rozměry. Zjednodušený model pro zástavbu. Profil a hmotnost závisí na provedení a materiálu.",
+      "Selected nominal sizes. Simplified model for layout. Profile and mass depend on design and material.",
+      "Ausgewählte Nennmaße. Vereinfachtes Einbaumodell. Profil und Masse hängen von Ausführung und Werkstoff ab.",
+      "Cotes nominales choisies. Modèle simplifié pour implantation. Profil et masse selon la conception et le matériau.",
+      "Выборка номинальных размеров. Упрощённая компоновочная модель. Профиль и масса зависят от исполнения и материала.",
+      "Wybrane wymiary nominalne. Uproszczony model do zabudowy. Profil i masa zależą od wykonania i materiału.",
+      "Dimensioni nominali selezionate. Modello semplificato per il montaggio. Profilo e massa dipendono da esecuzione e materiale."
+    ],
+    "sec_steel": [
+      "Výběr rozměrů. Teoretická hmotnost při ρ = 7 850 kg/m³ bez tolerancí a zaoblení hran.",
+      "Selected sizes. Theoretical mass at ρ = 7 850 kg/m³ excluding tolerances and edge radii.",
+      "Maßauswahl. Theoretische Masse bei ρ = 7 850 kg/m³ ohne Toleranzen und Kantenradien.",
+      "Sélection de dimensions. Masse théorique à ρ = 7 850 kg/m³ hors tolérances et rayons de bord.",
+      "Выбранные размеры. Теоретическая масса при ρ = 7 850 кг/м³ без допусков и скруглений.",
+      "Wybrane wymiary. Masa teoretyczna przy ρ = 7 850 kg/m³ bez tolerancji i zaokrągleń krawędzi.",
+      "Dimensioni selezionate. Massa teorica con ρ = 7 850 kg/m³ senza tolleranze e raccordi."
+    ],
+    "sec_length": [
+      "Výchozí délka L = 1 000 mm. V pracovní kopii uprav délku vysunutí.",
+      "Initial length L = 1 000 mm. Edit the extrusion length in a working copy.",
+      "Anfangslänge L = 1 000 mm. Extrusionslänge in einer Arbeitskopie ändern.",
+      "Longueur initiale L = 1 000 mm. Modifier la longueur d’extrusion dans une copie de travail.",
+      "Начальная длина L = 1 000 мм. Измените длину выдавливания в рабочей копии.",
+      "Długość początkowa L = 1 000 mm. Zmień długość wyciągnięcia w kopii roboczej.",
+      "Lunghezza iniziale L = 1 000 mm. Modificare la lunghezza di estrusione nella copia di lavoro."
+    ],
+    "sec_pressure": [
+      "Řada rozměrů EN 10220. Přípustný tlak vyžaduje samostatný výpočet.",
+      "EN 10220 size series. Allowable pressure requires a separate calculation.",
+      "Maßreihe EN 10220. Zulässigen Druck gesondert berechnen.",
+      "Série dimensionnelle EN 10220. La pression admissible nécessite un calcul séparé.",
+      "Ряд размеров EN 10220. Допустимое давление требует отдельного расчёта.",
+      "Szereg wymiarowy EN 10220. Dopuszczalne ciśnienie wymaga oddzielnych obliczeń.",
+      "Serie dimensionale EN 10220. La pressione ammissibile richiede un calcolo separato."
+    ],
+    "sec_house": [
+      "ISO 5597 stanovuje rozměry zástavbového prostoru. H značí šířku manžety, L šířku drážky.",
+      "ISO 5597 specifies housing dimensions. H is seal width and L is groove width.",
+      "ISO 5597 legt Einbaumaße fest. H ist die Dichtungsbreite, L die Nutbreite.",
+      "ISO 5597 définit le logement. H est la largeur du joint, L celle de la gorge.",
+      "ISO 5597 задаёт размеры посадочного места. H — ширина манжеты, L — ширина канавки.",
+      "ISO 5597 określa wymiary zabudowy. H to szerokość uszczelki, L to szerokość rowka.",
+      "ISO 5597 definisce le dimensioni della sede. H è la larghezza della guarnizione, L quella della cava."
+    ],
+    "sec_RB-EN10060": [
+      "Kruhové tyče · Válcované za tepla",
+      "Round bars · Hot rolled",
+      "Rundstäbe · Warmgewalzt",
+      "Barres rondes · Laminés à chaud",
+      "Круглые прутки · Горячекатаные",
+      "Pręty okrągłe · Walcowane na gorąco",
+      "Barre tonde · Laminati a caldo"
+    ],
+    "sec_d [mm]": [
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]",
+      "d [mm]"
+    ],
+    "sec_A [mm²]": [
+      "A [mm²]",
+      "A [mm²]",
+      "A [mm²]",
+      "A [mm²]",
+      "A [mm²]",
+      "A [mm²]",
+      "A [mm²]"
+    ],
+    "sec_m [kg/m]": [
+      "m [kg/m]",
+      "m [kg/m]",
+      "m [kg/m]",
+      "m [kg/m]",
+      "m [kg/m]",
+      "m [kg/m]",
+      "m [kg/m]"
+    ],
+    "sec_std_RB-EN10060": [
+      "EN 10060",
+      "EN 10060",
+      "EN 10060",
+      "EN 10060",
+      "EN 10060",
+      "EN 10060",
+      "EN 10060"
+    ],
+    "sec_RB-ISO683-7": [
+      "Kruhové tyče · Tažené za studena",
+      "Round bars · Cold drawn",
+      "Rundstäbe · Kaltgezogen",
+      "Barres rondes · Étirés à froid",
+      "Круглые прутки · Холоднотянутые",
+      "Pręty okrągłe · Ciągnione na zimno",
+      "Barre tonde · Trafilati a freddo"
+    ],
+    "sec_std_RB-ISO683-7": [
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7"
+    ],
+    "sec_SQB-EN10059": [
+      "Čtyřhranné tyče · Válcované za tepla",
+      "Square bars · Hot rolled",
+      "Vierkantstäbe · Warmgewalzt",
+      "Barres carrées · Laminés à chaud",
+      "Квадратные прутки · Горячекатаные",
+      "Pręty kwadratowe · Walcowane na gorąco",
+      "Barre quadre · Laminati a caldo"
+    ],
+    "sec_a [mm]": [
+      "a [mm]",
+      "a [mm]",
+      "a [mm]",
+      "a [mm]",
+      "a [mm]",
+      "a [mm]",
+      "a [mm]"
+    ],
+    "sec_std_SQB-EN10059": [
+      "EN 10059",
+      "EN 10059",
+      "EN 10059",
+      "EN 10059",
+      "EN 10059",
+      "EN 10059",
+      "EN 10059"
+    ],
+    "sec_SQB-ISO683-7": [
+      "Čtyřhranné tyče · Tažené za studena",
+      "Square bars · Cold drawn",
+      "Vierkantstäbe · Kaltgezogen",
+      "Barres carrées · Étirés à froid",
+      "Квадратные прутки · Холоднотянутые",
+      "Pręty kwadratowe · Ciągnione na zimno",
+      "Barre quadre · Trafilati a freddo"
+    ],
+    "sec_std_SQB-ISO683-7": [
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7"
+    ],
+    "sec_FLB-EN10058": [
+      "Ploché tyče · Válcované za tepla",
+      "Flat bars · Hot rolled",
+      "Flachstäbe · Warmgewalzt",
+      "Barres plates · Laminés à chaud",
+      "Плоские прутки · Горячекатаные",
+      "Płaskowniki · Walcowane na gorąco",
+      "Barre piatte · Laminati a caldo"
+    ],
+    "sec_b [mm]": [
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]",
+      "b [mm]"
+    ],
+    "sec_t [mm]": [
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]",
+      "t [mm]"
+    ],
+    "sec_std_FLB-EN10058": [
+      "EN 10058",
+      "EN 10058",
+      "EN 10058",
+      "EN 10058",
+      "EN 10058",
+      "EN 10058",
+      "EN 10058"
+    ],
+    "sec_FLB-ISO683-7": [
+      "Ploché tyče · Tažené za studena",
+      "Flat bars · Cold drawn",
+      "Flachstäbe · Kaltgezogen",
+      "Barres plates · Étirés à froid",
+      "Плоские прутки · Холоднотянутые",
+      "Płaskowniki · Ciągnione na zimno",
+      "Barre piatte · Trafilati a freddo"
+    ],
+    "sec_std_FLB-ISO683-7": [
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7"
+    ],
+    "sec_HXB-EN10061": [
+      "Šestihranné tyče · Válcované za tepla",
+      "Hexagonal bars · Hot rolled",
+      "Sechskantstäbe · Warmgewalzt",
+      "Barres hexagonales · Laminés à chaud",
+      "Шестигранные прутки · Горячекатаные",
+      "Pręty sześciokątne · Walcowane na gorąco",
+      "Barre esagonali · Laminati a caldo"
+    ],
+    "sec_s [mm]": [
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]",
+      "s [mm]"
+    ],
+    "sec_e [mm]": [
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]",
+      "e [mm]"
+    ],
+    "sec_std_HXB-EN10061": [
+      "EN 10061",
+      "EN 10061",
+      "EN 10061",
+      "EN 10061",
+      "EN 10061",
+      "EN 10061",
+      "EN 10061"
+    ],
+    "sec_HXB-ISO683-7": [
+      "Šestihranné tyče · Tažené za studena",
+      "Hexagonal bars · Cold drawn",
+      "Sechskantstäbe · Kaltgezogen",
+      "Barres hexagonales · Étirés à froid",
+      "Шестигранные прутки · Холоднотянутые",
+      "Pręty sześciokątne · Ciągnione na zimno",
+      "Barre esagonali · Trafilati a freddo"
+    ],
+    "sec_std_HXB-ISO683-7": [
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7",
+      "EN ISO 683-7"
+    ],
+    "sec_SH-EN10051": [
+      "Plechy válcované za tepla",
+      "Hot-rolled sheet",
+      "Warmgewalzte Bleche",
+      "Tôles laminées à chaud",
+      "Горячекатаные листы",
+      "Blachy gorącowalcowane",
+      "Lamiere laminate a caldo"
+    ],
+    "sec_L [mm]": [
+      "L [mm]",
+      "L [mm]",
+      "L [mm]",
+      "L [mm]",
+      "L [mm]",
+      "L [mm]",
+      "L [mm]"
+    ],
+    "sec_m [kg]": [
+      "m [kg]",
+      "m [kg]",
+      "m [kg]",
+      "m [kg]",
+      "m [kg]",
+      "m [kg]",
+      "m [kg]"
+    ],
+    "sec_std_SH-EN10051": [
+      "EN 10051",
+      "EN 10051",
+      "EN 10051",
+      "EN 10051",
+      "EN 10051",
+      "EN 10051",
+      "EN 10051"
+    ],
+    "sec_SH-EN10131": [
+      "Plechy válcované za studena",
+      "Cold-rolled sheet",
+      "Kaltgewalzte Bleche",
+      "Tôles laminées à froid",
+      "Холоднокатаные листы",
+      "Blachy zimnowalcowane",
+      "Lamiere laminate a freddo"
+    ],
+    "sec_std_SH-EN10131": [
+      "EN 10131",
+      "EN 10131",
+      "EN 10131",
+      "EN 10131",
+      "EN 10131",
+      "EN 10131",
+      "EN 10131"
+    ],
+    "sec_CHS-EN10219": [
+      "Konstrukční svařované trubky",
+      "Welded structural tubes",
+      "Geschweißte Konstruktionsrohre",
+      "Tubes de construction soudés",
+      "Сварные конструкционные трубы",
+      "Rury konstrukcyjne spawane",
+      "Tubi strutturali saldati"
+    ],
+    "sec_D [mm]": [
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]",
+      "D [mm]"
+    ],
+    "sec_std_CHS-EN10219": [
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2",
+      "EN 10219-1 / EN 10219-2"
+    ],
+    "sec_PT-EN10216-1": [
+      "Tlakové bezešvé trubky",
+      "Seamless pressure tubes",
+      "Nahtlose Druckrohre",
+      "Tubes sans soudure pour pression",
+      "Бесшовные напорные трубы",
+      "Rury ciśnieniowe bez szwu",
+      "Tubi senza saldatura per pressione"
+    ],
+    "sec_std_PT-EN10216-1": [
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220",
+      "EN 10216-1 · EN 10220"
+    ],
+    "sec_PT-EN10217-1": [
+      "Tlakové svařované trubky",
+      "Welded pressure tubes",
+      "Geschweißte Druckrohre",
+      "Tubes soudés pour pression",
+      "Сварные напорные трубы",
+      "Rury ciśnieniowe spawane",
+      "Tubi saldati per pressione"
+    ],
+    "sec_std_PT-EN10217-1": [
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220",
+      "EN 10217-1 · EN 10220"
+    ],
+    "sec_PB-ISO3547": [
+      "Válcová pouzdra",
+      "Cylindrical bushes",
+      "Zylinderbuchsen",
+      "Bagues cylindriques",
+      "Цилиндрические втулки",
+      "Tuleje cylindryczne",
+      "Boccole cilindriche"
+    ],
+    "sec_B [mm]": [
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]",
+      "B [mm]"
+    ],
+    "sec_std_PB-ISO3547": [
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1"
+    ],
+    "sec_PBF-ISO3547": [
+      "Pouzdra s přírubou",
+      "Flanged bushes",
+      "Bundbuchsen",
+      "Bagues à collerette",
+      "Фланцевые втулки",
+      "Tuleje kołnierzowe",
+      "Boccole flangiate"
+    ],
+    "sec_D₁ [mm]": [
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]",
+      "D₁ [mm]"
+    ],
+    "sec_B₁ [mm]": [
+      "B₁ [mm]",
+      "B₁ [mm]",
+      "B₁ [mm]",
+      "B₁ [mm]",
+      "B₁ [mm]",
+      "B₁ [mm]",
+      "B₁ [mm]"
+    ],
+    "sec_std_PBF-ISO3547": [
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1",
+      "ISO 3547-1"
+    ],
+    "sec_TW-ISO6525": [
+      "Axiální kluzné podložky",
+      "Thrust washers",
+      "Anlaufscheiben",
+      "Rondelles de butée",
+      "Упорные шайбы",
+      "Podkładki oporowe",
+      "Rondelle di spallamento"
+    ],
+    "sec_H [mm]": [
+      "H [mm]",
+      "H [mm]",
+      "H [mm]",
+      "H [mm]",
+      "H [mm]",
+      "H [mm]",
+      "H [mm]"
+    ],
+    "sec_std_TW-ISO6525": [
+      "ISO 6525",
+      "ISO 6525",
+      "ISO 6525",
+      "ISO 6525",
+      "ISO 6525",
+      "ISO 6525",
+      "ISO 6525"
+    ],
+    "sec_RSS-ISO6194": [
+      "Hřídelová těsnění (gufera)",
+      "Radial shaft seals",
+      "Radial-Wellendichtringe",
+      "Joints à lèvre pour arbres",
+      "Радиальные манжеты валов",
+      "Uszczelnienia promieniowe wałów",
+      "Paraoli radiali"
+    ],
+    "sec_std_RSS-ISO6194": [
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR",
+      "ISO 6194-1 · NBR"
+    ],
+    "sec_OR-ISO3601": [
+      "O-kroužky",
+      "O-rings",
+      "O-Ringe",
+      "Joints toriques",
+      "Кольца круглого сечения",
+      "Pierścienie O-ring",
+      "O-ring"
+    ],
+    "sec_d₁ [mm]": [
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]",
+      "d₁ [mm]"
+    ],
+    "sec_d₂ [mm]": [
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]",
+      "d₂ [mm]"
+    ],
+    "sec_std_OR-ISO3601": [
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR",
+      "ISO 3601-1 · NBR"
+    ],
+    "sec_UC-P-ISO5597": [
+      "Pístní manžety",
+      "Piston U-cups",
+      "Kolben-Nutringe",
+      "Joints en U de piston",
+      "Поршневые манжеты",
+      "Uszczelnienia tłokowe",
+      "Guarnizioni a U per pistoni"
+    ],
+    "sec_std_UC-P-ISO5597": [
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR",
+      "ISO 5597 · NBR"
+    ],
+    "sec_UC-R-ISO5597": [
+      "Pístnicové manžety",
+      "Rod U-cups",
+      "Stangen-Nutringe",
+      "Joints en U de tige",
+      "Штоковые манжеты",
+      "Uszczelnienia tłoczyskowe",
+      "Guarnizioni a U per steli"
+    ],
+    "sec_std_UC-R-ISO5597": [
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU",
+      "ISO 5597 · TPU"
+    ],
+    "sec_weld": [
+      "Značky svarů",
+      "Weld symbols",
+      "Schweißnahtsymbole",
+      "Symboles de soudage",
+      "Обозначения сварных швов",
+      "Symbole spoin",
+      "Simboli di saldatura"
+    ],
+    "weld_0": [
+      "Koutový svar",
+      "Fillet weld",
+      "Kehlnaht",
+      "Soudure d’angle",
+      "Угловой шов",
+      "Spoina pachwinowa",
+      "Saldatura d’angolo"
+    ],
+    "weld_1": [
+      "Tupý svar I",
+      "Square butt weld",
+      "I-Naht",
+      "Soudure bout à bout en I",
+      "Стыковой шов без скоса",
+      "Spoina czołowa I",
+      "Saldatura di testa a I"
+    ],
+    "weld_2": [
+      "Tupý svar V",
+      "Single-V butt weld",
+      "V-Naht",
+      "Soudure bout à bout en V",
+      "Стыковой шов с V-образной разделкой",
+      "Spoina czołowa V",
+      "Saldatura di testa a V"
+    ],
+    "weld_3": [
+      "Tupý svar ½ V",
+      "Single-bevel butt weld",
+      "HV-Naht",
+      "Soudure bout à bout en demi-V",
+      "Стыковой шов со скосом одной кромки",
+      "Spoina czołowa ½ V",
+      "Saldatura di testa a smusso singolo"
+    ],
+    "weld_4": [
+      "Svar po obvodu",
+      "Weld all around",
+      "Umlaufende Naht",
+      "Soudure périphérique",
+      "Шов по замкнутому контуру",
+      "Spoina obwodowa",
+      "Saldatura perimetrale"
+    ],
+    "sec_system": [
+      "Systém A. Plná čára označuje stranu šipky, čárkovaná protilehlou stranu. U koutového svaru a označuje tloušťku a z délku odvěsny.",
+      "System A. The continuous line denotes the arrow side and the dashed line the other side. For fillet welds a denotes throat thickness and z leg length.",
+      "System A. Volllinie für die Pfeilseite, Strichlinie für die Gegenseite. Bei Kehlnähten bezeichnet a die Nahtdicke und z die Schenkellänge.",
+      "Système A. Trait continu côté flèche, trait interrompu côté opposé. Pour un cordon d’angle, a indique la gorge et z le côté.",
+      "Система A. Сплошная линия означает сторону стрелки, штриховая — обратную сторону. Для углового шва a обозначает расчётную толщину, z — катет.",
+      "System A. Linia ciągła oznacza stronę strzałki, przerywana stronę przeciwną. Dla spoin pachwinowych a oznacza grubość, z długość ramienia.",
+      "Sistema A. Linea continua sul lato freccia, tratteggiata sul lato opposto. Per i cordoni d’angolo a indica la gola e z il cateto."
+    ],
+    "weld_ref": [
+      "№",
+      "№",
+      "№",
+      "№",
+      "№",
+      "№",
+      "№"
+    ],
+    "sec_sys": [
+      "ISO 2553 · A",
+      "ISO 2553 · A",
+      "ISO 2553 · A",
+      "ISO 2553 · A",
+      "ISO 2553 · A",
+      "ISO 2553 · A",
+      "ISO 2553 · A"
+    ],
+    "sec_rail": [
+      "Počátek leží ve středu paty na čele kolejnice. Tabulka uvádí jmenovitou plochu a hmotnost. Model je počítá z profilu.",
+      "Origin at the foot centre on the end face. Area and mass in the table are nominal. The model calculates both from the profile.",
+      "Ursprung mittig am Schienenfuß auf der Stirnfläche. Die Tabelle zeigt Nennwerte für Fläche und Masse. Das Modell berechnet beide aus dem Profil.",
+      "Origine au centre du patin sur la face d’extrémité. Aire et masse nominales dans le tableau, calculées sur le profil dans le modèle.",
+      "Начало координат в центре подошвы на торце. В таблице приведены номинальные площадь и масса. В модели они рассчитаны по профилю.",
+      "Początek w środku stopki na czole szyny. Pole i masa w tabeli są nominalne. Model oblicza je z profilu.",
+      "Origine al centro della suola sulla faccia di estremità. Area e massa nominali in tabella, calcolate dal profilo nel modello."
+    ],
+    "sec_rails": [
+      "Kolejnice",
+      "Rails",
+      "Schienen",
+      "Rails",
+      "Рельсы",
+      "Szyny",
+      "Rotaie"
+    ],
+    "sec_RAIL-EN13674-1-49E1": [
+      "Železniční kolejnice",
+      "Railway rails",
+      "Eisenbahnschienen",
+      "Rails de chemin de fer",
+      "Железнодорожные рельсы",
+      "Szyny kolejowe",
+      "Rotaie ferroviarie"
+    ],
+    "sec_A [cm²]": [
+      "A [cm²]",
+      "A [cm²]",
+      "A [cm²]",
+      "A [cm²]",
+      "A [cm²]",
+      "A [cm²]",
+      "A [cm²]"
+    ],
+    "sec_std_RAIL-EN13674-1-49E1": [
+      "EN 13674-1",
+      "EN 13674-1",
+      "EN 13674-1",
+      "EN 13674-1",
+      "EN 13674-1",
+      "EN 13674-1",
+      "EN 13674-1"
+    ],
+    "rail_49E1": [
+      "49E1 (S49)",
+      "49E1 (S49)",
+      "49E1 (S49)",
+      "49E1 (S49)",
+      "49E1 (S49)",
+      "49E1 (S49)",
+      "49E1 (S49)"
+    ],
+    "rail_60E1": [
+      "60E1 (UIC60)",
+      "60E1 (UIC60)",
+      "60E1 (UIC60)",
+      "60E1 (UIC60)",
+      "60E1 (UIC60)",
+      "60E1 (UIC60)",
+      "60E1 (UIC60)"
+    ],
+    "sec_RAIL-DIN536-1-A045": [
+      "Jeřábové kolejnice",
+      "Crane rails",
+      "Kranschienen",
+      "Rails de pont roulant",
+      "Крановые рельсы",
+      "Szyny dźwigowe",
+      "Rotaie per gru"
+    ],
+    "sec_std_RAIL-DIN536-1-A045": [
+      "DIN 536-1",
+      "DIN 536-1",
+      "DIN 536-1",
+      "DIN 536-1",
+      "DIN 536-1",
+      "DIN 536-1",
+      "DIN 536-1"
     ]
   },
   "sources": {
@@ -8729,6 +9449,38 @@
     "std_DIN11024": {
       "label": "DIN 11024",
       "url": "https://www.dinmedia.de/en/standard/din-11024/504924"
+    },
+    "iso3547_1": {
+      "label": "ISO 3547-1:2018",
+      "url": "https://www.iso.org/standard/70443.html"
+    },
+    "iso6525": {
+      "label": "ISO 6525:2018",
+      "url": "https://www.iso.org/standard/68629.html"
+    },
+    "iso6194_1": {
+      "label": "ISO 6194-1:2007",
+      "url": "https://www.iso.org/standard/34678.html"
+    },
+    "iso5597": {
+      "label": "ISO 5597:2018",
+      "url": "https://www.iso.org/standard/74704.html"
+    },
+    "iso3601_1": {
+      "label": "ISO 3601-1:2012",
+      "url": "https://www.iso.org/standard/58043.html"
+    },
+    "iso683_7": {
+      "label": "ISO 683-7:2023",
+      "url": "https://www.iso.org/standard/84523.html"
+    },
+    "iso2553_2019": {
+      "label": "ISO 2553:2019",
+      "url": "https://www.iso.org/standard/72740.html"
+    },
+    "en13674_1": {
+      "label": "EN 13674-1",
+      "url": "https://www.dinmedia.de/en/standard/din-en-13674-1/258798293"
     }
   },
   "pages": [
@@ -25754,7 +26506,17 @@
       "sources": [],
       "id": "2e832a43-7586-5940-a4d4-552263e3695e",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/01-SHEETS",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
     },
     {
       "path": "15-SEMI-FINISHED/02-STRIPS",
@@ -25864,7 +26626,17 @@
       "sources": [],
       "id": "a22f80e8-cca7-5fd2-891a-e81d91e1d302",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/03-ROUND",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
     },
     {
       "path": "15-SEMI-FINISHED/04-WIRE",
@@ -25974,7 +26746,17 @@
       "sources": [],
       "id": "0959b942-d2c7-5b7f-8c39-160753d7d130",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/05-SQUARE",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
     },
     {
       "path": "15-SEMI-FINISHED/06-FLAT",
@@ -26029,7 +26811,17 @@
       "sources": [],
       "id": "920e4d31-c18c-5aac-8904-6ce7a02d85cd",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/06-FLAT",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
     },
     {
       "path": "15-SEMI-FINISHED/07-HEXAGON",
@@ -26084,7 +26876,17 @@
       "sources": [],
       "id": "1c406f85-fdfe-5672-9e3c-3df39e25bab9",
       "sections": [],
-      "freeze_header": true
+      "freeze_header": true,
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/07-HEXAGON",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
     },
     {
       "path": "15-SEMI-FINISHED/08-TUBES",
@@ -26140,8 +26942,12 @@
       "id": "cb6351bc-429d-51c7-9cfb-04d79f832c44",
       "figures": [
         {
-          "path": "../../../0000-index/diagrams/pipe.svg",
-          "caption": "own_schematic"
+          "path": "section.svg",
+          "caption": "directory_15-SEMI-FINISHED/08-TUBES",
+          "aspect_ratio": [
+            730,
+            420
+          ]
         }
       ],
       "sections": [],
@@ -33341,6 +34147,5164 @@
         }
       ],
       "dimension_filters": true
+    },
+    {
+      "path": "15-SEMI-FINISHED/03-ROUND/01-HOT",
+      "title": "sec_RB-EN10060",
+      "heading": "sec_std_RB-EN10060",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "8",
+          "8",
+          "50.265",
+          "0.3946"
+        ],
+        [
+          "10",
+          "10",
+          "78.54",
+          "0.6165"
+        ],
+        [
+          "12",
+          "12",
+          "113.097",
+          "0.8878"
+        ],
+        [
+          "14",
+          "14",
+          "153.938",
+          "1.2084"
+        ],
+        [
+          "16",
+          "16",
+          "201.062",
+          "1.5783"
+        ],
+        [
+          "18",
+          "18",
+          "254.469",
+          "1.9976"
+        ],
+        [
+          "20",
+          "20",
+          "314.159",
+          "2.4662"
+        ],
+        [
+          "22",
+          "22",
+          "380.133",
+          "2.984"
+        ],
+        [
+          "25",
+          "25",
+          "490.874",
+          "3.8534"
+        ],
+        [
+          "28",
+          "28",
+          "615.752",
+          "4.8337"
+        ],
+        [
+          "30",
+          "30",
+          "706.858",
+          "5.5488"
+        ],
+        [
+          "32",
+          "32",
+          "804.248",
+          "6.3133"
+        ],
+        [
+          "35",
+          "35",
+          "962.113",
+          "7.5526"
+        ],
+        [
+          "36",
+          "36",
+          "1017.876",
+          "7.9903"
+        ],
+        [
+          "40",
+          "40",
+          "1256.637",
+          "9.8646"
+        ],
+        [
+          "45",
+          "45",
+          "1590.431",
+          "12.4849"
+        ],
+        [
+          "50",
+          "50",
+          "1963.495",
+          "15.4134"
+        ],
+        [
+          "55",
+          "55",
+          "2375.829",
+          "18.6503"
+        ],
+        [
+          "60",
+          "60",
+          "2827.433",
+          "22.1954"
+        ],
+        [
+          "65",
+          "65",
+          "3318.307",
+          "26.0487"
+        ],
+        [
+          "70",
+          "70",
+          "3848.451",
+          "30.2103"
+        ],
+        [
+          "75",
+          "75",
+          "4417.865",
+          "34.6802"
+        ],
+        [
+          "80",
+          "80",
+          "5026.548",
+          "39.4584"
+        ],
+        [
+          "85",
+          "85",
+          "5674.502",
+          "44.5448"
+        ],
+        [
+          "90",
+          "90",
+          "6361.725",
+          "49.9395"
+        ],
+        [
+          "100",
+          "100",
+          "7853.982",
+          "61.6538"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_RB-EN10060",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "RB-EN10060",
+          "kind": "round",
+          "standard": "EN 10060",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/03-ROUND/02-DRAWN",
+      "title": "sec_RB-ISO683-7",
+      "heading": "sec_std_RB-ISO683-7",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "8",
+          "8",
+          "50.265",
+          "0.3946"
+        ],
+        [
+          "10",
+          "10",
+          "78.54",
+          "0.6165"
+        ],
+        [
+          "12",
+          "12",
+          "113.097",
+          "0.8878"
+        ],
+        [
+          "14",
+          "14",
+          "153.938",
+          "1.2084"
+        ],
+        [
+          "16",
+          "16",
+          "201.062",
+          "1.5783"
+        ],
+        [
+          "18",
+          "18",
+          "254.469",
+          "1.9976"
+        ],
+        [
+          "20",
+          "20",
+          "314.159",
+          "2.4662"
+        ],
+        [
+          "22",
+          "22",
+          "380.133",
+          "2.984"
+        ],
+        [
+          "25",
+          "25",
+          "490.874",
+          "3.8534"
+        ],
+        [
+          "28",
+          "28",
+          "615.752",
+          "4.8337"
+        ],
+        [
+          "30",
+          "30",
+          "706.858",
+          "5.5488"
+        ],
+        [
+          "32",
+          "32",
+          "804.248",
+          "6.3133"
+        ],
+        [
+          "35",
+          "35",
+          "962.113",
+          "7.5526"
+        ],
+        [
+          "36",
+          "36",
+          "1017.876",
+          "7.9903"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [
+        "iso683_7"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_RB-ISO683-7",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "RB-ISO683-7",
+          "kind": "round",
+          "standard": "EN ISO 683-7",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/05-SQUARE/01-HOT",
+      "title": "sec_SQB-EN10059",
+      "heading": "sec_std_SQB-EN10059",
+      "headers": [
+        "br_designation",
+        "sec_a [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "8",
+          "8",
+          "64",
+          "0.5024"
+        ],
+        [
+          "10",
+          "10",
+          "100",
+          "0.785"
+        ],
+        [
+          "12",
+          "12",
+          "144",
+          "1.1304"
+        ],
+        [
+          "14",
+          "14",
+          "196",
+          "1.5386"
+        ],
+        [
+          "16",
+          "16",
+          "256",
+          "2.0096"
+        ],
+        [
+          "18",
+          "18",
+          "324",
+          "2.5434"
+        ],
+        [
+          "20",
+          "20",
+          "400",
+          "3.14"
+        ],
+        [
+          "22",
+          "22",
+          "484",
+          "3.7994"
+        ],
+        [
+          "25",
+          "25",
+          "625",
+          "4.9062"
+        ],
+        [
+          "28",
+          "28",
+          "784",
+          "6.1544"
+        ],
+        [
+          "30",
+          "30",
+          "900",
+          "7.065"
+        ],
+        [
+          "32",
+          "32",
+          "1024",
+          "8.0384"
+        ],
+        [
+          "35",
+          "35",
+          "1225",
+          "9.6162"
+        ],
+        [
+          "40",
+          "40",
+          "1600",
+          "12.56"
+        ],
+        [
+          "45",
+          "45",
+          "2025",
+          "15.8962"
+        ],
+        [
+          "50",
+          "50",
+          "2500",
+          "19.625"
+        ],
+        [
+          "60",
+          "60",
+          "3600",
+          "28.26"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_SQB-EN10059",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "SQB-EN10059",
+          "kind": "square",
+          "standard": "EN 10059",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/05-SQUARE/02-DRAWN",
+      "title": "sec_SQB-ISO683-7",
+      "heading": "sec_std_SQB-ISO683-7",
+      "headers": [
+        "br_designation",
+        "sec_a [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "8",
+          "8",
+          "64",
+          "0.5024"
+        ],
+        [
+          "10",
+          "10",
+          "100",
+          "0.785"
+        ],
+        [
+          "12",
+          "12",
+          "144",
+          "1.1304"
+        ],
+        [
+          "14",
+          "14",
+          "196",
+          "1.5386"
+        ],
+        [
+          "16",
+          "16",
+          "256",
+          "2.0096"
+        ],
+        [
+          "18",
+          "18",
+          "324",
+          "2.5434"
+        ],
+        [
+          "20",
+          "20",
+          "400",
+          "3.14"
+        ],
+        [
+          "22",
+          "22",
+          "484",
+          "3.7994"
+        ],
+        [
+          "25",
+          "25",
+          "625",
+          "4.9062"
+        ],
+        [
+          "28",
+          "28",
+          "784",
+          "6.1544"
+        ],
+        [
+          "30",
+          "30",
+          "900",
+          "7.065"
+        ],
+        [
+          "32",
+          "32",
+          "1024",
+          "8.0384"
+        ],
+        [
+          "35",
+          "35",
+          "1225",
+          "9.6162"
+        ],
+        [
+          "40",
+          "40",
+          "1600",
+          "12.56"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [
+        "iso683_7"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_SQB-ISO683-7",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "SQB-ISO683-7",
+          "kind": "square",
+          "standard": "EN ISO 683-7",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/06-FLAT/01-HOT",
+      "title": "sec_FLB-EN10058",
+      "heading": "sec_std_FLB-EN10058",
+      "headers": [
+        "br_designation",
+        "sec_b [mm]",
+        "sec_t [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "12x4",
+          "12",
+          "4",
+          "48",
+          "0.3768"
+        ],
+        [
+          "16x4",
+          "16",
+          "4",
+          "64",
+          "0.5024"
+        ],
+        [
+          "20x4",
+          "20",
+          "4",
+          "80",
+          "0.628"
+        ],
+        [
+          "20x5",
+          "20",
+          "5",
+          "100",
+          "0.785"
+        ],
+        [
+          "25x5",
+          "25",
+          "5",
+          "125",
+          "0.9812"
+        ],
+        [
+          "30x5",
+          "30",
+          "5",
+          "150",
+          "1.1775"
+        ],
+        [
+          "30x6",
+          "30",
+          "6",
+          "180",
+          "1.413"
+        ],
+        [
+          "35x6",
+          "35",
+          "6",
+          "210",
+          "1.6485"
+        ],
+        [
+          "40x5",
+          "40",
+          "5",
+          "200",
+          "1.57"
+        ],
+        [
+          "40x6",
+          "40",
+          "6",
+          "240",
+          "1.884"
+        ],
+        [
+          "40x8",
+          "40",
+          "8",
+          "320",
+          "2.512"
+        ],
+        [
+          "40x10",
+          "40",
+          "10",
+          "400",
+          "3.14"
+        ],
+        [
+          "50x6",
+          "50",
+          "6",
+          "300",
+          "2.355"
+        ],
+        [
+          "50x8",
+          "50",
+          "8",
+          "400",
+          "3.14"
+        ],
+        [
+          "50x10",
+          "50",
+          "10",
+          "500",
+          "3.925"
+        ],
+        [
+          "60x8",
+          "60",
+          "8",
+          "480",
+          "3.768"
+        ],
+        [
+          "60x10",
+          "60",
+          "10",
+          "600",
+          "4.71"
+        ],
+        [
+          "80x10",
+          "80",
+          "10",
+          "800",
+          "6.28"
+        ],
+        [
+          "100x10",
+          "100",
+          "10",
+          "1000",
+          "7.85"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_FLB-EN10058",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "FLB-EN10058",
+          "kind": "flat",
+          "standard": "EN 10058",
+          "dimensions": 2
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/06-FLAT/02-DRAWN",
+      "title": "sec_FLB-ISO683-7",
+      "heading": "sec_std_FLB-ISO683-7",
+      "headers": [
+        "br_designation",
+        "sec_b [mm]",
+        "sec_t [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "12x4",
+          "12",
+          "4",
+          "48",
+          "0.3768"
+        ],
+        [
+          "16x4",
+          "16",
+          "4",
+          "64",
+          "0.5024"
+        ],
+        [
+          "20x4",
+          "20",
+          "4",
+          "80",
+          "0.628"
+        ],
+        [
+          "20x5",
+          "20",
+          "5",
+          "100",
+          "0.785"
+        ],
+        [
+          "25x5",
+          "25",
+          "5",
+          "125",
+          "0.9812"
+        ],
+        [
+          "30x5",
+          "30",
+          "5",
+          "150",
+          "1.1775"
+        ],
+        [
+          "30x6",
+          "30",
+          "6",
+          "180",
+          "1.413"
+        ],
+        [
+          "35x6",
+          "35",
+          "6",
+          "210",
+          "1.6485"
+        ],
+        [
+          "40x5",
+          "40",
+          "5",
+          "200",
+          "1.57"
+        ],
+        [
+          "40x6",
+          "40",
+          "6",
+          "240",
+          "1.884"
+        ],
+        [
+          "40x8",
+          "40",
+          "8",
+          "320",
+          "2.512"
+        ],
+        [
+          "40x10",
+          "40",
+          "10",
+          "400",
+          "3.14"
+        ],
+        [
+          "50x6",
+          "50",
+          "6",
+          "300",
+          "2.355"
+        ],
+        [
+          "50x8",
+          "50",
+          "8",
+          "400",
+          "3.14"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [
+        "iso683_7"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_FLB-ISO683-7",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "FLB-ISO683-7",
+          "kind": "flat",
+          "standard": "EN ISO 683-7",
+          "dimensions": 2
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/07-HEXAGON/01-HOT",
+      "title": "sec_HXB-EN10061",
+      "heading": "sec_std_HXB-EN10061",
+      "headers": [
+        "br_designation",
+        "sec_s [mm]",
+        "sec_e [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "13",
+          "13",
+          "15.011",
+          "146.358",
+          "1.1489"
+        ],
+        [
+          "17",
+          "17",
+          "19.63",
+          "250.281",
+          "1.9647"
+        ],
+        [
+          "19",
+          "19",
+          "21.939",
+          "312.635",
+          "2.4542"
+        ],
+        [
+          "22",
+          "22",
+          "25.403",
+          "419.156",
+          "3.2904"
+        ],
+        [
+          "24",
+          "24",
+          "27.713",
+          "498.831",
+          "3.9158"
+        ],
+        [
+          "27",
+          "27",
+          "31.177",
+          "631.333",
+          "4.956"
+        ],
+        [
+          "30",
+          "30",
+          "34.641",
+          "779.423",
+          "6.1185"
+        ],
+        [
+          "32",
+          "32",
+          "36.95",
+          "886.81",
+          "6.9615"
+        ],
+        [
+          "36",
+          "36",
+          "41.569",
+          "1122.369",
+          "8.8106"
+        ],
+        [
+          "41",
+          "41",
+          "47.343",
+          "1455.789",
+          "11.4279"
+        ],
+        [
+          "46",
+          "46",
+          "53.116",
+          "1832.51",
+          "14.3852"
+        ],
+        [
+          "50",
+          "50",
+          "57.735",
+          "2165.064",
+          "16.9957"
+        ],
+        [
+          "55",
+          "55",
+          "63.509",
+          "2619.727",
+          "20.5649"
+        ],
+        [
+          "60",
+          "60",
+          "69.282",
+          "3117.691",
+          "24.4739"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_HXB-EN10061",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "HXB-EN10061",
+          "kind": "hex",
+          "standard": "EN 10061",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/07-HEXAGON/02-DRAWN",
+      "title": "sec_HXB-ISO683-7",
+      "heading": "sec_std_HXB-ISO683-7",
+      "headers": [
+        "br_designation",
+        "sec_s [mm]",
+        "sec_e [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "5",
+          "5",
+          "5.774",
+          "21.651",
+          "0.17"
+        ],
+        [
+          "6",
+          "6",
+          "6.928",
+          "31.177",
+          "0.2447"
+        ],
+        [
+          "7",
+          "7",
+          "8.083",
+          "42.435",
+          "0.3331"
+        ],
+        [
+          "8",
+          "8",
+          "9.238",
+          "55.426",
+          "0.4351"
+        ],
+        [
+          "10",
+          "10",
+          "11.547",
+          "86.603",
+          "0.6798"
+        ],
+        [
+          "11",
+          "11",
+          "12.702",
+          "104.789",
+          "0.8226"
+        ],
+        [
+          "12",
+          "12",
+          "13.856",
+          "124.708",
+          "0.979"
+        ],
+        [
+          "13",
+          "13",
+          "15.011",
+          "146.358",
+          "1.1489"
+        ],
+        [
+          "17",
+          "17",
+          "19.63",
+          "250.281",
+          "1.9647"
+        ],
+        [
+          "19",
+          "19",
+          "21.939",
+          "312.635",
+          "2.4542"
+        ],
+        [
+          "22",
+          "22",
+          "25.403",
+          "419.156",
+          "3.2904"
+        ],
+        [
+          "24",
+          "24",
+          "27.713",
+          "498.831",
+          "3.9158"
+        ],
+        [
+          "27",
+          "27",
+          "31.177",
+          "631.333",
+          "4.956"
+        ],
+        [
+          "30",
+          "30",
+          "34.641",
+          "779.423",
+          "6.1185"
+        ],
+        [
+          "32",
+          "32",
+          "36.95",
+          "886.81",
+          "6.9615"
+        ],
+        [
+          "36",
+          "36",
+          "41.569",
+          "1122.369",
+          "8.8106"
+        ],
+        [
+          "41",
+          "41",
+          "47.343",
+          "1455.789",
+          "11.4279"
+        ],
+        [
+          "46",
+          "46",
+          "53.116",
+          "1832.51",
+          "14.3852"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [
+        "iso683_7"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_HXB-ISO683-7",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "HXB-ISO683-7",
+          "kind": "hex",
+          "standard": "EN ISO 683-7",
+          "dimensions": 1
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/01-HOT",
+      "title": "sec_SH-EN10051",
+      "heading": "sec_std_SH-EN10051",
+      "headers": [
+        "br_designation",
+        "sec_b [mm]",
+        "sec_t [mm]",
+        "sec_L [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg]"
+      ],
+      "rows": [
+        [
+          "1000x2x2000",
+          "1000",
+          "2",
+          "2000",
+          "2000",
+          "31.4"
+        ],
+        [
+          "1250x2x2500",
+          "1250",
+          "2",
+          "2500",
+          "2500",
+          "49.0625"
+        ],
+        [
+          "1500x2x3000",
+          "1500",
+          "2",
+          "3000",
+          "3000",
+          "70.65"
+        ],
+        [
+          "1000x2.5x2000",
+          "1000",
+          "2.5",
+          "2000",
+          "2500.0",
+          "39.25"
+        ],
+        [
+          "1250x2.5x2500",
+          "1250",
+          "2.5",
+          "2500",
+          "3125.0",
+          "61.3281"
+        ],
+        [
+          "1500x2.5x3000",
+          "1500",
+          "2.5",
+          "3000",
+          "3750.0",
+          "88.3125"
+        ],
+        [
+          "1000x3x2000",
+          "1000",
+          "3",
+          "2000",
+          "3000",
+          "47.1"
+        ],
+        [
+          "1250x3x2500",
+          "1250",
+          "3",
+          "2500",
+          "3750",
+          "73.5937"
+        ],
+        [
+          "1500x3x3000",
+          "1500",
+          "3",
+          "3000",
+          "4500",
+          "105.975"
+        ],
+        [
+          "1000x4x2000",
+          "1000",
+          "4",
+          "2000",
+          "4000",
+          "62.8"
+        ],
+        [
+          "1250x4x2500",
+          "1250",
+          "4",
+          "2500",
+          "5000",
+          "98.125"
+        ],
+        [
+          "1500x4x3000",
+          "1500",
+          "4",
+          "3000",
+          "6000",
+          "141.3"
+        ],
+        [
+          "1000x5x2000",
+          "1000",
+          "5",
+          "2000",
+          "5000",
+          "78.5"
+        ],
+        [
+          "1250x5x2500",
+          "1250",
+          "5",
+          "2500",
+          "6250",
+          "122.6562"
+        ],
+        [
+          "1500x5x3000",
+          "1500",
+          "5",
+          "3000",
+          "7500",
+          "176.625"
+        ],
+        [
+          "1000x6x2000",
+          "1000",
+          "6",
+          "2000",
+          "6000",
+          "94.2"
+        ],
+        [
+          "1250x6x2500",
+          "1250",
+          "6",
+          "2500",
+          "7500",
+          "147.1875"
+        ],
+        [
+          "1500x6x3000",
+          "1500",
+          "6",
+          "3000",
+          "9000",
+          "211.95"
+        ],
+        [
+          "1000x8x2000",
+          "1000",
+          "8",
+          "2000",
+          "8000",
+          "125.6"
+        ],
+        [
+          "1250x8x2500",
+          "1250",
+          "8",
+          "2500",
+          "10000",
+          "196.25"
+        ],
+        [
+          "1500x8x3000",
+          "1500",
+          "8",
+          "3000",
+          "12000",
+          "282.6"
+        ],
+        [
+          "1000x10x2000",
+          "1000",
+          "10",
+          "2000",
+          "10000",
+          "157.0"
+        ],
+        [
+          "1250x10x2500",
+          "1250",
+          "10",
+          "2500",
+          "12500",
+          "245.3125"
+        ],
+        [
+          "1500x10x3000",
+          "1500",
+          "10",
+          "3000",
+          "15000",
+          "353.25"
+        ]
+      ],
+      "notes": [
+        "sec_steel"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_SH-EN10051",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "SH-EN10051",
+          "kind": "sheet",
+          "standard": "EN 10051",
+          "dimensions": 3
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/02-COLD",
+      "title": "sec_SH-EN10131",
+      "heading": "sec_std_SH-EN10131",
+      "headers": [
+        "br_designation",
+        "sec_b [mm]",
+        "sec_t [mm]",
+        "sec_L [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg]"
+      ],
+      "rows": [
+        [
+          "1000x0.5x2000",
+          "1000",
+          "0.5",
+          "2000",
+          "500.0",
+          "7.85"
+        ],
+        [
+          "1250x0.5x2500",
+          "1250",
+          "0.5",
+          "2500",
+          "625.0",
+          "12.2656"
+        ],
+        [
+          "1000x0.6x2000",
+          "1000",
+          "0.6",
+          "2000",
+          "600.0",
+          "9.42"
+        ],
+        [
+          "1250x0.6x2500",
+          "1250",
+          "0.6",
+          "2500",
+          "750.0",
+          "14.7187"
+        ],
+        [
+          "1000x0.7x2000",
+          "1000",
+          "0.7",
+          "2000",
+          "700.0",
+          "10.99"
+        ],
+        [
+          "1250x0.7x2500",
+          "1250",
+          "0.7",
+          "2500",
+          "875.0",
+          "17.1719"
+        ],
+        [
+          "1000x0.8x2000",
+          "1000",
+          "0.8",
+          "2000",
+          "800.0",
+          "12.56"
+        ],
+        [
+          "1250x0.8x2500",
+          "1250",
+          "0.8",
+          "2500",
+          "1000.0",
+          "19.625"
+        ],
+        [
+          "1000x1x2000",
+          "1000",
+          "1",
+          "2000",
+          "1000",
+          "15.7"
+        ],
+        [
+          "1250x1x2500",
+          "1250",
+          "1",
+          "2500",
+          "1250",
+          "24.5312"
+        ],
+        [
+          "1000x1.2x2000",
+          "1000",
+          "1.2",
+          "2000",
+          "1200.0",
+          "18.84"
+        ],
+        [
+          "1250x1.2x2500",
+          "1250",
+          "1.2",
+          "2500",
+          "1500.0",
+          "29.4375"
+        ],
+        [
+          "1000x1.5x2000",
+          "1000",
+          "1.5",
+          "2000",
+          "1500.0",
+          "23.55"
+        ],
+        [
+          "1250x1.5x2500",
+          "1250",
+          "1.5",
+          "2500",
+          "1875.0",
+          "36.7969"
+        ],
+        [
+          "1000x2x2000",
+          "1000",
+          "2",
+          "2000",
+          "2000",
+          "31.4"
+        ],
+        [
+          "1250x2x2500",
+          "1250",
+          "2",
+          "2500",
+          "2500",
+          "49.0625"
+        ]
+      ],
+      "notes": [
+        "sec_steel"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_SH-EN10131",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "SH-EN10131",
+          "kind": "sheet",
+          "standard": "EN 10131",
+          "dimensions": 3
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/08-TUBES/01-STRUCTURAL",
+      "title": "sec_CHS-EN10219",
+      "heading": "sec_std_CHS-EN10219",
+      "headers": [
+        "br_designation",
+        "sec_D [mm]",
+        "sec_t [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "33.7x2.5",
+          "33.7",
+          "2.5",
+          "245.044",
+          "1.9236"
+        ],
+        [
+          "42.4x2.5",
+          "42.4",
+          "2.5",
+          "313.374",
+          "2.46"
+        ],
+        [
+          "48.3x5",
+          "48.3",
+          "5",
+          "680.155",
+          "5.3392"
+        ],
+        [
+          "60.3x5",
+          "60.3",
+          "5",
+          "868.65",
+          "6.8189"
+        ],
+        [
+          "76.1x3",
+          "76.1",
+          "3",
+          "688.951",
+          "5.4083"
+        ],
+        [
+          "88.9x3",
+          "88.9",
+          "3",
+          "809.588",
+          "6.3553"
+        ],
+        [
+          "114.3x5",
+          "114.3",
+          "5",
+          "1716.88",
+          "13.4775"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_CHS-EN10219",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "CHS-EN10219",
+          "kind": "tube",
+          "standard": "EN 10219-1 / EN 10219-2",
+          "dimensions": 2
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/08-TUBES/02-SEAMLESS",
+      "title": "sec_PT-EN10216-1",
+      "heading": "sec_std_PT-EN10216-1",
+      "headers": [
+        "br_designation",
+        "sec_D [mm]",
+        "sec_t [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "21.3x2",
+          "21.3",
+          "2",
+          "121.265",
+          "0.9519"
+        ],
+        [
+          "26.9x2.3",
+          "26.9",
+          "2.3",
+          "177.751",
+          "1.3953"
+        ],
+        [
+          "33.7x2.6",
+          "33.7",
+          "2.6",
+          "254.029",
+          "1.9941"
+        ],
+        [
+          "42.4x2.6",
+          "42.4",
+          "2.6",
+          "325.092",
+          "2.552"
+        ],
+        [
+          "48.3x2.6",
+          "48.3",
+          "2.6",
+          "373.284",
+          "2.9303"
+        ],
+        [
+          "48.3x3.2",
+          "48.3",
+          "3.2",
+          "453.395",
+          "3.5591"
+        ],
+        [
+          "60.3x2.9",
+          "60.3",
+          "2.9",
+          "522.95",
+          "4.1052"
+        ],
+        [
+          "60.3x3.6",
+          "60.3",
+          "3.6",
+          "641.262",
+          "5.0339"
+        ],
+        [
+          "76.1x2.9",
+          "76.1",
+          "2.9",
+          "666.897",
+          "5.2351"
+        ],
+        [
+          "76.1x3.6",
+          "76.1",
+          "3.6",
+          "819.956",
+          "6.4367"
+        ],
+        [
+          "88.9x3.2",
+          "88.9",
+          "3.2",
+          "861.55",
+          "6.7632"
+        ],
+        [
+          "88.9x4",
+          "88.9",
+          "4",
+          "1066.885",
+          "8.375"
+        ],
+        [
+          "114.3x3.6",
+          "114.3",
+          "3.6",
+          "1251.988",
+          "9.8281"
+        ],
+        [
+          "114.3x4.5",
+          "114.3",
+          "4.5",
+          "1552.261",
+          "12.1852"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length",
+        "sec_pressure"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_PT-EN10216-1",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "PT-EN10216-1",
+          "kind": "tube",
+          "standard": "EN 10216-1 · EN 10220",
+          "dimensions": 2
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/08-TUBES/03-WELDED",
+      "title": "sec_PT-EN10217-1",
+      "heading": "sec_std_PT-EN10217-1",
+      "headers": [
+        "br_designation",
+        "sec_D [mm]",
+        "sec_t [mm]",
+        "sec_A [mm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "21.3x2",
+          "21.3",
+          "2",
+          "121.265",
+          "0.9519"
+        ],
+        [
+          "26.9x2.3",
+          "26.9",
+          "2.3",
+          "177.751",
+          "1.3953"
+        ],
+        [
+          "33.7x2.6",
+          "33.7",
+          "2.6",
+          "254.029",
+          "1.9941"
+        ],
+        [
+          "42.4x2.6",
+          "42.4",
+          "2.6",
+          "325.092",
+          "2.552"
+        ],
+        [
+          "48.3x2.6",
+          "48.3",
+          "2.6",
+          "373.284",
+          "2.9303"
+        ],
+        [
+          "48.3x3.2",
+          "48.3",
+          "3.2",
+          "453.395",
+          "3.5591"
+        ],
+        [
+          "60.3x2.9",
+          "60.3",
+          "2.9",
+          "522.95",
+          "4.1052"
+        ],
+        [
+          "60.3x3.6",
+          "60.3",
+          "3.6",
+          "641.262",
+          "5.0339"
+        ],
+        [
+          "76.1x2.9",
+          "76.1",
+          "2.9",
+          "666.897",
+          "5.2351"
+        ],
+        [
+          "76.1x3.6",
+          "76.1",
+          "3.6",
+          "819.956",
+          "6.4367"
+        ],
+        [
+          "88.9x3.2",
+          "88.9",
+          "3.2",
+          "861.55",
+          "6.7632"
+        ],
+        [
+          "88.9x4",
+          "88.9",
+          "4",
+          "1066.885",
+          "8.375"
+        ],
+        [
+          "114.3x3.6",
+          "114.3",
+          "3.6",
+          "1251.988",
+          "9.8281"
+        ],
+        [
+          "114.3x4.5",
+          "114.3",
+          "4.5",
+          "1552.261",
+          "12.1852"
+        ]
+      ],
+      "notes": [
+        "sec_steel",
+        "sec_length",
+        "sec_pressure"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_PT-EN10217-1",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "PT-EN10217-1",
+          "kind": "tube",
+          "standard": "EN 10217-1 · EN 10220",
+          "dimensions": 2
+        }
+      ]
+    },
+    {
+      "path": "09-BEARINGS/01-PLAIN/01-BUSH",
+      "title": "sec_PB-ISO3547",
+      "heading": "sec_std_PB-ISO3547",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_B [mm]"
+      ],
+      "rows": [
+        [
+          "12x14x10",
+          "12",
+          "14",
+          "10"
+        ],
+        [
+          "15x17x15",
+          "15",
+          "17",
+          "15"
+        ],
+        [
+          "16x18x15",
+          "16",
+          "18",
+          "15"
+        ],
+        [
+          "20x23x15",
+          "20",
+          "23",
+          "15"
+        ],
+        [
+          "20x23x20",
+          "20",
+          "23",
+          "20"
+        ],
+        [
+          "25x28x20",
+          "25",
+          "28",
+          "20"
+        ],
+        [
+          "25x28x25",
+          "25",
+          "28",
+          "25"
+        ],
+        [
+          "30x34x20",
+          "30",
+          "34",
+          "20"
+        ],
+        [
+          "30x34x30",
+          "30",
+          "34",
+          "30"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso3547_1"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_PB-ISO3547",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "PB-ISO3547",
+          "kind": "bush",
+          "standard": "ISO 3547-1",
+          "dimensions": 3
+        }
+      ]
+    },
+    {
+      "path": "09-BEARINGS/01-PLAIN/02-FLANGE",
+      "title": "sec_PBF-ISO3547",
+      "heading": "sec_std_PBF-ISO3547",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_B [mm]",
+        "sec_D₁ [mm]",
+        "sec_B₁ [mm]"
+      ],
+      "rows": [
+        [
+          "20x23x16x30x1.5",
+          "20",
+          "23",
+          "16",
+          "30",
+          "1.5"
+        ],
+        [
+          "20x23x20x30x1.5",
+          "20",
+          "23",
+          "20",
+          "30",
+          "1.5"
+        ],
+        [
+          "25x28x15x35x1.5",
+          "25",
+          "28",
+          "15",
+          "35",
+          "1.5"
+        ],
+        [
+          "25x28x25x35x1.5",
+          "25",
+          "28",
+          "25",
+          "35",
+          "1.5"
+        ],
+        [
+          "30x34x20x45x2",
+          "30",
+          "34",
+          "20",
+          "45",
+          "2"
+        ],
+        [
+          "30x34x30x45x2",
+          "30",
+          "34",
+          "30",
+          "45",
+          "2"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso3547_1"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_PBF-ISO3547",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "PBF-ISO3547",
+          "kind": "flange",
+          "standard": "ISO 3547-1",
+          "dimensions": 5
+        }
+      ]
+    },
+    {
+      "path": "09-BEARINGS/01-PLAIN/03-THRUST",
+      "title": "sec_TW-ISO6525",
+      "heading": "sec_std_TW-ISO6525",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_H [mm]"
+      ],
+      "rows": [
+        [
+          "10x20x1.5",
+          "10",
+          "20",
+          "1.5"
+        ],
+        [
+          "18x32x1.5",
+          "18",
+          "32",
+          "1.5"
+        ],
+        [
+          "20x36x1.5",
+          "20",
+          "36",
+          "1.5"
+        ],
+        [
+          "32x54x1.5",
+          "32",
+          "54",
+          "1.5"
+        ],
+        [
+          "52x78x2",
+          "52",
+          "78",
+          "2"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso6525"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_TW-ISO6525",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "TW-ISO6525",
+          "kind": "thrust",
+          "standard": "ISO 6525",
+          "dimensions": 3
+        }
+      ]
+    },
+    {
+      "path": "10-SEALS/01-SHAFT",
+      "title": "sec_RSS-ISO6194",
+      "heading": "sec_std_RSS-ISO6194",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_B [mm]"
+      ],
+      "rows": [
+        [
+          "20x30x7",
+          "20",
+          "30",
+          "7"
+        ],
+        [
+          "20x35x6",
+          "20",
+          "35",
+          "6"
+        ],
+        [
+          "20x35x7",
+          "20",
+          "35",
+          "7"
+        ],
+        [
+          "21x40x7",
+          "21",
+          "40",
+          "7"
+        ],
+        [
+          "22x35x7",
+          "22",
+          "35",
+          "7"
+        ],
+        [
+          "22x40x7",
+          "22",
+          "40",
+          "7"
+        ],
+        [
+          "25x47x10",
+          "25",
+          "47",
+          "10"
+        ],
+        [
+          "30x47x7",
+          "30",
+          "47",
+          "7"
+        ],
+        [
+          "35x47x7",
+          "35",
+          "47",
+          "7"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso6194_1"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_RSS-ISO6194",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "RSS-ISO6194",
+          "kind": "shaft",
+          "standard": "ISO 6194-1 · NBR",
+          "dimensions": 3,
+          "material": "NBR-70"
+        }
+      ]
+    },
+    {
+      "path": "10-SEALS/02-O-RING",
+      "title": "sec_OR-ISO3601",
+      "heading": "sec_std_OR-ISO3601",
+      "headers": [
+        "br_designation",
+        "sec_d₁ [mm]",
+        "sec_d₂ [mm]",
+        "sec_D [mm]"
+      ],
+      "rows": [
+        [
+          "2.9x1.78",
+          "2.9",
+          "1.78",
+          "6.46"
+        ],
+        [
+          "3.69x1.78",
+          "3.69",
+          "1.78",
+          "7.25"
+        ],
+        [
+          "4.47x1.78",
+          "4.47",
+          "1.78",
+          "8.03"
+        ],
+        [
+          "5.28x1.78",
+          "5.28",
+          "1.78",
+          "8.84"
+        ],
+        [
+          "6.07x1.78",
+          "6.07",
+          "1.78",
+          "9.63"
+        ],
+        [
+          "7.65x1.78",
+          "7.65",
+          "1.78",
+          "11.21"
+        ],
+        [
+          "9.25x1.78",
+          "9.25",
+          "1.78",
+          "12.81"
+        ],
+        [
+          "10.82x1.78",
+          "10.82",
+          "1.78",
+          "14.38"
+        ],
+        [
+          "12.42x1.78",
+          "12.42",
+          "1.78",
+          "15.98"
+        ],
+        [
+          "14x1.78",
+          "14",
+          "1.78",
+          "17.56"
+        ],
+        [
+          "15.6x1.78",
+          "15.6",
+          "1.78",
+          "19.16"
+        ],
+        [
+          "17.17x1.78",
+          "17.17",
+          "1.78",
+          "20.73"
+        ],
+        [
+          "18.77x1.78",
+          "18.77",
+          "1.78",
+          "22.33"
+        ],
+        [
+          "20.35x1.78",
+          "20.35",
+          "1.78",
+          "23.91"
+        ],
+        [
+          "21.95x1.78",
+          "21.95",
+          "1.78",
+          "25.51"
+        ],
+        [
+          "23.52x1.78",
+          "23.52",
+          "1.78",
+          "27.08"
+        ],
+        [
+          "25.12x1.78",
+          "25.12",
+          "1.78",
+          "28.68"
+        ],
+        [
+          "10.77x2.62",
+          "10.77",
+          "2.62",
+          "16.01"
+        ],
+        [
+          "12.37x2.62",
+          "12.37",
+          "2.62",
+          "17.61"
+        ],
+        [
+          "13.94x2.62",
+          "13.94",
+          "2.62",
+          "19.18"
+        ],
+        [
+          "15.54x2.62",
+          "15.54",
+          "2.62",
+          "20.78"
+        ],
+        [
+          "17.12x2.62",
+          "17.12",
+          "2.62",
+          "22.36"
+        ],
+        [
+          "18.72x2.62",
+          "18.72",
+          "2.62",
+          "23.96"
+        ],
+        [
+          "20.29x2.62",
+          "20.29",
+          "2.62",
+          "25.53"
+        ],
+        [
+          "21.89x2.62",
+          "21.89",
+          "2.62",
+          "27.13"
+        ],
+        [
+          "23.47x2.62",
+          "23.47",
+          "2.62",
+          "28.71"
+        ],
+        [
+          "25.07x2.62",
+          "25.07",
+          "2.62",
+          "30.31"
+        ],
+        [
+          "18.64x3.53",
+          "18.64",
+          "3.53",
+          "25.7"
+        ],
+        [
+          "20.22x3.53",
+          "20.22",
+          "3.53",
+          "27.28"
+        ],
+        [
+          "21.82x3.53",
+          "21.82",
+          "3.53",
+          "28.88"
+        ],
+        [
+          "23.39x3.53",
+          "23.39",
+          "3.53",
+          "30.45"
+        ],
+        [
+          "24.99x3.53",
+          "24.99",
+          "3.53",
+          "32.05"
+        ],
+        [
+          "26.57x3.53",
+          "26.57",
+          "3.53",
+          "33.63"
+        ],
+        [
+          "28.17x3.53",
+          "28.17",
+          "3.53",
+          "35.23"
+        ],
+        [
+          "29.74x3.53",
+          "29.74",
+          "3.53",
+          "36.8"
+        ],
+        [
+          "31.34x3.53",
+          "31.34",
+          "3.53",
+          "38.4"
+        ],
+        [
+          "32.92x3.53",
+          "32.92",
+          "3.53",
+          "39.98"
+        ],
+        [
+          "34.52x3.53",
+          "34.52",
+          "3.53",
+          "41.58"
+        ],
+        [
+          "36.09x3.53",
+          "36.09",
+          "3.53",
+          "43.15"
+        ],
+        [
+          "37.69x3.53",
+          "37.69",
+          "3.53",
+          "44.75"
+        ],
+        [
+          "39.27x3.53",
+          "39.27",
+          "3.53",
+          "46.33"
+        ],
+        [
+          "40.86x3.53",
+          "40.86",
+          "3.53",
+          "47.92"
+        ]
+      ],
+      "notes": [
+        "sec_nom"
+      ],
+      "sources": [
+        "iso3601_1"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_OR-ISO3601",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "OR-ISO3601",
+          "kind": "oring",
+          "standard": "ISO 3601-1 · NBR",
+          "dimensions": 2,
+          "material": "NBR-70"
+        }
+      ]
+    },
+    {
+      "path": "10-SEALS/03-PISTON",
+      "title": "sec_UC-P-ISO5597",
+      "heading": "sec_std_UC-P-ISO5597",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_H [mm]",
+        "sec_L [mm]"
+      ],
+      "rows": [
+        [
+          "30x40x7",
+          "30",
+          "40",
+          "7",
+          "8"
+        ],
+        [
+          "40x50x7",
+          "40",
+          "50",
+          "7",
+          "8"
+        ],
+        [
+          "45x55x7",
+          "45",
+          "55",
+          "7",
+          "8"
+        ],
+        [
+          "50x60x7",
+          "50",
+          "60",
+          "7",
+          "8"
+        ],
+        [
+          "58x70x8.5",
+          "58",
+          "70",
+          "8.5",
+          "9.5"
+        ],
+        [
+          "68x80x8.5",
+          "68",
+          "80",
+          "8.5",
+          "9.5"
+        ]
+      ],
+      "notes": [
+        "sec_nom",
+        "sec_house"
+      ],
+      "sources": [
+        "iso5597"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_UC-P-ISO5597",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "UC-P-ISO5597",
+          "kind": "piston",
+          "standard": "ISO 5597 · NBR",
+          "dimensions": 3,
+          "material": "NBR-70"
+        }
+      ]
+    },
+    {
+      "path": "10-SEALS/04-ROD",
+      "title": "sec_UC-R-ISO5597",
+      "heading": "sec_std_UC-R-ISO5597",
+      "headers": [
+        "br_designation",
+        "sec_d [mm]",
+        "sec_D [mm]",
+        "sec_H [mm]",
+        "sec_L [mm]"
+      ],
+      "rows": [
+        [
+          "36x46x7.3",
+          "36",
+          "46",
+          "7.3",
+          "8"
+        ],
+        [
+          "38x50x10",
+          "38",
+          "50",
+          "10",
+          "11"
+        ],
+        [
+          "45x60x11.4",
+          "45",
+          "60",
+          "11.4",
+          "12.5"
+        ],
+        [
+          "60x80x12",
+          "60",
+          "80",
+          "12",
+          "13"
+        ],
+        [
+          "65x75x11.8",
+          "65",
+          "75",
+          "11.8",
+          "13"
+        ]
+      ],
+      "notes": [
+        "sec_nom",
+        "sec_house"
+      ],
+      "sources": [
+        "iso5597"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_UC-R-ISO5597",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "UC-R-ISO5597",
+          "kind": "rod",
+          "standard": "ISO 5597 · TPU",
+          "dimensions": 3,
+          "material": "TPU-93"
+        }
+      ]
+    },
+    {
+      "path": "13-WELDING-BRAZING/01-WELD-SYMBOLS",
+      "title": "sec_weld",
+      "headers": [
+        "weld_ref",
+        "sec_weld"
+      ],
+      "rows": [
+        [
+          "1",
+          {
+            "key": "weld_0"
+          }
+        ],
+        [
+          "2",
+          {
+            "key": "weld_1"
+          }
+        ],
+        [
+          "3",
+          {
+            "key": "weld_2"
+          }
+        ],
+        [
+          "4",
+          {
+            "key": "weld_3"
+          }
+        ],
+        [
+          "5",
+          {
+            "key": "weld_4"
+          }
+        ]
+      ],
+      "notes": [
+        "sec_system"
+      ],
+      "sources": [
+        "iso2553_2019"
+      ],
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_sys",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/17-RAILS",
+      "title": "sec_rails",
+      "headers": [
+        "item",
+        "value"
+      ],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/17-RAILS/01-RAILWAY",
+      "title": "sec_RAIL-EN13674-1-49E1",
+      "heading": "sec_std_RAIL-EN13674-1-49E1",
+      "headers": [
+        "br_designation",
+        "sec_H [mm]",
+        "sec_B [mm]",
+        "sec_b [mm]",
+        "sec_s [mm]",
+        "sec_A [cm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "49E1",
+          "149",
+          "125",
+          "67",
+          "14",
+          "62.92",
+          "49.39"
+        ],
+        [
+          "60E1",
+          "172",
+          "150",
+          "72",
+          "16.5",
+          "76.7",
+          "60.21"
+        ]
+      ],
+      "notes": [
+        "sec_rail",
+        "sec_length"
+      ],
+      "sources": [
+        "en13674_1"
+      ],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "49E1.svg",
+          "caption": "rail_49E1",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        },
+        {
+          "path": "60E1.svg",
+          "caption": "rail_60E1",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "RAIL-EN13674-1-49E1",
+          "kind": "rail",
+          "standard": "EN 13674-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "49E1",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              61.0,
+              0.0
+            ],
+            [
+              61.0,
+              0.0,
+              62.5,
+              1.5,
+              61.0,
+              1.5,
+              false
+            ],
+            [
+              62.5,
+              1.5,
+              62.5,
+              7.859631157540511
+            ],
+            [
+              62.5,
+              7.859631157540511,
+              59.88101236464243,
+              10.835337725397896,
+              59.5,
+              7.859631157540511,
+              false
+            ],
+            [
+              59.88101236464243,
+              10.835337725397896,
+              47.69619993066997,
+              12.395492966623557
+            ],
+            [
+              47.69619993066997,
+              12.395492966623557,
+              40.12725415189553,
+              14.12424861603482,
+              52.77636479256905,
+              52.07158053805537,
+              true
+            ],
+            [
+              40.12725415189553,
+              14.12424861603482,
+              14.058322734012735,
+              22.813892421995767
+            ],
+            [
+              14.058322734012735,
+              22.813892421995767,
+              9.412655323324515,
+              28.05806248674269,
+              16.271917096130593,
+              29.454675508349368,
+              true
+            ],
+            [
+              9.412655323324515,
+              28.05806248674269,
+              7.0,
+              52.0,
+              127.0,
+              52.0,
+              true
+            ],
+            [
+              7.0,
+              52.0,
+              7.0,
+              82.0
+            ],
+            [
+              7.0,
+              82.0,
+              8.316400403369585,
+              96.45306730480216,
+              87.0,
+              82.0,
+              true
+            ],
+            [
+              8.316400403369585,
+              96.45306730480216,
+              12.987621005956898,
+              101.82920700198558,
+              15.201215368074735,
+              95.18842391563197,
+              true
+            ],
+            [
+              12.987621005956898,
+              101.82920700198558,
+              33.54882764646544,
+              108.68294254882183
+            ],
+            [
+              33.54882764646544,
+              108.68294254882183,
+              34.91300045419,
+              110.69639218793205,
+              32.916372114431766,
+              110.58030914492285,
+              false
+            ],
+            [
+              34.91300045419,
+              110.69639218793205,
+              33.49985370099605,
+              135.00251634286798
+            ],
+            [
+              33.49985370099605,
+              135.00251634286798,
+              23.415097901573162,
+              146.92191244438476,
+              20.521769492567522,
+              134.24797656330816,
+              false
+            ],
+            [
+              23.415097901573162,
+              146.92191244438476,
+              7.65,
+              148.90244663890286,
+              5.61,
+              68.92846086852876,
+              false
+            ],
+            [
+              7.65,
+              148.90244663890286,
+              0.0,
+              149.0,
+              -0.0,
+              -151.0,
+              false
+            ],
+            [
+              -0.0,
+              149.0,
+              -7.65,
+              148.90244663890286,
+              0.0,
+              -151.0,
+              false
+            ],
+            [
+              -7.65,
+              148.90244663890286,
+              -23.415097901573162,
+              146.92191244438476,
+              -5.61,
+              68.92846086852876,
+              false
+            ],
+            [
+              -23.415097901573162,
+              146.92191244438476,
+              -33.49985370099605,
+              135.00251634286798,
+              -20.521769492567522,
+              134.24797656330816,
+              false
+            ],
+            [
+              -33.49985370099605,
+              135.00251634286798,
+              -34.91300045419,
+              110.69639218793205
+            ],
+            [
+              -34.91300045419,
+              110.69639218793205,
+              -33.54882764646544,
+              108.68294254882183,
+              -32.916372114431766,
+              110.58030914492285,
+              false
+            ],
+            [
+              -33.54882764646544,
+              108.68294254882183,
+              -12.987621005956898,
+              101.82920700198558
+            ],
+            [
+              -12.987621005956898,
+              101.82920700198558,
+              -8.316400403369585,
+              96.45306730480216,
+              -15.201215368074735,
+              95.18842391563197,
+              true
+            ],
+            [
+              -8.316400403369585,
+              96.45306730480216,
+              -7.0,
+              82.0,
+              -87.0,
+              82.0,
+              true
+            ],
+            [
+              -7.0,
+              82.0,
+              -7.0,
+              52.0
+            ],
+            [
+              -7.0,
+              52.0,
+              -9.412655323324515,
+              28.05806248674269,
+              -127.0,
+              52.0,
+              true
+            ],
+            [
+              -9.412655323324515,
+              28.05806248674269,
+              -14.058322734012735,
+              22.813892421995767,
+              -16.271917096130593,
+              29.454675508349368,
+              true
+            ],
+            [
+              -14.058322734012735,
+              22.813892421995767,
+              -40.12725415189553,
+              14.12424861603482
+            ],
+            [
+              -40.12725415189553,
+              14.12424861603482,
+              -47.69619993066997,
+              12.395492966623557,
+              -52.77636479256905,
+              52.07158053805537,
+              true
+            ],
+            [
+              -47.69619993066997,
+              12.395492966623557,
+              -59.88101236464243,
+              10.835337725397896
+            ],
+            [
+              -59.88101236464243,
+              10.835337725397896,
+              -62.5,
+              7.859631157540511,
+              -59.5,
+              7.859631157540511,
+              false
+            ],
+            [
+              -62.5,
+              7.859631157540511,
+              -62.5,
+              1.5
+            ],
+            [
+              -62.5,
+              1.5,
+              -61.0,
+              0.0,
+              -61.0,
+              1.5,
+              false
+            ],
+            [
+              -61.0,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-EN13674-1-60E1",
+          "kind": "rail",
+          "standard": "EN 13674-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "60E1",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              73.0,
+              0.0
+            ],
+            [
+              73.0,
+              0.0,
+              75.0,
+              2.0,
+              73.0,
+              2.0,
+              false
+            ],
+            [
+              75.0,
+              2.0,
+              75.0,
+              7.7755231863948016
+            ],
+            [
+              75.0,
+              7.7755231863948016,
+              71.28498819995164,
+              11.765357985717742,
+              71.0,
+              7.7755231863948016,
+              false
+            ],
+            [
+              71.28498819995164,
+              11.765357985717742,
+              55.682065934949875,
+              12.87985243321787
+            ],
+            [
+              55.682065934949875,
+              12.87985243321787,
+              44.86222541099809,
+              15.186463486909794,
+              58.53194793446627,
+              52.77820042644727,
+              true
+            ],
+            [
+              44.86222541099809,
+              15.186463486909794,
+              16.50156889141392,
+              25.499429494031308
+            ],
+            [
+              16.50156889141392,
+              25.499429494031308,
+              12.237963990514842,
+              29.909979323062956,
+              18.89377033302085,
+              32.07798345845037,
+              true
+            ],
+            [
+              12.237963990514842,
+              29.909979323062956,
+              11.450464521945662,
+              32.720588235294116,
+              45.51699570304484,
+              40.75,
+              true
+            ],
+            [
+              11.450464521945662,
+              32.720588235294116,
+              8.25,
+              60.25,
+              128.25,
+              60.25,
+              true
+            ],
+            [
+              8.25,
+              60.25,
+              8.25,
+              92.25
+            ],
+            [
+              8.25,
+              92.25,
+              11.450464521945662,
+              119.77941176470588,
+              128.25,
+              92.25,
+              true
+            ],
+            [
+              11.450464521945662,
+              119.77941176470588,
+              12.237963990514814,
+              122.59002067693696,
+              45.51699570304484,
+              111.75,
+              true
+            ],
+            [
+              12.237963990514814,
+              122.59002067693696,
+              16.501568891413914,
+              127.00057050596864,
+              18.89377033302082,
+              120.42201654154957,
+              true
+            ],
+            [
+              16.501568891413914,
+              127.00057050596864,
+              35.077735507337415,
+              133.75554018448634
+            ],
+            [
+              35.077735507337415,
+              133.75554018448634,
+              37.04876333471084,
+              136.7247333057833,
+              34.052506318077306,
+              136.57492045495164,
+              false
+            ],
+            [
+              37.04876333471084,
+              136.7247333057833,
+              35.99983380429575,
+              157.703323914085
+            ],
+            [
+              35.99983380429575,
+              157.703323914085,
+              26.023397093194546,
+              169.7015015724669,
+              23.016053398883766,
+              157.05413489381442,
+              false
+            ],
+            [
+              26.023397093194546,
+              169.7015015724669,
+              10.25,
+              171.82484470103543,
+              7.516666666666667,
+              91.87155278075932,
+              false
+            ],
+            [
+              10.25,
+              171.82484470103543,
+              0.0,
+              172.0,
+              -0.0,
+              -128.0,
+              false
+            ],
+            [
+              -0.0,
+              172.0,
+              -10.25,
+              171.82484470103543,
+              0.0,
+              -128.0,
+              false
+            ],
+            [
+              -10.25,
+              171.82484470103543,
+              -26.023397093194546,
+              169.7015015724669,
+              -7.516666666666667,
+              91.87155278075932,
+              false
+            ],
+            [
+              -26.023397093194546,
+              169.7015015724669,
+              -35.99983380429575,
+              157.703323914085,
+              -23.016053398883766,
+              157.05413489381442,
+              false
+            ],
+            [
+              -35.99983380429575,
+              157.703323914085,
+              -37.04876333471084,
+              136.7247333057833
+            ],
+            [
+              -37.04876333471084,
+              136.7247333057833,
+              -35.077735507337415,
+              133.75554018448634,
+              -34.052506318077306,
+              136.57492045495164,
+              false
+            ],
+            [
+              -35.077735507337415,
+              133.75554018448634,
+              -16.501568891413914,
+              127.00057050596864
+            ],
+            [
+              -16.501568891413914,
+              127.00057050596864,
+              -12.237963990514814,
+              122.59002067693696,
+              -18.89377033302082,
+              120.42201654154957,
+              true
+            ],
+            [
+              -12.237963990514814,
+              122.59002067693696,
+              -11.450464521945662,
+              119.77941176470588,
+              -45.51699570304484,
+              111.75,
+              true
+            ],
+            [
+              -11.450464521945662,
+              119.77941176470588,
+              -8.25,
+              92.25,
+              -128.25,
+              92.25,
+              true
+            ],
+            [
+              -8.25,
+              92.25,
+              -8.25,
+              60.25
+            ],
+            [
+              -8.25,
+              60.25,
+              -11.450464521945662,
+              32.720588235294116,
+              -128.25,
+              60.25,
+              true
+            ],
+            [
+              -11.450464521945662,
+              32.720588235294116,
+              -12.237963990514842,
+              29.909979323062956,
+              -45.51699570304484,
+              40.75,
+              true
+            ],
+            [
+              -12.237963990514842,
+              29.909979323062956,
+              -16.50156889141392,
+              25.499429494031308,
+              -18.89377033302085,
+              32.07798345845037,
+              true
+            ],
+            [
+              -16.50156889141392,
+              25.499429494031308,
+              -44.86222541099809,
+              15.186463486909794
+            ],
+            [
+              -44.86222541099809,
+              15.186463486909794,
+              -55.682065934949875,
+              12.87985243321787,
+              -58.53194793446627,
+              52.77820042644727,
+              true
+            ],
+            [
+              -55.682065934949875,
+              12.87985243321787,
+              -71.28498819995164,
+              11.765357985717742
+            ],
+            [
+              -71.28498819995164,
+              11.765357985717742,
+              -75.0,
+              7.7755231863948016,
+              -71.0,
+              7.7755231863948016,
+              false
+            ],
+            [
+              -75.0,
+              7.7755231863948016,
+              -75.0,
+              2.0
+            ],
+            [
+              -75.0,
+              2.0,
+              -73.0,
+              0.0,
+              -73.0,
+              2.0,
+              false
+            ],
+            [
+              -73.0,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        }
+      ],
+      "figures_side_by_side": true,
+      "figures_wrap": true
+    },
+    {
+      "path": "15-SEMI-FINISHED/17-RAILS/02-CRANE",
+      "title": "sec_RAIL-DIN536-1-A045",
+      "heading": "sec_std_RAIL-DIN536-1-A045",
+      "headers": [
+        "br_designation",
+        "sec_H [mm]",
+        "sec_B [mm]",
+        "sec_b [mm]",
+        "sec_s [mm]",
+        "sec_A [cm²]",
+        "sec_m [kg/m]"
+      ],
+      "rows": [
+        [
+          "A45",
+          "55",
+          "125",
+          "45",
+          "24",
+          "28.2",
+          "22.1"
+        ],
+        [
+          "A55",
+          "65",
+          "150",
+          "55",
+          "31",
+          "40.7",
+          "32"
+        ],
+        [
+          "A65",
+          "75",
+          "175",
+          "65",
+          "38",
+          "55.4",
+          "43.5"
+        ],
+        [
+          "A75",
+          "85",
+          "200",
+          "75",
+          "45",
+          "72.1",
+          "56.6"
+        ],
+        [
+          "A100",
+          "95",
+          "200",
+          "100",
+          "60",
+          "95.6",
+          "75.2"
+        ],
+        [
+          "A120",
+          "105",
+          "220",
+          "120",
+          "72",
+          "129",
+          "101.3"
+        ],
+        [
+          "A150",
+          "150",
+          "220",
+          "150",
+          "80",
+          "191.4",
+          "150.3"
+        ]
+      ],
+      "notes": [
+        "sec_rail",
+        "sec_length"
+      ],
+      "sources": [],
+      "freeze_header": true,
+      "dimension_filters": true,
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "section.svg",
+          "caption": "sec_RAIL-DIN536-1-A045",
+          "aspect_ratio": [
+            730,
+            420
+          ]
+        }
+      ],
+      "models": [
+        {
+          "stem": "RAIL-DIN536-1-A045",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A45",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              61.0,
+              0.0
+            ],
+            [
+              61.0,
+              0.0,
+              62.5,
+              1.5,
+              61.0,
+              1.5,
+              false
+            ],
+            [
+              62.5,
+              1.5,
+              62.5,
+              4.32377069806793
+            ],
+            [
+              62.5,
+              4.32377069806793,
+              58.83682759161376,
+              8.309563865497429,
+              58.5,
+              4.32377069806793,
+              false
+            ],
+            [
+              58.83682759161376,
+              8.309563865497429,
+              27.0,
+              11.0
+            ],
+            [
+              27.0,
+              11.0,
+              15.863851921967909,
+              13.598434551540821
+            ],
+            [
+              15.863851921967909,
+              13.598434551540821,
+              12.0,
+              18.467640600249787,
+              17.0,
+              18.467640600249787,
+              true
+            ],
+            [
+              12.0,
+              18.467640600249787,
+              12.0,
+              28.24338951347729
+            ],
+            [
+              12.0,
+              28.24338951347729,
+              14.576018689632049,
+              31.981340453193162,
+              16.0,
+              28.24338951347729,
+              true
+            ],
+            [
+              14.576018689632049,
+              31.981340453193162,
+              20.567985982775962,
+              34.26399466010513
+            ],
+            [
+              20.567985982775962,
+              34.26399466010513,
+              22.5,
+              37.067457864892035,
+              19.5,
+              37.067457864892035,
+              false
+            ],
+            [
+              22.5,
+              37.067457864892035,
+              22.5,
+              50.56763012157603
+            ],
+            [
+              22.5,
+              50.56763012157603,
+              18.686868686868692,
+              54.56326274906672,
+              18.5,
+              50.56763012157603,
+              false
+            ],
+            [
+              18.686868686868692,
+              54.56326274906672,
+              0.0,
+              55.0,
+              -0.0,
+              -345.0,
+              false
+            ],
+            [
+              -0.0,
+              55.0,
+              -18.686868686868692,
+              54.56326274906672,
+              0.0,
+              -345.0,
+              false
+            ],
+            [
+              -18.686868686868692,
+              54.56326274906672,
+              -22.5,
+              50.56763012157603,
+              -18.5,
+              50.56763012157603,
+              false
+            ],
+            [
+              -22.5,
+              50.56763012157603,
+              -22.5,
+              37.067457864892035
+            ],
+            [
+              -22.5,
+              37.067457864892035,
+              -20.567985982775962,
+              34.26399466010513,
+              -19.5,
+              37.067457864892035,
+              false
+            ],
+            [
+              -20.567985982775962,
+              34.26399466010513,
+              -14.576018689632049,
+              31.981340453193162
+            ],
+            [
+              -14.576018689632049,
+              31.981340453193162,
+              -12.0,
+              28.24338951347729,
+              -16.0,
+              28.24338951347729,
+              true
+            ],
+            [
+              -12.0,
+              28.24338951347729,
+              -12.0,
+              18.467640600249787
+            ],
+            [
+              -12.0,
+              18.467640600249787,
+              -15.863851921967909,
+              13.598434551540821,
+              -17.0,
+              18.467640600249787,
+              true
+            ],
+            [
+              -15.863851921967909,
+              13.598434551540821,
+              -27.0,
+              11.0
+            ],
+            [
+              -27.0,
+              11.0,
+              -58.83682759161376,
+              8.309563865497429
+            ],
+            [
+              -58.83682759161376,
+              8.309563865497429,
+              -62.5,
+              4.32377069806793,
+              -58.5,
+              4.32377069806793,
+              false
+            ],
+            [
+              -62.5,
+              4.32377069806793,
+              -62.5,
+              1.5
+            ],
+            [
+              -62.5,
+              1.5,
+              -61.0,
+              0.0,
+              -61.0,
+              1.5,
+              false
+            ],
+            [
+              -61.0,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A055",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A55",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              73.5,
+              0.0
+            ],
+            [
+              73.5,
+              0.0,
+              75.0,
+              1.5,
+              73.5,
+              1.5,
+              false
+            ],
+            [
+              75.0,
+              1.5,
+              75.0,
+              4.399335592169876
+            ],
+            [
+              75.0,
+              4.399335592169876,
+              70.4152273992687,
+              9.382064383394274,
+              70.0,
+              4.399335592169876,
+              false
+            ],
+            [
+              70.4152273992687,
+              9.382064383394274,
+              33.0,
+              12.5
+            ],
+            [
+              33.0,
+              12.5,
+              19.85167323261573,
+              16.25666479068122
+            ],
+            [
+              19.85167323261573,
+              16.25666479068122,
+              15.5,
+              22.02580847652616,
+              21.5,
+              22.02580847652616,
+              true
+            ],
+            [
+              15.5,
+              22.02580847652616,
+              15.5,
+              32.75
+            ],
+            [
+              15.5,
+              32.75,
+              19.1,
+              37.55,
+              20.5,
+              32.75,
+              true
+            ],
+            [
+              19.1,
+              37.55,
+              23.9,
+              38.95
+            ],
+            [
+              23.9,
+              38.95,
+              27.5,
+              43.75,
+              22.5,
+              43.75,
+              false
+            ],
+            [
+              27.5,
+              43.75,
+              27.5,
+              59.358656555171876
+            ],
+            [
+              27.5,
+              59.358656555171876,
+              22.78481012658228,
+              64.35053828371838,
+              22.5,
+              59.358656555171876,
+              false
+            ],
+            [
+              22.78481012658228,
+              64.35053828371838,
+              0.0,
+              65.0,
+              -0.0,
+              -335.0,
+              false
+            ],
+            [
+              -0.0,
+              65.0,
+              -22.78481012658228,
+              64.35053828371838,
+              0.0,
+              -335.0,
+              false
+            ],
+            [
+              -22.78481012658228,
+              64.35053828371838,
+              -27.5,
+              59.358656555171876,
+              -22.5,
+              59.358656555171876,
+              false
+            ],
+            [
+              -27.5,
+              59.358656555171876,
+              -27.5,
+              43.75
+            ],
+            [
+              -27.5,
+              43.75,
+              -23.9,
+              38.95,
+              -22.5,
+              43.75,
+              false
+            ],
+            [
+              -23.9,
+              38.95,
+              -19.1,
+              37.55
+            ],
+            [
+              -19.1,
+              37.55,
+              -15.5,
+              32.75,
+              -20.5,
+              32.75,
+              true
+            ],
+            [
+              -15.5,
+              32.75,
+              -15.5,
+              22.02580847652616
+            ],
+            [
+              -15.5,
+              22.02580847652616,
+              -19.85167323261573,
+              16.25666479068122,
+              -21.5,
+              22.02580847652616,
+              true
+            ],
+            [
+              -19.85167323261573,
+              16.25666479068122,
+              -33.0,
+              12.5
+            ],
+            [
+              -33.0,
+              12.5,
+              -70.4152273992687,
+              9.382064383394274
+            ],
+            [
+              -70.4152273992687,
+              9.382064383394274,
+              -75.0,
+              4.399335592169876,
+              -70.0,
+              4.399335592169876,
+              false
+            ],
+            [
+              -75.0,
+              4.399335592169876,
+              -75.0,
+              1.5
+            ],
+            [
+              -75.0,
+              1.5,
+              -73.5,
+              0.0,
+              -73.5,
+              1.5,
+              false
+            ],
+            [
+              -73.5,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A065",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A65",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              86.0,
+              0.0
+            ],
+            [
+              86.0,
+              0.0,
+              87.5,
+              1.5,
+              86.0,
+              1.5,
+              false
+            ],
+            [
+              87.5,
+              1.5,
+              87.5,
+              5.39539495785898
+            ],
+            [
+              87.5,
+              5.39539495785898,
+              82.9109757745911,
+              10.378476224775993,
+              82.5,
+              5.39539495785898,
+              false
+            ],
+            [
+              82.9109757745911,
+              10.378476224775993,
+              39.0,
+              14.0
+            ],
+            [
+              39.0,
+              14.0,
+              23.275912686601927,
+              18.717226194019425
+            ],
+            [
+              23.275912686601927,
+              18.717226194019425,
+              19.0,
+              24.46418390534633,
+              25.0,
+              24.46418390534633,
+              true
+            ],
+            [
+              19.0,
+              24.46418390534633,
+              19.0,
+              37.26661931839677
+            ],
+            [
+              19.0,
+              37.26661931839677,
+              22.57955835154313,
+              42.0606098819387,
+              24.0,
+              37.26661931839677,
+              true
+            ],
+            [
+              22.57955835154313,
+              42.0606098819387,
+              28.92044164845687,
+              43.9393901180613
+            ],
+            [
+              28.92044164845687,
+              43.9393901180613,
+              32.5,
+              48.73338068160323,
+              27.5,
+              48.73338068160323,
+              false
+            ],
+            [
+              32.5,
+              48.73338068160323,
+              32.5,
+              68.10780964005284
+            ],
+            [
+              32.5,
+              68.10780964005284,
+              26.903553299492383,
+              74.09422298482514,
+              26.5,
+              68.10780964005284,
+              false
+            ],
+            [
+              26.903553299492383,
+              74.09422298482514,
+              0.0,
+              75.0,
+              -0.0,
+              -325.0,
+              false
+            ],
+            [
+              -0.0,
+              75.0,
+              -26.903553299492383,
+              74.09422298482514,
+              0.0,
+              -325.0,
+              false
+            ],
+            [
+              -26.903553299492383,
+              74.09422298482514,
+              -32.5,
+              68.10780964005284,
+              -26.5,
+              68.10780964005284,
+              false
+            ],
+            [
+              -32.5,
+              68.10780964005284,
+              -32.5,
+              48.73338068160323
+            ],
+            [
+              -32.5,
+              48.73338068160323,
+              -28.92044164845687,
+              43.9393901180613,
+              -27.5,
+              48.73338068160323,
+              false
+            ],
+            [
+              -28.92044164845687,
+              43.9393901180613,
+              -22.57955835154313,
+              42.0606098819387
+            ],
+            [
+              -22.57955835154313,
+              42.0606098819387,
+              -19.0,
+              37.26661931839677,
+              -24.0,
+              37.26661931839677,
+              true
+            ],
+            [
+              -19.0,
+              37.26661931839677,
+              -19.0,
+              24.46418390534633
+            ],
+            [
+              -19.0,
+              24.46418390534633,
+              -23.275912686601927,
+              18.717226194019425,
+              -25.0,
+              24.46418390534633,
+              true
+            ],
+            [
+              -23.275912686601927,
+              18.717226194019425,
+              -39.0,
+              14.0
+            ],
+            [
+              -39.0,
+              14.0,
+              -82.9109757745911,
+              10.378476224775993
+            ],
+            [
+              -82.9109757745911,
+              10.378476224775993,
+              -87.5,
+              5.39539495785898,
+              -82.5,
+              5.39539495785898,
+              false
+            ],
+            [
+              -87.5,
+              5.39539495785898,
+              -87.5,
+              1.5
+            ],
+            [
+              -87.5,
+              1.5,
+              -86.0,
+              0.0,
+              -86.0,
+              1.5,
+              false
+            ],
+            [
+              -86.0,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A075",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A75",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              98.5,
+              0.0
+            ],
+            [
+              98.5,
+              0.0,
+              100.0,
+              1.5,
+              98.5,
+              1.5,
+              false
+            ],
+            [
+              100.0,
+              1.5,
+              100.0,
+              5.460830622087464
+            ],
+            [
+              100.0,
+              5.460830622087464,
+              94.47847133369734,
+              11.441722293304213,
+              94.0,
+              5.460830622087464,
+              false
+            ],
+            [
+              94.47847133369734,
+              11.441722293304213,
+              45.0,
+              15.4
+            ],
+            [
+              45.0,
+              15.4,
+              28.248211456394326,
+              20.313857972791
+            ],
+            [
+              28.248211456394326,
+              20.313857972791,
+              22.5,
+              27.990409825992163,
+              30.5,
+              27.990409825992163,
+              true
+            ],
+            [
+              22.5,
+              27.990409825992163,
+              22.5,
+              41.03581609465367
+            ],
+            [
+              22.5,
+              41.03581609465367,
+              26.775912686601927,
+              46.782773805980575,
+              28.5,
+              41.03581609465367,
+              true
+            ],
+            [
+              26.775912686601927,
+              46.782773805980575,
+              33.22408731339807,
+              48.717226194019425
+            ],
+            [
+              33.22408731339807,
+              48.717226194019425,
+              37.5,
+              54.46418390534633,
+              31.5,
+              54.46418390534633,
+              false
+            ],
+            [
+              37.5,
+              54.46418390534633,
+              37.5,
+              76.11480327923329
+            ],
+            [
+              37.5,
+              76.11480327923329,
+              29.979674796747968,
+              84.10040983661918,
+              29.5,
+              76.11480327923329,
+              false
+            ],
+            [
+              29.979674796747968,
+              84.10040983661918,
+              0.0,
+              85.0,
+              -0.0,
+              -415.0,
+              false
+            ],
+            [
+              -0.0,
+              85.0,
+              -29.979674796747968,
+              84.10040983661918,
+              0.0,
+              -415.0,
+              false
+            ],
+            [
+              -29.979674796747968,
+              84.10040983661918,
+              -37.5,
+              76.11480327923329,
+              -29.5,
+              76.11480327923329,
+              false
+            ],
+            [
+              -37.5,
+              76.11480327923329,
+              -37.5,
+              54.46418390534633
+            ],
+            [
+              -37.5,
+              54.46418390534633,
+              -33.22408731339807,
+              48.717226194019425,
+              -31.5,
+              54.46418390534633,
+              false
+            ],
+            [
+              -33.22408731339807,
+              48.717226194019425,
+              -26.775912686601927,
+              46.782773805980575
+            ],
+            [
+              -26.775912686601927,
+              46.782773805980575,
+              -22.5,
+              41.03581609465367,
+              -28.5,
+              41.03581609465367,
+              true
+            ],
+            [
+              -22.5,
+              41.03581609465367,
+              -22.5,
+              27.990409825992163
+            ],
+            [
+              -22.5,
+              27.990409825992163,
+              -28.248211456394326,
+              20.313857972791,
+              -30.5,
+              27.990409825992163,
+              true
+            ],
+            [
+              -28.248211456394326,
+              20.313857972791,
+              -45.0,
+              15.4
+            ],
+            [
+              -45.0,
+              15.4,
+              -94.47847133369734,
+              11.441722293304213
+            ],
+            [
+              -94.47847133369734,
+              11.441722293304213,
+              -100.0,
+              5.460830622087464,
+              -94.0,
+              5.460830622087464,
+              false
+            ],
+            [
+              -100.0,
+              5.460830622087464,
+              -100.0,
+              1.5
+            ],
+            [
+              -100.0,
+              1.5,
+              -98.5,
+              0.0,
+              -98.5,
+              1.5,
+              false
+            ],
+            [
+              -98.5,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A100",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A100",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              98.5,
+              0.0
+            ],
+            [
+              98.5,
+              0.0,
+              100.0,
+              1.5,
+              98.5,
+              1.5,
+              false
+            ],
+            [
+              100.0,
+              1.5,
+              100.0,
+              6.515749009212846
+            ],
+            [
+              100.0,
+              6.515749009212846,
+              94.53782619697535,
+              12.49159564227222,
+              94.0,
+              6.515749009212846,
+              false
+            ],
+            [
+              94.53782619697535,
+              12.49159564227222,
+              50.0,
+              16.5
+            ],
+            [
+              50.0,
+              16.5,
+              35.52731142129954,
+              21.203623788077653
+            ],
+            [
+              35.52731142129954,
+              21.203623788077653,
+              30.0,
+              28.811896337925237,
+              38.0,
+              28.811896337925237,
+              true
+            ],
+            [
+              30.0,
+              28.811896337925237,
+              30.0,
+              44.92725944619254
+            ],
+            [
+              30.0,
+              44.92725944619254,
+              34.409061101873746,
+              50.71249180301528,
+              36.0,
+              44.92725944619254,
+              true
+            ],
+            [
+              34.409061101873746,
+              50.71249180301528,
+              45.590938898126254,
+              53.78750819698472
+            ],
+            [
+              45.590938898126254,
+              53.78750819698472,
+              50.0,
+              59.57274055380746,
+              44.0,
+              59.57274055380746,
+              false
+            ],
+            [
+              50.0,
+              59.57274055380746,
+              50.0,
+              83.36461788299118
+            ],
+            [
+              50.0,
+              83.36461788299118,
+              40.816326530612244,
+              93.3312427377461,
+              40.0,
+              83.36461788299118,
+              false
+            ],
+            [
+              40.816326530612244,
+              93.3312427377461,
+              0.0,
+              95.0,
+              -0.0,
+              -405.0,
+              false
+            ],
+            [
+              -0.0,
+              95.0,
+              -40.816326530612244,
+              93.3312427377461,
+              0.0,
+              -405.0,
+              false
+            ],
+            [
+              -40.816326530612244,
+              93.3312427377461,
+              -50.0,
+              83.36461788299118,
+              -40.0,
+              83.36461788299118,
+              false
+            ],
+            [
+              -50.0,
+              83.36461788299118,
+              -50.0,
+              59.57274055380746
+            ],
+            [
+              -50.0,
+              59.57274055380746,
+              -45.590938898126254,
+              53.78750819698472,
+              -44.0,
+              59.57274055380746,
+              false
+            ],
+            [
+              -45.590938898126254,
+              53.78750819698472,
+              -34.409061101873746,
+              50.71249180301528
+            ],
+            [
+              -34.409061101873746,
+              50.71249180301528,
+              -30.0,
+              44.92725944619254,
+              -36.0,
+              44.92725944619254,
+              true
+            ],
+            [
+              -30.0,
+              44.92725944619254,
+              -30.0,
+              28.811896337925237
+            ],
+            [
+              -30.0,
+              28.811896337925237,
+              -35.52731142129954,
+              21.203623788077653,
+              -38.0,
+              28.811896337925237,
+              true
+            ],
+            [
+              -35.52731142129954,
+              21.203623788077653,
+              -50.0,
+              16.5
+            ],
+            [
+              -50.0,
+              16.5,
+              -94.53782619697535,
+              12.49159564227222
+            ],
+            [
+              -94.53782619697535,
+              12.49159564227222,
+              -100.0,
+              6.515749009212846,
+              -94.0,
+              6.515749009212846,
+              false
+            ],
+            [
+              -100.0,
+              6.515749009212846,
+              -100.0,
+              1.5
+            ],
+            [
+              -100.0,
+              1.5,
+              -98.5,
+              0.0,
+              -98.5,
+              1.5,
+              false
+            ],
+            [
+              -98.5,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A120",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A120",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              108.5,
+              0.0
+            ],
+            [
+              108.5,
+              0.0,
+              110.0,
+              1.5,
+              108.5,
+              1.5,
+              false
+            ],
+            [
+              110.0,
+              1.5,
+              110.0,
+              8.676954410233197
+            ],
+            [
+              110.0,
+              8.676954410233197,
+              104.71487132371058,
+              14.63421544115473,
+              104.0,
+              8.676954410233197,
+              false
+            ],
+            [
+              104.71487132371058,
+              14.63421544115473,
+              60.0,
+              20.0
+            ],
+            [
+              60.0,
+              20.0,
+              42.15384615384615,
+              27.435897435897438
+            ],
+            [
+              42.15384615384615,
+              27.435897435897438,
+              36.0,
+              36.66666666666667,
+              46.0,
+              36.66666666666667,
+              true
+            ],
+            [
+              36.0,
+              36.66666666666667,
+              36.0,
+              42.292407799438735
+            ],
+            [
+              36.0,
+              42.292407799438735,
+              42.83772233983162,
+              51.779240779943876,
+              46.0,
+              42.292407799438735,
+              true
+            ],
+            [
+              42.83772233983162,
+              51.779240779943876,
+              55.89736659610103,
+              56.132455532033674
+            ],
+            [
+              55.89736659610103,
+              56.132455532033674,
+              60.0,
+              61.824555320336756,
+              54.0,
+              61.824555320336756,
+              false
+            ],
+            [
+              60.0,
+              61.824555320336756,
+              60.0,
+              92.87753826796279
+            ],
+            [
+              60.0,
+              92.87753826796279,
+              50.847457627118644,
+              102.84156434030115,
+              50.0,
+              92.87753826796279,
+              false
+            ],
+            [
+              50.847457627118644,
+              102.84156434030115,
+              0.0,
+              105.0,
+              -0.0,
+              -495.0,
+              false
+            ],
+            [
+              -0.0,
+              105.0,
+              -50.847457627118644,
+              102.84156434030115,
+              0.0,
+              -495.0,
+              false
+            ],
+            [
+              -50.847457627118644,
+              102.84156434030115,
+              -60.0,
+              92.87753826796279,
+              -50.0,
+              92.87753826796279,
+              false
+            ],
+            [
+              -60.0,
+              92.87753826796279,
+              -60.0,
+              61.824555320336756
+            ],
+            [
+              -60.0,
+              61.824555320336756,
+              -55.89736659610103,
+              56.132455532033674,
+              -54.0,
+              61.824555320336756,
+              false
+            ],
+            [
+              -55.89736659610103,
+              56.132455532033674,
+              -42.83772233983162,
+              51.779240779943876
+            ],
+            [
+              -42.83772233983162,
+              51.779240779943876,
+              -36.0,
+              42.292407799438735,
+              -46.0,
+              42.292407799438735,
+              true
+            ],
+            [
+              -36.0,
+              42.292407799438735,
+              -36.0,
+              36.66666666666667
+            ],
+            [
+              -36.0,
+              36.66666666666667,
+              -42.15384615384615,
+              27.435897435897438,
+              -46.0,
+              36.66666666666667,
+              true
+            ],
+            [
+              -42.15384615384615,
+              27.435897435897438,
+              -60.0,
+              20.0
+            ],
+            [
+              -60.0,
+              20.0,
+              -104.71487132371058,
+              14.63421544115473
+            ],
+            [
+              -104.71487132371058,
+              14.63421544115473,
+              -110.0,
+              8.676954410233197,
+              -104.0,
+              8.676954410233197,
+              false
+            ],
+            [
+              -110.0,
+              8.676954410233197,
+              -110.0,
+              1.5
+            ],
+            [
+              -110.0,
+              1.5,
+              -108.5,
+              0.0,
+              -108.5,
+              1.5,
+              false
+            ],
+            [
+              -108.5,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        },
+        {
+          "stem": "RAIL-DIN536-1-A150",
+          "kind": "rail",
+          "standard": "DIN 536-1",
+          "dimensions": 6,
+          "field": 0,
+          "match": "A150",
+          "outline": [
+            [
+              0.0,
+              0.0,
+              108.5,
+              0.0
+            ],
+            [
+              108.5,
+              0.0,
+              110.0,
+              1.5,
+              108.5,
+              1.5,
+              false
+            ],
+            [
+              110.0,
+              1.5,
+              110.0,
+              9.31534156157351
+            ],
+            [
+              110.0,
+              9.31534156157351,
+              105.455213750218,
+              15.1361965624455,
+              104.0,
+              9.31534156157351,
+              false
+            ],
+            [
+              105.455213750218,
+              15.1361965624455,
+              62.72393124891001,
+              25.8190171877725
+            ],
+            [
+              62.72393124891001,
+              25.8190171877725,
+              40.0,
+              54.92329219213245,
+              70.0,
+              54.92329219213245,
+              true
+            ],
+            [
+              40.0,
+              54.92329219213245,
+              40.0,
+              65.45597701797494
+            ],
+            [
+              40.0,
+              65.45597701797494,
+              58.517790166606716,
+              93.17165592616564,
+              70.0,
+              65.45597701797494,
+              true
+            ],
+            [
+              58.517790166606716,
+              93.17165592616564,
+              68.82740327779776,
+              97.44278135794478
+            ],
+            [
+              68.82740327779776,
+              97.44278135794478,
+              75.0,
+              106.68134099400835,
+              65.0,
+              106.68134099400835,
+              false
+            ],
+            [
+              75.0,
+              106.68134099400835,
+              75.0,
+              137.3214083206426
+            ],
+            [
+              75.0,
+              137.3214083206426,
+              65.82278481012658,
+              147.28750209685325,
+              65.0,
+              137.3214083206426,
+              false
+            ],
+            [
+              65.82278481012658,
+              147.28750209685325,
+              0.0,
+              150.0,
+              -0.0,
+              -650.0,
+              false
+            ],
+            [
+              -0.0,
+              150.0,
+              -65.82278481012658,
+              147.28750209685325,
+              0.0,
+              -650.0,
+              false
+            ],
+            [
+              -65.82278481012658,
+              147.28750209685325,
+              -75.0,
+              137.3214083206426,
+              -65.0,
+              137.3214083206426,
+              false
+            ],
+            [
+              -75.0,
+              137.3214083206426,
+              -75.0,
+              106.68134099400835
+            ],
+            [
+              -75.0,
+              106.68134099400835,
+              -68.82740327779776,
+              97.44278135794478,
+              -65.0,
+              106.68134099400835,
+              false
+            ],
+            [
+              -68.82740327779776,
+              97.44278135794478,
+              -58.517790166606716,
+              93.17165592616564
+            ],
+            [
+              -58.517790166606716,
+              93.17165592616564,
+              -40.0,
+              65.45597701797494,
+              -70.0,
+              65.45597701797494,
+              true
+            ],
+            [
+              -40.0,
+              65.45597701797494,
+              -40.0,
+              54.92329219213245
+            ],
+            [
+              -40.0,
+              54.92329219213245,
+              -62.72393124891001,
+              25.8190171877725,
+              -70.0,
+              54.92329219213245,
+              true
+            ],
+            [
+              -62.72393124891001,
+              25.8190171877725,
+              -105.455213750218,
+              15.1361965624455
+            ],
+            [
+              -105.455213750218,
+              15.1361965624455,
+              -110.0,
+              9.31534156157351,
+              -104.0,
+              9.31534156157351,
+              false
+            ],
+            [
+              -110.0,
+              9.31534156157351,
+              -110.0,
+              1.5
+            ],
+            [
+              -110.0,
+              1.5,
+              -108.5,
+              0.0,
+              -108.5,
+              1.5,
+              false
+            ],
+            [
+              -108.5,
+              0.0,
+              -0.0,
+              0.0
+            ]
+          ]
+        }
+      ]
     }
   ],
   "curated_source_tables": {

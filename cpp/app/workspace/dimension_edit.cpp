@@ -84,6 +84,9 @@ QString AssemblyWorkspaceWindow::dimension_identifier(
 
 void AssemblyWorkspaceWindow::edit_dimension_inline(
     const zima::viewer::ViewerCandidate& candidate) {
+    if(workspace_.part_read_only(workspace_.active_document_id())){
+        state_->setText(application_settings_.text("Read only","Read only"));return;
+    }
     if(candidate.semantic_key.starts_with("placement-reference:")&&candidate.semantic_key.ends_with(":handle"))return;
     if (candidate.semantic_key.starts_with("measurement:")) return;
     if(candidate.semantic_key.starts_with("parameter:gear_")) {
