@@ -360,8 +360,12 @@ analytic position. At the final time the last motion remains selected at
 its endpoint. A speed change starts a new elapsed-time interval.
 
 Pause keeps the displayed position. Stop rewinds to the first motion.
-Scrubbing either slider or selecting a line pauses playback. Non-motion
-blocks consume no travel time. The estimate omits acceleration, spindle
+Scrubbing either slider or selecting a line pauses playback. Selecting a
+collision or clamping warning pauses playback and selects the reported NC
+block. A remaining-contact summary applies to the whole setup, so selecting
+it pauses playback while preserving the motion, tool position and timeline.
+
+Non-motion blocks consume no travel time. The estimate omits acceleration, spindle
 run-up and tool changes. Remaining stock and collision results belong to
 the complete calculation. Playback performs no incremental cutting.
 

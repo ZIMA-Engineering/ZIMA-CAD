@@ -304,6 +304,15 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(timeline->value()==0&&pause->isEnabled(),"NC restart did not rewind");
         fraction->setValue(700);flush();
         check(play->isEnabled()&&fraction->value()==700,"Manual NC positioning did not pause playback");
+        auto* summary = nc->findChild<QListWidget*>("camNcCollisions");
+        check(summary && summary->count() > 0, "Missing clamping contact summary");
+        const auto block_before_contact = current_block();
+        const int time_before_contact = timeline->value();
+        summary->setCurrentRow(summary->count() - 1);
+        flush();
+        check(current_block() == block_before_contact && fraction->isEnabled() &&
+                fraction->value() == 700 && timeline->value() == time_before_contact,
+            "Clamping contact summary moved NC playback away from the inspected motion");
         check(session.revision()==inspection_revision&&kernel::body_calculation_count.load()==nc_count,
             "NC playback recalculated geometry or modified the document");
         check(window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"cam-nc-program.png"))),"CAM NC capture failed");nc->reject();flush();
@@ -345,6 +354,8 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(translated_clamping->pending_value()==definition.clampings,"Language changed authored clamping data");translated_clamping->reject();flush();
                 auto reported=std::make_shared<document::CamCalculated>(*calculated);
                 const auto compiled=cam::compile(reported->program,reported->machine,reported->tools,reported->machine_work_origin);const auto& motion=compiled.motions.front();
+                const auto& last = compiled.motions.back();
+                reported->collisions.push_back({cam::CollisionKind::TargetGouge, last.block_id, last.tool_id, {}, 1.});
                 reported->warnings.push_back({cam::ClampingWarningKind::ContactLoss,motion.operation_id,motion.block_id,motion.tool_id,definition.clampings.front().id,0,10,190});
                 auto* translated_nc=new CamNcDialog(reported,[](auto,bool){},&window);translated_nc->show();flush();
                 check(translated_nc->findChild<QPushButton*>("camNcNext")->text()==settings.qt_translations.value("Next motion"),"NC inspector text did not follow language");
@@ -352,8 +363,25 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     translated_nc->findChild<QToolButton*>("camNcPauseButton")->text()==settings.qt_translations.value("Pause playback")&&
                     translated_nc->findChild<QToolButton*>("camNcStopButton")->text()==settings.qt_translations.value("Stop playback"),
                     "NC transport text did not follow language");
-                auto* reports=translated_nc->findChild<QListWidget*>("camNcCollisions");reports->setCurrentRow(0);flush();
-                check(translated_nc->findChild<QListWidget*>("camNcLines")->currentItem()->data(Qt::UserRole).toString().toStdString()==motion.block_id,"Clamping warning selected the wrong NC block");
+                auto* reports = translated_nc->findChild<QListWidget*>("camNcCollisions");
+                auto* program_lines = translated_nc->findChild<QListWidget*>("camNcLines");
+                const auto check_report = [&](int row, const std::string& block_id) {
+                    reports->setCurrentRow(row);
+                    flush();
+                    const auto* selected = program_lines->currentItem();
+                    check(selected && selected->data(Qt::UserRole).toString().toStdString() == block_id,
+                        "Report selected the wrong NC block");
+                    const auto prefix = settings.qt_translations.value("Line %1: %2 — %3")
+                        .arg(program_lines->currentRow() + 1).section("%2", 0, 0);
+                    check(!prefix.isEmpty() && reports->item(row)->text().startsWith(prefix),
+                        "Report line number differs from its NC jump target");
+                };
+                check_report(0, last.block_id);
+                check_report(static_cast<int>(reported->collisions.size() + reported->warnings.size() - 1), motion.block_id);
+                reports->setCurrentRow(reports->count() - 1);
+                flush();
+                check(program_lines->currentItem()->data(Qt::UserRole).toString().toStdString()==motion.block_id,
+                    "Selecting the clamping summary lost the warning's NC block");
                 translated_nc->reject();flush();
             }
             apply_application_translations(application,window.application_settings_);

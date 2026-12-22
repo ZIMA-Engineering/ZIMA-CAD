@@ -111,11 +111,18 @@ public:
         export_=new QPushButton(this);export_->setObjectName("camNcExport");content_layout()->addWidget(export_,0,Qt::AlignLeft);
         connect(export_,&QPushButton::clicked,this,[this]{pause();if(export_program)export_program(program_text());});
         collisions_=new QListWidget(this);collisions_->setObjectName("camNcCollisions");collisions_->setMaximumHeight(130);content_layout()->addWidget(collisions_);
-        for(const auto& c:result_->collisions){auto* item=new QListWidgetItem(collisions_);item->setData(Qt::UserRole,QString::fromStdString(c.block_id));}
-        for(const auto& w:result_->warnings){auto* item=new QListWidgetItem(collisions_);item->setData(Qt::UserRole,QString::fromStdString(w.block_id));}
-        for(const auto& c:result_->contacts)new QListWidgetItem(collisions_);
+        for (const auto& collision : result_->collisions) add_motion_report(collision.block_id);
+        for (const auto& warning : result_->warnings) add_motion_report(warning.block_id);
+        // A contact summary describes the whole setup. It has no NC row.
+        for (std::size_t i = 0; i < result_->contacts.size(); ++i) new QListWidgetItem(collisions_);
         collisions_->setFixedHeight(std::min(5,collisions_->count())*(fontMetrics().height()+8)+2*collisions_->frameWidth());
-        connect(collisions_,&QListWidget::currentRowChanged,this,[this](int row){if(row<0)return;pause();const auto id=collisions_->item(row)->data(Qt::UserRole).toString().toStdString();for(int i=0;i<int(program_.line_block_ids.size());++i)if(program_.line_block_ids[i]==id){lines_->setCurrentRow(i);break;}});
+        connect(collisions_, &QListWidget::currentRowChanged, this, [this](int row) {
+            const auto* report = collisions_->item(row);
+            if (!report) return;
+            pause();
+            const auto target = report->data(ProgramRowRole);
+            if (target.isValid()) lines_->setCurrentRow(target.toInt());
+        });
         retranslate();set_initial_size({680,0});present();
     }
     const cam::CompiledProgram& program()const{return program_;}
@@ -133,6 +140,22 @@ private:
     std::vector<int> motion_rows_;
     std::vector<double> times_{0.};
     double start_seconds_{},seconds_{},phase_{},rate_{1.};
+    static constexpr int ProgramRowRole = Qt::UserRole + 1;
+    void add_motion_report(const std::string& block_id) {
+        auto* report = new QListWidgetItem(collisions_);
+        report->setData(Qt::UserRole, QString::fromStdString(block_id));
+        // Header lines have empty IDs. Only a real block can be a jump target.
+        if (block_id.empty()) return;
+        const auto& ids = program_.line_block_ids;
+        const auto it = std::ranges::find(ids, block_id);
+        if (it != ids.end()) report->setData(ProgramRowRole, static_cast<int>(it - ids.begin()));
+    }
+    void set_motion_report_text(int row, const QString& kind, const QString& detail) {
+        auto* report = collisions_->item(row);
+        const auto target = report->data(ProgramRowRole);
+        const auto number = target.isValid() ? QString::number(target.toInt() + 1) : QStringLiteral("—");
+        report->setText(tr("Line %1: %2 — %3").arg(number, kind, detail));
+    }
     double duration()const{return times_.back();}
     void update_transport() {
         const bool available=duration()>0.&&std::isfinite(duration());
@@ -215,12 +238,14 @@ private:
             case cam::CollisionKind::NonCuttingStock:kind=tr("Shank intersects stock");break;case cam::CollisionKind::NonCuttingFixture:kind=tr("Shank intersects fixture");break;case cam::CollisionKind::TargetGouge:kind=tr("Cutter removes target material");break;
             case cam::CollisionKind::CuttingClamping:kind=tr("Cutter intersects clamping exclusion");break;case cam::CollisionKind::NonCuttingClamping:kind=tr("Shank intersects clamping exclusion");break;}
             if(clampings_.contains(c.obstacle_id))kind+=" ("+clampings_.at(c.obstacle_id)+")";
-            const auto tool=std::ranges::find(result_->tools,c.tool_id,&cam::Tool::id);const auto line=std::ranges::find(program_.line_block_ids,c.block_id)-program_.line_block_ids.begin();
-            collisions_->item(i)->setText(tr("Line %1: %2 — %3").arg(line+1).arg(kind,QString::fromStdString(tool==result_->tools.end()?c.tool_id:tool->name)));}
+            const auto tool=std::ranges::find(result_->tools,c.tool_id,&cam::Tool::id);
+            set_motion_report_text(i, kind, QString::fromStdString(tool==result_->tools.end()?c.tool_id:tool->name));
+        }
         int row=int(result_->collisions.size());const auto clamp_name=[&](const std::string& id){return clampings_.contains(id)?clampings_.at(id):tr("Clamping");};
-        for(const auto& w:result_->warnings){const auto line=std::ranges::find(program_.line_block_ids,w.block_id)-program_.line_block_ids.begin();
+        for(const auto& w:result_->warnings){
             const auto detail=w.kind==cam::ClampingWarningKind::BelowJawTop?tr("Removed below jaw top: %1 mm³").arg(w.removed_mm3,0,'g',10):tr("Lost contact: %1 mm²").arg(w.lost_contact_mm2,0,'g',10);
-            collisions_->item(row++)->setText(tr("Line %1: %2 — %3").arg(line+1).arg(clamp_name(w.clamping_id),detail));}
+            set_motion_report_text(row++, clamp_name(w.clamping_id), detail);
+        }
         for(const auto& c:result_->contacts)collisions_->item(row++)->setText(tr("%1: remaining contact %2 of %3 mm².").arg(clamp_name(c.clamping_id)).arg(c.remaining_mm2,0,'g',10).arg(c.initial_mm2,0,'g',10));
         if(!result_->contacts.empty())help_->setText(help_->text()+" "+tr("Geometric contact does not establish sufficient holding force."));
     }
