@@ -66,6 +66,11 @@ checks do not establish conformity to the complete standards.
 - The native pin test reads the prototype, edits the new bent 3.2 × 32 member
   from Ø20 through Ø22 to Ø18 while retaining Ø25 on 3.2 × 40, checks Undo,
   Redo, rejection of Ø30, save/reopen, Assembly replacement and BOM grouping.
+- A separate Windows GUI probe double-clicked the shaft sketch and its
+  diameter on a project copy of the new 3.2 × 32 generic. It entered 24,
+  16 and 22 mm in succession. Regenerate and Save followed by native readback
+  gave symmetric half-lengths of 12, 8 and 11 mm. Inspecting the sketch left
+  the document revision unchanged.
 - The File Manager catalogue, translations, native engineering metadata and
   Family Table tests passed. Seven languages, 77 HTML pages and 903 local
   links were checked. The library PNGs are native shaded views. The original
