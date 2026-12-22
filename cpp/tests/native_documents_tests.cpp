@@ -21,6 +21,57 @@ namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 template<class F>void fails(F&& f,const char* message){bool failed=false;try{f();}catch(const std::exception&){failed=true;}require(failed,message);}
 std::string bytes(const std::filesystem::path& path){std::ifstream in(zima::document::native_file_io_path(path),std::ios::binary);return {std::istreambuf_iterator<char>(in),{}};}
+
+void verify_part_history_io(const std::filesystem::path& directory) {
+    using namespace zima::document;
+    using Kind = PartHistoryKind;
+    auto part = PartDocument::create_default();
+    part.history.push_back(zima::test::rectangular_feature(part));
+    part.sketches.push_back(zima::sketcher::Sketch::create_default());
+    part.constructions.push_back(PartDocument::create_construction(ConstructionKind::Point));
+    const PartHistoryEntry feature{Kind::Feature, part.history.front().id};
+    const PartHistoryEntry sketch{Kind::Sketch, part.sketches.back().id};
+    const PartHistoryEntry point{Kind::Construction, part.constructions.front().id};
+    const auto path = directory / "mixed-history.prtz";
+
+    // A flat Part without explicit order uses the canonical order. An owned
+    // Sketch belongs to the feature and never consumes a separate cursor slot.
+    part.save(path);
+    auto loaded = PartDocument::load(path);
+    require(loaded.history_order == std::vector{feature, sketch, point} &&
+            loaded.history_cursor == 3 && part.history_order.empty(),
+        "Implicit Part history changed order, cursor or source document");
+    part.history_order = {point, feature, sketch};
+    part.set_history_cursor(2);
+    part.save(path);
+    loaded = PartDocument::load(path);
+    require(loaded.history_order == part.history_order && loaded.history_cursor == 2 &&
+            loaded.body_operation_count_at_history_cursor() == 1,
+        "Explicit Part history lost the mixed order or rollback boundary");
+    const auto saved = bytes(path);
+    const auto reject = [&](std::vector<PartHistoryEntry> invalid) {
+        auto candidate = part;
+        candidate.history_order = std::move(invalid);
+        fails([&] { static_cast<void>(candidate.serialized()); },
+            "Serialization accepted an unresolvable Part history entry");
+        fails([&] { candidate.save(path); }, "Invalid Part history reached the native file");
+        require(bytes(path) == saved, "Rejected history save replaced the last good file");
+    };
+    reject({point, feature, {Kind::Sketch, "missing"}});
+    reject({point, feature, {Kind::Construction, sketch.id}});
+    reject({point, feature, {Kind::Sketch, part.sketches.front().id}});
+    reject({point, feature, point});
+    reject({point, feature});
+
+    auto source = part.serialized();
+    source["history_order"][2]["kind"] = "construction";
+    fails([&] { static_cast<void>(PartDocument::from_serialized(source)); },
+        "Read accepted a Sketch as construction geometry");
+    source["history_order"] = nlohmann::json::array();
+    source["history_cursor"] = 0;
+    fails([&] { static_cast<void>(PartDocument::from_serialized(source)); },
+        "Read reconstructed a missing required history order");
+}
 }
 #include "start_drawing_contract.inc"
 #include "native_assembly_handoff_contract.inc"
@@ -325,6 +376,7 @@ int main(){
         fails([&]{static_cast<void>(insert_native_document(workspace,std::move(raced)));},"New overwrote a file created after preparation");
         require(workspace.size()==count,"Failed creation inserted a document");
 
+        verify_part_history_io(directory);
         auto model=document::PartDocument::create_default();model.name="stored model";
         model.history.push_back(zima::test::rectangular_feature(model));
         kernel::OcctKernel kernel;const auto boundaries=kernel.evaluate_history(model.kernel_operations());

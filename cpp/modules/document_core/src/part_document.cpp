@@ -17,6 +17,7 @@
 #include <zima/document/pattern_path.hpp>
 #include "draft_preview.hpp"
 #include "native_io_profile.hpp"
+#include "part_history.hpp"
 #include <array>
 #include <cstring>
 #include <zima/document/placement_surface.hpp>
@@ -89,7 +90,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <fstream>
@@ -1353,22 +1353,27 @@ NativeCalculatedCachePtr write_part_ini(
         }
     }
     ini["UserParameterValues"]["Data"]=root.at("user_parameter_values").dump();
-    std::vector<std::string> container_ids;
-    std::vector<PartHistoryEntry> order_entries;
-    for (const auto& entry : root.at("history_order")) {
-        order_entries.push_back({
-            entry.at("kind") == "feature" ? PartHistoryKind::Feature
-                : entry.at("kind") == "sketch" ? PartHistoryKind::Sketch
-                : PartHistoryKind::Construction,
-            entry.at("id").get<std::string>()});
-    }
-    for (const auto& entry : order_entries) {
-        container_ids.push_back(entry.id);
+    // Keep the entity tables immutable while their history rows are written.
+    // Copy/Save As may have remapped IDs, so index the final serialized data.
+    const auto index_by_id = [](const nlohmann::json& table) {
+        std::unordered_map<std::string_view, const nlohmann::json*> index;
+        index.reserve(table.size());
+        for (const auto& row : table) {
+            if (!index.emplace(row.at("id").get_ref<const std::string&>(), &row).second)
+                throw std::runtime_error("Invalid or duplicate Part history entry");
+        }
+        return index;
+    };
+    const auto features = index_by_id(root.at("history"));
+    const auto sketches = index_by_id(root.at("sketches"));
+    const auto constructions = index_by_id(root.at("constructions"));
+    std::string items;
+    for (const auto& row : root.at("history_order")) {
+        const auto entry = part_history::read_entry(row);
+        if (!items.empty()) items += ",";
+        items += entry.id;
         if (entry.kind == PartHistoryKind::Feature) {
-            const auto& value = *std::find_if(root.at("history").begin(),
-                root.at("history").end(), [&](const auto& item) {
-                    return item.at("id") == entry.id;
-                });
+            const auto& value = *features.at(entry.id);
             const auto type = value.at("type").get<std::string>();
             auto& container = ini["Container." + entry.id];
             add_common_entity_fields(container, entry.id, value.at("name"),
@@ -1427,10 +1432,7 @@ NativeCalculatedCachePtr write_part_ini(
             }
             ini["Children." + entry.id]["items"] = feature_id;
         } else if (entry.kind == PartHistoryKind::Sketch) {
-            const auto& value = *std::find_if(root.at("sketches").begin(),
-                root.at("sketches").end(), [&](const auto& item) {
-                    return item.at("id") == entry.id;
-                });
+            const auto& value = *sketches.at(entry.id);
             auto& container = ini["Container." + entry.id];
             add_common_entity_fields(container, entry.id, value.at("name"),
                 "container", "0", value.at("suppressed").get<bool>());
@@ -1448,10 +1450,7 @@ NativeCalculatedCachePtr write_part_ini(
                 "{\"version\":3,\"points\":{},\"geometry\":{},\"constraints\":{},\"dimensions\":{}}";
             ini["Children." + entry.id]["items"] = sketch_entity_id;
         } else {
-            const auto& value = *std::find_if(root.at("constructions").begin(),
-                root.at("constructions").end(), [&](const auto& item) {
-                    return item.at("id") == entry.id;
-                });
+            const auto& value = *constructions.at(entry.id);
             const auto kind = value.at("type").get<std::string>();
             auto& container = ini["Container." + entry.id];
             add_common_entity_fields(container, entry.id, value.at("name"),
@@ -1470,12 +1469,7 @@ NativeCalculatedCachePtr write_part_ini(
             ini["Children." + entry.id]["items"] = construction_entity_id;
         }
     }
-    std::string items;
-    for (const auto& id : container_ids) {
-        if (!items.empty()) items += ",";
-        items += id;
-    }
-    ini["Containers"]["items"] = items;
+    ini["Containers"]["items"] = std::move(items);
     std::string sketch_items;
     for (const auto& sketch : root.at("sketches")) {
         const auto sketch_id = sketch.at("id").get<std::string>();
@@ -11513,682 +11507,6 @@ HistoryContainer PartDocument::create_imported_step_container(
     return container;
 }
 
-void PartDocument::validate_body_ownership() const {
-    validate_linked_sketch_sources(*this);
-    body_history.validate();
-    if (body_history.bodies().empty()) return;
-    std::map<std::string, PartHistoryKind> expected;
-    for (const auto& container : history) expected.emplace(container.id, PartHistoryKind::Feature);
-    for (const auto& sketch : sketches)
-        if (sketch.owner_container_id.empty()) expected.emplace(sketch.id, PartHistoryKind::Sketch);
-    for (const auto& construction : constructions) expected.emplace(construction.id, PartHistoryKind::Construction);
-    for (const auto& body : body_history.bodies()) {
-        std::set<std::string> preceding;
-        for (const auto& entry : body.entries) {
-            if(const auto* copy=find_container(entry.id);copy&&copy->feature_kind==FeatureKind::DerivedCopy &&
-                !(copy->derived_copy.source_ids.empty() && removed_reference_states.contains(copy->id))) {
-                for(const auto& source:copy->derived_copy.source_ids) {
-                    if(!preceding.contains(source))
-                        throw std::invalid_argument("Every copy source must precede its copy in the same Body.");
-                    if(!find_container(source))
-                        throw std::invalid_argument("Copy sources must be solid features.");
-                }
-            }
-            preceding.insert(entry.id);
-            const auto found = expected.find(entry.id);
-            if (found == expected.end() || found->second != entry.kind)
-                throw std::invalid_argument("Body history references a missing or mismatched container");
-            expected.erase(found);
-        }
-    }
-    if (!expected.empty()) throw std::invalid_argument("Every Part container must belong to a body");
-    for(const auto& body:body_history.bodies())if(body.cam) {
-        const auto boundary=std::ranges::find(body_history.order(),body.scope.id);
-        for(const auto& id:cam_input_sketch_ids(*body.cam)) {
-            const auto sketch=std::ranges::find(sketches,id,&zima::sketcher::Sketch::id);
-            if(sketch==sketches.end()) {
-                if(find_container(id)||body_history.find(id)||body_history.find_boolean(id))
-                    throw std::invalid_argument("CAM requires Sketch references.");
-                continue; // Missing sources remain repairable in their authored setup.
-            }
-            const auto* owner=body_owner_for_object(id);
-            if(!owner||owner->kind()!=BodyKind::Material||
-               std::ranges::find(body_history.order(),owner->scope.id)>=boundary)
-                throw std::invalid_argument("CAM Sketches must precede their setup.");
-        }
-    }
-    std::vector<PartHistoryEntry> projection;
-    for (const auto& body : body_history.bodies())
-        projection.insert(projection.end(), body.entries.begin(), body.entries.end());
-    if (projection != history_order)
-        throw std::invalid_argument("Part history order must follow its body ownership");
-}
-
-void PartDocument::validate_sheet_from_body() const {
-    std::set<std::string> owned_rip_sketches;
-    for(const auto& conversion:history) {
-        if(conversion.feature_kind!=FeatureKind::SheetFromBody)continue;
-        const auto& definition=conversion.sheet_from_body;
-        if(!definition.boundary_graph.empty()) {
-            const auto graph=load_viewer_reference_geometry(nlohmann::json::parse(definition.boundary_graph));
-            const auto valid=[&](const auto& reference) {
-                return reference.owner_id==conversion.id&&reference.instance_path.empty()&&
-                    reference.semantic_key.starts_with("generated:sheet-boundary:");
-            };
-            if(std::ranges::any_of(graph.triangle_references,[&](const auto& reference){return !valid(reference);})||
-                    std::ranges::any_of(graph.edges,[&](const auto& edge){return !valid(edge.reference);})||
-                    std::ranges::any_of(graph.points,[&](const auto& point){return !valid(point.reference);})||
-                    std::ranges::any_of(graph.axes,[&](const auto& axis){return !valid(axis.reference);}))
-                throw std::invalid_argument("Invalid Sheet from Body definition");
-        }
-        if(definition.source_body_id.empty()||
-           !std::isfinite(definition.thickness)||
-           definition.thickness<.001||definition.thickness>1000000||
-           conversion.combine_mode!=CombineMode::Add||
-           conversion.placement!=Placement{})
-            throw std::invalid_argument(
-                "Invalid Sheet from Body conversion marker");
-        const auto* owner=body_owner_for_object(conversion.id);
-        if(!owner)throw std::invalid_argument(
-            "Sheet from Body must remain in one Body");
-        const auto* source_body=body_history.find(definition.source_body_id);
-        const bool pending=definition.child_bindings.empty()&&definition.source_face.reference.valid();
-        const bool has_bound_children=pending||std::ranges::any_of(definition.child_bindings,
-            [](const auto& binding){return !binding.detached;});
-        if((!source_body&&has_bound_children)||(source_body&&
-                (definition.replaces_body?source_body!=owner:
-                    source_body==owner)))
-            throw std::invalid_argument(
-                "Invalid Sheet from Body source boundary");
-        if(!definition.replaces_body&&source_body) {
-            const auto& bodies=body_history.order();
-            if(std::ranges::find(bodies,source_body->scope.id)>=
-                    std::ranges::find(bodies,owner->scope.id))
-                throw std::invalid_argument(
-                    "Sheet from Body source Body must precede its target Body");
-        }
-        const auto boundary=std::ranges::find(owner->entries,conversion.id,
-            &PartHistoryEntry::id);
-        if(boundary==owner->entries.end())throw std::invalid_argument(
-            "Sheet from Body is missing from Body history");
-        std::set<std::string> generated(definition.generated_features.begin(),
-            definition.generated_features.end());
-        if(generated.size()!=definition.generated_features.size()||
-                (!definition.child_bindings.empty()&&
-                 definition.child_bindings.size()!=generated.size()))
-            throw std::invalid_argument(
-                "Sheet from Body must bind every generated feature once");
-        std::set<std::string> bound_features;
-        std::set<std::string> regions;
-        std::size_t roots{};
-        const auto boundary_order=std::ranges::find(history_order,
-            conversion.id,&PartHistoryEntry::id);
-        const auto before_boundary=[&](const std::string& id) {
-            const auto entry=std::ranges::find(history_order,id,
-                &PartHistoryEntry::id);
-            return boundary_order!=history_order.end()&&
-                entry!=history_order.end()&&entry<boundary_order;
-        };
-        const auto valid_source_owner=[&](const auto& reference,
-                bool resolved) {
-            if(!reference.valid()||!reference.instance_path.empty())
-                return false;
-            if(!resolved)return true;
-            if(!definition.rip_sketches.empty()&&
-                    reference.owner_id=="sheet-from-body:rip-analysis:"+
-                        definition.source_body_id)
-                return true;
-            return body_owner_for_object(reference.owner_id)==source_body&&
-                before_boundary(reference.owner_id);
-        };
-        const auto valid_face_definition=[&](
-                const SheetFromBodyFaceBinding& face) {
-            const auto& surface=face.last_valid_surface;
-            const auto finite=[](kernel::Vec3 value) {
-                return std::isfinite(value.x)&&std::isfinite(value.y)&&
-                    std::isfinite(value.z);
-            };
-            return valid_source_owner(face.reference,has_bound_children)&&
-                (face.side==1||face.side==-1)&&
-                finite(surface.origin)&&finite(surface.axis)&&
-                finite(surface.radial)&&
-                surface.axis.x*surface.axis.x+
-                    surface.axis.y*surface.axis.y+
-                    surface.axis.z*surface.axis.z>1e-24&&
-                std::isfinite(surface.radius)&&surface.radius>=0&&
-                std::isfinite(surface.axial_min)&&
-                std::isfinite(surface.axial_max)&&
-                (surface.kind==kernel::SurfaceGeometry::Kind::Plane||
-                 surface.kind==kernel::SurfaceGeometry::Kind::Cylinder);
-        };
-        const bool associative=pending||!definition.child_bindings.empty();
-        if(associative) {
-            if(!valid_face_definition(definition.source_face))
-                throw std::invalid_argument(
-                    "Invalid Sheet from Body root source face");
-            std::set<std::tuple<std::string,std::string,std::string>>
-                included_face_ids;
-            for(const auto& face:definition.included_faces)
-                if(!valid_face_definition(face)||
-                        !included_face_ids.emplace(face.reference.owner_id,
-                            face.reference.semantic_key,
-                            face.reference.instance_path).second||
-                        face.reference==definition.source_face.reference)
-                    throw std::invalid_argument(
-                        "Invalid Sheet from Body included source face");
-            std::set<std::string> rip_ids;
-            for(const auto& id:definition.rip_sketches) {
-                const auto sketch=std::ranges::find(sketches,id,
-                    &sketcher::Sketch::id);
-                const auto* sketch_owner=sketch==sketches.end()?nullptr:
-                    body_owner_for_object(sketch->owner_container_id);
-                const auto* sketch_feature=sketch==sketches.end()?nullptr:find_container(sketch->owner_container_id);
-                const bool owned=has_bound_children&&sketch_owner==owner&&sketch_feature&&
-                    (sketch_feature->feature_kind==FeatureKind::Sketch||
-                     (sketch_feature->feature_kind==FeatureKind::Feature&&sketch_feature->feature.type==FeatureType::Sketch));
-                if(id.empty()||!rip_ids.insert(id).second||
-                        (owned&&!owned_rip_sketches.insert(id).second)||
-                        (has_bound_children&&(sketch==sketches.end()||sketch->suppressed||
-                         (sketch_owner!=source_body&&sketch_owner!=owner)||
-                         !before_boundary(sketch->owner_container_id))))
-                    throw std::invalid_argument(
-                        "Invalid Sheet from Body RIP Sketch reference");
-            }
-        } else if(definition.source_face.reference.valid()||
-                !definition.included_faces.empty()||
-                !definition.rip_sketches.empty()) {
-            throw std::invalid_argument(
-                "A non-associative Sheet from Body marker cannot own source bindings");
-        }
-        for(const auto& binding:definition.child_bindings) {
-            if(binding.feature_id.empty()||binding.region_id.empty()||
-                    !generated.contains(binding.feature_id)||
-                    !bound_features.insert(binding.feature_id).second||
-                    !regions.insert(binding.region_id).second||
-                    binding.faces.empty())
-                throw std::invalid_argument(
-                    "Invalid Sheet from Body child binding");
-            const auto* child=find_container(binding.feature_id);
-            if(!child||body_owner_for_object(child->id)!=owner||
-                    (binding.bend?child->feature_kind!=FeatureKind::Bend:
-                        child->feature_kind!=FeatureKind::Flat))
-                throw std::invalid_argument(
-                    "Sheet from Body child kind or ownership is invalid: "+
-                    binding.feature_id+" expected "+
-                    (binding.bend?"Bend":"Flat")+" actual "+
-                    (child?std::to_string(static_cast<int>(
-                        child->feature_kind)):"missing"));
-            if(binding.bend&&child->bend.conversion_base_extensions.has_value()==binding.detached)
-                throw std::invalid_argument("Sheet from Body Bend correction basis is missing or inconsistent.");
-            const auto child_entry=std::ranges::find(owner->entries,
-                child->id,&PartHistoryEntry::id);
-            if(child_entry==owner->entries.end()||child_entry<=boundary)
-                throw std::invalid_argument(
-                    "Sheet from Body child must follow its conversion");
-            if(!binding.detached&&!binding.parent_feature_id.empty()) {
-                const auto parent=std::ranges::find(owner->entries,binding.parent_feature_id,&PartHistoryEntry::id);
-                if(parent==owner->entries.end()||parent<=boundary||parent>=child_entry||
-                        !generated.contains(binding.parent_feature_id))
-                    throw std::invalid_argument("Invalid Sheet from Body child binding");
-            }
-            if(!definition.boundary_graph.empty()&&!binding.detached&&!binding.root&&
-                    (binding.parent_feature_id.empty()||binding.ordinary_attachment.size()!=3))
-                throw std::invalid_argument("Invalid Sheet from Body child binding");
-            if(binding.root)++roots;
-            std::set<std::tuple<std::string,std::string,std::string,
-                int,int,double,double,double,double,double,double,double,
-                double,double,double,double,double,bool>> faces;
-            for(const auto& face:binding.faces) {
-                const auto& surface=face.last_valid_surface;
-                const auto finite=[](kernel::Vec3 value) {
-                    return std::isfinite(value.x)&&std::isfinite(value.y)&&
-                        std::isfinite(value.z);
-                };
-                if(!valid_source_owner(face.reference,
-                        binding.references_valid&&!binding.detached)||
-                        (face.side!=1&&face.side!=-1)||
-                        !finite(surface.origin)||!finite(surface.axis)||
-                        !finite(surface.radial)||
-                        surface.axis.x*surface.axis.x+
-                            surface.axis.y*surface.axis.y+
-                            surface.axis.z*surface.axis.z<=1e-24||
-                        !std::isfinite(surface.radius)||surface.radius<0||
-                        !std::isfinite(surface.axial_min)||
-                        !std::isfinite(surface.axial_max)||
-                        (surface.kind!=kernel::SurfaceGeometry::Kind::Plane&&
-                         surface.kind!=
-                            kernel::SurfaceGeometry::Kind::Cylinder)||
-                        !faces.emplace(face.reference.owner_id,
-                            face.reference.semantic_key,
-                            face.reference.instance_path,
-                            static_cast<int>(face.role),
-                            static_cast<int>(surface.kind),
-                            surface.origin.x,surface.origin.y,
-                            surface.origin.z,surface.axis.x,surface.axis.y,
-                            surface.axis.z,surface.radial.x,
-                            surface.radial.y,surface.radial.z,
-                            surface.radius,surface.axial_min,
-                            surface.axial_max,
-                            surface.reversed).second)
-                    throw std::invalid_argument(
-                        "Invalid Sheet from Body source face binding");
-            }
-            std::set<std::tuple<std::string,std::string,std::string>> edges;
-            for(const auto& edge:binding.edges) {
-                if(!valid_source_owner(edge.reference,
-                        binding.references_valid&&!binding.detached)||
-                        (edge.direction!=1&&edge.direction!=-1)||
-                        !edges.emplace(edge.reference.owner_id,
-                            edge.reference.semantic_key,
-                            edge.reference.instance_path).second)
-                    throw std::invalid_argument(
-                        "Invalid Sheet from Body source edge binding");
-                for(const auto point:edge.last_valid_endpoints)
-                    if(!std::isfinite(point.x)||!std::isfinite(point.y)||
-                            !std::isfinite(point.z))
-                        throw std::invalid_argument(
-                            "Invalid Sheet from Body source edge position");
-            }
-        }
-        if(!definition.child_bindings.empty()&&
-                (roots<1||
-                 (definition.rip_sketches.empty()&&roots!=1)||
-                 !definition.child_bindings.front().root||
-                 definition.child_bindings.front().feature_id!=
-                    definition.generated_features.front()))
-            throw std::invalid_argument(
-                "Sheet from Body must retain its root source regions");
-    }
-}
-
-void PartDocument::validate_sheet_profiles() const {
-    std::map<std::string,std::vector<const HistoryContainer*>> children;
-    for(const auto& feature:history) {
-        const auto& binding=feature.sheet_profile_binding;
-        if(binding.parent_id.empty()) {
-            if(!binding.curve_id.empty()||binding.reversed||binding.width)
-                throw std::invalid_argument(
-                    "Incomplete Sheet Profile child binding");
-            continue;
-        }
-        const auto* parent=find_container(binding.parent_id);
-        if(!parent||parent->feature_kind!=FeatureKind::SheetProfile||
-           binding.curve_id.empty()||
-           (feature.feature_kind!=FeatureKind::Flat&&
-            feature.feature_kind!=FeatureKind::Bend))
-            throw std::invalid_argument("Invalid Sheet Profile child binding");
-        if(body_owner_for_object(parent->id)!=body_owner_for_object(feature.id))
-            throw std::invalid_argument(
-                "Sheet Profile children must remain in the owning Body");
-        if(binding.width) {
-            auto definition=parent->sheet_profile;
-            definition.width=*binding.width;
-            validate_sheet_profile_width(definition);
-        }
-        children[parent->id].push_back(&feature);
-    }
-    for(const auto& profile:history) {
-        if(profile.feature_kind!=FeatureKind::SheetProfile)continue;
-        const auto source=std::ranges::find(sketches,
-            profile.sheet_profile.sketch_id,&zima::sketcher::Sketch::id);
-        if(source==sketches.end()||source->owner_container_id!=profile.id)
-            throw std::invalid_argument(
-                "Sheet Profile must own its driving Sketch");
-        const auto route=sheet_profile_route(
-            *source,profile.sheet_profile.start_point_id);
-        const auto bound=children.find(profile.id);
-        if(bound==children.end()||bound->second.size()!=route.spans.size())
-            throw std::invalid_argument(
-                "Sheet Profile must own one feature for every path span");
-        std::map<std::string,const HistoryContainer*> by_curve;
-        for(const auto* child:bound->second)
-            if(!by_curve.emplace(child->sheet_profile_binding.curve_id,child).second)
-                throw std::invalid_argument(
-                    "Sheet Profile path span has more than one child");
-        std::string first_feature;
-        for(const auto& span:route.spans) {
-            const auto child=by_curve.find(span.curve_id);
-            if(child==by_curve.end()||
-               (span.kind==SheetProfileSpanKind::Flat&&
-                    child->second->feature_kind!=FeatureKind::Flat)||
-               (span.kind==SheetProfileSpanKind::Bend&&
-                    child->second->feature_kind!=FeatureKind::Bend)||
-               child->second->sheet_profile_binding.reversed!=span.reversed)
-                throw std::invalid_argument(
-                    "Sheet Profile child does not match its path span");
-            if(first_feature.empty())first_feature=child->second->id;
-        }
-        if(first_feature.empty()||
-           profile.sheet_profile.master_feature_id!=first_feature)
-            throw std::invalid_argument(
-                "Sheet Profile width must be driven by its first feature");
-        const auto parent_order=std::ranges::find(history_order,profile.id,
-            &PartHistoryEntry::id);
-        if(parent_order==history_order.end())
-            throw std::invalid_argument(
-                "Sheet Profile is missing from Part history");
-        // The parent and its ordinary executable children are one atomic
-        // history group. Logical route order is stored by curve identity and
-        // presented below the Profile in the Tree.
-        std::set<std::string> remaining;
-        for(const auto& [curve,child]:by_curve)remaining.insert(child->id);
-        auto row=std::next(parent_order);
-        while(row!=history_order.end()&&remaining.erase(row->id))++row;
-        if(!remaining.empty())
-            throw std::invalid_argument(
-                "Sheet Profile children must remain one history group");
-        const auto* owner=body_owner_for_object(profile.id);
-        if(!owner)throw std::invalid_argument(
-            "Sheet Profile must remain in one Body");
-        const auto body_parent=std::ranges::find(owner->entries,profile.id,
-            &PartHistoryEntry::id);
-        if(body_parent==owner->entries.end())throw std::invalid_argument(
-            "Sheet Profile is missing from Body history");
-        const auto begin=static_cast<std::size_t>(
-            body_parent-owner->entries.begin());
-        const auto end=begin+1+route.spans.size();
-        if(owner->cursor>begin&&owner->cursor<end)
-            throw std::invalid_argument(
-                "History insertion cannot split a Sheet Profile");
-    }
-}
-
-const SheetFromBodyChildBinding*
-PartDocument::sheet_from_body_binding_for_child(const std::string& id,
-        const HistoryContainer** parent) const {
-    if(parent)*parent=nullptr;
-    for(const auto& candidate:history) {
-        if(candidate.feature_kind!=FeatureKind::SheetFromBody)continue;
-        const auto binding=std::ranges::find(
-            candidate.sheet_from_body.child_bindings,id,
-            &SheetFromBodyChildBinding::feature_id);
-        if(binding==candidate.sheet_from_body.child_bindings.end()||
-                binding->detached)
-            continue;
-        if(parent)*parent=&candidate;
-        return &*binding;
-    }
-    return nullptr;
-}
-
-bool PartDocument::sheet_from_body_child_bound(
-        const std::string& id) const {
-    return sheet_from_body_binding_for_child(id)!=nullptr;
-}
-
-void PartDocument::erase_history_object(const std::string& id) {
-    if (id.empty()) throw std::invalid_argument("Cannot delete an empty object ID");
-    const auto erase_owned_textures=[](PartDocument& document,const std::set<std::string>& removed){
-        std::set<std::string> symbols;
-        for(const auto& feature:document.history)
-            if(removed.contains(feature.id)&&feature.feature_kind==FeatureKind::MechKeyway){
-                if(!feature.mech_keyway.walls_symbol_id.empty())symbols.insert(feature.mech_keyway.walls_symbol_id);
-                if(!feature.mech_keyway.floor_symbol_id.empty())symbols.insert(feature.mech_keyway.floor_symbol_id);
-            }
-        std::erase_if(document.symbol_annotations,[&](const auto& value){return symbols.contains(value.symbol.id);});
-    };
-    if(body_history.find(id)||body_history.find_boolean(id)) {
-        auto next=*this;
-        std::set<std::string> removed{id};
-        if(const auto* body=next.body_history.find(id))
-            for(const auto& entry:body->entries)removed.insert(entry.id);
-        auto graph=next.body_history;
-        graph.erase_step(id);
-        erase_owned_textures(next,removed);
-        std::erase_if(next.history,[&](const auto& entry){return removed.contains(entry.id);});
-        std::erase_if(next.constructions,[&](const auto& entry){return removed.contains(entry.id);});
-        std::erase_if(next.sketches,[&](const auto& sketch){return removed.contains(sketch.id)||removed.contains(sketch.owner_container_id);});
-        next.set_body_history(std::move(graph));
-        *this=std::move(next);
-        return;
-    }
-    auto next = *this;
-    std::set<std::string> removed{id};
-    if(const auto* selected=next.find_container(id)) {
-        if(!selected->mechanics_binding().parent_id.empty())
-            throw std::invalid_argument("Decompose the MECH feature before editing its children");
-        if(is_mechanics_compound(selected->feature_kind))
-            for(const auto& feature:next.history)
-                if(feature.mechanics_binding().parent_id==selected->id)removed.insert(feature.id);
-        if(!selected->sheet_profile_binding.parent_id.empty())
-            throw std::invalid_argument(
-                "Edit or delete this generated feature through its parent Profile.");
-        if(selected->feature_kind==FeatureKind::SheetProfile)
-            for(const auto& feature:next.history)
-                if(feature.sheet_profile_binding.parent_id==selected->id)
-                    removed.insert(feature.id);
-    }
-    for(auto& conversion:next.history) {
-        if(conversion.feature_kind!=FeatureKind::SheetFromBody)continue;
-        auto& definition=conversion.sheet_from_body;
-        const auto binding=std::ranges::find(definition.child_bindings,id,
-            &SheetFromBodyChildBinding::feature_id);
-        if(binding!=definition.child_bindings.end()) {
-            definition.child_bindings.erase(binding);
-            std::erase(definition.generated_features,id);
-            // Deleting the material root deliberately leaves the conversion
-            // boundary active. It continues to exclude the source solid and
-            // therefore publishes the established empty-material state.
-            if(definition.child_bindings.empty()) {
-                definition.source_face={};
-                definition.included_faces.clear();
-                definition.rip_sketches.clear();
-            } else if(
-                    std::ranges::none_of(definition.child_bindings,
-                        &SheetFromBodyChildBinding::root))
-                definition.child_bindings.front().root=true;
-            continue;
-        }
-        for(auto& source:definition.child_bindings) {
-            const bool lost_face=std::ranges::any_of(source.faces,
-                [&](const auto& face) {
-                    return removed.contains(face.reference.owner_id);
-                });
-            const bool lost_edge=std::ranges::any_of(source.edges,
-                [&](const auto& edge) {
-                    return removed.contains(edge.reference.owner_id);
-                });
-            if(lost_face||lost_edge)source.references_valid=false;
-        }
-    }
-    erase_owned_textures(next,removed);
-    std::erase_if(next.history, [&](const auto& entry) { return removed.contains(entry.id); });
-    std::erase_if(next.constructions, [&](const auto& entry) { return removed.contains(entry.id); });
-    std::erase_if(next.sketches, [&](const auto& sketch) {
-        return removed.contains(sketch.id) || removed.contains(sketch.owner_container_id);
-    });
-    if (const auto* owner = next.body_history.owner(id)) {
-        auto body = *owner;
-        const auto old_entries=body.entries;
-        std::erase_if(body.entries,[&](const auto& value) {
-            return removed.contains(value.id);
-        });
-        const auto removed_before=std::ranges::count_if(
-            old_entries.begin(),old_entries.begin()+
-                static_cast<std::ptrdiff_t>(body.cursor),
-            [&](const auto& value){return removed.contains(value.id);});
-        body.cursor-=std::min(body.cursor,
-            static_cast<std::size_t>(removed_before));
-        auto graph = next.body_history;
-        graph.update_body(std::move(body));
-        next.set_body_history(std::move(graph));
-    } else {
-        const auto cursor = next.effective_history_cursor();
-        const auto entry = std::ranges::find_if(next.history_order,
-            [&](const auto& value) { return value.id == id; });
-        const auto index = static_cast<std::size_t>(entry - next.history_order.begin());
-        std::erase_if(next.history_order, [&](const auto& value) { return value.id == id; });
-        next.set_history_cursor(cursor - (index < cursor ? 1U : 0U));
-        next.validate_body_ownership();
-    }
-    *this = std::move(next);
-}
-
-void PartDocument::synchronize_derived_copy_sources() {
-    for(auto& feature:history)if(feature.feature_kind==FeatureKind::DerivedCopy) {
-        std::vector<const HistoryContainer*> sources;
-        for(const auto& id:feature.derived_copy.source_ids)
-            if(const auto* source=find_container(id))sources.push_back(source);
-        if(sources.size()!=feature.derived_copy.source_ids.size()) {
-            if(removed_reference_states.contains(feature.id))continue;
-            throw std::runtime_error("Copy source feature is missing.");
-        }
-        feature.derived_copy.subtract_source=!sources.empty()&&
-            std::ranges::all_of(sources,[](const auto* source) {
-                return source->combine_mode==CombineMode::Subtract;
-            });
-        feature.combine_mode=feature.derived_copy.subtract_source?
-            CombineMode::Subtract:CombineMode::Add;
-    }
-    const auto bodies=body_history.bodies();
-    for(auto body:bodies)if(body.derived_copy) {
-        const auto* source=body.derived_copy->source_ids.size()==1?
-            find_container(body.derived_copy->source_ids.front()):nullptr;
-        const bool subtract=source&&source->combine_mode==CombineMode::Subtract;
-        if(body.derived_copy->subtract_source!=subtract) {
-            body.derived_copy->subtract_source=subtract;body_history.update_body(std::move(body));
-        }
-    }
-}
-
-void PartDocument::set_body_history(BodyHistoryGraph graph) {
-    auto next = *this;
-    next.body_history = std::move(graph);
-    next.synchronize_derived_copy_sources();
-    next.history_order.clear();
-    for (const auto& body : next.body_history.bodies())
-        next.history_order.insert(next.history_order.end(), body.entries.begin(), body.entries.end());
-    next.history_cursor = next.history_order.size();
-    next.validate_body_ownership();
-    *this = std::move(next);
-}
-
-HistoryContainer* PartDocument::find_container(const std::string& id) {
-    const auto found = std::find_if(history.begin(), history.end(),
-        [&](const HistoryContainer& container) { return container.id == id; });
-    return found == history.end() ? nullptr : &*found;
-}
-
-std::size_t PartDocument::effective_history_cursor() const {
-    if (const auto* active = body_history.find(body_history.active_body_id())) {
-        std::size_t offset{};
-        for (const auto& body : body_history.bodies()) {
-            if (body.scope.id == active->scope.id) return offset + body.cursor;
-            offset += body.entries.size();
-        }
-    }
-    return std::min(history_cursor, history_order.size());
-}
-
-std::size_t PartDocument::body_operation_count_at_history_cursor() const {
-    if (history_order.empty()) {
-        return static_cast<std::size_t>(std::count_if(history.begin(),
-            history.end(), [](const auto& container) {
-                return container.feature_kind != FeatureKind::Sketch &&
-                    container.feature_kind != FeatureKind::SheetProfile &&
-                    !is_mechanics_compound(container.feature_kind);
-            }));
-    }
-    std::size_t count{};
-    const auto cursor = effective_history_cursor();
-    for (std::size_t index = 0; index < cursor; ++index) {
-        const auto& entry = history_order[index];
-        if (entry.kind != PartHistoryKind::Feature) continue;
-        const auto* container = find_container(entry.id);
-        if (container != nullptr &&
-            container->feature_kind != FeatureKind::Sketch &&
-            container->feature_kind != FeatureKind::SheetProfile &&
-            !is_mechanics_compound(container->feature_kind)) {
-            ++count;
-        }
-    }
-    return count;
-}
-
-void PartDocument::set_history_cursor(std::size_t cursor) {
-    if (const auto* active = body_history.find(body_history.active_body_id())) {
-        std::size_t offset{};
-        for (const auto& body : body_history.bodies()) {
-            if (body.scope.id == active->scope.id) break;
-            offset += body.entries.size();
-        }
-        if (cursor < offset || cursor > offset + active->entries.size())
-            throw std::invalid_argument("History cursor must remain in the active body");
-        body_history.set_history_cursor(active->scope.id, cursor - offset);
-    }
-    history_cursor = std::min(cursor, history_order.size());
-}
-
-void PartDocument::insert_history_entry(PartHistoryKind kind, std::string id) {
-    if (!body_history.bodies().empty()) {
-        auto graph = body_history;
-        graph.insert({kind, id});
-        std::vector<PartHistoryEntry> order;
-        for (const auto& body : graph.bodies())
-            order.insert(order.end(), body.entries.begin(), body.entries.end());
-        body_history = std::move(graph);
-        history_order = std::move(order);
-        history_cursor = effective_history_cursor();
-        return;
-    }
-    const auto cursor = effective_history_cursor();
-    history_order.insert(history_order.begin() + static_cast<std::ptrdiff_t>(cursor),
-        PartHistoryEntry{kind, std::move(id)});
-    history_cursor = cursor + 1;
-}
-
-const HistoryContainer* PartDocument::find_container(const std::string& id) const {
-    const auto found = std::find_if(history.begin(), history.end(),
-        [&](const HistoryContainer& container) { return container.id == id; });
-    return found == history.end() ? nullptr : &*found;
-}
-
-std::string PartDocument::next_numbered_name(
-    std::string_view prefix, std::string_view excluded_id) const {
-    const auto has_number = [&](const std::string& name, std::size_t number) {
-        if (!name.starts_with(prefix) || name.size() <= prefix.size() + 1 ||
-            name[prefix.size()] != ' ') return false;
-        const auto suffix = std::string_view(name).substr(prefix.size() + 1);
-        std::size_t parsed{};
-        const auto [end, error] = std::from_chars(
-            suffix.data(), suffix.data() + suffix.size(), parsed);
-        return error == std::errc{} && end == suffix.data() + suffix.size() &&
-            parsed == number;
-    };
-    const auto used = [&](const std::string& candidate, std::size_t number) {
-        return std::ranges::any_of(history, [&](const auto& item) {
-                   return item.id != excluded_id &&
-                       (item.name == candidate || has_number(item.name, number));
-               }) ||
-            std::ranges::any_of(constructions, [&](const auto& item) {
-                return item.id != excluded_id &&
-                    (item.name == candidate || has_number(item.name, number));
-            }) ||
-            std::ranges::any_of(body_history.bodies(), [&](const auto& item) {
-                return item.scope.id != excluded_id &&
-                    (item.name == candidate || has_number(item.name, number));
-            }) ||
-            std::ranges::any_of(body_history.booleans(), [&](const auto& item) {
-                return item.id != excluded_id &&
-                    (item.name == candidate || has_number(item.name, number));
-            });
-    };
-    for (std::size_t number = 1;; ++number) {
-        auto suffix = std::to_string(number);
-        if (suffix.size() < 2) suffix.insert(0, 2 - suffix.size(), '0');
-        auto candidate = std::string(prefix) + " " + suffix;
-        if (!used(candidate, number)) return candidate;
-    }
-}
-
-std::optional<std::size_t> PartDocument::history_index(
-    const std::string& id) const {
-    const auto found = std::find_if(history.begin(), history.end(),
-        [&](const HistoryContainer& container) { return container.id == id; });
-    if (found == history.end()) return std::nullopt;
-    return static_cast<std::size_t>(std::distance(history.begin(), found));
-}
-
 namespace {
 ExtrusionParameters::EndTarget resolved_extrusion_end_target(const PartDocument& part,
     const HistoryContainer& container,const ExtrusionParameters::EndTarget& target,bool external_snapshot,bool allow_point,
@@ -12372,9 +11690,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             sheet_carriers.emplace(operations.back().owner_id,operations.size()-1);
         const auto original=original_profile_operand(*ordered_container,dimension_identifiers);
         const auto& container = original?*original:*ordered_container;
-        if (container.feature_kind == FeatureKind::Sketch ||
-            container.feature_kind == FeatureKind::SheetProfile ||
-            is_mechanics_compound(container.feature_kind)) continue;
+        if (!publishes_body_operation(&container)) continue;
         if (container.feature_kind==FeatureKind::SheetTab) {
             operations.push_back(sheet_tab_operation(*this,container,operations,boolean_tolerance,mesh_deflection));
             continue;
@@ -13842,10 +13158,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 -> std::optional<zima::kernel::HistoryOperation> {
             if (entry.kind != PartHistoryKind::Feature) return std::nullopt;
             const auto* container = find_container(entry.id);
-            if (container->feature_kind == FeatureKind::Sketch ||
-                container->feature_kind == FeatureKind::SheetProfile ||
-                is_mechanics_compound(container->feature_kind))
-                return std::nullopt;
+            if (!publishes_body_operation(container)) return std::nullopt;
             return local.at(entry.id);
         });
         for (auto& operation : compiled) {
@@ -15507,43 +14820,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.constructions = deserialize_construction_objects(
         root.at("constructions").dump());
     validate_general_surface_document_ownership(document);
-    std::unordered_set<std::string> ordered_ids;
-    for (const auto& serialized : root.at("history_order")) {
-        const std::string kind = serialized.at("kind").get<std::string>();
-        PartHistoryEntry entry{
-            kind == "feature" ? PartHistoryKind::Feature
-                : kind == "sketch" ? PartHistoryKind::Sketch
-                : kind == "construction" ? PartHistoryKind::Construction
-                : throw std::runtime_error("Invalid Part history entry kind"),
-            serialized.at("id").get<std::string>()};
-        const bool exists = entry.kind == PartHistoryKind::Feature
-            ? std::any_of(document.history.begin(), document.history.end(),
-                [&](const auto& value) { return value.id == entry.id; })
-            : entry.kind == PartHistoryKind::Sketch
-                ? std::any_of(document.sketches.begin(), document.sketches.end(),
-                    [&](const auto& value) {
-                        return value.id == entry.id &&
-                            value.owner_container_id.empty();
-                    })
-                : std::any_of(document.constructions.begin(),
-                    document.constructions.end(),
-                    [&](const auto& value) { return value.id == entry.id; });
-        if (!exists || !ordered_ids.insert(entry.id).second) {
-            throw std::runtime_error("Invalid or duplicate Part history entry");
-        }
-        document.history_order.push_back(std::move(entry));
-    }
-    const auto standalone_sketch_count = static_cast<std::size_t>(std::count_if(
-        document.sketches.begin(), document.sketches.end(),
-        [](const auto& sketch) { return sketch.owner_container_id.empty(); }));
-    if (ordered_ids.size() != document.history.size() + standalone_sketch_count +
-            document.constructions.size()) {
-        throw std::runtime_error("Part history order does not cover every container");
-    }
-    document.history_cursor = root.at("history_cursor").get<std::size_t>();
-    if (document.history_cursor > document.history_order.size()) {
-        throw std::runtime_error("Part history cursor is outside history");
-    }
+    part_history::restore_order(document, root);
     document.validate_sheet_from_body();
     document.validate_sheet_profiles();
     document.validate_mech_keyways();
@@ -15729,6 +15006,7 @@ nlohmann::json PartDocument::serialized(
     const zima::document::DocumentCopyIdentity& copy,
     bool compact_cache, CacheStorageSources* cache_sources) const {
     validate_general_surface_document_ownership(*this);
+    auto serialized_order = part_history::serialize_order(*this);
     validate_sheet_from_body();
     validate_sheet_profiles();
     validate_mech_keyways();
@@ -16955,35 +16233,6 @@ nlohmann::json PartDocument::serialized(
     auto identifiers = dimension_identifiers;
     identifiers.synchronize(dimension_parameters());
     nlohmann::json serialized_relations = relations;
-    std::vector<PartHistoryEntry> effective_order = history_order;
-    if (effective_order.empty()) {
-        for (const auto& value : history) effective_order.push_back(
-            {PartHistoryKind::Feature, value.id});
-        for (const auto& value : sketches) {
-            if (value.owner_container_id.empty()) effective_order.push_back(
-                {PartHistoryKind::Sketch, value.id});
-        }
-        for (const auto& value : constructions) effective_order.push_back(
-            {PartHistoryKind::Construction, value.id});
-    }
-    nlohmann::json serialized_order = nlohmann::json::array();
-    std::unordered_set<std::string> ordered_ids;
-    for (const auto& entry : effective_order) {
-        if (entry.id.empty() || !ordered_ids.insert(entry.id).second) {
-            throw std::runtime_error("Part history order contains an invalid entry");
-        }
-        serialized_order.push_back({
-            {"kind", entry.kind == PartHistoryKind::Feature ? "feature"
-                : entry.kind == PartHistoryKind::Sketch ? "sketch"
-                : "construction"}, {"id", entry.id}});
-    }
-    const auto standalone_sketch_count = static_cast<std::size_t>(std::count_if(
-        sketches.begin(), sketches.end(),
-        [](const auto& sketch) { return sketch.owner_container_id.empty(); }));
-    if (ordered_ids.size() != history.size() + standalone_sketch_count +
-            constructions.size()) {
-        throw std::runtime_error("Part history order does not cover every container");
-    }
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
@@ -17025,7 +16274,7 @@ nlohmann::json PartDocument::serialized(
         {"appearance", serialize_appearance(appearance)},
         {"face_colors", face_colors},
         {"surface_wire_visibility", surface_wire_visibility},
-        {"history_cursor", std::min(history_cursor, effective_order.size())},
+        {"history_cursor", std::min(history_cursor, serialized_order.size())},
     };
     if(bending_tool_default)root["bending_tool_default"]=nlohmann::json::parse(serialize_bending_tool(*bending_tool_default));
     root["history"]=std::move(serialized_history);

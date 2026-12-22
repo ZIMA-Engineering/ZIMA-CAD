@@ -1,4 +1,5 @@
 #include <zima/document/document_session.hpp>
+#include "part_history.hpp"
 #include <zima/document/placement_reference_visit.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
 #include <zima/document/physical_properties.hpp>
@@ -13,11 +14,6 @@
 
 namespace zima::document {
 namespace {
-bool publishes_body_operation(const HistoryContainer* feature) {
-    return feature&&feature->feature_kind!=FeatureKind::Sketch&&
-        feature->feature_kind!=FeatureKind::SheetProfile&&
-        !is_mechanics_compound(feature->feature_kind);
-}
 void publish_profile_axes(zima::kernel::ViewerMesh& mesh) {
     // Calculated intermediate boundaries may retain these axes only in the
     // persisted reference packet. Publish that exact geometry without OCCT.

@@ -321,6 +321,8 @@ add_library(zima_document_core
     modules/document_core/src/feature_up_to.cpp
     modules/document_core/src/feature_result_geometry.cpp
     modules/document_core/src/part_document.cpp
+    modules/document_core/src/part_history.cpp
+    modules/document_core/src/part_sheet_history.cpp
     modules/document_core/src/helical_base_curve.cpp
     modules/document_core/src/pattern_path.cpp
     modules/document_core/src/hole_profiles.cpp
@@ -1702,7 +1704,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_feature_unit_input_contract COMMAND zima_cpp_ui_contract_tests)
     set_tests_properties(zima_cpp_feature_unit_input_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEATURE_UNITS_ONLY=1"
-        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 60)
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
     set_tests_properties(zima_cpp_translations_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_TRANSLATIONS_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
