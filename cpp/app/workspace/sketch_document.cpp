@@ -1138,12 +1138,18 @@ void AssemblyWorkspaceWindow::finish_active_sketch() {
 
 void AssemblyWorkspaceWindow::set_sketch_placement_selection_contract() {
     if (viewer_ == nullptr) return;
-    viewer_->set_selection_contract({
-        zima::viewer::CandidateKind::SketchAxis,
-        zima::viewer::CandidateKind::SketchSegment,
-        zima::viewer::CandidateKind::SketchPoint,
-        zima::viewer::CandidateKind::SketchCurve,
-        zima::viewer::CandidateKind::SketchExternalReference});
+    using Kind=viewer::CandidateKind;
+    std::vector kinds{Kind::SketchAxis,Kind::SketchSegment,Kind::SketchPoint,Kind::SketchCurve,Kind::SketchExternalReference};
+    const bool section_line=section_dialog_&&sketch_segment_active_&&workspace_.open_part(section_document_id_)&&
+        workspace_.displayed_document_id()==section_document_id_;
+    if(section_line)kinds.push_back(Kind::Vertex);
+    viewer_->set_selection_contract(std::move(kinds));
+    if(section_line) {
+        viewer_->set_candidate_filter([this](const auto& candidate) {
+            return candidate.kind!=viewer::CandidateKind::Vertex||
+                   sketch_candidate_snap_ray(candidate,{},{}).has_value();
+        });
+    }
     viewer_->set_candidate_priority(sketch_placement_pick_priority);
 }
 

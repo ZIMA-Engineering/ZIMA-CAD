@@ -1,4 +1,12 @@
 {
+  "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.": "Wählen Sie eine Strecke, einen Kreis oder Bogen durch den Spline-Endpunkt, einen verbundenen Spline oder denselben Spline mit verbundenen Enden und mindestens vier verschiedenen Punkten.",
+  "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.": "Wählen Sie eine Strecke, einen Kreis, einen Bogen, eine Ellipse, einen Ellipsenbogen oder einen am Endpunkt verbundenen Spline.",
+  "Pattern transition tabs separately from other features.": "Erstellen Sie ein eigenes Muster für Übergangslaschen.",
+  "Transition tabs overlap on the circular edge.": "Die Übergangslaschen überlappen sich an der Kreiskante.",
+  "Align the pattern axis with the cylindrical sheet axis.": "Richten Sie die Musterachse an der Achse des zylindrischen Blechs aus.",
+  "First axial end": "Erstes axiales Ende",
+  "Circular edge": "Kreiskante",
+  "Select a circular edge of an open cylindrical sheet.": "Wählen Sie eine Kreiskante eines offenen zylindrischen Blechs aus.",
   "Select an intact cylindrical rim.": "Wählen Sie einen unbeschädigten zylindrischen Rand aus.",
   "Tolerance in parentheses": "Toleranz in Klammern",
   "Transition tab": "Übergangslasche",

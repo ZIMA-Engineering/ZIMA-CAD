@@ -149,7 +149,30 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(saved&&saved->feature_kind==document::FeatureKind::Feature&&saved->feature.sketch_id==sk.id&&
                 saved->feature.symmetric&&saved->feature.sides[0].length==half_span&&
                 saved->placement.references==feature.placement.references,"Native Wing feature round trip");
-        const auto& vertices=calculated.back().body_outputs.at(stock).get().mesh.vertices;
+        const auto& mesh=calculated.back().body_outputs.at(stock).get().mesh;
+        const auto& vertices=mesh.vertices;
+        if(name=="NACA-0012-8m") {
+            std::set<std::string> halves;
+            for(const auto& e:mesh.edges)if(e.reference.semantic_key.starts_with("generated:sharp-closure:")) {
+                require(!e.parameter_seam&&e.points.size()>=2&&
+                        std::abs(std::abs(e.points.front().z-e.points.back().z)-half_span)<1.e-6&&
+                        std::ranges::all_of(e.points,[](auto p){return std::hypot(p.x-1000.,p.y)<1.e-6;}),
+                        "Selectable straight trailing edge");
+                halves.insert(e.reference.semantic_key);
+            }
+            require(halves.size()==2,"Both halves of the trailing edge have distinct references");
+            const auto v=viewer::shaded_triangle_vertices(mesh);
+            bool upper=false,lower=false;
+            for(std::size_t i=0;i+17<v.size();i+=18) {
+                if(v[i+2]==v[i+8]&&v[i+2]==v[i+14])continue;
+                const auto y=v[i+1]+v[i+7]+v[i+13];
+                for(auto j:{i,i+6,i+12})if(v[j]==1000.f&&std::abs(v[j+1])<1.e-6f) {
+                    require(std::abs(v[j+4])>.9f&&y*v[j+4]>0,"Trailing edge preserves each skin normal");
+                    (y>0?upper:lower)=true;
+                }
+            }
+            require(upper&&lower,"Both skins reach the sharp closure");
+        }
         const auto [lo,hi]=std::ranges::minmax_element(vertices,{},&kernel::Vec3::z);
         require(lo!=vertices.end()&&std::abs(lo->z+half_span)<1.e-5&&std::abs(hi->z-half_span)<1.e-5,
                 "Symmetric Wing span");
@@ -180,6 +203,11 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(group()&&group()->background(0).color()==QColor("#4DD811")&&button->isChecked(),"Activate CFD from Tree");
     };
     enter_cfd();
+    const auto* section=owner.findChild<QAction*>("createSectionAction");
+    const auto buttons=owner.findChildren<QToolButton*>("applicationCommandButton");
+    require(section&&std::ranges::any_of(buttons,[&](auto* b){return b->defaultAction()==action;})&&
+            std::ranges::none_of(buttons,[&](auto* b){return b->defaultAction()==section&&b->isVisible();}),
+            "CFD toolbar leaves section creation to Sections");
     auto* sheet=owner.findChild<QToolButton*>("sheetMetalModeButton");
     auto* femMode=owner.findChild<QToolButton*>("femModeButton");
     auto* modelingMode=owner.findChild<QToolButton*>("modelingModeButton");

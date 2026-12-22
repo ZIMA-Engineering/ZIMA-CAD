@@ -3328,15 +3328,28 @@ PrimitiveData make_extrusion_data(
                 result.edges.push_back(
                     {last, {owner_id, last_role + ":" + curve_id}});
             }
-            if (vertex_sources[wire_index].empty()) continue;
-            if (boundary_edge >= vertex_sources[wire_index].size()) {
-                throw std::runtime_error("Extrusion point provenance mismatch");
-            }
-            const auto& point_id = vertex_sources[wire_index][boundary_edge];
+            // Coincident ends are not necessarily a smooth periodic seam.
+            // A closed equation or spline can make an actual sharp corner.
             const TopoDS_Vertex vertex = TopExp::FirstVertex(edge, true);
             const TopoDS_Vertex end_vertex = TopExp::LastVertex(edge, true);
             const bool closed_profile_curve = !vertex.IsNull() &&
                 !end_vertex.IsNull() && vertex.IsSame(end_vertex);
+            bool sharp_closure=false;
+            if(closed_profile_curve) {
+                BRepAdaptor_Curve support(edge);
+                gp_Pnt p;
+                gp_Vec a,b;
+                support.D1(support.FirstParameter(),p,a);
+                support.D1(support.LastParameter(),p,b);
+                sharp_closure=a.SquareMagnitude()>1.e-24&&b.SquareMagnitude()>1.e-24&&
+                    a.Angle(b)>1.e-7;
+            }
+            if(vertex_sources[wire_index].empty()&&!sharp_closure)continue;
+            if (!vertex_sources[wire_index].empty()&&boundary_edge >= vertex_sources[wire_index].size()) {
+                throw std::runtime_error("Extrusion point provenance mismatch");
+            }
+            const auto point_id=vertex_sources[wire_index].empty()
+                ?"closure:"+curve_id:vertex_sources[wire_index][boundary_edge];
             const auto first_vertex = prism.FirstShape(vertex);
             const auto last_vertex = prism.LastShape(vertex);
             if (!first_vertex.IsNull()) {
@@ -3353,8 +3366,8 @@ PrimitiveData make_extrusion_data(
                 if (iterator.Value().ShapeType() == TopAbs_EDGE) {
                     result.edges.push_back(
                         {iterator.Value(), {owner_id,
-                            (closed_profile_curve ? "seam:generated:"
-                                                  : "generated:") + point_id}});
+                            sharp_closure?"generated:sharp-closure:"+curve_id:
+                                (closed_profile_curve?"seam:generated:":"generated:")+point_id}});
                 }
             }
         }
@@ -4255,6 +4268,19 @@ PrimitiveData make_revolution_data(
             (!vertex_sources[wire_index].empty() &&
              boundary_edge != vertex_sources[wire_index].size())) {
             throw std::runtime_error("Revolution profile provenance count mismatch");
+        }
+    }
+    // An open thin generator has two terminal vertices. The end closure
+    // starts on the first skin, so its far vertex never enters the loop
+    // over FirstVertex above. Retain the second skin's authored circular rim.
+    if(request.wall&&!request.wall->end_point_id.empty()&&!profiles.empty()) {
+        const auto& profile=profiles.front();
+        const auto found=std::ranges::find(profile.curve_ids,"thin:closure:from:"+request.wall->end_point_id);
+        if(found!=profile.curve_ids.end()) {
+            const auto& closure=profile.edges.at(found-profile.curve_ids.begin());
+            append_surface_end_point(result,revolution,TopExp::LastVertex(closure,true),
+                owner_id,"thin:second:from:"+request.wall->end_point_id,first_role,last_role,
+                request.angle_degrees>=360.0-1e-9);
         }
     }
     if(!request.open_profile_end_id.empty())
@@ -7748,7 +7774,8 @@ BodyResult make_result(
             // surface even though the resulting edge separates distinct faces.
             // A parameter seam belongs to one face; a shared boundary stays visible.
             viewer_edge.parameter_seam = adjacent_faces.size() == 1 &&
-                BRep_Tool::IsClosed(edge, adjacent_faces.front());
+                BRep_Tool::IsClosed(edge, adjacent_faces.front())&&
+                reference.semantic_key.find("generated:sharp-closure:")==std::string::npos;
             if (!viewer_edge.parameter_seam && adjacent_faces.size() == 2) {
                 const BRepAdaptor_Surface first(adjacent_faces[0], true);
                 const BRepAdaptor_Surface second(adjacent_faces[1], true);
@@ -13266,6 +13293,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
         std::optional<sheet_form_geometry::Operands> form_operands;
         std::map<std::string,std::vector<sheet_form_geometry::Instance>> form_copy_operands;
         std::vector<sheet_form_geometry::Instance> copied_form_operands;
+        std::vector<PrimitiveData> copied_tab_operands;
         std::size_t current_operation{};
         EdgeGuideReuse edge_guide_reuse;
         bool original_edges_history_complete=true;
@@ -13344,6 +13372,17 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         auto child=operations[current_operation];child.owner_id=instance.material.owner_id;
                         sheet_sources=sheet_state_sources::capture_form(sheet_sources,sheet_input,
                             instance.operands.cut,instance.operands.flat,instance.operands.formed,regions.regions,child);
+                    }
+                } else if(!copied_tab_operands.empty()) {
+                    const auto& pattern=operations[current_operation];
+                    const auto& sections=std::get<FeatureGroupRequest>(pattern.primitive).children;
+                    for(std::size_t i=0;i<copied_tab_operands.size();++i) {
+                        const auto& material=pattern.sheet_regions.at(i);
+                        HistoryOperation child{material.owner_id,std::get<Sweep3DRequest>(sections.at(i)),
+                            BooleanOperation::Add,false,pattern.boolean_tolerance,pattern.mesh_deflection};
+                        child.sheet_material=material;
+                        sheet_sources=sheet_state_sources::capture(sheet_sources,sheet_input,output,regions.regions,
+                            child,sheet_state_tolerance,std::numeric_limits<double>::max(),&copied_tab_operands[i]);
                     }
                 } else if(group_inputs.empty() || operations[current_operation].sheet_regions.empty())sheet_sources=sheet_state_sources::capture(sheet_sources,sheet_input,output,
                     regions.regions,operations[current_operation],sheet_state_tolerance,
@@ -14255,6 +14294,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
             group_inputs.clear();
             form_operands.reset();
             copied_form_operands.clear();
+            copied_tab_operands.clear();
             if(sheet_sources_needed[operation_index]) {
                 sheet_input.shape=result_shape;sheet_input.faces=owned_topology->faces;
                 sheet_input.edges=owned_topology->edges;sheet_input.vertices=owned_topology->vertices;
@@ -14276,9 +14316,9 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 throw std::invalid_argument("A surface cannot subtract material.");
             if (!operation.suppressed && !operation.input_error.empty())
                 throw std::runtime_error(operation.input_error);
-            if(!operation.suppressed&&operation.sheet_material&&
-               operation.sheet_material->curved_source_id=="tab:inlet") {
-                const auto& loft=std::get<Sweep3DRequest>(operation.primitive);
+            const bool tab_pattern=operation.feature_copy&&!operation.sheet_regions.empty()&&
+                operation.sheet_regions.front().curved_source_id=="tab:inlet";
+            const auto require_supported_inlet=[&](const Sweep3DRequest& loft) {
                 if(loft.sections.empty())throw std::invalid_argument("Select an intact cylindrical rim.");
                 // Check the whole attachment face against the actual upstream
                 // material. A previous cut can remove only part of the rim even
@@ -14292,6 +14332,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 unsupported.Build();
                 if(!unsupported.IsDone()||TopExp_Explorer(unsupported.Shape(),TopAbs_FACE).More())
                     throw std::invalid_argument("Select an intact cylindrical rim.");
+            };
+            if(!operation.suppressed&&operation.sheet_material&&operation.sheet_material->curved_source_id=="tab:inlet")
+                require_supported_inlet(std::get<Sweep3DRequest>(operation.primitive));
+            if(!operation.suppressed&&tab_pattern) {
+                for(const auto& section:std::get<FeatureGroupRequest>(operation.primitive).children)
+                    require_supported_inlet(std::get<Sweep3DRequest>(section));
             }
             if (!std::isfinite(operation.mesh_deflection) || operation.mesh_deflection <= 0)
                 throw std::invalid_argument("Invalid mesh deflection");
@@ -18866,8 +18912,15 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         if(source_operand.empty_material_operand)return;
                         for(unsigned index=1;index<(pattern?p.count:2);++index) {
                             if(pattern&&!pattern_copy_enabled(p,index))continue;
-                            phases[role].push_back(
-                                transformed(source_operand,index));
+                            auto instance=transformed(source_operand,index);
+                            if(tab_pattern) {
+                                const auto& region=operation.sheet_regions.at(phases[role].size());
+                                if(region.owner_id!=sheet_material::form_copy_region_id(operation,definition.feature_id,index))
+                                    throw std::invalid_argument("Select an intact cylindrical rim.");
+                                for(auto& face:instance.faces)face.reference.sheet_owner=region.owner_id;
+                                if(sheet_sources_needed[operation_index])copied_tab_operands.push_back(instance);
+                            }
+                            phases[role].push_back(std::move(instance));
                         }
                     };
                     if(source->second.copy_phases.empty())

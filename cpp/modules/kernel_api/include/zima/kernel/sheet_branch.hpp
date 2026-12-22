@@ -19,6 +19,9 @@ inline void assign(std::vector<HistoryOperation>& operations) {
     std::map<std::string,std::set<std::string>> children;
     for(auto& operation:operations) {
         const auto add=[&](auto& region) {
+            // Patterned tabs share the parent rim's solid. They need their
+            // own development frames, without splitting the sheet into bodies.
+            if(operation.feature_copy&&region.curved_source_id=="tab:inlet")return;
             if(!operation.suppressed&&region.kind!=SheetMaterialDefinition::Kind::Form&&
                     region.kind!=SheetMaterialDefinition::Kind::Rigid&&
                     !std::holds_alternative<LineBendRequest>(operation.primitive)&&
@@ -51,7 +54,8 @@ inline void assign(std::vector<HistoryOperation>& operations) {
         }
         const auto add=[&](auto& region) {
             const auto parent=assigned.find(region.parent_owner_id);
-            const bool treatment=line_bend||region.kind==SheetMaterialDefinition::Kind::Form||
+            const bool treatment=line_bend||(operation.feature_copy&&region.curved_source_id=="tab:inlet")||
+                region.kind==SheetMaterialDefinition::Kind::Form||
                 region.kind==SheetMaterialDefinition::Kind::Rigid;
             region.branch_owner_id=parent!=assigned.end()&&
                     (treatment||children[region.parent_owner_id].size()==1)?parent->second:region.owner_id;

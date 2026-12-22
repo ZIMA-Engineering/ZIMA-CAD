@@ -500,11 +500,12 @@ void AssemblyWorkspaceWindow::set_sketch_tangent_contract() {
                 return false;
             const bool pending_spline=sketch && std::ranges::any_of(sketch->bsplines,
                 [&](const auto& value){return value.id==pending_geometry_id;}) && !sketch->circular_radius(pending_geometry_id);
-            if (pending_spline && candidate.kind == zima::viewer::CandidateKind::SketchExternalReference)
-                return false;
+            if (pending_spline && candidate.kind == zima::viewer::CandidateKind::SketchExternalReference) {
+                const auto id=sketch_external_reference_id_from_key(candidate.semantic_key);
+                return id&&sketch->spline_tangent_contact(pending_geometry_id,*id).has_value();
+            }
             const bool candidate_spline=candidate.semantic_key.starts_with("bspline:") &&
                 (!sketch || !sketch->circular_radius(candidate.semantic_key.substr(8)));
-            if (candidate_spline && pending_external) return false;
             if ((pending_spline && candidate.kind==zima::viewer::CandidateKind::SketchCurve) ||
                 (candidate_spline && !reference_is_segment)) {
                 return sketch && sketch->spline_tangent_contact(pending_geometry_id,
@@ -593,16 +594,14 @@ void AssemblyWorkspaceWindow::accept_sketch_tangent_selection(
                 state_->setText(tr("Tečná vazba: vyberte řízenou úsečku, kružnici nebo oblouk."));
                 return;
             }
-            state_->setText(tr("Tečná vazba: vyberte druhou splinu se společným koncovým bodem C, "
-                "stejnou splinu s konci spojenými C (alespoň 4 různé body), nebo úsečku."));
+            state_->setText(tr("Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points."));
             return;
         }
         state_->setText(is_segment
             ? tr("Tečná vazba: vyberte řízenou kružnici, oblouk, elipsu, "
                  "eliptický oblouk nebo B-spline.")
             : supports_curve_pair
-                ? tr("Tečná vazba: vyberte řízenou úsečku, kružnici, oblouk, "
-                     "elipsu nebo eliptický oblouk.")
+                ? tr("Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.")
                 : tr("Tečná vazba: vyberte řízenou úsečku."));
         return;
     }

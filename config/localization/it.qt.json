@@ -1,4 +1,12 @@
 {
+  "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.": "Selezionare un segmento, un cerchio o un arco passante per l’estremo della spline, una spline collegata o la stessa spline con estremi uniti e almeno quattro punti distinti.",
+  "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.": "Selezionare un segmento, un cerchio, un arco, un’ellisse, un arco ellittico o una spline collegata a un estremo.",
+  "Pattern transition tabs separately from other features.": "Creare una serie separata per le linguette di transizione.",
+  "Transition tabs overlap on the circular edge.": "Le linguette di transizione si sovrappongono sul bordo circolare.",
+  "Align the pattern axis with the cylindrical sheet axis.": "Allineare l’asse della serie all’asse della lamiera cilindrica.",
+  "First axial end": "Prima estremità assiale",
+  "Circular edge": "Bordo circolare",
+  "Select a circular edge of an open cylindrical sheet.": "Selezionare un bordo circolare di una lamiera cilindrica aperta.",
   "Select an intact cylindrical rim.": "Selezionare un bordo cilindrico integro.",
   "Tolerance in parentheses": "Tolleranza tra parentesi",
   "Transition tab": "Linguetta di transizione",

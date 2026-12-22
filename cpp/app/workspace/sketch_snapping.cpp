@@ -73,9 +73,24 @@ AssemblyWorkspaceWindow::sketch_candidate_snap_ray(
     const zima::viewer::ViewerCandidate& candidate,
     const zima::kernel::Vec3& cursor_origin,
     const zima::kernel::Vec3& cursor_direction) const {
-    if (candidate.owner_id != active_sketch_id_) return std::nullopt;
     const auto* sketch = active_sketch();
     if (sketch == nullptr) return std::nullopt;
+    if(section_dialog_&&sketch_segment_active_&&candidate.kind==viewer::CandidateKind::Vertex&&
+       candidate.instance_path.empty()&&automatic_constraint_enabled(sketcher::ConstraintKind::Coincident)) {
+        const auto vertex=viewer_->candidate_point(candidate);
+        if(!vertex||!vertex->reference.valid()||vertex->reference.owner_id==active_sketch_id_)return std::nullopt;
+        const auto& p=vertex->position;
+        const auto local=sketch->local_point(p);
+        const auto on_plane=sketch->world_point(local[0],local[1]);
+        if(std::hypot(p.x-on_plane.x,p.y-on_plane.y,p.z-on_plane.z)>1.e-6)return std::nullopt;
+        // Keep only the identity in the gesture. Resolve the real reference on
+        // confirmation, so moving the cursor and cancelling cannot edit a draft.
+        const auto ray=sketch->normal_ray(local[0],local[1]);
+        const auto& r=vertex->reference;
+        return SketchCandidateSnap{ray.first,ray.second,
+            "section_vertex:"+nlohmann::json::array({r.owner_id,r.semantic_key}).dump(),sketcher::ConstraintKind::Coincident};
+    }
+    if (candidate.owner_id != active_sketch_id_) return std::nullopt;
     std::optional<std::array<double, 2>> position;
     std::string support_geometry_id;
     std::optional<zima::sketcher::ConstraintKind> relation;
@@ -954,6 +969,26 @@ bool AssemblyWorkspaceWindow::accept_sketch_segment_ray(
                         const std::string& geometry_id,
                         const auto& kind) -> std::string {
                     if (!kind || geometry_id.empty()) return point_id;
+                    constexpr std::string_view vertex_prefix="section_vertex:";
+                    if(section_dialog_&&geometry_id.starts_with(vertex_prefix)) {
+                        const auto source=nlohmann::json::parse(geometry_id.substr(vertex_prefix.size()));
+                        const std::string owner=source.at(0),key=source.at(1);
+                        const auto saved=std::ranges::find_if(target.external_references,[&](const auto& ref){
+                            return ref.kind==sketcher::ExternalReferenceKind::Point&&!ref.broken&&
+                                ref.source_document_id==section_document_id_&&ref.source_owner_id==owner&&
+                                ref.source_semantic_key==key&&ref.source_instance_path.empty();
+                        });
+                        std::string id;
+                        if(saved!=target.external_references.end())id=saved->id;
+                        else {
+                            auto ref=workspace::prepare_sketch_external_reference(workspace_,section_document_id_,
+                                target,sketcher::ExternalReferenceKind::Point,owner,key,{},{},true);
+                            id=ref.id;
+                            target.add_external_reference(std::move(ref));
+                        }
+                        (void)target.add_point_reference_constraint(point_id,id);
+                        return point_id;
+                    }
                     try {
                         if (*kind ==
                             zima::sketcher::ConstraintKind::Midpoint) {

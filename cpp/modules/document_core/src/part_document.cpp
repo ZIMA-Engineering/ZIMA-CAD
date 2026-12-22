@@ -1280,7 +1280,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "70"},
+        {"format_version", "71"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -12536,7 +12536,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                 kernel::BooleanOperation::Add;
             copy.combination=parameters.pattern?kernel::BodyCombination::Pattern:kernel::BodyCombination::Mirror;
             copy.mirror_plane=parameters.resolved_plane;if(parameters.pattern)copy.pattern=*parameters.pattern;
-            operation.feature_copy=std::move(copy);operations.push_back(std::move(operation));continue;
+            operation.feature_copy=std::move(copy);
+            if(parameters.pattern&&!operation.suppressed&&std::ranges::any_of(parameters.source_ids,[&](const auto& id){
+                    return find_container(id)->feature_kind==FeatureKind::SheetTab;
+                }))prepare_sheet_tab_pattern(*this,operation,operations);
+            operations.push_back(std::move(operation));continue;
         }
         zima::kernel::PrimitiveRequest primitive;
         if (container.feature_kind == FeatureKind::Flat) {
@@ -14705,6 +14709,15 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             data.at("offset").get_to(tab.offset);
             data.at("width").get_to(tab.width);
             data.at("height").get_to(tab.height);
+            if(conversion.source_version>=94&&!data.at("rim").is_null()) {
+                const auto& data_rim=data.at("rim");
+                auto& rim=tab.rim.emplace();
+                data_rim.at("owner").get_to(rim.edge.owner_id);
+                data_rim.at("key").get_to(rim.edge.semantic_key);
+                data_rim.at("lower").get_to(rim.lower);
+                data_rim.at("upper").get_to(rim.upper);
+                data_rim.at("missing").get_to(rim.missing);
+            }
         } else if (container.feature_kind==FeatureKind::Block) {
             const auto& data=source.at("block");
             if(!data.is_null()) {
@@ -16111,6 +16124,10 @@ nlohmann::json PartDocument::serialized(
                 throw std::invalid_argument("Spline must subtract material");
         } else if (container.feature_kind == FeatureKind::SheetTab) {
             const auto& tab=container.sheet_tab;
+            if(tab.rim&&(!tab.rim->edge.valid()||!tab.rim->edge.instance_path.empty()||
+                tab.rim->edge.owner_id==container.id||!std::isfinite(tab.rim->lower)||
+                !std::isfinite(tab.rim->upper)||tab.rim->upper<=tab.rim->lower))
+                throw std::runtime_error("Select an intact cylindrical rim.");
             if(tab.source_id.empty()||tab.source_id==container.id||!std::isfinite(tab.offset)||
                !std::isfinite(tab.width)||!std::isfinite(tab.height)||tab.width<=0||tab.height<=0||
                container.combine_mode!=CombineMode::Add)throw std::runtime_error("Invalid transition tab dimensions");
@@ -16300,7 +16317,12 @@ nlohmann::json PartDocument::serialized(
         } else if (container.feature_kind==FeatureKind::SheetTab) {
             const auto& tab=container.sheet_tab;
             serialized["sheet_tab"]={{"source",tab.source_id},{"second_end",tab.second_end},
-                {"offset",tab.offset},{"width",tab.width},{"height",tab.height}};
+                {"offset",tab.offset},{"width",tab.width},{"height",tab.height},{"rim",nullptr}};
+            if(tab.rim) {
+                const auto& rim=*tab.rim;
+                serialized["sheet_tab"]["rim"]={{"owner",rim.edge.owner_id},{"key",rim.edge.semantic_key},
+                    {"lower",rim.lower},{"upper",rim.upper},{"missing",rim.missing}};
+            }
         } else if (container.feature_kind==FeatureKind::Block) {
             serialized["block"]=nullptr;
             if(container.block) {
@@ -16959,7 +16981,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 93},
+        {"format_version", 94},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

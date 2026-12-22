@@ -4,6 +4,8 @@
 #include <zima/viewer/mesh_view.hpp>
 #include <sstream>
 #include <zima/flow/wind_tunnel.hpp>
+#include <zima/viewer/shading.hpp>
+#include <set>
 #include <zima/workspace/calculated_body_source.hpp>
 #include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/flow/air_properties.hpp>

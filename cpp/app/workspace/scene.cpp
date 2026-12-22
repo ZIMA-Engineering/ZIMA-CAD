@@ -2008,7 +2008,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                           zima::viewer::CandidateKind::Symbol,
                               zima::viewer::CandidateKind::SketchExternalReference});
         viewer_->set_selection_suspended(active_sketch_id_.empty() && !selection_action_->isChecked());
-        if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
+        if (sketch_placement_active&&section_dialog_&&sketch_segment_active_) set_sketch_placement_selection_contract();
+        else if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
         else if(sketch_coincident_active_)viewer_->set_candidate_priority(sketch_point_pick_priority);
         else if(!active_sketch_id_.empty()&&!sketch_external_reference_active_)viewer_->set_candidate_priority(sketch_edit_pick_priority);
         if (sketch_external_reference_active_) {
@@ -3021,7 +3022,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                           zima::viewer::CandidateKind::SketchExternalReference}
         : ordinary_selection_kinds(static_cast<viewer::SelectionFilter>(selection_filter_combo_->currentIndex()), active_part != nullptr));
     viewer_->set_selection_suspended(active_sketch_id_.empty() && !selection_action_->isChecked());
-    if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
+    if (sketch_placement_active&&section_dialog_&&sketch_segment_active_) set_sketch_placement_selection_contract();
+    else if (sketch_placement_active) viewer_->set_candidate_priority(sketch_placement_pick_priority);
     else if(sketch_coincident_active_)viewer_->set_candidate_priority(sketch_point_pick_priority);
         else if(!active_sketch_id_.empty()&&!sketch_external_reference_active_)viewer_->set_candidate_priority(sketch_edit_pick_priority);
     if(sketch_external_reference_active_&&!sketch_external_profile_active_&&!sketch_external_intersection_active_)

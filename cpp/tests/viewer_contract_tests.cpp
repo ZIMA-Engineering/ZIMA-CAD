@@ -950,6 +950,14 @@ int main() {
             for(const auto component:{3,4,5})require(std::abs(coarse[component]-refined[component])<1e-6,
                 "Unequal tessellation fan subdivision creates a false shading ridge");
             require(coarse[3]>.05F&&coarse[5]>.9F,"Curved fan was flattened instead of smoothed");
+            // The two sheets at a sharp trailing edge share the same face
+            // reference and seam position, but have disjoint UV vertices.
+            fan.vertices={{0,0,0},{0,0,4},{-1,.15,0},{0,0,0},{0,0,4},{-1,-.15,0}};
+            fan.triangles={0,1,2,3,5,4};
+            fan.triangle_references.resize(2);
+            const auto tip=zima::viewer::shaded_triangle_vertices(fan);
+            require(tip[4]<-.97F&&tip[22]>.97F&&tip[3]<-.14F&&tip[21]<-.14F,
+                "Same-face sharp edge blended upper and lower skin normals");
             fan.vertices={{0,0,0},{1,0,0},{0,1,0},{0,-.5,.8660254037844386}};
             fan.triangles={0,1,2,0,3,1};
             fan.triangle_references.resize(2);

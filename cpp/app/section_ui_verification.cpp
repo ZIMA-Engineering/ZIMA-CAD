@@ -735,6 +735,43 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(command&&command->isEnabled(),"Start template lost its active Body/component context");
             }
         }
+        {
+            const auto sample=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/
+                "www/0300-documentation/work-examples/10-CFD/NACA-0012-8m.prtz";
+            const auto copy=dir/"section-wing.prtz";
+            std::filesystem::copy_file(sample,copy,std::filesystem::copy_options::overwrite_existing);
+            check(window.open_document_path(QString::fromStdString(copy.string())),"Cannot open NACA for Section");
+            flush();view->set_standard_view(viewer::StandardView::Top);
+            create->trigger();flush();check(dialog(),"No Section on NACA");
+            dialog()->findChild<QPushButton*>("editSectionSketch")->click();flush();
+            {QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}
+            window.findChild<QAction*>("sketchSegmentAction")->trigger();flush();
+            view->fit_points({{700,-100,0},{1300,100,0}});flush();
+            const QPointF tip(view->width()/2.,view->height()/2.);
+            const auto click=[&](QPointF p) {
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),
+                        type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);flush();
+                }
+            };
+            click(tip+QPointF(-120,65));
+            const auto pick=tip+QPointF(2,1);
+            const auto hits=view->selection_candidates_at(pick);
+            check(!hits.empty()&&hits.front().kind==viewer::CandidateKind::Vertex,"No NACA tip snap in Section");
+            click(pick);
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+            const auto result=dialog()->values().sketch;
+            check(result.segments.size()==1&&result.external_references.size()==1&&
+                  result.external_references.front().source_semantic_key==hits.front().semantic_key,
+                  "Section line lost NACA trailing vertex identity");
+            const auto* p=result.find_point(result.segments.front().second_point_id);
+            check(p&&std::hypot(p->x-1000.,p->y)<1.e-7,"Section endpoint missed exact NACA tip");
+            dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        }
         std::cout<<"Section UI: container placement, own plane, full Sketcher, local undo/redo, nested cancel, MMB, tree, Drawing hatch/PDF, thread axis point and repeated Assembly components passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<"Section UI: "<<e.what()<<'\n';return 1;}
 }

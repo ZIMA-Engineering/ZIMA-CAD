@@ -94,6 +94,7 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
     struct SharedNormal {
         const kernel::FaceReference* face{};
         QVector3D normal;
+        std::size_t split_vertex{static_cast<std::size_t>(-1)};
     };
     std::vector<SharedNormal> shared_normals;
     if(std::ranges::any_of(mesh.triangle_references,[](const auto& face){return face.valid();}))
@@ -117,7 +118,8 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                     mesh.triangle_references[triangle].valid();
                 if(referenced) {
                     const auto& shared=shared_normals[point_groups[index]];
-                    if(shared.face&&same_face(*shared.face,mesh.triangle_references[triangle])) {
+                    if(shared.face&&(shared.split_vertex==unassigned||shared.split_vertex==index)&&
+                       same_face(*shared.face,mesh.triangle_references[triangle])) {
                         vertex_data.insert(vertex_data.end(), {
                             static_cast<float>(point.x), static_cast<float>(point.y),
                             static_cast<float>(point.z), shared.normal.x(), shared.normal.y(), shared.normal.z()});
@@ -138,8 +140,43 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                         }
                     }
                 }
+                // A single closed face can join two opposite skins at a cusp.
+                // OCCT gives each UV side its own vertex. Keep their normals
+                // separate even in old packets which hid the edge as a seam.
+                const auto owns_corner=[&](std::size_t t) {
+                    return mesh.triangles[3*t]==index||mesh.triangles[3*t+1]==index||mesh.triangles[3*t+2]==index;
+                };
+                bool split=false;
+                if(referenced&&shared_orientation) {
+                    for(const auto& [t,angle]:adjacent_triangles) {
+                        if(t==triangle||t>=mesh.triangle_references.size()||
+                           QVector3D::dotProduct(face_normal,triangle_normals[t])>=-smooth_crease_cosine||
+                           owns_corner(t)||!same_face(mesh.triangle_references[triangle],mesh.triangle_references[t]))continue;
+                        // A reversed triangle on a smooth surface also has
+                        // an opposed normal, but traverses its common edge
+                        // in the same direction. Only separate consistently
+                        // wound fans on the two sides of a duplicated edge.
+                        const auto neighbors=[&](std::size_t tri) {
+                            for(unsigned i=0;i<3;++i)
+                                if(point_groups[mesh.triangles[3*tri+i]]==point_groups[index])
+                                    return std::pair{point_groups[mesh.triangles[3*tri+(i+1)%3]],
+                                                     point_groups[mesh.triangles[3*tri+(i+2)%3]]};
+                            return std::pair{unassigned,unassigned};
+                        };
+                        const auto [next,prev]=neighbors(t);
+                        for(const auto& [other,weight]:adjacent_triangles) {
+                            if(!owns_corner(other)||other>=mesh.triangle_references.size()||
+                               !same_face(mesh.triangle_references[triangle],mesh.triangle_references[other])||
+                               QVector3D::dotProduct(triangle_normals[t],triangle_normals[other])>=-smooth_crease_cosine)continue;
+                            const auto [out,in]=neighbors(other);
+                            if(next==in||prev==out){split=true;break;}
+                        }
+                        if(split){orientation_normal=face_normal;break;}
+                    }
+                }
                 QVector3D normal;
                 for (const auto& [adjacent_triangle,corner_angle] : adjacent_triangles) {
+                    if(split&&!owns_corner(adjacent_triangle))continue;
                     // Referenced meshes can duplicate seam vertices, so match
                     // the persisted face and exact occurrence at this position.
                     // Result bodies have no selectable face references; their
@@ -174,7 +211,7 @@ inline std::vector<float> shaded_triangle_vertices(const kernel::ViewerMesh& mes
                     // A fan of tiny triangles can exceed the sum threshold
                     // while each individual triangle still uses its own
                     // fallback hemisphere. Such normals are not shareable.
-                    if(referenced&&shared_orientation)shared_normals[point_groups[index]]={&mesh.triangle_references[triangle],normal};
+                    if(referenced&&shared_orientation)shared_normals[point_groups[index]]={&mesh.triangle_references[triangle],normal,split?index:unassigned};
                 }
                 else normal = face_normal;
                 vertex_data.insert(vertex_data.end(), {

@@ -17,6 +17,7 @@
 #include <QToolButton>
 #include <zima/document/placement_orientation.hpp>
 #include "sheet_tab_dialog.hpp"
+#include "derived_copy_dialog.hpp"
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPointer>
@@ -226,23 +227,92 @@ int verify_sheet_revolution_anchors_ui(QApplication& application,const std::file
             action->trigger();flush();
             auto* tab=dynamic_cast<SheetTabDialog*>(window.findChild<QDialog*>("sheetTabDialog"));
             check(tab,"No tab dialog");
-            if(tab->selecting())select(row(feature.id));
-            check(tab->definition().sheet_tab.source_id==feature.id,"No cylindrical sheet selection");
+            check(tab->selecting()&&tab->definition().sheet_tab.source_id.empty(),"A whole roll preselected a rim");
+            auto* rimTable=tab->findChild<QTableWidget*>("sheetTabSource");
+            const auto replace=[&]{
+                send(rimTable->viewport(),rimTable->visualItemRect(rimTable->item(0,1)).center());
+                check(tab->selecting(),"Tab field did not arm replacement");
+            };
+            const auto pick=[&](bool second) {
+                using namespace kernel::sheet_material;
+                view->set_standard_view(viewer::StandardView::Isometric);view->fit_all();flush();
+                // Pick well away from the midpoint on the outer skin of the
+                // 12 mm long roll, including the Boolean edge at the far end.
+                const auto& edges=view->mesh().edges;
+                const auto it=std::ranges::find_if(edges,[&](const auto& e){
+                    return e.points.size()>3&&e.measured_length&&std::abs(*e.measured_length-11.*std::numbers::pi/2)<1e-5&&
+                        std::abs(e.points.front().y-(second?12.:0.))<1e-5;
+                });
+                check(it!=edges.end(),"Missing circular rim in tab input");
+                const auto p=it->points[it->points.size()/4];
+                const auto origin=view->ray_at({0.,0.})->first;
+                const auto pixel=[&](QPointF at){
+                    const auto step=sub(view->ray_at(at)->first,origin);
+                    return qRound(100.*dot(sub(p,origin),step)/dot(step,step));
+                };
+                const QPoint at(pixel({100.,0.}),pixel({0.,100.}));
+                const auto offers=view->selection_candidates_at(at);
+                check(!offers.empty()&&offers.front().kind==viewer::CandidateKind::Edge&&
+                    offers.front().semantic_key==it->reference.semantic_key,"Tab picker missed the requested arc");
+                send(view,at);
+                const auto& draft=tab->definition().sheet_tab;
+                check(!tab->selecting()&&draft.source_id==feature.id&&draft.second_end==second&&
+                    draft.rim&&draft.rim->edge.semantic_key==it->reference.semantic_key&&
+                    draft.rim->edge.owner_id==it->reference.owner_id&&!draft.rim->missing&&
+                    draft.offset==0.&&!view->transient_edges().empty(),"Tab did not centre on the selected rim");
+                check(tab->findChild<QCheckBox*>("sheetTabEnd")->isChecked()==second,"Axial end control out of sync");
+            };
+            pick(true);
+            auto* eye=rimTable->cellWidget(0,2)->findChild<QToolButton*>();
+            send(eye,eye->rect().center());
+            check(tab->inspecting()&&!tab->selecting(),"Inspection entered replacement");
+            click(rimTable->cellWidget(0,0)->findChild<QPushButton*>());
+            check(tab->selecting()&&!tab->inspecting()&&tab->definition().sheet_tab.source_id.empty()&&
+                rimTable->rowCount()==1&&view->transient_edges().empty()&&!tab->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),
+                "Clearing the rim retained selection or draft material");
+            pick(false);
+            tab->findChild<QDoubleSpinBox*>("sheetTabOffset")->setValue(1.);
+            replace();pick(true);replace();pick(false);
+            tab->findChild<QDoubleSpinBox*>("sheetTabOffset")->setValue(.75);
             tab->findChild<QDoubleSpinBox*>("sheetTabWidth")->setValue(5.);
             tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(7.);
             const auto tab_id=tab->definition().id;
+            const auto picked_rim=tab->definition().sheet_tab.rim;
             flush();static_cast<void>(window.grab().save(QString::fromStdWString((directory/"tab-preview.png").wstring())));
             click(tab->buttons()->button(QDialogButtonBox::Ok));
             check(!window.findChild<QDialog*>("sheetTabDialog"),"Sheet tab OK failed");
             run("save");const auto doc=document::PartDocument::load(file);
-            check(doc.find_container(tab_id)&&doc.find_container(tab_id)->sheet_tab.width==5.,"Missing tab");
+            check(doc.find_container(tab_id)&&doc.find_container(tab_id)->sheet_tab==
+                document::SheetTabParameters{feature.id,false,.75,5.,7.,picked_rim},"Wrong rim or dimensions after save");
             window.show_tree_item_properties(row(tab_id));flush();
             tab=dynamic_cast<SheetTabDialog*>(window.findChild<QDialog*>("sheetTabDialog"));
-            check(tab&&tab->definition().sheet_tab.height==7.,"Tab edit");
+            check(tab&&tab->definition().sheet_tab==doc.find_container(tab_id)->sheet_tab,"Tab edit");
+            rimTable=tab->findChild<QTableWidget*>("sheetTabSource");
+            replace();pick(true);
             tab->findChild<QDoubleSpinBox*>("sheetTabHeight")->setValue(8.);
             click(tab->buttons()->button(QDialogButtonBox::Cancel));
             run("save");check(document::PartDocument::load(file).serialized()==doc.serialized(),"Tab Cancel");
-            std::cout<<"Sheet tab creation, native save and edit Cancel passed"<<std::endl;
+            select(row(tab_id));
+            window.findChild<QAction*>("patternAction")->trigger();flush();
+            auto* pattern=dynamic_cast<DerivedCopyDialog*>(window.findChild<QDialog*>("patternDialog"));
+            check(pattern&&pattern->derived_copy.source_ids==std::vector<std::string>{tab_id},
+                "Standard Pattern did not accept the selected tab");
+            pattern->findChild<QComboBox*>("patternMode")->setCurrentIndex(1);
+            pattern->findChild<QSpinBox*>("patternCircularCount")->setValue(2);
+            pattern->findChild<QCheckBox*>("patternFullCircle")->setChecked(false);
+            pattern->findChild<QDoubleSpinBox*>("patternAngle")->setValue(-30.);
+            pattern->set_plane({{},feature.id,"axis:primary"},"Roll axis");flush();
+            const auto pattern_id=pattern->pending.id;
+            click(pattern->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok));
+            check(!window.findChild<QDialog*>("patternDialog"),"Pattern on the parent roll axis failed");
+            run("save");
+            std::vector<kernel::BodyResult> boundaries;
+            const auto patterned=document::PartDocument::load(file,&boundaries);
+            const auto* copy=patterned.find_container(pattern_id);
+            check(copy&&copy->derived_copy.source_ids==std::vector<std::string>{tab_id}&&
+                copy->derived_copy.reference.owner_id==feature.id&&!boundaries.empty()&&
+                boundaries.back().calculation_errors.empty(),"Tab Pattern lost its inputs or material");
+            std::cout<<"Sheet tab rim entry, native save, edit Cancel and circular Pattern passed"<<std::endl;
             run("close",{{"discard",true}});
             auto host=document::PartDocument::create_default();
             document::BodyHistoryGraph graph;

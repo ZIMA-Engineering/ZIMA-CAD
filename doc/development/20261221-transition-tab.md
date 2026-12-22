@@ -3,11 +3,47 @@
 The Sheet Metal toolbar uses the shared kernel transition strip in
 cpp/modules/kernel_api/include/zima/kernel/transition_tab.hpp. The icon is
 resources/icons/sheet-transition-tab.svg. The feature stores its source
-cylinder, axial end, neutral arc offset from the middle, width and height in
-Part 70, payload 93. The Properties dialog accepts an open cylindrical Sheet
-Revolution from the Tree or the View. The second-end switch changes the
-axial end. Width and height start at 8 mm. The neutral arc offset locates
-the middle of the inlet. A preview uses the same strip as the solid.
+cylinder, axial end, edge reference, last valid arc interval, reference status,
+offset, width and height in Part 71, payload 94. Width and height start at
+8 mm. A preview uses the
+same strip as the solid.
+
+## Rim selection
+
+Select a circular boundary in the View. The end cap identifies the authored
+generator endpoint on either skin, including a rim whose edge key changed in
+a Boolean. The neutral arc coordinates of its two vertices define the
+interval. The measured curve length on the selected skin checks the interval
+independently. The initial position bisects that interval regardless of the
+mouse position. The initial offset is zero even on a trimmed rim. An edit
+measures the offset from the current midpoint of the chosen edge. The source
+edge or its unique surviving descendant must still belong to that end.
+A missing or ambiguous match retains the last valid interval and reports
+an unresolved reference. Pick a replacement edge to repair it.
+
+The row names the selected end. Click the field to replace the reference,
+use the eye to inspect the rim, or clear the row with the red cross to start
+another pick. A whole Sheet Revolution in the Tree cannot identify an end.
+Earlier Parts have no selected edge identity. Conversion keeps the stored
+axial end and offset relative to the complete neutral arc. The legacy end
+switch remains available until an edge is selected explicitly. Opening an
+old file alone does not write the new format.
+
+## Circular Pattern
+
+With the owning Body active, select the tab, open Pattern, choose Circular
+and select the rotation axis of the parent sheet. Set the angle and count
+so each enabled inlet fits on the available material. On a partial roll
+this usually requires turning off Full circle. The source counts as the
+first occurrence. Pattern tabs separately from ordinary solid features.
+
+The native Pattern transforms the formed operand. Each enabled occurrence
+has its own material frame at the corresponding neutral arc station and
+follows the parent's branch. The kernel checks the entire inlet against the
+input solid before joining it. Unbend substitutes one rectangular blank per
+occurrence and Bend Back restores the formed material. Overlap between
+pattern stations, crossing the open seam and an axis that displaces the
+inlet off the rim invalidate the operation.
 
 ## Geometry
 

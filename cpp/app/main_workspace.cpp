@@ -3574,6 +3574,11 @@ int verify_spline_tangent_selection(QApplication& application,
     const auto first=sketch.add_bspline({{0,0},{4,0},{6,2},{10,0}},3);
     const auto second=sketch.add_bspline({{10,0},{12,5},{18,4},{20,0}},3);
     const auto loop=sketch.add_bspline({{0,15},{10,15},{10,25},{-5,20},{0,15}},3);
+    const auto circle=sketch.add_circle(-10,7,3);
+    const auto upper=sketch.add_bspline({{-10,10},{-3,11},{8,10},{18,8}},3,false,false,1.e-6,true);
+    (void)sketch.add_point_on_circle_constraint(sketch.bsplines.back().control_point_ids.front(),circle);
+    const auto lower=sketch.add_bspline({{18,7},{8,5},{-3,3},{-10,4}},3,false,false,1.e-6,true);
+    (void)sketch.add_point_on_circle_constraint(sketch.bsplines.back().control_point_ids.back(),circle);
     container.feature.sketch_id=sketch.id;
     doc.history={container};doc.sketches={sketch};
     BodyHistoryGraph graph;const auto spline_body=graph.create_body("Spline tangent");
@@ -3610,7 +3615,7 @@ int verify_spline_tangent_selection(QApplication& application,
             for(int x=20;x<view->width()-20;x+=5) {
                 const QPointF pos(x,y);
                 const auto candidates=view->selection_candidates_at(pos);
-                if(candidates.empty() || candidates.front().semantic_key!="bspline:"+id)continue;
+                if(candidates.empty() || candidates.front().semantic_key!=(id==circle?"circle:":"bspline:")+id)continue;
                 const QPointF global(view->mapToGlobal(pos.toPoint()));
                 QMouseEvent event(double_click?QEvent::MouseButtonDblClick:QEvent::MouseButtonPress,
                     pos,global,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
@@ -3623,6 +3628,7 @@ int verify_spline_tangent_selection(QApplication& application,
         return false;
     };
     if(!verify(pick(first) && pick(second),"Connected splines cannot be selected for tangency"))return 1;
+    if(!verify(pick(circle)&&pick(upper)&&pick(lower)&&pick(circle),"Cannot select interpolating spline and circle in both orders"))return 1;
     if(!verify(pick(loop) && pick(loop,true),"Self tangent cannot select the same spline twice"))return 1;
     auto* save=window.findChild<QAction*>("saveDocumentAction");
     const auto save_and_reopen=[&] {
@@ -3645,9 +3651,9 @@ int verify_spline_tangent_selection(QApplication& application,
     };
     if(!save_and_reopen())return 1;
     const auto loaded=PartDocument::load(path);
-    if(!verify(loaded.sketches.front().constraints.size()==2,
-        "Spline tangent clicks did not persist both tangent constraints"))return 1;
-    std::size_t expected_splines=3;
+    if(!verify(loaded.sketches.front().constraints.size()==6,
+        "Spline tangent clicks did not persist four tangencies and two incidences"))return 1;
+    std::size_t expected_splines=5;
     for(const auto* action_name : {"sketchBSplineAction","sketchInterpolatingSplineAction"}) {
     window.findChild<QAction*>(action_name)->trigger();
     application.processEvents();

@@ -1393,6 +1393,8 @@ std::optional<EllipticalArcContact> elliptical_arc_contact(const Sketch& sketch,
 struct SplineJunction {
     std::string contact, first_arm, second_arm;
     bool perpendicular{}; // Spline tangent arm against a circular radius.
+    std::optional<std::array<double,2>> external_center,handle;
+    bool free_circle{};
 };
 std::optional<SplineJunction> spline_junction(const Sketch& sketch,
     const std::string& first_id, const std::string& second_id) {
@@ -1402,15 +1404,30 @@ std::optional<SplineJunction> spline_junction(const Sketch& sketch,
         [&](const auto& spline){return spline.id==second_id;});
     if ((first==sketch.bsplines.end()) != (second==sketch.bsplines.end())) {
         const auto spline=first!=sketch.bsplines.end()?first:second;
-        const auto arc=std::ranges::find(sketch.arcs,
-            first!=sketch.bsplines.end()?second_id:first_id,&SketchArc::id);
-        if (arc==sketch.arcs.end() || spline->closed || spline->interpolating ||
-            spline->control_point_ids.size()<2) return std::nullopt;
+        const auto& support=first!=sketch.bsplines.end()?second_id:first_id;
         const auto& points=spline->control_point_ids;
-        for (const auto index : {std::size_t{0},points.size()-1})
-            if (points[index]==arc->start_point_id || points[index]==arc->end_point_id)
-                return SplineJunction{points[index],points[index==0?1:points.size()-2],arc->center_point_id,true};
-        return std::nullopt;
+        if(spline->closed||points.size()<2||points.front()==points.back()||spline->equation)return std::nullopt;
+        const auto circle=tangent_curve_data(sketch,support);
+        if(!circle||!circle->circular_radius)return std::nullopt;
+        std::optional<SplineJunction> result;
+        for(const auto index:{std::size_t{0},points.size()-1}) {
+            const auto& p=points[index];
+            if(!geometry_owns_point(sketch,support,p)&&!std::ranges::any_of(sketch.constraints,[&](const auto& c) {
+                    return !c.suppressed&&c.kind==ConstraintKind::PointOnCircle&&
+                        c.geometry_id==support&&c.first_point_id==p;
+                }))continue;
+            if(result||p==circle->center_point_id)return std::nullopt;
+            // At a clamped pole, or a Catmull-Rom endpoint with automatic
+            // handles, the exact tangent is parallel to the adjacent chord.
+            SplineJunction link{p,points[index==0?1:points.size()-2],circle->center_point_id,true};
+            link.external_center=circle->external_center;
+            link.free_circle=!circle->parameter_domain;
+            if(spline->interpolating) {
+                if(auto h=spline->handles.find(p);h!=spline->handles.end())link.handle=h->second;
+            }
+            result=std::move(link);
+        }
+        return result;
     }
     if(first==sketch.bsplines.end() || second==sketch.bsplines.end() ||
        first->closed || second->closed || first->degree<2 || second->degree<2 ||
@@ -12942,14 +12959,18 @@ SolveResult Sketch::solve_impl(
                     auto* contact=find_point(junction->contact);
                     auto* first=find_point(junction->first_arm);
                     auto* second=find_point(junction->second_arm);
-                    const double a=std::hypot(first->x-contact->x,first->y-contact->y);
-                    const double b=std::hypot(second->x-contact->x,second->y-contact->y);
+                    const double dx=junction->handle?(*junction->handle)[0]:first->x-contact->x;
+                    const double dy=junction->handle?(*junction->handle)[1]:first->y-contact->y;
+                    const double cx=junction->external_center?(*junction->external_center)[0]:second->x;
+                    const double cy=junction->external_center?(*junction->external_center)[1]:second->y;
+                    const double a=std::hypot(dx,dy);
+                    const double b=std::hypot(cx-contact->x,cy-contact->y);
                     if(a<1e-12 || b<1e-12) {
                         maximum_residual=std::max(maximum_residual,1.0);
                         immovable_conflict=true; continue;
                     }
-                    const double ax=(first->x-contact->x)/a, ay=(first->y-contact->y)/a;
-                    const double bx=(second->x-contact->x)/b, by=(second->y-contact->y)/b;
+                    const double ax=dx/a, ay=dy/a;
+                    const double bx=(cx-contact->x)/b, by=(cy-contact->y)/b;
                     if (junction->perpendicular) {
                         const double residual=std::abs(ax*bx+ay*by);
                         maximum_residual=std::max(maximum_residual,residual);
@@ -12957,10 +12978,26 @@ SolveResult Sketch::solve_impl(
                         const double side=ax*by-ay*bx>=0?1.:-1.;
                         // Keep the current contact side; a radius edit must
                         // never flip the arc across the native spline arm.
-                        if(!immutable(*second)) {
+                        if(junction->free_circle&&!immutable(*contact)) {
+                            // Slide the incidence around the circle before moving
+                            // the centre or reshaping the rest of the spline.
+                            if(junction->handle) {
+                                contact->x=cx+side*b*ay;
+                                contact->y=cy-side*b*ax;
+                                continue;
+                            }
+                            const double ux=first->x-cx,uy=first->y-cy,d2=ux*ux+uy*uy;
+                            if(d2>b*b+1.e-12) {
+                                const double k=b*b/d2, h=side*b*std::sqrt(d2-b*b)/d2;
+                                contact->x=cx+k*ux+h*uy;
+                                contact->y=cy+k*uy-h*ux;
+                                continue;
+                            }
+                        }
+                        if(second&&!immutable(*second)) {
                             second->x=contact->x-side*b*ay;
                             second->y=contact->y+side*b*ax;
-                        } else if(!immutable(*first)) {
+                        } else if(!junction->handle&&!immutable(*first)) {
                             first->x=contact->x+side*a*by;
                             first->y=contact->y-side*a*bx;
                         } else immovable_conflict=true;
@@ -15061,8 +15098,10 @@ SolveResult Sketch::solve_impl(
                     const auto* c=find_point(junction->contact);
                     const auto* a=find_point(junction->first_arm);
                     const auto* b=find_point(junction->second_arm);
-                    const double ax=a->x-c->x, ay=a->y-c->y;
-                    const double bx=b->x-c->x, by=b->y-c->y;
+                    const double ax=junction->handle?(*junction->handle)[0]:a->x-c->x;
+                    const double ay=junction->handle?(*junction->handle)[1]:a->y-c->y;
+                    const double bx=(junction->external_center?(*junction->external_center)[0]:b->x)-c->x;
+                    const double by=(junction->external_center?(*junction->external_center)[1]:b->y)-c->y;
                     const double length=std::hypot(ax,ay)*std::hypot(bx,by);
                     result.push_back(length>1e-24?
                         (junction->perpendicular?ax*bx+ay*by:ax*by-ay*bx)/length:1e12);

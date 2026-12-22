@@ -1,4 +1,12 @@
 {
+  "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.": "Wybierz odcinek, okrąg lub łuk przechodzący przez koniec splajnu, połączony splajn lub ten sam splajn o połączonych końcach i co najmniej czterech różnych punktach.",
+  "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.": "Wybierz odcinek, okrąg, łuk, elipsę, łuk eliptyczny lub splajn połączony w punkcie końcowym.",
+  "Pattern transition tabs separately from other features.": "Utwórz osobny szyk języczków przejściowych.",
+  "Transition tabs overlap on the circular edge.": "Języczki przejściowe nakładają się na krawędzi kołowej.",
+  "Align the pattern axis with the cylindrical sheet axis.": "Wyrównaj oś szyku z osią blachy walcowej.",
+  "First axial end": "Pierwszy koniec osiowy",
+  "Circular edge": "Krawędź kołowa",
+  "Select a circular edge of an open cylindrical sheet.": "Wybierz krawędź kołową otwartej blachy walcowej.",
   "Select an intact cylindrical rim.": "Wybierz nienaruszoną krawędź walcową.",
   "Tolerance in parentheses": "Tolerancja w nawiasach",
   "Transition tab": "Języczek przejściowy",

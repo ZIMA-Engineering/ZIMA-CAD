@@ -15,6 +15,7 @@
 #include <zima/workspace/operation_input.hpp>
 #include "../sheet_state_dialog.hpp"
 #include "../sheet_tab_dialog.hpp"
+#include "../sheet_tab_selection.hpp"
 #include "../sheet_transition_dialog.hpp"
 #include <zima/workspace/sheet_transition_operations.hpp>
 #include "../sheet_state_selection.hpp"
@@ -419,10 +420,14 @@ void AssemblyWorkspaceWindow::show_sheet_tab_properties(const std::string& conta
             cylinders.emplace(region.owner_id,region);
         }
         if(!stored&&available.empty())throw std::invalid_argument("Select an open cylindrical sheet.");
-        if(!stored&&tree_->currentItem()) {
-            auto id=tree_->currentItem()->data(0,Qt::UserRole).toString().toStdString();
-            if(available.contains(id))feature.sheet_tab.source_id=id;
-        }
+        const auto selection=std::make_shared<SheetTabSelection>(doc,input->mesh,cylinders);
+        if(!stored)if(const auto picked=viewer_->confirmed_candidate();picked&&picked->instance_path==*occurrence)
+            if(const auto* rim=selection->resolve(*picked)) {
+                feature.sheet_tab.source_id=rim->source;
+                feature.sheet_tab.second_end=rim->second;
+                feature.sheet_tab.rim=rim->binding;
+                feature.sheet_tab.offset=0.;
+            }
         const auto rollback=stored?part_history_rollback_boundary(container_id):std::optional<document::HistoryRollbackBoundary>{};
         if(stored&&!rollback)throw std::invalid_argument("Regenerate the Part before editing this feature.");
         auto* dialog=new SheetTabDialog(feature,available,[this,document_id](auto pending){
@@ -431,16 +436,15 @@ void AssemblyWorkspaceWindow::show_sheet_tab_properties(const std::string& conta
         properties_dialog_=dialog;properties_dialog_instance_path_=*occurrence;track_tree_edit(dialog);
         if(rollback)part_rollback_=PartRollbackContext{document_id,*occurrence,rollback->history_index,rollback->input_body};
         tree_->setProperty("commandSelectionActive",true);
-        const auto selection=std::make_shared<SheetStateSelection>(input->mesh);
         const auto update=[this,dialog,selection,path=*occurrence,cylinders=std::move(cylinders),document_id] {
             viewer_->set_original_container_selection(false);
             viewer_->set_result_face_selection(true);
-            viewer_->set_selection_contract({viewer::CandidateKind::Container,viewer::CandidateKind::Face,viewer::CandidateKind::Edge});
+            viewer_->set_selection_contract({viewer::CandidateKind::Edge});
             viewer_->set_candidate_filter([dialog,selection,path](const auto& candidate){return dialog->selecting()&&
-                candidate.instance_path==path&&dialog->available(selection->resolve(candidate));},false);
-            viewer_->set_feature_selected_edges(selection->wire(dialog->highlighted(),path));
-            std::vector<kernel::ViewerEdge> edges;
+                candidate.instance_path==path&&selection->resolve(candidate);},false);
             const auto& draft=dialog->definition();
+            viewer_->set_feature_selected_edges(dialog->inspecting()?selection->wire(draft.sheet_tab,path):std::set<viewer::EdgeKey>{});
+            std::vector<kernel::ViewerEdge> edges;
             auto* current=workspace_.open_part(document_id);
             const auto entry=cylinders.find(draft.sheet_tab.source_id);
             if(current&&entry!=cylinders.end())try {
@@ -468,12 +472,10 @@ void AssemblyWorkspaceWindow::show_sheet_tab_properties(const std::string& conta
         feature_reference_pick_=[this,dialog,selection,path=*occurrence](const auto& candidate) {
             if(!dialog->selecting()||candidate.instance_path!=path||
                 !viewer::matches_selection_filter(candidate,viewer_->selection_filter()))return;
-            auto region=selection->resolve(candidate);
-            // Tree rows address source features directly; View candidates
-            // have already passed the calculated-input candidate filter.
-            if(region.empty()&&candidate.kind==viewer::CandidateKind::Container&&dialog->available(candidate.owner_id))region=candidate.owner_id;
-            if(!dialog->available(region))return;
-            dialog->toggle(region);viewer_->clear_selection();
+            const auto* rim=selection->resolve(candidate);
+            if(!rim)return;
+            dialog->select_rim(rim->source,rim->second,rim->binding);
+            viewer_->clear_selection();
         };
         feature_reference_end_=[dialog]{dialog->end_entry();};
         dialog->selection_changed=update;

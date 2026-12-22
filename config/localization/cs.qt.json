@@ -1,4 +1,12 @@
 {
+  "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.": "Vyberte úsečku, kružnici nebo oblouk procházející koncem spliny, napojenou splinu nebo stejnou splinu se spojenými konci a alespoň čtyřmi různými body.",
+  "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.": "Vyberte úsečku, kružnici, oblouk, elipsu, eliptický oblouk nebo splinu napojenou koncovým bodem.",
+  "Pattern transition tabs separately from other features.": "Vytvořte samostatné pole přechodových jazýčků.",
+  "Transition tabs overlap on the circular edge.": "Přechodové jazýčky se na kruhové hraně překrývají.",
+  "Align the pattern axis with the cylindrical sheet axis.": "Zarovnejte osu pole s osou válcového plechu.",
+  "First axial end": "První konec ve směru osy",
+  "Circular edge": "Kruhová hrana",
+  "Select a circular edge of an open cylindrical sheet.": "Vyberte kruhovou hranu otevřeného válcového plechu.",
   "Select an intact cylindrical rim.": "Vyberte neporušenou kruhovou hranu válcového plechu.",
   "Tolerance in parentheses": "Tolerance v závorkách",
   "Transition tab": "Přechodový jazýček",

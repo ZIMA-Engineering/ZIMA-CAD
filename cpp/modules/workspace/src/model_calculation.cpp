@@ -1,4 +1,7 @@
 #include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/sheet_state_operations.hpp>
+#include <zima/document/sheet_tab.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
@@ -304,13 +307,15 @@ static kernel::HistoryOutputPolicy history_output_policy(
                 break;
             }
     }
+    // Tabs need their current trimmed rim, before their own Boolean.
     // Bound Profile children now expose their own extent editor. Retain the
     // exact input during calculation, just as for other input-body consumers;
     // entering an unchanged child editor must not replay compact history.
     for(std::size_t index=0;index<operations.size();++index) {
         const auto* feature=document.find_container(operations[index].owner_id);
         if(!feature||feature->suppressed||
-                feature->sheet_profile_binding.parent_id.empty())continue;
+                (feature->sheet_profile_binding.parent_id.empty()&&
+                 !(feature->feature_kind==document::FeatureKind::SheetTab&&feature->sheet_tab.rim)))continue;
         result.input_boundary_consumers.insert(feature->id);
         for(std::size_t previous=index;previous>0;--previous)
             if(operations[previous-1].body.id==operations[index].body.id) {
@@ -1364,7 +1369,27 @@ calculate_part_reference_state(
                     !boundary.calculation_errors.contains(feature->id)&&
                     region.intent_index<feature->feature.projection.regions.size())
                 feature->feature.projection.regions[region.intent_index].boundary_key=region.boundary_key;
-        if(refresh_edge_treatment_references(document,calculated)) {
+        bool rims_changed=false;
+        for(auto& feature:document.history) {
+            if(feature.feature_kind!=document::FeatureKind::SheetTab||feature.suppressed||!feature.sheet_tab.rim)continue;
+            const auto* input=calculated_operation_input(document,calculated,feature.id);
+            if(!input)continue; // Inactive history, outside this calculation.
+            auto& tab=feature.sheet_tab;
+            auto next=*tab.rim;
+            next.missing=true; // Retain the last interval and the exact authored reference.
+            const auto regions=sheet_state_regions(document,feature.id);
+            const auto cylinder=std::ranges::find(regions,tab.source_id,&kernel::SheetMaterialDefinition::owner_id);
+            if(cylinder!=regions.end())try {
+                const auto generator=document::sheet_tab_generator(document,*cylinder);
+                if(auto resolved=document::resolve_sheet_tab_rim(tab,input->mesh,generator,*cylinder))
+                    next=std::move(*resolved);
+            } catch(const std::invalid_argument&) {} // Removed or no longer cylindrical.
+            if(next!=*tab.rim) {
+                tab.rim=std::move(next);
+                rims_changed=true;
+            }
+        }
+        if(rims_changed||refresh_edge_treatment_references(document,calculated)) {
             incremental_source=&calculated;continue;
         }
         for(const auto& boundary:calculated)if(!boundary.resolved_up_to_limits.empty())for(auto& feature:document.history)

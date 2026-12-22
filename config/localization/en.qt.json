@@ -1,4 +1,12 @@
 {
+  "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.": "Select a line, a circle or arc through the spline endpoint, a joined spline, or the same spline with joined ends and at least four distinct points.",
+  "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.": "Select a line, circle, arc, ellipse, elliptical arc or a spline joined at its endpoint.",
+  "Pattern transition tabs separately from other features.": "Pattern transition tabs separately from other features.",
+  "Transition tabs overlap on the circular edge.": "Transition tabs overlap on the circular edge.",
+  "Align the pattern axis with the cylindrical sheet axis.": "Align the pattern axis with the cylindrical sheet axis.",
+  "First axial end": "First axial end",
+  "Circular edge": "Circular edge",
+  "Select a circular edge of an open cylindrical sheet.": "Select a circular edge of an open cylindrical sheet.",
   "Select an intact cylindrical rim.": "Select an intact cylindrical rim.",
   "Tolerance in parentheses": "Tolerance in parentheses",
   "Transition tab": "Transition tab",

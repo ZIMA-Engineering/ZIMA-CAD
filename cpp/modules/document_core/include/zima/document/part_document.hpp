@@ -913,10 +913,18 @@ struct SolidStateParameters {
     std::vector<std::string> owners;
     bool operator==(const SolidStateParameters&) const = default;
 };
+struct SheetTabRim {
+    kernel::EdgeReference edge;
+    // Last resolved interval on the neutral arc, relative to its full midpoint.
+    double lower{},upper{};
+    bool missing{};
+    bool operator==(const SheetTabRim&) const = default;
+};
 struct SheetTabParameters {
     std::string source_id;
     bool second_end{true};
     double offset{},width{8},height{8};
+    std::optional<SheetTabRim> rim; // Empty for the end-only Part 70 definition.
     bool operator==(const SheetTabParameters&) const = default;
 };
 
