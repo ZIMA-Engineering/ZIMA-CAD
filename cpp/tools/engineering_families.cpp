@@ -208,12 +208,17 @@ void inspect(const fs::path& path) {
 }
 #include "engineering_pin_families.inc"
 #include "engineering_retainers.inc"
+#include "engineering_retainer_catalogue.inc"
 }
 int main(int argc,char** argv) try {
+    if((argc==4||argc==5)&&(std::string_view(argv[1])=="retainers"||std::string_view(argv[1])=="verify-retainers")) {
+        retainers::catalogue(argv[2],argv[3],argc==5?argv[4]:"",std::string_view(argv[1])=="verify-retainers");
+        return 0;
+    }
+    if(argc==3&&std::string_view(argv[1])=="retainer-bounds") { retainers::bounds(argv[2]); return 0; }
     if(argc==3&&std::string_view(argv[1])=="linch") { retainers::linch_series(argv[2]); return 0; }
-    if(argc==3&&std::string_view(argv[1])=="split") {
-        retainers::split(argv[2]);
-        retainers::verify_split(argv[2]);
+    if((argc==3||argc==4)&&(std::string_view(argv[1])=="split"||std::string_view(argv[1])=="verify-split")) {
+        retainers::split_series(argv[2],argc==4?argv[3]:"",std::string_view(argv[1])=="verify-split");
         return 0;
     }
     if((argc==4||argc==5)&&(std::string_view(argv[1])=="pins"||std::string_view(argv[1])=="verify-pins"))

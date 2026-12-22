@@ -88,7 +88,7 @@ struct Model {
         const auto id=part.document_id;
         workspace::Workspace live;
         live.add_part(std::move(part));
-        static_cast<void>(workspace::set_family_table(live,id,table));
+        if(!table.instances.empty())static_cast<void>(workspace::set_family_table(live,id,table));
         calculate(live,id);
         auto& session=live.open_part(id)->session;
         static_cast<void>(check_mass(session.document(),session.calculated_boundaries()));
@@ -122,29 +122,52 @@ std::array<double,6> solid(const kernel::BodyResult& packet,int count=1) {
 
 // Pin axis Z, shaft axis X. The gap separates the flat faces in the hole.
 // The catalogue length starts at the eye neck and ends at the shorter tip.
-constexpr double wire=1.38, gap=.04, bend=1.5, extension=3.2;
-constexpr double eye=2.8-wire, rise=6.4-2.8;
-constexpr double neck=(rise*rise-eye*eye+gap*gap/4)/(2*eye-gap);
-const double alpha=std::atan2(rise,neck+gap/2);
 const double pi=std::acos(-1.);
-const double centroid=4*wire/(3*pi);
 
-void split(const fs::path& out) {
-    Model m(out.stem().string(),"ISO 1234",labels({"Závlačka","Split pin","Splint","Goupille fendue","Шплинт","Copiglia","Zawleczka"}));
-    m.table.instances={
-        {"ISO1234-3.2x32-B",{}, {},false,labels({"Ohnutá","Bent","Gebogen","Pliée","Разогнутый","Piegata","Rozgięta"})},
-        {"ISO1234-3.2x32-S",{}, {},false,labels({"Rovná","Straight","Gerade","Droite","Прямой","Diritta","Prosta"})}};
-    for(auto& row:m.table.instances)for(auto& [lang,label]:row.labels)label="3.2x32 - "+label;
-    for(int i=0;i<2;++i) {
-        auto row=m.table.instances[i];
-        row.name.replace(row.name.find("x32"),3,"x40");
-        for(auto& [lang,label]:row.labels)label.replace(3,3,"x40");
-        m.table.instances.push_back(std::move(row));
+std::string value(double n) {
+    std::ostringstream stream;
+    stream.precision(15);
+    stream<<n;
+    return stream.str();
+}
+
+std::string padded(int size,int digits) {
+    auto text=std::to_string(size);
+    require(text.size()<=std::size_t(digits),"Dimension exceeds filename width");
+    return std::string(digits-text.size(),'0')+text;
+}
+
+struct Split {
+    double nominal,diameter,head,extension;
+    std::vector<int> lengths;
+    double gap=diameter/70, wire=(diameter-gap)/2;
+    double bend=wire*25/23, shift=bend+gap/2;
+    double eye=diameter-wire,rise=head-diameter;
+    double neck=(rise*rise-eye*eye+gap*gap/4)/(2*eye-gap);
+    double alpha=std::atan2(rise,neck+gap/2);
+    double centroid=4*wire/(3*pi);
+
+    // Per-length initial assembly diameter, independent of the product size.
+    static double shaft(double length){return std::round(length*6.25)/10;}
+    std::string stock(int length)const{return value(nominal)+"x"+value(length);}
+    std::string file(int length)const{
+        int d10=std::lround(10*nominal);
+        return "SP-ISO1234-D"+padded(d10/10,2)+"."+value(d10%10)+"x"+padded(length,3);
     }
-    // The shaft axis is X. Measure the straight catalogue length along Z,
-    // from the eye-side intersection of the shank and the shaft surface.
+
+void build(const fs::path& out,int size,bool family) const {
+    const double h=shaft(size)/2;
+    Model m(out.stem().string(),"ISO 1234",labels({"Závlačka","Split pin","Splint","Goupille fendue","Шплинт","Copiglia","Zawleczka"}));
+    if(family)for(int length:lengths) {
+        const auto label=stock(length);
+        const auto key="ISO1234-"+label;
+        m.table.instances.push_back({key+"-B",{}, {},false,labels({"Ohnutá","Bent","Gebogen","Pliée","Разогнутый","Piegata","Rozgięta"})});
+        m.table.instances.push_back({key+"-S",{}, {},false,labels({"Rovná","Straight","Gerade","Droite","Прямой","Diritta","Prosta"})});
+        for(auto i=m.table.instances.size()-2;i<m.table.instances.size();++i)
+            for(auto& [lang,text]:m.table.instances[i].labels)text=label+" - "+text;
+    }
     auto& guide=m.part.history.emplace_back(Part::create_sketch_container());
-    guide.name="ØD × L";
+    guide.name="ØD";
     m.part.insert_history_entry(document::PartHistoryKind::Feature,guide.id);
     auto& section=m.part.sketches.emplace_back();
     section.id=kernel::make_stable_id();
@@ -152,44 +175,64 @@ void split(const fs::path& out) {
     section.owner_container_id=guide.id;
     section.plane=Plane::YZ;
     section.plane_auto=false;
-    const auto circle=section.add_circle(0,0,10,true);
+    const auto circle=section.add_circle(0,0,h,true);
     section.set_point_fixed(section.circles.back().center_point_id,true);
     auto diameter=section.create_circle_diameter_dimension(circle);
-    diameter.lower_limit=14;
-    diameter.upper_limit=36;
     section.apply_dimension(diameter);
-    const auto gauge=section.add_segment(0,-10,0,22,1.e-8,true);
-    const auto start=section.segments.back().first_point_id;
-    static_cast<void>(section.add_point_on_line_constraint(start,"sketch_axis:y"));
-    static_cast<void>(section.add_point_on_circle_constraint(start,circle));
-    static_cast<void>(section.add_segment_constraint(gauge,sketcher::ConstraintKind::Vertical));
-    auto size=section.create_segment_dimension(gauge);
-    size.prefix="L = ";
-    section.apply_dimension(size);
     const auto diameter_id=m.symbol(section.id,"dimension:"+diameter.id);
-    const auto length_id=m.symbol(section.id,"dimension:"+size.id);
-    m.table.columns.push_back(length_id);
-    m.table.bindings[length_id]={"dimension",section.id,"dimension:"+size.id};
-    for(auto& row:m.table.instances)row.values[length_id]=row.name.find("x40")!=std::string::npos?"40":"32";
+    const auto diameter_binding=document::FamilyColumn{"dimension",section.id,"dimension:"+diameter.id};
     auto& shank=m.add("D / 2",Plane::XY,0);
     shank.feature.symmetric=true;
-    shank.feature.sides[0].length=10;
+    shank.feature.sides[0].length=h;
     for(int dir:{1,-1})half_disk(m.sketch(),dir*gap/2,wire,dir>0);
     const auto half=m.dim("side0_length");
     m.drive("side0_length",diameter_id+" / 2");
-    m.program<<"stock = \"3.2x\" & "<<length_id<<"\n";
-    // Conservative envelope for both states. The longer tip must clear the eye.
-    m.program<<"require(2 * "<<half<<" >= "<<length_id<<" / 2 - 2)\n";
-    m.program<<"require("<<length_id<<" - 2 * "<<half<<" >= 4)\n";
+    shank.suppressed=!family;
+    if(family)m.state(true);
+    // The short straight leg is the actual L dimension. No construction
+    // segment is needed in the shaft section. The wrapped state uses D/2.
+    auto& straight=m.add("Short leg L",Plane::XY,-h);
+    half_disk(m.sketch(),-gap/2,wire,false);
+    straight.feature.sides[0].length=size;
+    const auto length_id=m.dim("side0_length");
+    m.drive("profile_offset","-"+half);
+    if(family) {
+        m.table.columns.insert(m.table.columns.begin(),{length_id,diameter_id});
+        m.table.bindings[length_id]={"dimension",straight.id,"parameter:side0_length"};
+        m.table.bindings[diameter_id]=diameter_binding;
+        for(std::size_t i=0;i<m.table.instances.size();++i) {
+            const int length=lengths[i/2];
+            auto& row=m.table.instances[i];
+            row.values[length_id]=value(length);
+            row.values[diameter_id]=value(shaft(length));
+        }
+        m.state(false);
+    }
+    auto& longer=m.add("Long leg",Plane::XY,-h);
+    half_disk(m.sketch(),gap/2,wire,true);
+    longer.feature.sides[0].length=size+extension;
+    m.drive("profile_offset","-"+half);
+    m.drive("side0_length",length_id+" + "+value(extension));
+    if(family)m.state(false);
+    m.program<<"stock = \""<<nominal<<"x\" & "<<length_id<<"\n";
+    // Both ends must clear the eye. The reverse side must reach the fixed
+    // tangent section before the short tip. These are geometric limits.
+    if(family) {
+        m.program<<"require("<<length_id<<" >= "<<lengths.front()<<")\n"
+                 <<"require("<<diameter_id<<" >= 0.48 * "<<length_id<<")\n"
+                 <<"require("<<diameter_id<<" >= 0.43 * ("<<length_id<<" + "<<extension<<"))\n"
+                 <<"require("<<diameter_id<<" >= "<<5*shift<<")\n"
+                 <<"require("<<diameter_id<<" <= 0.77 * "<<length_id<<")\n";
+    }
     // External tangency of two arcs on either side of the eye.
     for(int dir:{1,-1}) {
-        m.add(dir>0?"E1":"E2",Plane::XY,-10);
+        m.add(dir>0?"E1":"E2",Plane::XY,-h);
         half_disk(m.sketch(),dir*gap/2,wire,dir>0);
         m.axis(dir*(neck+gap/2),alpha*180/pi,true);
         m.drive("profile_offset","-"+half);
     }
     for(int dir:{1,-1}) {
-        m.add(dir>0?"E3":"E4",Plane::XY,-10-rise);
+        m.add(dir>0?"E3":"E4",Plane::XY,-h-rise);
         half_disk(m.sketch(),dir*eye,wire,dir>0);
         m.axis(0,alpha*180/pi,false);
         if(dir>0) {
@@ -197,31 +240,24 @@ void split(const fs::path& out) {
             opposite.operation=Operation::Revolution;
             opposite.angle_degrees=180;
         }
-        m.drive("profile_offset","-"+half+" - 3.6");
+        m.drive("profile_offset","-"+half+" - "+value(rise));
     }
-    for(int dir:{1,-1}) {
-        const double length=32+(dir>0?extension:0);
-        const auto free=length_id+(dir>0?" + 3.2":"")+" - 2 * "+half;
-        auto& straight=m.add(dir>0?"S1":"S2",Plane::XY,10);
-        half_disk(m.sketch(),dir*gap/2,wire,dir>0);
-        straight.feature.sides[0].length=length-20;
-        m.drive("profile_offset",half);
-        m.drive("side0_length",free);
-        m.state(false);
-        m.add(dir>0?"B1":"B2",Plane::XY,10);
+    if(family)for(int dir:{1,-1}) {
+        const double length=size+(dir>0?extension:0);
+        const auto free=length_id+(dir>0?" + "+value(extension):"")+" - 2 * "+half;
+        m.add(dir>0?"B1":"B2",Plane::XY,h);
         half_disk(m.sketch(),dir*gap/2,wire,dir>0);
         // A tight lead-out is internally tangent to the circular wrap.
-        // Its centre is at (±1.52, D/2) in the shaft's YZ section.
-        const double phi=std::atan2(bend+gap/2,10.);
-        const auto tilt="atan2(1.52, "+half+")";
+        const double phi=std::atan2(shift,h);
+        const auto tilt="atan2("+value(shift)+", "+half+")";
         m.axis(dir*(bend+gap/2),90+phi*180/pi,false);
         const auto lead=m.dim("side0_angle");
         m.drive("side0_angle","acos(0) + "+tilt);
         m.drive("profile_offset",half);
         m.state(true);
-        const auto radius=10/std::cos(phi)+bend;
+        const auto radius=h/std::cos(phi)+bend;
         auto& tail=m.add(dir>0?"T1":"T2",Plane::XZ,0);
-        tail.placement.rotation_x=tail.placement.absolute_rotation_x=-dir*12.3;
+        tail.placement.rotation_x=tail.placement.absolute_rotation_x=-dir*22.5;
         auto& s=m.sketch();
         half_disk(s,-radius,wire,true);
         const auto arc=s.arcs.front();
@@ -234,76 +270,63 @@ void split(const fs::path& out) {
         s.apply_dimension(height);
         const auto radial=m.symbol(s.id,"dimension:"+height.id);
         const auto r=m.symbol(s.id,"dimension:"+s.dimensions.front().id);
-        const auto sweep=(length-20-(pi/2+phi)*(bend-centroid))/(radius-centroid);
+        const auto sweep=(length-2*h-(pi/2+phi)*(bend-centroid))/(radius-centroid);
         // A fixed section strictly inside every supported wrap avoids moving
         // the attachment. Drive the two revolution limits independently.
         auto& back=tail.feature.sides[1];
         back.operation=Operation::Revolution;
-        back.angle_degrees=12.3-phi*180/pi;
+        back.angle_degrees=22.5-phi*180/pi;
         m.axis(0,sweep*180/pi-back.angle_degrees,dir<0);
         const auto backward=m.dim("side1_angle");
-        m.drive("side1_angle","acos(-1) * (12.3 / 180) - "+tilt);
-        m.program<<radial<<" = "<<half<<" / cos("<<tilt<<") + 1.5\n";
+        m.drive("side1_angle","acos(-1) * (22.5 / 180) - "+tilt);
+        m.program<<radial<<" = "<<half<<" / cos("<<tilt<<") + "<<bend<<"\n";
         // Preserve the developed length at the centroid of each half-disk.
         m.program<<m.dim("side0_angle")<<" = ("<<free<<" - "<<lead<<" / acos(-1) * pi * "<<r
-                 <<" * (1.5 / 1.38 - 4 / (3 * pi))) / ("<<radial<<" - 4 * "<<r
+                 <<" * (25 / 23 - 4 / (3 * pi))) / ("<<radial<<" - 4 * "<<r
                  <<" / (3 * pi)) * acos(-1) / pi - "<<backward<<"\n";
         m.state(true);
     }
     m.save(out);
 }
 
-void verify_split(const fs::path& file) {
+void verify(const fs::path& file,int initial,bool family) const {
     std::vector<kernel::BodyResult> bodies;
     auto part=Part::load(file,&bodies);
     const auto area=pi*wire*wire/2;
     const auto loop=2*alpha*(neck-centroid)+(pi+2*alpha)*(eye+centroid);
-    const auto expected=area*(2*32+extension+loop);
-    std::cout<<"Expected "<<expected<<" generic "<<check_mass(part,bodies)<<std::endl;
+    const auto expected=area*(2*initial+extension+loop);
     require(pin_families::close(expected,check_mass(part,bodies)),"Generic volume changed");
     solid(bodies.back());
+    require(part.user_parameters.at("stock")==stock(initial),"Invalid initial stock");
+    require(part.sketches.front().segments.empty()&&part.sketches.front().dimensions.size()==1,
+        "Expected only the shaft circle");
+    if(!family) {
+        const auto bounds=solid(bodies.back());
+        require(std::abs(bounds[5]-bounds[2]-head-initial-extension)<2e-6,
+                "Invalid straight length");
+        return;
+    }
     const auto id=part.document_id;
     const auto table=document::parse_family_table(part.family_table);
-    require(table.instances.size()==4,"Missing split pin state");
-    const auto input=part.sketches.front().dimensions.front();
-    require(input.lower_limit==14&&input.upper_limit==36,"Lost shaft limits");
-    for(double rejected:{13.99,36.01}) {
-        auto probe=part.sketches.front();
-        require(!probe.set_dimension_value(input.id,rejected)&&probe.dimensions.front()==input,
-            "An out-of-range shaft was accepted");
-    }
-    for(double half:{10.,8.,12.,7.,9.,14.,14.05,18.,8.99})for(const auto& row:table.instances) {
-        auto source=part;
-        if(half!=10)require(source.sketches.front().set_dimension_value(input.id,2*half),"Shaft edit failed");
+    require(table.instances.size()==2*lengths.size(),"Missing split pin state");
+    for(std::size_t i=0;i<table.instances.size();++i)try {
+        const auto& row=table.instances[i];
+        const int size=lengths[i/2];
+        const double half=shaft(size)/2;
         workspace::Workspace live;
-        live.add_part(std::move(source));
-        const bool longer=row.name.find("x40")!=std::string::npos;
-        const double size=longer?40:32;
-        if(size-2*half<4||2*half<size/2-2) {
-            bool refused=false;
-            try {static_cast<void>(workspace::open_family_instance(live,engine,id,row.name,false));}
-            catch(const std::exception& e){refused=std::string(e.what()).find("required condition")!=std::string::npos;}
-            require(refused,"Short pin was not rejected by the relation");
-            continue;
-        }
+        live.add_part(part);
         const auto code=workspace::open_family_instance(live,engine,id,row.name,false);
         const auto& session=live.open_part(code)->session;
-        for(const auto& [key,reason]:session.calculated_boundaries().back().calculation_errors)std::cerr<<key<<" "<<reason<<std::endl;
         const double volume=check_mass(session.document(),session.calculated_boundaries());
-        std::cout<<row.name<<" shaft "<<2*half<<" volume "<<volume<<std::endl;
         const auto& member=session.document();
         const auto& guide=member.sketches.front();
-        const auto& gauge=guide.segments.front();
-        const auto* start=guide.find_point(gauge.first_point_id);
-        const auto* end=guide.find_point(gauge.second_point_id);
-        require(guide.plane==Plane::YZ&&start&&end&&std::abs(start->x)<1.e-7&&std::abs(end->x)<1.e-7&&
-            std::abs(start->y+half)<1.e-7&&std::abs(end->y+half-size)<1.e-7&&
-            std::abs(guide.circles.front().radius-half)<1.e-7,"Invalid longitudinal gauge");
+        require(guide.plane==Plane::YZ&&std::abs(guide.circles.front().radius-half)<1.e-7,"Invalid shaft");
         require(pin_families::close(member.history.at(1).feature.sides[0].length,half),"Wrong shaft diameter");
-        require(member.user_parameters.at("stock")==(longer?"3.2x40":"3.2x32")&&member.user_parameters.at("standard")=="ISO 1234",
+        require(member.user_parameters.at("stock")==stock(size)&&member.user_parameters.at("standard")=="ISO 1234",
             "Wrong split pin stock or standard");
         const auto box=solid(session.calculated_boundaries().back());
         const auto folded=row.name.ends_with("-B");
+        require(folded==(i%2==0),"State order changed");
         const auto distance=std::hypot(half,bend+gap/2);
         const auto outer=distance+bend;
         const auto phi=std::asin((bend+gap/2)/distance);
@@ -314,13 +337,33 @@ void verify_split(const fs::path& file) {
             return std::max(eye+wire,outer*std::sin(std::min(theta,pi/2)));
         };
         const auto near=[](double a,double b){return std::abs(a-b)<2e-6;};
-        if(folded)require(outer-wire>half&&outer-wire-half<.29,"Invalid shaft clearance");
-        require(near(box[0],-wire)&&near(box[3],wire)&&near(box[2],-half-6.4)
+        if(folded)require(outer-wire>half&&outer-wire-half<.2*diameter,"Invalid shaft clearance");
+        require(near(box[0],-wire)&&near(box[3],wire)&&near(box[2],-half-head)
                 &&near(box[5],folded?half+bend:size+extension-half)
                 &&near(box[1],folded?-width(0):-eye-wire)
                 &&near(box[4],folded?width(extension):eye+wire),
             "Incorrect eye or leg extent");
         require(pin_families::close(volume,area*(2*size+extension+loop)),"Split pin volume changed");
+    }catch(const std::exception& e){throw std::runtime_error(table.instances[i].name+": "+e.what());}
+}
+};
+
+void split_series(const fs::path& dir,std::string_view selection,bool verify_only) {
+    std::ifstream input("tools/data/split-pins.json");
+    const auto data=nlohmann::json::parse(input);
+    for(const auto& item:data.at("sizes")) {
+        const Split pin{item.at("nominal"),item.at("diameter"),item.at("head"),
+            item.at("excess"),item.at("lengths").get<std::vector<int>>()};
+        if(!selection.empty()&&selection!=value(pin.nominal))continue;
+        const auto save=[&](int size,bool family) {
+            auto out=dir/(pin.file(size)+(family?"-generated.prtz":".prtz"));
+            std::cout<<out.filename().string()<<" "<<std::flush;
+            if(!verify_only)pin.build(out,size,family);
+            pin.verify(out,size,family);
+            std::cout<<"OK"<<std::endl;
+        };
+        save(item.at("default"),true);
+        for(int size:pin.lengths)save(size,false);
     }
 }
 // Simplified two-solid assembly envelope. The shank is along +Y and the
@@ -394,7 +437,51 @@ void linch(const fs::path& out,const Linch& p) {
     }
 }
 void linch_series(const fs::path& dir) {
-    for(const auto& row:sizes)
-        linch(dir/("LP-DIN11023-D"+std::to_string(row.nominal)+"x"+std::to_string(int(row.length))+"-generated.prtz"),row);
+    for(const auto& row:sizes) {
+        const auto stem="LP-DIN11023-D"+padded(row.nominal,2)+"x"+value(row.length);
+        const auto out=dir/(stem+"-generated.prtz");
+        linch(out,row);
+        auto part=Part::load(out);
+        part.name=stem;
+        part.document_id=kernel::make_stable_id();
+        part.family_table.clear();
+        require(part.history.back().name=="O"&&part.history.back().suppressed,"Expected open ring last");
+        workspace::Workspace live;
+        const auto id=part.document_id;
+        live.add_part(std::move(part));
+        calculate(live,id);
+        const auto& session=live.open_part(id)->session;
+        const auto volume=check_mass(session.document(),session.calculated_boundaries());
+        const auto file=dir/(stem+".prtz");
+        require(!fs::exists(file),"Existing linchpin");
+        session.document().save(file,session.calculated_boundaries());
+        std::vector<kernel::BodyResult> bodies;
+        const auto copy=Part::load(file,&bodies);
+        solid(bodies.back(),2);
+        require(pin_families::close(volume,check_mass(copy,bodies)),"Linchpin volume changed");
+    }
+}
+
+void bounds(const fs::path& dir) {
+    for(const auto& item:fs::recursive_directory_iterator(dir)) {
+        const auto file=item.path();
+        if(file.extension()!=".prtz")continue;
+        std::vector<kernel::BodyResult> bodies;
+        auto p=Part::load(file,&bodies);
+        const auto volume=check_mass(p,bodies);
+        const auto n=file.filename().string().starts_with("LP-DIN11023")?2:1;
+        const auto box=solid(bodies.back(),n);
+        const auto id=p.document_id;
+        workspace::Workspace live;
+        live.add_part(std::move(p));
+        calculate(live,id);
+        const auto& session=live.open_part(id)->session;
+        const auto& regenerated=session.calculated_boundaries();
+        require(pin_families::close(volume,check_mass(session.document(),regenerated)),"Changed mass");
+        const auto after=solid(regenerated.back(),n);
+        for(std::size_t k=0;k<6;++k)
+            require(std::abs(box[k]-after[k])<2.e-6,"Changed limits");
+        std::cout<<nlohmann::json{{"file",file.filename().string()},{"box",box},{"volume",volume}}.dump()<<std::endl;
+    }
 }
 } // namespace retainers

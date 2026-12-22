@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+</defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<rect class="face" x="114" y="152.5" width="400" height="125"/><rect class="face" x="615" y="152.5" width="25" height="125"/><circle class="hole" cx="189" cy="215" r="27.5"/><path class="axis" d="M147.5 215L230.5 215"/><path class="axis" d="M189 173.5L189 256.5"/><circle class="hole" cx="439" cy="215" r="27.5"/><path class="axis" d="M397.5 215L480.5 215"/><path class="axis" d="M439 173.5L439 256.5"/><path class="ext" d="M189 183.5L189 89.5"/><path class="ext" d="M439 183.5L439 89.5"/><path class="dim" d="M189 96.5L439 96.5"/><text x="314" y="87.5">t</text><path class="ext" d="M114 281.5L114 340.5"/><path class="ext" d="M514 281.5L514 340.5"/><path class="dim" d="M114 333.5L514 333.5"/><text x="314" y="324.5">a</text><path class="ext" d="M110 152.5L51 152.5"/><path class="ext" d="M110 277.5L51 277.5"/><path class="dim" d="M58 152.5L58 277.5"/><text transform="translate(49 215) rotate(-90)">b</text><path class="ext" d="M615 148.5L615 89.5"/><path class="ext" d="M640 148.5L640 89.5"/><path class="dim" d="M615 96.5L640 96.5"/><text x="627.5" y="87.5">s</text><path class="leader" d="M608 318H544L458.47 234.47"/><text x="576" y="309">Ød</text>
+</svg>

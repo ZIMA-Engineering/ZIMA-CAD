@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+</defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<path d="M258.1 292.6A42.853 42.853 0 0 0 274.6 258.808A26.4746 26.4746 0 0 0 263.823 237.489A62.7 62.7 0 0 1 261.782 138.079A43.0375 43.0375 0 0 0 277.9 104.5L277.9 84.7A23.1 23.1 0 0 1 324.1 84.7L324.1 104.5A43.0375 43.0375 0 0 0 340.218 138.079A62.7 62.7 0 0 1 344.462 232.193A55.6058 55.6058 0 0 0 327.4 272.272A57.0456 57.0456 0 0 0 343.9 312.4" fill="none" stroke="#172634" stroke-width="18"/><path d="M258.1 292.6A42.853 42.853 0 0 0 274.6 258.808A26.4746 26.4746 0 0 0 263.823 237.489A62.7 62.7 0 0 1 261.782 138.079A43.0375 43.0375 0 0 0 277.9 104.5L277.9 84.7A23.1 23.1 0 0 1 324.1 84.7L324.1 104.5A43.0375 43.0375 0 0 0 340.218 138.079A62.7 62.7 0 0 1 344.462 232.193A55.6058 55.6058 0 0 0 327.4 272.272A57.0456 57.0456 0 0 0 343.9 312.4" fill="none" stroke="#edf3f6" stroke-width="13.2"/><path d="M254.041 287.396l8.11751 10.4089" stroke="#172634" stroke-width="2.4"/><path d="M348.591 307.757l-9.382 9.28536" stroke="#172634" stroke-width="2.4"/><path class="axis" d="M217.7 187L384.3 187"/><path class="axis" d="M301 41L301 333"/><path class="ext" d="M305 55L433.3 55"/><path class="ext" d="M347.9 319L433.3 319"/><path class="dim" d="M426.3 55L426.3 319"/><text transform="translate(417.3 187) rotate(-90)">l</text><path class="ext" d="M297 55L168.7 55"/><path class="ext" d="M254.1 299.2L168.7 299.2"/><path class="dim" d="M175.7 55L175.7 299.2"/><text transform="translate(166.7 177.1) rotate(-90)">l₁</text><path class="ext" d="M281.2 262.808L281.2 382"/><path class="ext" d="M320.8 276.272L320.8 382"/><path class="dim" d="M281.2 375L320.8 375"/><text x="301" y="366">a</text><path class="leader" d="M529 99H465L357.1 187"/><text x="497" y="90">r</text><circle class="face" cx="545" cy="187" r="6.6"/><path class="axis" d="M524.4 187L565.6 187"/><path class="axis" d="M545 166.4L545 207.6"/><path class="leader" d="M667 120H603L549.666 182.334"/><text x="635" y="111">Ød</text>
+</svg>

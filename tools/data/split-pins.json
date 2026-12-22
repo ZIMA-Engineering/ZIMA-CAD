@@ -1,0 +1,21 @@
+{
+  "standard": "ISO 1234:1997",
+  "sizes": [
+    {"nominal": 0.6, "diameter": 0.45, "head": 2, "excess": 1.6, "default": 6, "lengths": [4, 5, 6, 8, 10, 12]},
+    {"nominal": 0.8, "diameter": 0.65, "head": 2.4, "excess": 1.6, "default": 8, "lengths": [5, 6, 8, 10, 12, 14, 16]},
+    {"nominal": 1.0, "diameter": 0.85, "head": 3, "excess": 1.6, "default": 10, "lengths": [6, 8, 10, 12, 14, 16, 18, 20]},
+    {"nominal": 1.2, "diameter": 0.95, "head": 3, "excess": 2.5, "default": 12, "lengths": [8, 10, 12, 14, 16, 18, 20, 22, 25]},
+    {"nominal": 1.6, "diameter": 1.35, "head": 3.2, "excess": 2.5, "default": 16, "lengths": [8, 10, 12, 14, 16, 18, 20, 22, 25, 28, 32]},
+    {"nominal": 2.0, "diameter": 1.75, "head": 4, "excess": 2.5, "default": 20, "lengths": [10, 12, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40]},
+    {"nominal": 2.5, "diameter": 2.2, "head": 5, "excess": 2.5, "default": 25, "lengths": [12, 14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 50]},
+    {"nominal": 3.2, "diameter": 2.8, "head": 6.4, "excess": 3.2, "default": 32, "lengths": [14, 16, 18, 20, 22, 25, 28, 32, 36, 40, 45, 50, 56, 63]},
+    {"nominal": 4.0, "diameter": 3.6, "head": 8, "excess": 4, "default": 40, "lengths": [18, 20, 22, 25, 28, 32, 36, 40, 45, 50, 56, 63, 71, 80]},
+    {"nominal": 5.0, "diameter": 4.5, "head": 10, "excess": 4, "default": 50, "lengths": [22, 25, 28, 32, 36, 40, 45, 50, 56, 63, 71, 80, 90, 100]},
+    {"nominal": 6.3, "diameter": 5.8, "head": 12.6, "excess": 4, "default": 63, "lengths": [32, 36, 40, 45, 50, 56, 63, 71, 80, 90, 100, 112, 125]},
+    {"nominal": 8.0, "diameter": 7.4, "head": 16, "excess": 4, "default": 80, "lengths": [40, 45, 50, 56, 63, 71, 80, 90, 100, 112, 125, 140, 160]},
+    {"nominal": 10.0, "diameter": 9.4, "head": 20, "excess": 6.3, "default": 100, "lengths": [45, 50, 56, 63, 71, 80, 90, 100, 112, 125, 140, 160, 180, 200]},
+    {"nominal": 13.0, "diameter": 12.25, "head": 26, "excess": 6.3, "default": 125, "lengths": [71, 80, 90, 100, 112, 125, 140, 160, 180, 200, 224, 250]},
+    {"nominal": 16.0, "diameter": 15.25, "head": 32, "excess": 6.3, "default": 160, "lengths": [112, 125, 140, 160, 180, 200, 224, 250, 280]},
+    {"nominal": 20.0, "diameter": 19.15, "head": 40, "excess": 6.3, "default": 200, "lengths": [160, 180, 200, 224, 250, 280]}
+  ]
+}

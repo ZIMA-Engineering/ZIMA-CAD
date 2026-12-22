@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+</defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<path d="M644 300L227.505 300A76.7912 76.7912 0 0 1 227.505 146.418A76.7912 76.7912 0 0 1 227.505 300A76.7912 76.7912 0 1 1 292.188 181.82L345.928 265.805A18.2737 18.2737 0 0 0 376.738 265.765A63.7758 63.7758 0 0 1 484.355 265.765A18.2737 18.2737 0 0 0 512.694 268.877L620.572 160.999" fill="none" stroke="#172634" stroke-width="28.2278"/><path d="M644 300L227.505 300A76.7912 76.7912 0 0 1 227.505 146.418A76.7912 76.7912 0 0 1 227.505 300A76.7912 76.7912 0 1 1 292.188 181.82L345.928 265.805A18.2737 18.2737 0 0 0 376.738 265.765A63.7758 63.7758 0 0 1 484.355 265.765A18.2737 18.2737 0 0 0 512.694 268.877L620.572 160.999" fill="none" stroke="#edf3f6" stroke-width="23.4278"/><path d="M644 288.286l-4.30362e-15 23.4278" stroke="#172634" stroke-width="2.4"/><path d="M612.289 152.716l16.566 16.566" stroke="#172634" stroke-width="2.4"/><path class="axis" d="M125 223.209L330.01 223.209"/><path class="axis" d="M227.505 120.704L227.505 325.714"/><path class="axis" d="M330.01 300L661 300"/><path class="ext" d="M223.505 158.131L76 158.131"/><path class="ext" d="M223.505 288.286L76 288.286"/><path class="dim" d="M83 158.131L83 288.286"/><text transform="translate(74 223.209) rotate(-90)">Ød₄</text><path class="ext" d="M227.505 315.714L227.505 374.714"/><path class="ext" d="M644 315.714L644 374.714"/><path class="dim" d="M227.505 367.714L644 367.714"/><text x="435.753" y="358.714">l</text><path class="leader" d="M584 354.714H520L477 311.714"/><text x="552" y="345.714">Ød₃</text><path d="M227.505 288.286H304.296" fill="none" stroke="#172634" stroke-width="2.4"/>
+</svg>

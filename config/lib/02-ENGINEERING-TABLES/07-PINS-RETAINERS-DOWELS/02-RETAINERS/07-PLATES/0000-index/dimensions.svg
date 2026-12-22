@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="730" height="420" viewBox="0 0 730 420">
+<defs>
+<marker id="arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse"><path fill="#095875" d="M0 0L8 2.5L0 5Z"/></marker>
+</defs>
+<style>
+.face,.hole{stroke:#172634;stroke-linejoin:round;stroke-width:2.4}
+.face{fill:#edf3f6}.hole{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext,.leader{stroke:#095875;stroke-width:1.3;fill:none}
+.dim{marker-start:url(#arrow);marker-end:url(#arrow)}.leader{marker-end:url(#arrow)}
+text{font:italic 25px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<circle class="face" cx="242" cy="211" r="130"/><circle class="face" cx="242" cy="211" r="126.286"/><circle class="hole" cx="242" cy="211" r="40.8571"/><circle class="hole" cx="242" cy="136.714" r="9.28571"/><path class="axis" d="M98 211L386 211"/><path class="axis" d="M242 67L242 355"/><path class="axis" d="M218 136.714L266 136.714"/><path class="ext" d="M238 81L49 81"/><path class="ext" d="M238 341L49 341"/><path class="dim" d="M56 81L56 341"/><text transform="translate(47 211) rotate(-90)">ØD</text><path class="ext" d="M255.286 136.714L435 136.714"/><path class="ext" d="M376 211L435 211"/><path class="dim" d="M428 136.714L428 211"/><text transform="translate(419 173.857) rotate(-90)">t</text><path class="leader" d="M79 54H143L235.426 130.14"/><text x="111" y="45">Ød</text><path class="leader" d="M421 367H357L270.927 239.927"/><text x="389" y="358">Ød₁</text><path class="face" d="M501 84.7143l3.71429 -3.71429h26v260h-26l-3.71429 -3.71429Z"/><path class="axis" d="M481 211L550.714 211"/><path class="ext" d="M501 341.286L501 404"/><path class="ext" d="M530.714 345L530.714 404"/><path class="dim" d="M501 397L530.714 397"/><text x="515.857" y="388">s</text><path class="leader" d="M382 42H446L502.857 82.8571"/><text x="414" y="33">z</text>
+</svg>

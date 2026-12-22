@@ -22,7 +22,7 @@ void require(bool ok, const char* message) {
 
 void edit_shaft(const fs::path& directory) {
     const auto file=directory/"shaft.prtz";
-    fs::copy_file("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS/01-SPLIT/SP-ISO1234-D3.2x032-generated.prtz",file);
+    fs::copy_file("cpp/tests/fixtures/retainers/2026122205.prtz",file);
     workspace::Workspace live;
     kernel::OcctKernel kernel;
     std::vector<kernel::BodyResult> bodies;
@@ -104,6 +104,56 @@ void edit_shaft(const fs::path& directory) {
     check(workspace::read_family_part(nullptr,file,longer,bodies),26,40);
 }
 
+void member_shaft(const fs::path& directory) {
+    const auto file=directory/"members.prtz";
+    fs::copy_file("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS/01-SPLIT/SP-ISO1234-D03.2x032-generated.prtz",file);
+    workspace::Workspace live;
+    kernel::OcctKernel kernel;
+    std::vector<kernel::BodyResult> bodies;
+    auto part=document::PartDocument::load(file,&bodies);
+    const auto id=part.document_id;
+    live.add_part(std::move(part),std::move(bodies),file);
+    const auto bent=workspace::open_family_instance(live,kernel,id,"ISO1234-3.2x32-B");
+    const auto other=workspace::open_family_instance(live,kernel,id,"ISO1234-3.2x40-S");
+    const auto check=[](const auto& doc,double d,double length) {
+        const auto& sketch=doc.sketches.front();
+        require(sketch.segments.empty()&&sketch.circles.size()==1&&sketch.dimensions.size()==1,
+            "Only the shaft diameter belongs in the guide");
+        require(std::abs(sketch.circles.front().radius-d/2)<1e-8&&
+                std::abs(doc.history.at(1).feature.sides[0].length-d/2)<1e-8&&
+                std::abs(doc.history.at(2).feature.sides[0].length-length)<1e-8,"Wrong shaft or leg");
+    };
+    const auto current=[&](double d) {
+        check(live.open_part(bent)->session.document(),d,32);
+        check(live.open_part(other)->session.document(),25,40);
+        check(live.open_part(id)->session.document(),20,32);
+    };
+    const auto edit=[&](double d) {
+        const auto& doc=live.open_part(bent)->session.document();
+        auto sketch=doc.sketches.front();
+        require(sketch.set_dimension_value(sketch.dimensions.front().id,d),"Shaft diameter edit failed");
+        require(workspace::commit_part_sketch_properties(live,kernel,bent,std::move(sketch),
+            workspace::sketch_properties_placement(doc.history.front())),"Shaft diameter unchanged");
+        static_cast<void>(workspace::regenerate_part(live,kernel,bent));
+    };
+    current(20);
+    edit(22); current(22);
+    edit(18); current(18);
+    require(workspace::step_document_history(live,id,workspace::HistoryDirection::Undo),"Member Undo failed");
+    current(22);
+    require(workspace::step_document_history(live,id,workspace::HistoryDirection::Redo),"Member Redo failed");
+    current(18);
+    bool rejected=false;
+    try {edit(30);}
+    catch(const std::exception& e){rejected=std::string(e.what()).find("required condition")!=std::string::npos;}
+    require(rejected,"Invalid shaft diameter accepted");
+    current(18);
+    const auto& generic=live.open_part(id)->session;
+    generic.document().save(file,generic.calculated_boundaries());
+    check(workspace::read_family_part(nullptr,file,bent,bodies),18,32);
+    check(workspace::read_family_part(nullptr,file,other,bodies),25,40);
+}
+
 void states(const fs::path& directory) {
     kernel::OcctKernel kernel;
     const auto library=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS/02-RETAINERS");
@@ -154,8 +204,8 @@ void states(const fs::path& directory) {
             }
         }
     };
-    check("01-SPLIT/SP-ISO1234-D3.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
-    check("11-LINCHPIN/LP-DIN11023-D8x42-generated.prtz","8x42-C","8x42-O","8x42");
+    check("01-SPLIT/SP-ISO1234-D03.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
+    check("11-LINCHPIN/LP-DIN11023-D08x42-generated.prtz","8x42-C","8x42-O","8x42");
 }
 
 void verify(fs::path directory,bool rings,bool generated) {
@@ -243,6 +293,7 @@ int main() try {
     const auto dir=root/("zima-pins-"+document::PartDocument::create_default().document_id);
     require(fs::create_directory(dir),"Could not isolate pin test");
     edit_shaft(dir);
+    member_shaft(dir);
     states(dir);
     for(bool generated:{false,true}) {
         verify(dir,false,generated);
