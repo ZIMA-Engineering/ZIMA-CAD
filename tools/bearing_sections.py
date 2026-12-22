@@ -24,7 +24,7 @@ def diameter(x, y, radius, edge, label):
     return (line(edge - 4*side, y-radius, x - 7*side, y-radius)
             + line(edge - 4*side, y+radius, x - 7*side, y+radius)
             + line(x, y-radius, x, y+radius, 'dim')
-            + f'<text transform="translate({x-10:g} {y-24}) rotate(-90)">Ø{label}</text>')
+            + f'<text transform="translate({x-10:g} {y-32}) rotate(-90)">Ø{label}</text>')
 
 
 def profile(d, style):
@@ -156,15 +156,21 @@ EXAMPLES = {
 }
 
 
+# At the reference stylesheet's 60 mm print height, 7 SVG units equal 1 mm.
+VIEW_HEIGHT = 420
+MM = VIEW_HEIGHT / 60
+OFFSET = 8 * MM
+
+
 def drawing(kind):
     d,D,width,*rings = EXAMPLES[kind]
     R=130
     scale=2*R/D
     r,w=d*scale/2,width*scale
     assert 0 < r < R and w > 0
-    x=546-w/2
+    x=463-w/2
     tapered_view=kind=='tapered'
-    y,height=(220,386) if tapered_view else (210,374)
+    y,height=(261 if tapered_view else 237),VIEW_HEIGHT
     lower_x,upper_x=(x+w*.072,x+w*.928) if kind=='needle' else (x,x+w)
     top= y-R
     extra=''
@@ -173,8 +179,8 @@ def drawing(kind):
         section,face=tapered(w,r,R,B,C)
         lower_x=x+w-B
         upper_x=x+C
-        extra=longitudinal(x,x+C,top-23,top,top,'C')
-        extra+=longitudinal(lower_x,x+w,round(y+r-26),y+r,y+r,'B')
+        extra=longitudinal(x,x+C,top-OFFSET,top,top,'C')
+        extra+=longitudinal(lower_x,x+w,y-r+OFFSET,y-r,y-r,'B')
     elif kind=='thrust':
         section,face=thrust(w,r,R)
     elif kind=='needle':
@@ -185,9 +191,11 @@ def drawing(kind):
     axial={'needle':'Bc','thrust':'T','tapered':'T'}.get(kind,'B')
     left_start=top+(3 if kind=='needle' else 2 if kind=='thrust' else 0)
     right_start=y-r-32 if tapered_view else top+(3 if kind=='needle' else 0)
-    dims=(diameter(387,y,r,lower_x,bore) + diameter(694,y,R,upper_x,od)
-          + longitudinal(x,x+w,33,left_start,right_start,axial)+extra)
-    parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="746" height="{height}" viewBox="0 0 746 {height}">',
+    width_line=min(left_start,right_start)-OFFSET-(6*MM if tapered_view else 0)
+    dims=(diameter(lower_x-OFFSET,y,r,lower_x,bore)
+          + diameter(upper_x+OFFSET,y,R,upper_x,od)
+          + longitudinal(x,x+w,width_line,left_start,right_start,axial)+extra)
+    parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="630" height="{height}" viewBox="0 0 630 {height}">',
            """<!-- Original engineering section. SPDX-License-Identifier: GPL-3.0-or-later -->
 <defs>
 <pattern id="a" patternUnits="userSpaceOnUse" width="8" height="8"><path fill="#f3f6f7" d="M0 0h8v8H0Z"/><path d="M-1 1L1 -1M0 8L8 0M7 9L9 7" stroke="#516273" stroke-width="1"/></pattern>
@@ -202,11 +210,11 @@ def drawing(kind):
 text{font:italic 24px Arial,sans-serif;fill:#064b67;text-anchor:middle}
 </style>
 <rect width="100%" height="100%" fill="white"/>""",
-           f'<g transform="translate(173 {y})">{face}</g>',
-           line(173,y-R-17,173,y+R+17,'axis'),line(26,y,320,y,'axis'),
+           f'<g transform="translate(151 {y})">{face}</g>',
+           line(151,y-R-17,151,y+R+17,'axis'),line(7,y,295,y,'axis'),
            f'<g transform="translate({x:g} {y}) scale(1 -1)">{section}</g>',
            f'<g transform="translate({x:g} {y})">{section}</g>',
-           line(351,y,725,y,'axis'),dims,'</svg>']
+           line(307,y,612,y,'axis'),dims,'</svg>']
     return '\n'.join(parts)+'\n'
 
 

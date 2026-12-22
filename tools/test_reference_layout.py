@@ -157,10 +157,32 @@ class LogicalReferences(unittest.TestCase):
             drawing=ET.fromstring(svg)
             labels=[t.text.removeprefix('Ø') for t in drawing.findall('.//{*}text')]
             self.assertCountEqual(labels,[c.removeprefix('br_mm_') for c in block['headers'][1:]])
+            width,height=map(float,drawing.attrib['viewBox'].split()[2:])
+            self.assertEqual(fig['aspect_ratio'],[width,height])
+            mm=height/60
+            top=261-130 if example=='30205' else 237-130
+            y0=top+130
+            x0=463
+            half_width=130*float(row[3])/float(row[2])
+            offsets=[0.,0.]
+            if example=='30205':
+                offsets=[260*(float(row[3])-float(row[k]))/float(row[2]) for k in (4,5)]
+            elif example.startswith('K'):
+                offsets=[half_width*2*.072]*2
+                top+=3
             spans=[]
             for dim in drawing.findall('.//{*}path[@class="dim"]'):
                 a,b,c,d=map(float,re.findall(r'[0-9.]+',dim.attrib['d']))
+                symbol=labels[len(spans)]
                 spans.append(math.hypot(c-a,d-b))
+                if symbol in ('d','Fw'):
+                    self.assertAlmostEqual((x0-half_width+offsets[0]-a)/mm,8,places=3)
+                elif symbol in ('D','Ew'):
+                    self.assertAlmostEqual((a-x0-half_width+offsets[1])/mm,8,places=3)
+                elif symbol=='B' and example=='30205':
+                    self.assertAlmostEqual((b-y0+130*float(row[1])/float(row[2]))/mm,8,places=3)
+                else:
+                    self.assertAlmostEqual((top-b)/mm,14 if symbol=='T' and example=='30205' else 8,places=3)
             self.assertEqual(len(spans),len(labels))
             for symbol,length in zip(labels,spans):
                 value=float(row[block['headers'].index('br_mm_'+symbol)])

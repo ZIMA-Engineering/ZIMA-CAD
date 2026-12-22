@@ -23446,8 +23446,8 @@
           "path": "../../../0000-index/diagrams/bearing.svg",
           "caption": "br_section_ball",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         }
       ],
@@ -32156,16 +32156,16 @@
           "path": "../../../../0000-index/diagrams/bearing.svg",
           "caption": "br_section_ball",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         },
         {
           "path": "../../../../0000-index/diagrams/bearing-thrust.svg",
           "caption": "br_section_thrust",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         }
       ],
@@ -32218,8 +32218,8 @@
           "path": "../../../../0000-index/diagrams/bearing-cylindrical.svg",
           "caption": "br_section_cylindrical",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         }
       ]
@@ -32303,8 +32303,8 @@
           "path": "../../../../0000-index/diagrams/bearing-needle.svg",
           "caption": "br_section_needle",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         }
       ]
@@ -32363,8 +32363,8 @@
           "path": "../../../../0000-index/diagrams/bearing-tapered.svg",
           "caption": "br_section_tapered",
           "aspect_ratio": [
-            746,
-            386
+            630,
+            420
           ]
         }
       ]
@@ -32414,8 +32414,8 @@
           "path": "../../../../0000-index/diagrams/bearing-spherical.svg",
           "caption": "br_section_spherical",
           "aspect_ratio": [
-            746,
-            374
+            630,
+            420
           ]
         }
       ]
