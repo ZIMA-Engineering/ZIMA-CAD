@@ -1693,6 +1693,7 @@
   "Lomená čára": "Polylinie",
   "Curve by equation": "Kurve aus Gleichung",
   "Edit tangent": "Tangente bearbeiten",
+  "Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities.": "Die Gleichung lässt sich nicht auf 1e-8 mm genau approximieren. Prüfen Sie den Parameterbereich und die Singularitäten.",
   "Invalid curve equation or parameter range.": "Kurvengleichung oder Parameterbereich ungültig.",
   "The equation must preserve the open or closed contour.": "Die Gleichung muss die Kontur offen bzw. geschlossen lassen.",
   "DXF stores the spline without the equation.": "DXF speichert den Spline ohne Gleichung.",

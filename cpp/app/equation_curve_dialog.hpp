@@ -91,13 +91,18 @@ class EquationCurveDialog final : public ui::PropertiesSubWindow {
         return {x_->text().toStdString(),y_->text().toStdString(),
                 start_->text().toStdString(),end_->text().toStdString(),parameters_->toPlainText().toStdString()};
     }
+    QString curve_error(const std::exception& e) const {
+        return std::string_view(e.what())=="Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities."
+            ?tr("Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities.")
+            :tr("Invalid curve equation or parameter range.");
+    }
     void preview() {
         try {
             preview_->set(sketcher::equation_geometry(values()));
             error_->clear();
-        } catch(const std::exception&) {
+        } catch(const std::exception& e) {
             preview_->clear();
-            error_->setText(tr("Invalid curve equation or parameter range."));
+            error_->setText(curve_error(e));
         }
     }
     bool submit() override {
@@ -106,7 +111,7 @@ class EquationCurveDialog final : public ui::PropertiesSubWindow {
         catch(const std::exception& e) {
             error_->setText(std::string_view(e.what())=="The equation must preserve the open or closed contour."
                 ?tr("The equation must preserve the open or closed contour.")
-                :tr("Invalid curve equation or parameter range."));
+                :curve_error(e));
             return false;
         }
     }
@@ -123,8 +128,8 @@ public:
     bool save_equation(const QString& path) {
         const auto equation=values();
         try {static_cast<void>(sketcher::equation_geometry(equation));}
-        catch(const std::exception&) {
-            error_->setText(tr("Invalid curve equation or parameter range."));return false;
+        catch(const std::exception& e) {
+            error_->setText(curve_error(e));return false;
         }
         const auto text=curve_equation_text(equation);
         QSaveFile file(path);

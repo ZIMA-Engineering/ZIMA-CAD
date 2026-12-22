@@ -74,6 +74,7 @@ public:
     // comments, strings and unrelated identifiers retain their authored text.
     [[nodiscard]] std::string reexpress_values(const std::map<std::string,double>& old_to_new) const;
 private:
+    friend class RelationFunction;
     explicit RelationProgram(std::shared_ptr<const RelationProgramData> data):data_(std::move(data)){}
     [[nodiscard]] std::map<std::string, RelationValue> evaluate_impl(const RelationInputs&,
         int, bool dimensions_only, double degrees_per_angle_unit, bool physical_only) const;

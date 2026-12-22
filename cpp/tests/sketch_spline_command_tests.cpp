@@ -1,5 +1,6 @@
 #include <zima/command_host/host.hpp>
 #include "profile_command_fixture.hpp"
+#include "equation_curve_checks.inc"
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/sketcher/curve_geometry.hpp>
 #include <cmath>
@@ -87,6 +88,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     create("Housing");
     Json eq={{"parameters","radius = 105\necc = 15"},{"start","0"},{"end","2*pi"},
              {"x","radius*cos(t)+ecc*cos(3*t)"},{"y","radius*sin(t)+ecc*sin(3*t)"}};
+    equation_checks::test();
     const auto housing=command("sketch.equation",eq).at("geometry").get<std::string>();
     const auto before=current();
     const auto verify_housing=[&](double radius) {

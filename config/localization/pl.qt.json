@@ -1693,6 +1693,7 @@
   "Lomená čára": "Polilinia",
   "Curve by equation": "Krzywa według wzoru",
   "Edit tangent": "Edytuj styczną",
+  "Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities.": "Nie można przybliżyć krzywej z dokładnością 1e-8 mm. Sprawdź zakres parametru i osobliwości.",
   "Invalid curve equation or parameter range.": "Nieprawidłowy wzór krzywej lub zakres parametru.",
   "The equation must preserve the open or closed contour.": "Wzór musi zachować otwarty lub zamknięty kształt krzywej.",
   "DXF stores the spline without the equation.": "W pliku DXF zapisywana jest krzywa sklejana bez wzoru.",

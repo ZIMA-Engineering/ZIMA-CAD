@@ -1,4 +1,5 @@
 #include <zima/document/relation_program.hpp>
+#include <zima/document/relation_function.hpp>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -695,4 +696,5 @@ std::string quote_relation_text(const std::string& text) {
     for(char c:text){if(c=='"'||c=='\\'){result+='\\';result+=c;}else if(c=='\n')result+="\\n";else if(c=='\r')result+="\\r";else if(c=='\t')result+="\\t";else result+=c;}
     return result+'"';
 }
+#include "relation_function.inc"
 } // namespace zima::document

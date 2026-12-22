@@ -1693,6 +1693,7 @@
   "Lomená čára": "Lomená čára",
   "Curve by equation": "Křivka podle vzorce",
   "Edit tangent": "Upravit tečnu",
+  "Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities.": "Rovnici nelze aproximovat s přesností 1e-8 mm. Zkontrolujte rozsah parametru a singularity.",
   "Invalid curve equation or parameter range.": "Zkontrolujte vzorec křivky a rozsah parametru.",
   "The equation must preserve the open or closed contour.": "Vzorec musí zachovat otevřený nebo uzavřený tvar křivky.",
   "DXF stores the spline without the equation.": "Do DXF se uloží spline bez vzorce.",

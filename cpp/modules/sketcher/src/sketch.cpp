@@ -18448,16 +18448,8 @@ Sketch Sketch::from_serialized_json(const nlohmann::json& root) {
         if(!e.is_null()) {
             curve.equation=CurveEquation{e.at("x").get<std::string>(),e.at("y").get<std::string>(),
                 e.at("start").get<std::string>(),e.at("end").get<std::string>(),e.at("parameters").get<std::string>()};
-            const auto exact=equation_geometry(*curve.equation);
-            if(exact.degree!=curve.degree||exact.knots!=curve.knots||exact.weights!=curve.weights||
-               exact.poles.size()!=curve.control_point_ids.size()||
-               (exact.poles.front()==exact.poles.back())!=curve.closed)
+            if(!matches_equation(sketch,curve))
                 throw std::runtime_error("Invalid curve equation or parameter range.");
-            for(std::size_t j=0;j<exact.poles.size();++j) {
-                const auto* p=sketch.find_point(curve.control_point_ids[j]);
-                if(!p||std::hypot(p->x-exact.poles[j].x,p->y-exact.poles[j].y)>1.e-7)
-                    throw std::runtime_error("Invalid curve equation or parameter range.");
-            }
         }
     }
     const auto read_roles=[&](const char* key,auto& values){const auto& rows=root.at(key);

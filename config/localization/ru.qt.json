@@ -1693,6 +1693,7 @@
   "Lomená čára": "Ломаная",
   "Curve by equation": "Кривая по формуле",
   "Edit tangent": "Изменить касательную",
+  "Cannot approximate the equation to 1e-8 mm. Check the parameter range and singularities.": "Не удалось аппроксимировать кривую с точностью 1e-8 мм. Проверьте диапазон параметра и особые точки.",
   "Invalid curve equation or parameter range.": "Проверьте формулу кривой и диапазон параметра.",
   "The equation must preserve the open or closed contour.": "Формула должна сохранять исходную замкнутость или разомкнутость контура.",
   "DXF stores the spline without the equation.": "В DXF сохраняется сплайн без формулы.",

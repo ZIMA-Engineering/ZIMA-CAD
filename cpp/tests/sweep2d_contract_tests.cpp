@@ -1,4 +1,5 @@
 #include "profile_solid_fixture.hpp"
+#include <zima/sketcher/equation_curve.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/surface_results.hpp>
@@ -491,6 +492,16 @@ int main(int argc,char** argv){try{
     require(calculate(spline).volume>0,"Spline Sweep failed");
     profile_at(spline,document::PartDocument::sweep2d_route(spline).stations.back(),2);
     require(calculate(spline).volume>0,"Spline Loft failed");
+    auto equation=document::PartDocument::create_sweep2d_container();
+    auto path=sketcher::Sketch::from_serialized(equation.sweep2d.path_sketch);
+    sketcher::set_equation(path,{},{"30*sin(t)","30*(1-cos(t))","0","pi/2",""});
+    equation.sweep2d.path_sketch=path.serialized();
+    const auto stations=document::PartDocument::sweep2d_route(equation).stations;
+    profile_at(equation,stations.front(),1);
+    close(calculate(equation).volume,15*std::numbers::pi*std::numbers::pi,"Equation Sweep volume");
+    profile_at(equation,stations.back(),2);
+    const auto blend=calculate(equation);
+    require(blend.calculation_errors.empty()&&blend.volume>150&&blend.volume<600,"Equation SweepBlend failed");
     auto collapsed=fixture();collapsed.sweep2d.result_type=document::ProfileResultType::Thin;collapsed.sweep2d.thickness=10;
     rejected=false;try{static_cast<void>(calculate(collapsed));}catch(...){rejected=true;}require(rejected,"Collapsing thickness was accepted");
     std::cout<<"2D Sweep/Loft contracts passed"<<std::endl;return 0;

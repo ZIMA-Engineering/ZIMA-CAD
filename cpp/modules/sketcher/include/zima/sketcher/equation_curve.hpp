@@ -3,6 +3,7 @@
 
 namespace zima::sketcher {
 [[nodiscard]] kernel::BSplineGeometry equation_geometry(const CurveEquation&);
+[[nodiscard]] bool matches_equation(const Sketch&,const SketchBSpline&);
 std::string set_equation(Sketch&,const std::string& spline_id,const CurveEquation&);
 // Only an active T at this endpoint owns its direction. Incidence alone
 // still permits a manually authored interpolation tangent.
