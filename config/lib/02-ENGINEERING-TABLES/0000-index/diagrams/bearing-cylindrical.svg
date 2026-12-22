@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="746" height="374" viewBox="0 0 746 374">
+<!-- Original engineering section. SPDX-License-Identifier: GPL-3.0-or-later -->
+<defs>
+<pattern id="a" patternUnits="userSpaceOnUse" width="8" height="8"><path fill="#f3f6f7" d="M0 0h8v8H0Z"/><path d="M-1 1L1 -1M0 8L8 0M7 9L9 7" stroke="#516273" stroke-width="1"/></pattern>
+<pattern id="b" patternUnits="userSpaceOnUse" width="8" height="8"><path fill="#f3f6f7" d="M0 0h8v8H0Z"/><path d="M-1 7L1 9M0 0L8 8M7 -1L9 1" stroke="#516273" stroke-width="1"/></pattern>
+<marker id="arrow" markerWidth="10" markerHeight="6" refX="10" refY="3" orient="auto-start-reverse"><path fill="#095875" d="M0 0L10 3L0 6Z"/></marker>
+</defs>
+<style>
+.face,.outer,.inner,.roller{stroke:#172634;stroke-linejoin:round;stroke-width:2}
+.face{fill:#f4f7f9}.outer{fill:url(#a)}.inner{fill:url(#b)}.roller{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext{stroke:#095875;stroke-width:1.2}.dim{marker-start:url(#arrow);marker-end:url(#arrow)}
+text{font:italic 24px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<g transform="translate(173 210)"><circle class="roller" cx="93.8368" cy="21.4176" r="16.875"/><circle class="roller" cx="75.2513" cy="60.0109" r="16.875"/><circle class="roller" cx="41.7613" cy="86.7183" r="16.875"/><circle class="roller" cx="5.89361e-15" cy="96.25" r="16.875"/><circle class="roller" cx="-41.7613" cy="86.7183" r="16.875"/><circle class="roller" cx="-75.2513" cy="60.0109" r="16.875"/><circle class="roller" cx="-93.8368" cy="21.4176" r="16.875"/><circle class="roller" cx="-93.8368" cy="-21.4176" r="16.875"/><circle class="roller" cx="-75.2513" cy="-60.0109" r="16.875"/><circle class="roller" cx="-41.7613" cy="-86.7183" r="16.875"/><circle class="roller" cx="-1.76808e-14" cy="-96.25" r="16.875"/><circle class="roller" cx="41.7613" cy="-86.7183" r="16.875"/><circle class="roller" cx="75.2513" cy="-60.0109" r="16.875"/><circle class="roller" cx="93.8368" cy="-21.4176" r="16.875"/><path class="face" fill-rule="evenodd" d="M-130 0a130 130 0 1 1 260 0a130 130 0 1 1 -260 0ZM-100.975 0a100.975 100.975 0 1 1 201.95 0a100.975 100.975 0 1 1 -201.95 0Z"/><path class="face" fill-rule="evenodd" d="M-79.375 0a79.375 79.375 0 1 1 158.75 0a79.375 79.375 0 1 1 -158.75 0ZM-62.5 0a62.5 62.5 0 1 1 125 0a62.5 62.5 0 1 1 -125 0Z"/></g>
+<path class="axis" d="M173 63L173 357"/>
+<path class="axis" d="M26 210L320 210"/>
+<g transform="translate(508.5 210) scale(1 -1)"><path class="outer" d="M0 126Q0 130 4 130H71.0Q75.0 130 75.0 126L75.0 100.975H63.0V113.125H12.0V100.975H0Z"/><path class="inner" d="M0 66.5Q0 62.5 4 62.5H71.0Q75.0 62.5 75.0 66.5L75.0 79.375H0Z"/><rect x="12.0" y="79.375" width="51.0" height="33.75" class="roller" rx="3"/></g>
+<g transform="translate(508.5 210)"><path class="outer" d="M0 126Q0 130 4 130H71.0Q75.0 130 75.0 126L75.0 100.975H63.0V113.125H12.0V100.975H0Z"/><path class="inner" d="M0 66.5Q0 62.5 4 62.5H71.0Q75.0 62.5 75.0 66.5L75.0 79.375H0Z"/><rect x="12.0" y="79.375" width="51.0" height="33.75" class="roller" rx="3"/></g>
+<path class="axis" d="M351 210L725 210"/>
+<path class="ext" d="M504.5 147.5L380 147.5"/><path class="ext" d="M504.5 272.5L380 272.5"/><path class="dim" d="M387 147.5L387 272.5"/><text transform="translate(377 186) rotate(-90)">Ød</text><path class="ext" d="M587.5 80L701 80"/><path class="ext" d="M587.5 340L701 340"/><path class="dim" d="M694 80L694 340"/><text transform="translate(684 186) rotate(-90)">ØD</text><path class="ext" d="M508.5 76L508.5 26"/><path class="ext" d="M583.5 76L583.5 26"/><path class="dim" d="M508.5 33L583.5 33"/><text x="546" y="24">B</text>
+</svg>

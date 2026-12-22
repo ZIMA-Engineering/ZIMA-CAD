@@ -6,6 +6,8 @@ manufacturing profiles. No downloaded or existing source artwork is traced.
 import math
 from pathlib import Path
 
+from bearing_sections import diagrams as bearing_diagrams
+
 ROOT = Path(__file__).resolve().parents[1] / 'config/lib/02-ENGINEERING-TABLES/0000-index/diagrams'
 
 
@@ -52,7 +54,7 @@ def main():
     assets['key.svg']=drawing('<path class="o" d="M85 90H520Q565 90 565 120Q565 150 520 150H85Q40 150 40 120Q40 90 85 90Z M605 90H675V150H605Z"/>'+line(40,225,565,225,'l')+line(585,90,585,150,'b',566,127)+line(690,90,690,150,'h',701,127)+'<text x="507" y="78">r</text>')
     assets['keyway.svg']=drawing('<circle class="o" cx="180" cy="120" r="83"/><path class="o" d="M155 64V34H205V64 M155 64H205"/><path class="a" d="M65 120H295 M180 10V235"/>'+line(155,25,205,25,'b',174,18)+line(97,230,263,230,'D')+line(300,37,300,64,'t',315,62)+'<path class="o" d="M430 65H640V190H430Z M430 90H640 M475 90V65 M580 90V65"/><text x="505" y="120">t₁</text>')
     assets['woodruff.svg']=drawing('<path class="o" d="M90 80H310A110 110 0 0 1 90 80Z M460 90H520V190H460Z"/>'+line(90,235,310,235,'d')+line(350,80,350,190,'h',367,139)+line(460,230,520,230,'b'))
-    assets['bearing.svg']=drawing('<path class="o" d="M85 40H200V225H85Z M385 40H500V225H385Z M85 80H200 M85 185H200 M385 80H500 M385 185H500"/><circle class="o" cx="142" cy="130" r="35"/><circle class="o" cx="442" cy="130" r="35"/><path class="a" d="M40 130H545"/>'+line(45,40,45,225,'D',19,138)+line(555,80,555,185,'d',573,138)+line(85,255,200,255,'B',135,249))
+    assets.update(bearing_diagrams())
     assets['o-ring.svg']=drawing('<circle class="o" cx="180" cy="130" r="90"/><circle class="o" cx="180" cy="130" r="65"/><path class="a" d="M65 130H295 M180 20V240"/>'+line(115,130,245,130,'d₁')+'<circle class="o" cx="520" cy="130" r="50"/><text x="503" y="55">4:1</text>'+line(470,210,570,210,'d₂'))
     assets['hole.svg']=drawing('<path class="o" d="M65 75H615V190H65Z M300 75V190 M380 75V190 M260 75V110H300 M420 75V110H380"/><path class="a" d="M340 35V235"/>'+line(300,230,380,230,'D')+line(260,40,420,40,'D₁')+line(660,75,660,110,'t',675,105))
     assets['chamfer.svg']=drawing('<path class="o" d="M90 195V95L160 25H570V195Z M90 25H160"/><path class="e" d="M90 25V95 M160 25V5"/>'+line(90,12,160,12,'a',123,8)+line(65,25,65,95,'b',41,65)+'<path class="a" d="M90 95H200"/><text x="177" y="70">α</text>')

@@ -6558,6 +6558,60 @@
       "Оформление проверено 22.12.2026",
       "Prezentację sprawdzono 22 grudnia 2026",
       "Presentazione verificata il 22 dicembre 2026"
+    ],
+    "br_section_ball": [
+      "6205 · 25 × 52 × 15 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "6205 · 25 × 52 × 15 mm · End view and axial section. The internal geometry is schematic.",
+      "6205 · 25 × 52 × 15 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "6205 · 25 × 52 × 15 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "6205 · 25 × 52 × 15 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "6205 · 25 × 52 × 15 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "6205 · 25 × 52 × 15 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
+    ],
+    "br_section_thrust": [
+      "51105 · 25 × 42 × 11 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "51105 · 25 × 42 × 11 mm · End view and axial section. The internal geometry is schematic.",
+      "51105 · 25 × 42 × 11 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "51105 · 25 × 42 × 11 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "51105 · 25 × 42 × 11 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "51105 · 25 × 42 × 11 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "51105 · 25 × 42 × 11 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
+    ],
+    "br_section_cylindrical": [
+      "NU205 · 25 × 52 × 15 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "NU205 · 25 × 52 × 15 mm · End view and axial section. The internal geometry is schematic.",
+      "NU205 · 25 × 52 × 15 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "NU205 · 25 × 52 × 15 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "NU205 · 25 × 52 × 15 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "NU205 · 25 × 52 × 15 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "NU205 · 25 × 52 × 15 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
+    ],
+    "br_section_needle": [
+      "K25×30×17 · 25 × 30 × 17 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "K25×30×17 · 25 × 30 × 17 mm · End view and axial section. The internal geometry is schematic.",
+      "K25×30×17 · 25 × 30 × 17 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "K25×30×17 · 25 × 30 × 17 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "K25×30×17 · 25 × 30 × 17 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "K25×30×17 · 25 × 30 × 17 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "K25×30×17 · 25 × 30 × 17 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
+    ],
+    "br_section_tapered": [
+      "30205 · 25 × 52 × 16,25 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "30205 · 25 × 52 × 16.25 mm · End view and axial section. The internal geometry is schematic.",
+      "30205 · 25 × 52 × 16,25 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "30205 · 25 × 52 × 16,25 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "30205 · 25 × 52 × 16,25 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "30205 · 25 × 52 × 16,25 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "30205 · 25 × 52 × 16,25 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
+    ],
+    "br_section_spherical": [
+      "22206 · 30 × 62 × 20 mm · Čelní pohled a osový řez. Vnitřní tvar je schematický.",
+      "22206 · 30 × 62 × 20 mm · End view and axial section. The internal geometry is schematic.",
+      "22206 · 30 × 62 × 20 mm · Stirnansicht und Axialschnitt. Vereinfachte Innengeometrie.",
+      "22206 · 30 × 62 × 20 mm · Vue de face et coupe axiale. Géométrie interne simplifiée.",
+      "22206 · 30 × 62 × 20 mm · Вид с торца и осевой разрез. Внутреннее устройство показано условно.",
+      "22206 · 30 × 62 × 20 mm · Widok z czoła i przekrój osiowy. Uproszczona geometria wewnętrzna.",
+      "22206 · 30 × 62 × 20 mm · Vista frontale e sezione assiale. Geometria interna semplificata."
     ]
   },
   "sources": {
@@ -23390,7 +23444,11 @@
       "figures": [
         {
           "path": "../../../0000-index/diagrams/bearing.svg",
-          "caption": "own_schematic"
+          "caption": "br_section_ball",
+          "aspect_ratio": [
+            746,
+            374
+          ]
         }
       ],
       "source_path": "09-BEARINGS/02-ROLLING/01-LIFE",
@@ -32092,7 +32150,27 @@
         }
       ],
       "freeze_header": true,
-      "updated_label": "updated_20261222"
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "../../../../0000-index/diagrams/bearing.svg",
+          "caption": "br_section_ball",
+          "aspect_ratio": [
+            746,
+            374
+          ]
+        },
+        {
+          "path": "../../../../0000-index/diagrams/bearing-thrust.svg",
+          "caption": "br_section_thrust",
+          "aspect_ratio": [
+            746,
+            374
+          ]
+        }
+      ],
+      "figures_side_by_side": true,
+      "figures_wrap": true
     },
     {
       "path": "09-BEARINGS/02-ROLLING/02-CYLINDRICAL",
@@ -32134,7 +32212,17 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222"
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "../../../../0000-index/diagrams/bearing-cylindrical.svg",
+          "caption": "br_section_cylindrical",
+          "aspect_ratio": [
+            746,
+            374
+          ]
+        }
+      ]
     },
     {
       "path": "09-BEARINGS/02-ROLLING/03-NEEDLE",
@@ -32209,7 +32297,17 @@
         }
       ],
       "freeze_header": true,
-      "updated_label": "updated_20261222"
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "../../../../0000-index/diagrams/bearing-needle.svg",
+          "caption": "br_section_needle",
+          "aspect_ratio": [
+            746,
+            374
+          ]
+        }
+      ]
     },
     {
       "path": "09-BEARINGS/02-ROLLING/04-TAPERED",
@@ -32259,7 +32357,17 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222"
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "../../../../0000-index/diagrams/bearing-tapered.svg",
+          "caption": "br_section_tapered",
+          "aspect_ratio": [
+            746,
+            386
+          ]
+        }
+      ]
     },
     {
       "path": "09-BEARINGS/02-ROLLING/05-SPHERICAL",
@@ -32300,7 +32408,17 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222"
+      "updated_label": "updated_20261222",
+      "figures": [
+        {
+          "path": "../../../../0000-index/diagrams/bearing-spherical.svg",
+          "caption": "br_section_spherical",
+          "aspect_ratio": [
+            746,
+            374
+          ]
+        }
+      ]
     }
   ],
   "curated_source_tables": {

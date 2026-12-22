@@ -138,6 +138,36 @@ class LogicalReferences(unittest.TestCase):
                     for folder in sizes:
                         self.assertIn(f'../{folder}/0000-index/index_{lang}.html',hrefs)
 
+    def test_bearing_sections(self):
+        import xml.etree.ElementTree as ET
+        spec=importlib.util.spec_from_file_location('bearing_sections',ROOT/'tools/bearing_sections.py')
+        bearing=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bearing)
+        base=ROOT/'config/lib/02-ENGINEERING-TABLES/0000-index/diagrams'
+        data=generator.load_data(ROOT/'tools/data/remaining-tables.json')
+        pages=[p for p in data['pages'] if p['path'].startswith('09-BEARINGS/02-ROLLING/')]
+        figures=[(p,fig) for p in pages for fig in p['figures']]
+        self.assertEqual(len(figures),6)
+        for file,svg in bearing.diagrams():
+            self.assertEqual((base/file).read_text(encoding='utf-8'),svg)
+            page,fig=next((p,f) for p,f in figures if Path(f['path']).name==file)
+            example=data['labels'][fig['caption']][1].split(' · ')[0]
+            block,row=next((b,r) for b in generator.table_blocks(page)
+                           for r in b['rows'] if r[0]==example)
+            drawing=ET.fromstring(svg)
+            labels=[t.text.removeprefix('Ø') for t in drawing.findall('.//{*}text')]
+            self.assertCountEqual(labels,[c.removeprefix('br_mm_') for c in block['headers'][1:]])
+            spans=[]
+            for dim in drawing.findall('.//{*}path[@class="dim"]'):
+                a,b,c,d=map(float,re.findall(r'[0-9.]+',dim.attrib['d']))
+                spans.append(math.hypot(c-a,d-b))
+            self.assertEqual(len(spans),len(labels))
+            for symbol,length in zip(labels,spans):
+                value=float(row[block['headers'].index('br_mm_'+symbol)])
+                self.assertAlmostEqual(length/260,value/float(row[2]),places=4)
+            self.assertEqual(svg.count('stroke-dasharray'),1)
+            self.assertIn('.axis{',svg)
+
     def test_analytical_examples_and_unit_factors(self):
         # Independent examples check dimensional conversions used by new pages.
         density=7850;area=math.pi*20**2/4;length=1000

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="746" height="386" viewBox="0 0 746 386">
+<!-- Original engineering section. SPDX-License-Identifier: GPL-3.0-or-later -->
+<defs>
+<pattern id="a" patternUnits="userSpaceOnUse" width="8" height="8"><path fill="#f3f6f7" d="M0 0h8v8H0Z"/><path d="M-1 1L1 -1M0 8L8 0M7 9L9 7" stroke="#516273" stroke-width="1"/></pattern>
+<pattern id="b" patternUnits="userSpaceOnUse" width="8" height="8"><path fill="#f3f6f7" d="M0 0h8v8H0Z"/><path d="M-1 7L1 9M0 0L8 8M7 -1L9 1" stroke="#516273" stroke-width="1"/></pattern>
+<marker id="arrow" markerWidth="10" markerHeight="6" refX="10" refY="3" orient="auto-start-reverse"><path fill="#095875" d="M0 0L10 3L0 6Z"/></marker>
+</defs>
+<style>
+.face,.outer,.inner,.roller{stroke:#172634;stroke-linejoin:round;stroke-width:2}
+.face{fill:#f4f7f9}.outer{fill:url(#a)}.inner{fill:url(#b)}.roller{fill:white}
+.axis{stroke:#657788;stroke-width:1;stroke-dasharray:18 4 3 4}
+.dim,.ext{stroke:#095875;stroke-width:1.2}.dim{marker-start:url(#arrow);marker-end:url(#arrow)}
+text{font:italic 24px Arial,sans-serif;fill:#064b67;text-anchor:middle}
+</style>
+<rect width="100%" height="100%" fill="white"/>
+<g transform="translate(173 220)"><circle class="roller" cx="93.8368" cy="21.4176" r="16.875"/><circle class="roller" cx="75.2513" cy="60.0109" r="16.875"/><circle class="roller" cx="41.7613" cy="86.7183" r="16.875"/><circle class="roller" cx="5.89361e-15" cy="96.25" r="16.875"/><circle class="roller" cx="-41.7613" cy="86.7183" r="16.875"/><circle class="roller" cx="-75.2513" cy="60.0109" r="16.875"/><circle class="roller" cx="-93.8368" cy="21.4176" r="16.875"/><circle class="roller" cx="-93.8368" cy="-21.4176" r="16.875"/><circle class="roller" cx="-75.2513" cy="-60.0109" r="16.875"/><circle class="roller" cx="-41.7613" cy="-86.7183" r="16.875"/><circle class="roller" cx="-1.76808e-14" cy="-96.25" r="16.875"/><circle class="roller" cx="41.7613" cy="-86.7183" r="16.875"/><circle class="roller" cx="75.2513" cy="-60.0109" r="16.875"/><circle class="roller" cx="93.8368" cy="-21.4176" r="16.875"/><path class="face" fill-rule="evenodd" d="M-130 0a130 130 0 1 1 260 0a130 130 0 1 1 -260 0ZM-93.6 0a93.6 93.6 0 1 1 187.2 0a93.6 93.6 0 1 1 -187.2 0Z"/><path class="face" fill-rule="evenodd" d="M-79.5 0a79.5 79.5 0 1 1 159 0a79.5 79.5 0 1 1 -159 0ZM-62.5 0a62.5 62.5 0 1 1 125 0a62.5 62.5 0 1 1 -125 0Z"/></g>
+<path class="axis" d="M173 73L173 367"/>
+<path class="axis" d="M26 220L320 220"/>
+<g transform="translate(505.375 220) scale(1 -1)"><path class="outer" d="M0 127L3 130H62.0L65.0 127V117L0 93.6Z"/><path class="inner" d="M6.25 65.5L9.25 62.5H78.25L81.25 65.5V94.5L69.0625 94.5L65.8569 88.731L18.5418 75.8471L6.25 79.5Z"/><path class="roller" d="M11.6081 97.7789L57.7453 114.388L65.8569 88.731L18.5418 75.8471Z"/></g>
+<g transform="translate(505.375 220)"><path class="outer" d="M0 127L3 130H62.0L65.0 127V117L0 93.6Z"/><path class="inner" d="M6.25 65.5L9.25 62.5H78.25L81.25 65.5V94.5L69.0625 94.5L65.8569 88.731L18.5418 75.8471L6.25 79.5Z"/><path class="roller" d="M11.6081 97.7789L57.7453 114.388L65.8569 88.731L18.5418 75.8471Z"/></g>
+<path class="axis" d="M351 220L725 220"/>
+<path class="ext" d="M507.625 157.5L380 157.5"/><path class="ext" d="M507.625 282.5L380 282.5"/><path class="dim" d="M387 157.5L387 282.5"/><text transform="translate(377 196) rotate(-90)">Ød</text><path class="ext" d="M574.375 90L701 90"/><path class="ext" d="M574.375 350L701 350"/><path class="dim" d="M694 90L694 350"/><text transform="translate(684 196) rotate(-90)">ØD</text><path class="ext" d="M505.375 86L505.375 26"/><path class="ext" d="M586.625 121.5L586.625 26"/><path class="dim" d="M505.375 33L586.625 33"/><text x="546" y="24">T</text><path class="ext" d="M505.375 86L505.375 60"/><path class="ext" d="M570.375 86L570.375 60"/><path class="dim" d="M505.375 67L570.375 67"/><text x="537.875" y="58">C</text><path class="ext" d="M511.625 278.5L511.625 249"/><path class="ext" d="M586.625 278.5L586.625 249"/><path class="dim" d="M511.625 256L586.625 256"/><text x="549.125" y="247">B</text>
+</svg>
