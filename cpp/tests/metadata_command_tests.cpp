@@ -88,7 +88,8 @@ void verify_parameter_inspection(const fs::path& directory) {
                 {"part","67",true},{"assembly","58",true},
                 {"part","68",true},{"assembly","59",true},
                 {"part","69",true},{"assembly","60",true},
-                {"part","70",false},{"assembly","61",true},{"assembly","62",false},{"drawing","60",false},
+                {"part","70",true},{"part","71",true},{"part","72",false},
+                {"assembly","61",true},{"assembly","62",true},{"assembly","63",false},{"drawing","60",false},
                 {"part","garbage",false},{"part","",false},{"","60",false}}) {
             std::ofstream output(header_path,std::ios::binary);
             output<<"[Document]\nformat_version="<<version<<"\ntype="<<type
@@ -103,7 +104,8 @@ void verify_parameter_inspection(const fs::path& directory) {
             }catch(const std::runtime_error& error){
                 require(std::string(error.what()).starts_with("Unsupported ZIMA-CAD"),"Unexpected metadata inspection error");
             }
-            require(loaded==accepted,"Metadata inspection accepted an unknown format or rejected a supported header");
+            if(loaded!=accepted)throw std::runtime_error(
+                "Unexpected metadata inspection result for "+type+" header "+version);
             std::ifstream after_stream(header_path,std::ios::binary);
             require(std::string((std::istreambuf_iterator<char>(after_stream)),{})==before,"Metadata inspection rewrote its source");
         }

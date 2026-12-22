@@ -31,12 +31,12 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     require(!run(host,"document.material.set",{{"properties",initial_rows}}).data.at("changed").get<bool>(),"Material read/write created a redundant transaction");
     Json material=Json::array({{{"key","MATERIAL_NAME"},{"value","Hliník"},{"descriptions",{{"cs","Název"},{"en","Name"}}}},
         {{"key","MASS_DENSITY"},{"value","2700"},{"unit","kg/m^3"}}});
-    const auto previous_mass=part->session.document().user_parameters.at("mass");
     run(host,"document.material.set",{{"properties",material}});
     require(!document::physical_values(part->session.document(),
             part->session.calculated_boundaries()).contains("model.mass") &&
-        part->session.document().user_parameters.at("mass")==previous_mass,
-        "Material edit evaluated deferred physical properties or relations");
+        part->session.document().user_parameters.at("mass").empty() &&
+        part->session.document().user_parameters.at("material")=="Hliník",
+        "Material edit failed to update the material name or published a pending mass");
     require(part->session.calculated_boundaries().back().kernel_shape==geometry,"Material edit changed B-Rep");
     run(host,"undo");require(workspace::material_data(live,id)==initial_material,"Material Undo failed");run(host,"redo");
     run(host,"document.parameters.set",{{"parameters",Json::array({{{"key","x"},{"values",{{"","2"}}}}})}});

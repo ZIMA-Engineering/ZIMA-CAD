@@ -101,11 +101,14 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
             if(edge.reference.valid() && edge.points.size()>=2 && std::ranges::all_of(edge.points,[&](const auto& p){return std::abs(p.x-x)<1e-7 && std::abs(p.y-y)<1e-7;}))return edge.reference;
         throw std::runtime_error("Missing persisted vertical edge at "+std::to_string(x)+","+std::to_string(y));
     };
-    const auto append_treatment=[&](kernel::EdgeReference edge) {
-        auto next=edges->session.document();auto chamfer=document::PartDocument::create_chamfer_container({edge});chamfer.edge_treatment.primary_size=1;
+    const auto append_treatment=[&](kernel::EdgeReference edge,double size=1.) {
+        auto next=edges->session.document();auto chamfer=document::PartDocument::create_chamfer_container({edge});chamfer.edge_treatment.primary_size=size;
         const auto id=chamfer.id;next.insert_history_entry(document::PartHistoryKind::Feature,id);next.history.push_back(std::move(chamfer));
         auto calculated=workspace::calculate_part_with_resolved_references(kernel,next);
-        require(!calculated.empty() && calculated.back().calculation_errors.empty(),"Invalid edge treatment fixture");
+        require(!calculated.empty(),"Missing edge treatment history");
+        if(!calculated.back().calculation_errors.empty())
+            throw std::runtime_error("Invalid edge treatment fixture: "+
+                calculated.back().calculation_errors.begin()->second);
         edges->session.commit(std::move(next),std::move(calculated));return id;
     };
     const auto treatment_a=append_treatment(vertical(-5,-5));const auto treatment_b=append_treatment(vertical(5,5));volume(kernel,*edges,990);
@@ -114,7 +117,8 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     run(host,"undo");volume(kernel,*edges,990);run(host,"redo");volume(kernel,*edges,995);
     run(host,"undo");
     const auto generated_edge=vertical(-4,-5);require(generated_edge.owner_id==treatment_a,"Dependent fixture did not use generated topology");
-    const auto dependent_treatment=append_treatment(generated_edge);
+    // Keep the secondary cut well within the new face of the 1 mm chamfer.
+    const auto dependent_treatment=append_treatment(generated_edge,.25);
     const auto before_delete=edges->session.revision();
     const auto deletion=host.execute({{"command","history.delete"},{"arguments",{{"object",treatment_a}}}});
     require(!deletion.ok && deletion.code=="calculation_errors" && deletion.data.at("changed")==true &&

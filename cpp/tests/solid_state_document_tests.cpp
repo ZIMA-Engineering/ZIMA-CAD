@@ -726,24 +726,43 @@ int main(int argc,char** argv){try {
             auto restore_attached=document::PartDocument::create_solid_state_container(true);
             restore_attached.solid_state.all=false;restore_attached.solid_state.owners={source.id};
             if(argc>1&&std::string(argv[1])=="--state-owned-reference") {
-                // This exploratory fixture is corner-anchored, not centroid/
-                // tangent-continuous, and has a separate Origin descendant.
-                // The refined material-transfer scope must reject it atomically.
-                // Accepted end-face joins have their own document/GUI suite.
-                const auto saved=updated->session.document().serialized();
+                // A new Restore on this unsupported corner/Origin chain must
+                // retain the failed definition and the last usable material.
+                auto previous=updated->session.document();
                 const auto revision=updated->session.revision();
                 const auto fingerprint=updated->session.calculated_boundaries().back().source_fingerprint;
-                bool rejected=false;
-                try {static_cast<void>(workspace::commit_solid_state(attached,cold,id,restore_attached));}
-                catch(const std::invalid_argument& error) {
-                    rejected=std::string(error.what()).find("Solid state replay cannot yet preserve this operation.")!=std::string::npos;
-                }
-                require(rejected,"Unsupported state-owned descendant chain was silently carried");
-                const auto* unchanged=attached.open_part(id);
-                require(unchanged->session.document().serialized()==saved&&unchanged->session.revision()==revision&&
-                    unchanged->session.calculated_boundaries().back().source_fingerprint==fingerprint,
-                    "Rejected state-owned chain changed the document or calculated geometry");
-                std::cout<<"Unsupported corner/Origin chain rejected without changing native state\n";
+                const auto volume=analyzed_volume(cold,updated->session.calculated_boundaries().back());
+                require(workspace::commit_solid_state(attached,cold,id,restore_attached),
+                    "Failed Restore was not recorded");
+                const auto& session=attached.open_part(id)->session;
+                const auto& failed=session.calculated_boundaries().back();
+                const auto error=failed.calculation_errors.at(restore_attached.id);
+                require(error.find("Solid state replay cannot yet preserve this operation.")!=std::string::npos&&
+                    session.revision()==revision+1&&*session.document().find_container(restore_attached.id)==restore_attached&&
+                    *session.document().find_container(child.id)==authored_child&&
+                    *session.document().find_container(descendant.id)==authored_descendant,
+                    "Unsupported Restore lost its error, definition or attached references");
+                near(analyzed_volume(cold,failed),volume);
+                const auto retained=session.document().serialized();
+                require(workspace::step_part_document_history(attached,id,false),"Failed Restore Undo unavailable");
+                previous.dimension_identifiers=session.document().dimension_identifiers;
+                require(session.revision()==revision&&session.document().serialized()==previous.serialized()&&
+                    session.calculated_boundaries().back().source_fingerprint==fingerprint,
+                    "Undo did not restore the attached chain");
+                require(workspace::step_part_document_history(attached,id,true)&&
+                    session.document().serialized()==retained&&
+                    session.calculated_boundaries().back().calculation_errors.at(restore_attached.id)==error,
+                    "Redo lost the failed Restore or its error");
+                session.document().save(attached_path,session.calculated_boundaries());
+                std::vector<kernel::BodyResult> recovered;
+                const auto reread=document::PartDocument::load(attached_path,&recovered);
+                require(reread.serialized()==retained&&!recovered.empty()&&
+                    recovered.back().calculation_errors.at(restore_attached.id)==error,
+                    "Reopening changed the failed Restore or its references");
+                near(analyzed_volume(cold,recovered.back()),volume);
+                std::filesystem::remove(attached_path);
+                std::filesystem::remove(path);
+                std::cout<<"Unsupported Restore retained for repair through Undo, Redo and reopen\n";
                 return 0;
             }
             require(workspace::commit_solid_state(attached,cold,id,restore_attached),

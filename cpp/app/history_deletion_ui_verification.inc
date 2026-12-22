@@ -295,7 +295,21 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
         auto* dialog=open_confirmation(true);
         window.grab().save(QString::fromStdString((directory/"history-deletion-confirmation.png").string()));
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-        check(!window.findChild<QDialog*>("deleteHistoryDialog"),"Deletion OK failed");
+        // A missing source is a failed calculation. The first OK keeps the
+        // removal private. Only an unchanged second OK accepts it for repair.
+        const auto accept_unresolved=[&](QDialog* pending) {
+            auto* error=pending->findChild<QLabel*>("propertiesSubmitError");
+            check(error&&error->isVisible()&&!error->text().isEmpty(),
+                "Missing reference did not explain the pending deletion");
+            const auto calls=kernel::body_calculation_count.load();
+            pending->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(kernel::body_calculation_count.load()==calls,
+                "Unchanged deletion confirmation repeated the calculation");
+        };
+        check(window.findChild<QDialog*>("deleteHistoryDialog")==dialog&&row(source.id)&&row(fillet.id),
+            "First OK committed a deletion with a broken Fillet");
+        accept_unresolved(dialog);
+        check(!window.findChild<QDialog*>("deleteHistoryDialog"),"Second deletion OK failed");
         check(!row(source.id)&&row(fillet.id)&&row(fillet.id)->foreground(0).color()==QColor(210,75,65),"Dependent did not remain red after deletion");
         run("save");const auto saved=document::PartDocument::load(path);
         check(saved.removed_reference_states.contains(fillet.id),"Save lost incomplete state");
@@ -314,6 +328,14 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
         check(window.findChild<QDialog*>("deleteHistoryDialog"),"Short middle click committed deletion");
         QMouseEvent double_middle(QEvent::MouseButtonDblClick,point,global,Qt::MiddleButton,Qt::MiddleButton,Qt::NoModifier);
         QApplication::sendEvent(view,&double_middle);flush();
+        auto* pending_delete=window.findChild<QDialog*>("deleteHistoryDialog");
+        check(pending_delete&&row(source.id),"Middle double-click skipped the unresolved deletion warning");
+        auto* warning=pending_delete->findChild<QLabel*>("propertiesSubmitError");
+        check(warning&&warning->isVisible(),"Middle double-click did not submit the deletion");
+        const auto calls_before_retry=kernel::body_calculation_count.load();
+        QApplication::sendEvent(view,&double_middle);flush();
+        check(kernel::body_calculation_count.load()==calls_before_retry,
+            "Middle double-click recalculated the acknowledged deletion");
         check(!window.findChild<QDialog*>("deleteHistoryDialog")&&!row(source.id),"Middle double-click over View did not confirm deletion");
 
         // Reproduce the user case: Body 2 is placed from Body 1, Body 1 is
@@ -385,6 +407,8 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
         auto* linked_confirmation=window.findChild<QDialog*>("deleteHistoryDialog");
         check(linked_confirmation&&linked_confirmation->isVisible(),"Linked Body deletion confirmation missing");
         linked_confirmation->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        if(auto* pending=window.findChild<QDialog*>("deleteHistoryDialog"))
+            accept_unresolved(pending);
         check(!linked_row(first_body,"part-body")&&linked_row(second_body,"part-body")&&
             linked_row(linked_sketch.id,"part-sketch"),"Deleting Body 1 removed Body 2 or its Sketch");
         run(QString::fromStdString(commands::Json{{"command","body.activate"},{"arguments",{{"body",second_body}}}}.dump()));
@@ -488,6 +512,8 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
             "Retained-chain deletion confirmation missing");
         chain_confirmation->findChild<QDialogButtonBox*>()->button(
             QDialogButtonBox::Ok)->click();flush();
+        if(auto* pending=chain_window.findChild<QDialog*>("deleteHistoryDialog"))
+            accept_unresolved(pending);
         check(!chain_row(chain_first.id)&&chain_row(chain_second.id)&&
                 chain_row(chain_third.id)&&
                 chain_row(chain_second.id)->foreground(0).color()==QColor(210,75,65)&&
@@ -557,8 +583,9 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
         const double moved_x=chain_properties->pending_value().placement.x+7;
         check(chain_properties->set_inline_parameter_value("placement:x",moved_x),
             "Retained Container 2 placement X is not editable");
-        chain_properties->findChild<QDoubleSpinBox*>("extrusionHeight")->setValue(
-            chain_properties->pending_value().extrusion.length_forward+1);
+        check(chain_properties->set_inline_parameter_value("side0_length",
+                chain_properties->pending_value().feature.sides[0].length+1),
+            "Retained Container 2 length is not editable");
         flush();
         check(chain_properties->pending_value().placement.x==moved_x,
             "Retained Container 2 placement edit did not react");
@@ -582,8 +609,9 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
                     [&](const auto& reference) {
                         return reference.owner_id==chain_origin;
                     }),"Default did not attach retained Container 2 to its Body Origin");
-        const double moved_height=chain_properties->pending_value().extrusion.length_forward+1;
-        chain_properties->findChild<QDoubleSpinBox*>("extrusionHeight")->setValue(moved_height);
+        const double moved_height=chain_properties->pending_value().feature.sides[0].length+1;
+        check(chain_properties->set_inline_parameter_value("side0_length",moved_height),
+            "Repaired Container 2 length is not editable");
         chain_properties->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(std::ranges::none_of(chain_window.findChildren<QDialog*>(),
                 [](auto* candidate) {
@@ -596,7 +624,7 @@ Q_NEVER_INLINE static int verify_history_deletion(QApplication& application,
             chain_path,&repaired_chain_geometry);
         check(!repaired_chain.removed_reference_states.contains(chain_second.id)&&
                 !repaired_chain.removed_reference_states.contains(chain_third.id)&&
-                repaired_chain.find_container(chain_second.id)->extrusion.length_forward==moved_height&&
+                repaired_chain.find_container(chain_second.id)->feature.sides[0].length==moved_height&&
                 repaired_chain.find_container(chain_second.id)->placement.reference_valid&&
                 !repaired_chain.find_container(chain_second.id)->placement.references.empty()&&
                 std::ranges::all_of(
