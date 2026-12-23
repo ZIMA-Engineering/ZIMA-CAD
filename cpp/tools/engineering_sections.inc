@@ -22,10 +22,18 @@ void stock(Model& m,std::string prefix,const std::vector<Dim>& dims) {
     m.program<<"\n";
 }
 
+std::string seal_color(const std::string& kind) {
+    if(kind=="oring"||kind=="shaft")return "#191B1E";
+    if(kind=="piston"||kind=="rod")return "#0078D4";
+    return {};
+}
+
 void build(const fs::path& out,const Json& def,const Json& rows,const Names& names) {
     const auto kind=def.at("kind").get<std::string>();
     const auto code=out.stem().string();
     Model m(code,def.at("standard").get<std::string>(),names);
+    if(const auto color=seal_color(kind);!color.empty())
+        m.part.body_color=m.part.appearance.body.color=color;
     if(def.contains("material")) {
         const auto mat=document::load_material_library(fs::path("config/materials/08_elastomers")/(def.at("material").get<std::string>()+".matz"));
         m.part.physical_parameters=mat.properties;
@@ -150,6 +158,9 @@ void catalogue(const fs::path& root,bool verify,const std::string& filter) {
             const auto code=kind=="rail"?id:workspace::open_family_instance(live,engine,id,row[0].get<std::string>(),false);
             const auto& session=live.open_part(code)->session;
             const auto& bodies=session.calculated_boundaries();
+            if(const auto color=seal_color(kind);!color.empty())
+                require(session.document().body_color==color&&session.document().appearance.body.color==color,
+                        "Wrong seal color "+stem);
             const auto v=check_mass(session.document(),bodies);
             const auto box=solid(bodies.back());
             const auto n=[&](int i){return std::stod(row.at(i).get<std::string>());};

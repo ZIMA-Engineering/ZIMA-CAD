@@ -1401,7 +1401,17 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         weld_action_->setEnabled(can_create);
         add_command(weld_action_);
         add_group_separator();
-        if(auto* feature=findChild<QAction*>("featurePrototypeAction"))add_command(feature);
+        auto* collisions=findChild<QAction*>("assemblyCollisionAction");
+        if(!collisions) {
+            collisions=new QAction(resource_icon("result-body"),tr("Collision detection"),this);
+            collisions->setObjectName("assemblyCollisionAction");
+            connect(collisions,&QAction::triggered,this,&AssemblyWorkspaceWindow::show_assembly_collisions);
+        }
+        collisions->setText(tr("Collision detection"));
+        collisions->setEnabled(can_create&&section_dialog_.isNull());
+        add_command(collisions,false);
+        if(command_insert_menu_)
+            if(auto* feature=findChild<QAction*>("featurePrototypeAction"))command_insert_menu_->addAction(feature);
         for(int i=0;i<4;++i)
             if(auto* shortcut=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))add_command(shortcut);
         add_command(curve_3d_action_);

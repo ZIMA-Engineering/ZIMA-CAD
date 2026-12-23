@@ -184,7 +184,27 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(add&&add->isVisible()&&add->text()==settings.qt_translations.value("Add component position")&&
                     add->menu()->actions().size()==1,"Missing position action");
                 add->menu()->actions().front()->trigger();flush();
+                const auto check_grid=[&](QTableWidget* grid,const char* capture){
+                    check(grid&&grid->showGrid()&&grid->gridStyle()==Qt::SolidLine,"Missing Family Table grid");
+                    if(QString::fromLatin1(language)!="cs")return;
+                    const auto shot=grid->viewport()->grab();
+                    check(shot.save(QString::fromStdWString((directory/capture).wstring())),"Family grid screenshot missing");
+                    // Sample both dividers next to empty space in the variant-name column.
+                    const auto image=shot.toImage();
+                    const auto ratio=shot.devicePixelRatio();
+                    const int x=qRound((grid->columnViewportPosition(1)+grid->columnWidth(1)-1)*ratio);
+                    const int y=qRound((grid->rowViewportPosition(0)+grid->rowHeight(0)-1)*ratio);
+                    check(x>=12&&y>=12&&x+2<image.width()&&y+2<image.height(),"Clipped Family cells");
+                    const int background=qGray(image.pixel(x-10,y-10));
+                    int horizontal=0,vertical=0;
+                    for(int i=-2;i<=2;++i){
+                        horizontal=std::max(horizontal,std::abs(qGray(image.pixel(x-10,y+i))-background));
+                        vertical=std::max(vertical,std::abs(qGray(image.pixel(x+i,y-10))-background));
+                    }
+                    check(horizontal>=30&&vertical>=30,"Indistinct Family row or column lines");
+                };
                 auto* grid=family->findChild<QTableWidget*>("familyTableTable");
+                check_grid(grid,"family-grid.png");
                 auto* cell=qobject_cast<QComboBox*>(grid->cellWidget(1,4));
                 check(cell&&cell->count()==3&&cell->itemText(0)==settings.qt_translations.value("Base position")&&
                     cell->itemText(2)=="03","Family position choices lost");
@@ -218,6 +238,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 family=new FamilyTableDialog("Base",data,[&](auto){++commits;},settings,&window,true);
                 family->set_references({ref});family->show();flush();
                 grid=family->findChild<QTableWidget*>("familyTableTable");
+                check_grid(grid,"family-grid-read-only.png");
                 check(grid->rowCount()==2&&grid->editTriggers()==QAbstractItemView::NoEditTriggers&&
                       !grid->cellWidget(1,4)->isEnabled()&&!grid->item(1,2)->flags().testFlag(Qt::ItemIsUserCheckable),
                       "Read-only Family Table exposes edits");
@@ -1040,6 +1061,26 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             for(auto* action:shortcuts)check(action&&action->isEnabled()&&!commands.contains(action),
                 "Assembly shortcut disabled or duplicated on the panel");
             auto* prototype=window.findChild<QAction*>("featurePrototypeAction");
+            check(prototype&&!commands.contains(prototype)&&inserted.contains(prototype),
+                  "Standalone Assembly Feature button or missing Insert action");
+            auto* collision=window.findChild<QAction*>("assemblyCollisionAction");
+            check(collision&&commands.contains(collision)&&collision->isEnabled()&&
+                  collision->text()==settings.qt_translations.value("Collision detection"),"Collision action missing");
+            const auto prior_calculations=kernel::body_calculation_count.load();
+            collision->trigger();flush();
+            auto* inspector=window.findChild<QDialog*>("assemblyCollisionDialog");
+            check(inspector&&inspector->isVisible(),"Collision inspector did not open");
+            QElapsedTimer collision_wait;collision_wait.start();
+            while(!inspector->property("checkFinished").toBool()&&collision_wait.elapsed()<10000)flush();
+            auto* results=inspector->findChild<QTableWidget*>("collisionResults");
+            check(inspector->property("checkFinished").toBool()&&results&&
+                  results->horizontalHeaderItem(2)->text()==settings.qt_translations.value("Overlap [mm³]"),
+                  "Missing localized collision results");
+            inspector->reject();flush();
+            check(!window.properties_dialog_&&collision->isEnabled()&&
+                  prior_calculations==kernel::body_calculation_count.load()&&
+                  window.workspace_.open_assembly(top.document_id)->session.revision()==opened_revision,
+                  "Collision inspection changed Assembly state");
             const auto check_authoring=[&] {
                 for(auto* action:{prototype,window.curve_3d_action_,window.symbol_action_,window.construction_point_action_,
                                   window.construction_axis_action_,window.construction_plane_action_,window.sketch_action_})

@@ -510,6 +510,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sketch_curve_intersection_operations.cpp
     modules/workspace/src/native_documents.cpp
     modules/workspace/src/part_references.cpp
+    modules/workspace/src/assembly_collisions.cpp
     modules/workspace/src/assembly_weld.cpp
     modules/workspace/src/model_calculation.cpp
     modules/workspace/src/modeling_confirmation.cpp
@@ -916,7 +917,7 @@ add_executable(zima-cad-cpp
     app/sweep_sketch_frame_ui_verification.cpp
     ${ZIMA_WORKSPACE_SOURCES}
     app/command_console.cpp app/console_ui_verification.cpp app/holes_ui_verification.cpp app/edge_treatment_ui_verification.cpp app/rotation_handle_ui_verification.cpp
-    app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/assembly_weld_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
+    app/main_workspace.cpp app/appearance_dialog.cpp app/appearance_command.cpp app/section_command.cpp app/section_ui_verification.cpp app/assembly_workspace_window.cpp app/template_command.cpp app/symbol_command.cpp app/assembly_collision_command.cpp app/assembly_weld_command.cpp app/numeric_value_lock_command.cpp app/shaft_thread_command.cpp app/derived_copy_command.cpp app/body_scale_command.cpp app/body_scale_ui_verification.cpp
     app/application_settings.cpp app/global_settings_dialog.cpp app/backup_page.cpp app/file_manager_tab.cpp app/manufacturer_catalogue.cpp app/manufacturer_catalogue_dialog.cpp
     app/model_preview_tab.cpp app/measurement_command.cpp app/measurement_ui_verification.cpp app/mass_properties_command.cpp
     app/document_tools_dialogs.cpp app/updates_ui_verification.cpp app/ai_settings_page.cpp
@@ -1865,6 +1866,9 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_convert_part_58 EXCLUDE_FROM_ALL tools/convert_part_58.cpp)
     target_link_libraries(zima_convert_part_58 PRIVATE zima_document_core zima_kernel_occt)
 
+    add_executable(zima_cpp_assembly_collision_tests tests/assembly_collision_tests.cpp)
+    target_link_libraries(zima_cpp_assembly_collision_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_assembly_collision_tests COMMAND zima_cpp_assembly_collision_tests)
     add_executable(zima_cpp_assembly_weld_tests tests/assembly_weld_tests.cpp)
     target_link_libraries(zima_cpp_assembly_weld_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_assembly_weld_tests COMMAND zima_cpp_assembly_weld_tests)

@@ -642,6 +642,9 @@ FamilyTableDialog::FamilyTableDialog(
     // The shared reference delegate uses the established light reference text.
     auto palette=table_->palette();palette.setColor(QPalette::Base,QColor("#20252b"));
     palette.setColor(QPalette::Text,QColor("#e6edf3"));table_->setPalette(palette);
+    table_->setShowGrid(true);
+    table_->setGridStyle(Qt::SolidLine);
+    table_->setStyleSheet("QTableWidget#familyTableTable { gridline-color: #536271; }");
     table_->setHorizontalHeaderItem(1,new QTableWidgetItem(settings.text("dialog.family_table.instance","Variant")));
     table_->setHorizontalHeaderItem(2,new QTableWidgetItem(tr("Sdílený")));
     table_->setHorizontalHeaderItem(3,new QTableWidgetItem(tr("Lokalizace")));
