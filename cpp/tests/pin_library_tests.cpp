@@ -240,8 +240,8 @@ void states(const fs::path& directory) {
     check("01-SPLIT/SP-ISO1234-D03.2x032-generated.prtz","ISO1234-3.2x32-B","ISO1234-3.2x32-S","3.2x32");
     check("11-LINCHPIN/LP-DIN11023-D08x42-generated.prtz","8x42-C","8x42-O","8x42");
     const fs::path rolling="../../09-BEARINGS/02-ROLLING";
-    check(rolling/"01-BALL/BB-ISO15-2Z-D25x52x15-generated.prtz","6205-2Z","6308-2Z","Ø25x52x15 2Z","Ø40x90x23 2Z",true);
-    check(rolling/"04-TAPERED/TRB-ISO355-D25x52x16.25-generated.prtz","30205","30206","Ø25x52x16.25","Ø30x62x17.25");
+    check(rolling/"01-BALL/BB-ISO15-2Z-generated.prtz","6205-2Z","6308-2Z","Ø25x52x15 2Z","Ø40x90x23 2Z",true);
+    check(rolling/"04-TAPERED/TRB-ISO355-generated.prtz","30205","30206","Ø25x52x16.25","Ø30x62x17.25");
 }
 
 void verify(fs::path directory,bool rings,bool generated) {

@@ -65,6 +65,22 @@ void verify_relocated_library() {
     part.save(old,shape);
     require(assembly::AssemblyDocument::load(owner).components.front().source_path==old,
             "An existing custom library reference was redirected or the project rewritten");
+    const auto bearings=root/"config/lib/02-ENGINEERING-TABLES/09-BEARINGS/02-ROLLING/01-BALL";
+    const auto previous=bearings/"BB-ISO15-2RS-D25x52x15-generated.prtz";
+    const auto renamed=bearings/"BB-ISO15-2RS-generated.prtz";
+    fs::create_directories(bearings);
+    part.save(renamed,shape);
+    top.components.front().source_path=previous;
+    top.save(owner);
+    auto bearing_sheet=drawing::DrawingDocument::create_default();
+    bearing_sheet.add_data_source({part.document_id,previous.lexically_relative(root),"Bearing"});
+    bearing_sheet.save(sheet);
+    require(assembly::AssemblyDocument::load(owner).components.front().source_path==renamed&&
+            drawing::DrawingDocument::load(sheet).data_source_path(part.document_id)==renamed.lexically_relative(root),
+            "Assembly or Drawing lost the original bearing source");
+    part.save(previous,shape);
+    require(assembly::AssemblyDocument::load(owner).components.front().source_path==previous,
+            "An existing bearing file was redirected");
     fs::remove_all(root);
 }
 

@@ -12,22 +12,22 @@ struct Series {
 const auto radial=labels({"Jednořadé kuličkové ložisko","Deep groove ball bearing","Rillenkugellager",
     "Roulement rigide à billes","Радиальный шарикоподшипник","Cuscinetto radiale a sfere","Łożysko kulkowe zwykłe"});
 const std::vector<Series> types{
-    {"01-BALL","BB-ISO15-D25x52x15","ISO 15","6205",radial,9},
-    {"01-BALL","BB-ISO15-2Z-D25x52x15","ISO 15","6205",radial,9,"2Z"},
-    {"01-BALL","BB-ISO15-2RS-D25x52x15","ISO 15","6205",radial,9,"2RS"},
-    {"01-BALL","TB-ISO104-D25x42x11","ISO 104","51105",
+    {"01-BALL","BB-ISO15","ISO 15","6205",radial,9},
+    {"01-BALL","BB-ISO15-2Z","ISO 15","6205",radial,9,"2Z"},
+    {"01-BALL","BB-ISO15-2RS","ISO 15","6205",radial,9,"2RS"},
+    {"01-BALL","TB-ISO104","ISO 104","51105",
         labels({"Axiální kuličkové ložisko","Thrust ball bearing","Axial-Rillenkugellager","Butée à billes",
                 "Упорный шарикоподшипник","Cuscinetto assiale a sfere","Łożysko kulkowe wzdłużne"}),12},
-    {"02-CYLINDRICAL","CRB-ISO15-NU-D25x52x15","ISO 15","NU205",
+    {"02-CYLINDRICAL","CRB-ISO15-NU","ISO 15","NU205",
         labels({"Válečkové ložisko","Cylindrical roller bearing","Zylinderrollenlager","Roulement à rouleaux cylindriques",
                 "Цилиндрический роликоподшипник","Cuscinetto a rulli cilindrici","Łożysko walcowe"}),14},
-    {"03-NEEDLE","NR-ISO3030-K-D25x30x17","ISO 3030","K25×30×17",
+    {"03-NEEDLE","NR-ISO3030-K","ISO 3030","K25×30×17",
         labels({"Jehlová klec","Needle roller and cage assembly","Nadelkranz","Cage à aiguilles",
                 "Игольчатый сепаратор с роликами","Gabbia a rullini","Złożenie igiełkowe"}),32},
-    {"04-TAPERED","TRB-ISO355-D25x52x16.25","ISO 355","30205",
+    {"04-TAPERED","TRB-ISO355","ISO 355","30205",
         labels({"Kuželíkové ložisko","Tapered roller bearing","Kegelrollenlager","Roulement à rouleaux coniques",
                 "Конический роликоподшипник","Cuscinetto a rulli conici","Łożysko stożkowe"}),12},
-    {"05-SPHERICAL","SRB-ISO15-D30x62x20","ISO 15","22206",
+    {"05-SPHERICAL","SRB-ISO15","ISO 15","22206",
         labels({"Soudečkové ložisko","Spherical roller bearing","Pendelrollenlager","Roulement à rotule sur rouleaux",
                 "Сферический роликоподшипник","Cuscinetto orientabile a rulli","Łożysko baryłkowe"}),12}
 };
@@ -458,6 +458,7 @@ void catalogue(const fs::path& root,bool verify,const std::string& type) {
             const auto out=root/series.folder/(series.stem+"-generated.prtz");
             if(!verify)build(out,rows,series);
             auto part=Part::load(out);
+            require(part.name==out.stem().string(),"Bearing generic name does not match the file");
             const auto id=part.document_id;
             workspace::Workspace live;
             live.add_part(part);

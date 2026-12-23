@@ -3,6 +3,12 @@
 The rolling bearing pages supply the dimensions to the native authoring tool.
 Run `zima_engineering_families bearings <empty staging folder>` from the repository root.
 Use `verify-bearings` with the rolling library root to retest the installed files.
+A rolling bearing generic identifies the series and closure, for example
+`BB-ISO15-2RS-generated.prtz`. The default size belongs to the Family row and
+stock value. Keep the published document and row IDs when renaming a generic.
+An Assembly or Drawing with a missing former factory path can resolve the
+same document under its shorter name. Existing files take precedence.
+
 The Family row designations include the closure suffix. Only the mounting dimensions
 and the type of closure are intended for product selection. The reference models
 use simplified raceways and rolling elements. The needle cage uses two rim bands.
