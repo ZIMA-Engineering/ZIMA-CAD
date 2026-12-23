@@ -46,6 +46,39 @@ int verify_browser_workspace(QApplication& application) {
         settings.setValue("FileManager/Identities","[]");
         settings.setValue("Browser/HomePage","");settings.sync();
         {
+            zima::app::AssemblyWorkspaceWindow worksheet(directory.path(),directory.path());
+            worksheet.resize(1366,850);worksheet.show();flush();
+            auto* action=worksheet.findChild<QAction*>("engineeringCalculationsAction");
+            check(action&&action->isEnabled(),"No engineering worksheet action");
+            action->trigger();flush();
+            auto* view=worksheet.findChild<QWebEngineView*>("browserView");
+            check(view,"No local engineering worksheet tab");
+            auto state=std::make_shared<QString>();
+            QElapsedTimer loading;loading.start();
+            while(loading.elapsed()<15000&&*state!="passed") {
+                if(*state!="pending") {
+                    *state="pending";
+                    view->page()->runJavaScript(QStringLiteral(R"JS((()=>{
+                        const el=k=>document.getElementById(k);
+                        if (!el('answer')?.hasAttribute('data-result')) return document.readyState;
+                        if (!el('answer').textContent.includes('60 mm')) return "initial";
+                        el('unknown').value='m'; el('unknown').dispatchEvent(new Event('change'));
+                        el('va').value='75'; el('va').dispatchEvent(new Event('input'));
+                        if (!/^m = 2[.,]5 mm$/.test(el('answer').textContent)) return "inverse";
+                        el('add').click();
+                        el('type').value='shaft'; el('type').dispatchEvent(new Event('change'));
+                        if (!el('answer').textContent.includes('MPa')) return "shaft";
+                        el('remove').click();
+                        return el('va').value==='75' ? "passed" : "case state";
+                    })())JS"),[state](const QVariant& v){*state=v.toString();});
+                }
+                flush();QThread::msleep(25);
+            }
+            if(*state!="passed")std::cerr<<"Worksheet state "<<state->toStdString()<<std::endl;
+            check(*state=="passed"&&view->url().isLocalFile()&&view->url().path().contains("/02-WORKSHEET/"),
+                "Engineering calculation did not run");
+        }
+        {
             zima::app::AssemblyWorkspaceWindow empty(directory.path(),directory.path());empty.resize(1366,768);empty.show();flush();
             const auto native=empty.winId();WindowObserver observer;
             empty.installEventFilter(&observer);empty.windowHandle()->installEventFilter(&observer);

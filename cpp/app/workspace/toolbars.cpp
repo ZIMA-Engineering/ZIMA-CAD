@@ -1055,6 +1055,17 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(!groove){groove=new QAction(resource_icon("groove"),tr("Groove"),this);
             groove->setObjectName("mechGrooveAction");connect(groove,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::MechGroove);});}
         groove->setEnabled(body&&!body->derived_copy&&!body->suppressed&&!properties_dialog_);add_command(groove);
+        auto* straight=findChild<QAction*>("mechStraightReliefAction");
+        if(!straight){
+            straight=new QAction(resource_icon("groove"),tr("Straight undercut E"),this);
+            straight->setObjectName("mechStraightReliefAction");
+            connect(straight,&QAction::triggered,this,[this]{
+                show_primitive_properties(document::FeatureKind::MechGroove,{},false,{},false,false,false,false,
+                    false,false,false,false,false,false,false,false,{},document::SplineFamily::Straight,true);
+            });
+        }
+        straight->setText(tr("Straight undercut E"));
+        straight->setEnabled(groove->isEnabled());add_command(straight);
         const auto add_spline=[&](const char* name,const QString& label,document::SplineFamily family){
             auto* action=findChild<QAction*>(name);
             if(!action) {

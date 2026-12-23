@@ -1,4 +1,4 @@
-# Circumferential grooves in Parts
+# Grooves and undercuts in Parts
 
 ## Definition and lifecycle
 
@@ -23,6 +23,34 @@ calculating material. An unchanged commit returns before calculation or an Undo
 transaction. Regeneration refreshes the section only from current source inputs.
 Reference loss retains the last valid section/frame and reports an unresolved
 feature. The shared modeling-confirmation mechanism owns failed OK handling.
+
+## Undercuts and straight reliefs
+
+**Mechanics → Groove** also offers D, F and G for external and internal cylinders.
+The placement station is the centre of D and the theoretical shoulder for F and
+G. Reverse changes the axial side of the latter two. Select a preset or edit
+individual dimensions. D keeps the specified mouth width, depth and root
+radius, with short straight walls when the circular segment is shallower than
+the specified depth. F cuts into the shoulder, with an 8° entry and an editable
+shoulder recess. G has a tangent entry. Both use a 20° exit with a tangent
+blend and a flat between the two root arcs. Impossible combinations fail before
+cutting. These are construction choices for the selected sizes from the
+[dimensional reference](https://www.strojnictvi-online.cz/?s=zapichy), without
+tolerance, tool clearance or strength certification.
+
+**Mechanics → Straight undercut E** takes the two planar flanks of a 55°
+dovetail in selection order. The first two outward normals must enclose 125°.
+Keep zero offset to both flanks and select a transverse station plane to locate
+the start. The angle check uses a tolerance of 1e-7 on the dot product and
+the intersection check allows 1e-7 mm. Feed is along the angle bisector.
+The tool nose radius is half its width. The straight subtraction follows the
+section normal, with a reversible direction and independent cut length.
+
+The four `ZE-RELIEF-*.symz` symbols use the same section builder and 18 preset
+rows. Run `zima_symbol_catalog_tool --reliefs <empty-directory>` to generate and
+read back the native variants. Their 1:1 closed contours include a closing
+chord. Ordinary Sketch symbol occurrences remain annotations until explicitly
+exploded. Use Mechanics for a material cut.
 
 ## Catalogue scope
 
@@ -66,8 +94,12 @@ supplier PDF needs a fresh review; the importer does not silently accept it.
 
 ## Persistence and verification status
 
-The approved extension adds the `mech_groove` feature tag and a strict version-1
-typed definition. The existing Part envelope and unrelated feature contracts are
+The `mech_groove` feature retains its version-1 payload for rectangular and
+circular grooves. Loading v1 initializes the dormant direction to forward,
+shoulder recess to 0.2 mm and straight length to 50 mm. Only the new D, F, G
+and E profiles use v2, which requires these fields. Version/profile mismatches
+are rejected. Opening older files never rewrites them. No existing library
+model needs conversion. Older readers cannot use v2 undercuts. The existing Part envelope and unrelated feature contracts are
 unchanged. Parameters, support identity, catalogue selection and the exact
 section including its last valid frame live in the native Part. The catalogue is
 bundled into the executable; the saved geometry does not require an external

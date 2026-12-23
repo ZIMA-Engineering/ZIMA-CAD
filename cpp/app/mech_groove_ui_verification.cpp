@@ -130,6 +130,30 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
             }
             const auto baseline=window.execute_console_command("documents").data;
             auto calls=kernel::body_calculation_count.load();
+            if(!internal&&!circular) {
+                auto* straight=window.findChild<QAction*>("mechStraightReliefAction");
+                check(straight&&straight->isEnabled(),"Straight relief E command missing");
+                straight->trigger();flush();
+                auto* dlg=editor();check(dlg&&dlg->mech_groove_panel(),"Straight relief editor missing");
+                auto* panel=dlg->mech_groove_panel();
+                check(panel->parameters().profile==document::GrooveProfile::ReliefE,"Straight relief preset lost");
+                panel->findChild<QComboBox*>("mechReliefSize")->setCurrentIndex(3);flush();
+                check(panel->parameters().width==4&&panel->parameters().radius==2,"Straight relief tool size mismatch");
+                dlg->reject();flush();
+                create->trigger();flush();dlg=editor();check(dlg,"Groove editor missing");panel=dlg->mech_groove_panel();
+                for(int i=2;i<=4;++i) {
+                    panel->findChild<QComboBox*>("mechGrooveProfile")->setCurrentIndex(i);flush();
+                    const auto type=static_cast<document::GrooveProfile>(i);
+                    auto* sizes=panel->findChild<QComboBox*>("mechReliefSize");
+                    check(sizes->count()==int(document::relief_sizes(type).size())+1,"Missing relief sizes");
+                    sizes->setCurrentIndex(2);flush();
+                    check(panel->parameters().profile==type&&panel->parameters().width==document::relief_sizes(type)[1].width,
+                        "Relief size did not update draft");
+                }
+                dlg->reject();flush();
+                check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls,
+                    "Relief draft changed material on Cancel");
+            }
             std::string feature_id;
             for(bool plane_first:{true,false}) {
                 create->trigger();flush();auto* dialog=editor();check(dialog&&dialog->mech_groove_panel(),"Groove properties did not open");
@@ -220,6 +244,10 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                         auto* profiles=panel->findChild<QComboBox*>("mechGrooveProfile");
                         check(profiles->itemText(0)==settings.qt_translations.value("Rectangular groove")&&
                             profiles->itemText(1)==settings.qt_translations.value("Circular groove"),"Groove profile labels did not translate");
+                        for(int i=0;i<3;++i) {
+                            const auto key=QStringLiteral("Undercut ")+QStringLiteral("DFG").at(i);
+                            check(profiles->itemText(i+2)==settings.qt_translations.value(key),"Relief profile did not translate");
+                        }
                         check(panel->findChild<QComboBox*>("mechGrooveCatalogue")->itemText(0)==settings.qt_translations.value("Custom"),"Groove custom label did not translate");
                         for(const auto* theme:{"light","dark","light"}) {
                             settings.theme=QString::fromLatin1(theme);apply_application_appearance(application,settings);flush();

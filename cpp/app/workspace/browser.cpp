@@ -28,9 +28,22 @@ void AssemblyWorkspaceWindow::ensure_browser_runtime() {
         if(!browser_runtime_->bookmarks.reload(&error))report_operation_error(tr("Web browser"),error);
     }
 }
-browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
+browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& url,bool engineering_sheet) {
     if(properties_dialog_||!active_sketch_id_.empty()) {
         state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return nullptr;
+    }
+    auto requested=url;
+    QString sheet_root;
+    if(engineering_sheet) {
+        const auto directory=QFileInfo(application_settings_.base_config_path).dir().filePath(
+            "lib/02-ENGINEERING-TABLES/51-CALCULATIONS/02-WORKSHEET/0000-index");
+        const auto language=application_settings_.language;
+        const QFileInfo file(QDir(directory),QStringLiteral("index_%1.html").arg(language));
+        sheet_root=QDir(directory).canonicalPath();
+        if(sheet_root.isEmpty()||!file.isFile()||file.canonicalPath()!=sheet_root||file.isSymLink()) {
+            state_->setText(tr("The calculation sheet is unavailable."));return nullptr;
+        }
+        requested=QUrl::fromLocalFile(file.canonicalFilePath());
     }
     ensure_browser_runtime();
     const auto id=QStringLiteral("web:%1").arg(++browser_tab_sequence_,8,10,QLatin1Char('0'));
@@ -39,7 +52,7 @@ browser::Tab* AssemblyWorkspaceWindow::open_browser(const QUrl& requested) {
     const auto relative=QDir(guide_root).relativeFilePath(requested.toLocalFile());
     const bool local_guide=requested.isLocalFile()&&!guide_root.isEmpty()&&
         !QDir::isAbsolutePath(relative)&&relative!=".."&&!relative.startsWith("../");
-    auto* page=new browser::Tab(*browser_runtime_,browser_stack_,local_guide?site_root:QString{});
+    auto* page=new browser::Tab(*browser_runtime_,browser_stack_,engineering_sheet?sheet_root:(local_guide?site_root:QString{}));
     active_preview_=nullptr;active_render_page_=nullptr;
     active_file_manager_=nullptr;if(file_manager_stack_)file_manager_stack_->hide();
     browser_tabs_[id]=page;browser_stack_->addWidget(page);active_browser_=page;

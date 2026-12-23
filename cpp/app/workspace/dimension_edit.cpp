@@ -757,7 +757,11 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                     document::assign_v_pulley_parameter(*container,key,next_value);changed=true;
                 } else if(container->feature_kind==FeatureKind::MechGroove) {
                     auto& p=container->mech_groove;
-                    if(key=="groove_width"&&p.profile==document::GrooveProfile::Rectangular) {
+                    if(key=="groove_width"&&document::is_relief(p.profile)) {
+                        positive(p.width);
+                        if(p.profile==document::GrooveProfile::ReliefE)p.radius=p.width*.5;
+                    } else if(key=="groove_length"&&p.profile==document::GrooveProfile::ReliefE)positive(p.length);
+                    else if(key=="groove_width"&&p.profile==document::GrooveProfile::Rectangular) {
                         if(!p.catalogue.empty()) {
                             const auto& row=document::groove_size(p.catalogue,p.support_diameter);
                             if(next_value<row.width_min||next_value>row.width_max)
@@ -766,7 +770,8 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
                         }
                         positive(p.width);
                     } else if(p.catalogue.empty()&&key=="groove_depth")positive(p.depth);
-                    else if(p.catalogue.empty()&&key=="groove_radius"&&p.profile==document::GrooveProfile::Circular)positive(p.radius);
+                    else if(p.catalogue.empty()&&key=="groove_radius"&&p.profile!=document::GrooveProfile::ReliefE&&
+                        (p.profile==document::GrooveProfile::Circular||document::is_relief(p.profile)))positive(p.radius);
                 } else if(container->feature_kind==FeatureKind::MechKeyway) {
                     auto& p=container->mech_keyway;
                     if(key=="mech_length"&&p.position!=document::KeywayPosition::TwoSided&&!(p.type==document::KeywayType::Woodruff&&!p.internal))positive(p.length);

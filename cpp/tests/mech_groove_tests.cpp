@@ -65,6 +65,7 @@ void material_probes(const kernel::BodyResult& calculated,const std::string& bod
         check(classifier.State()==(in_groove?TopAbs_OUT:TopAbs_IN),"Groove material is at the wrong radial or axial position");
     }
 }
+#include "mech_relief_contract.inc"
 #include "mech_groove_settling_contract.inc"
 #include "mech_groove_compound_input_contract.inc"
 #include "mech_groove_periodic_input_contract.inc"
@@ -117,6 +118,13 @@ void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool pl
     const auto distance=document::measure_placement_reference_value(face,{axis,face},refs,origin);
     check(distance.has_value(),"Groove specimen plane distance is unavailable");face.offset=*distance;
     groove.placement.references=plane_first?std::vector{face,axis}:std::vector{axis,face};
+    if(!placed_body&&!plane_first&&!rotated&&kind==document::GrooveProfile::Rectangular) {
+        for(const auto profile:{document::GrooveProfile::ReliefD,document::GrooveProfile::ReliefF,document::GrooveProfile::ReliefG})
+            for(const auto& size:document::relief_sizes(profile)) {
+                auto trial=groove;trial.mech_groove.set_relief(profile,size);
+                verify_relief(engine,part,cache,body,trial,refs);
+            }
+    }
     const auto before_preview=kernel::body_calculation_count.load();
     auto stale_catalogue=groove;
     stale_catalogue.mech_groove.internal=!internal;
@@ -298,6 +306,7 @@ void native_case(bool internal,document::GrooveProfile kind,bool rotated,bool pl
 }
 int main() {
     try {
+        straight_relief_case();
         periodic_input_case();
         compound_input_case();
         for(const bool internal:{false,true})for(const auto profile:{document::GrooveProfile::Rectangular,document::GrooveProfile::Circular})

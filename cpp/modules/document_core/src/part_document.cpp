@@ -12216,7 +12216,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             if(container.combine_mode!=CombineMode::Subtract||container.mech_groove.section.empty())
                 throw std::invalid_argument("Groove requires a resolved subtractive section");
             const auto section=sketcher::Sketch::from_serialized(container.mech_groove.section);
-            primitive=revolution_request(section,section.id+":axis",360.);
+            const auto& groove=container.mech_groove;
+            if(groove.profile==GrooveProfile::ReliefE)
+                primitive=extrusion_request(section,groove.length,
+                    groove.reverse?ExtrusionDirection::Reverse:ExtrusionDirection::Forward);
+            else primitive=revolution_request(section,section.id+":axis",360.);
         } else if (container.feature_kind == FeatureKind::ShaftThread) {
             primitive=shaft_thread_request(container);
         } else if (container.feature_kind == FeatureKind::DrillPoint) {

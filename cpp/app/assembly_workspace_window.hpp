@@ -279,7 +279,7 @@ private:
     QPointer<QWidget> active_browser_;
     std::map<QString,browser::Tab*> browser_tabs_;
     unsigned browser_tab_sequence_{};
-    browser::Tab* open_browser(const QUrl& url=QUrl{});
+    browser::Tab* open_browser(const QUrl& url=QUrl{},bool engineering_sheet=false);
     void ensure_browser_runtime();
     void select_browser(const QString& id);
     bool close_browser(int index);
@@ -1223,7 +1223,8 @@ private:
         const std::string& container_id = {}, bool sheet_metal = false,
         std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false, bool herringbone_preset = false, bool internal_helical_preset = false, bool rack_preset = false,
         std::optional<zima::document::gear_geometry::Kind> face_milled_preset = {},
-        zima::document::SplineFamily spline_preset = zima::document::SplineFamily::Straight);
+        zima::document::SplineFamily spline_preset = zima::document::SplineFamily::Straight,
+        bool straight_relief_preset = false);
     void install_projection_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_wrapping_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_mech_keyway_properties(PrimitivePropertiesDialog*,const std::string& document_id);

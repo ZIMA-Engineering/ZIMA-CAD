@@ -4053,7 +4053,8 @@ bool PrimitivePropertiesDialog::set_inline_parameter_value(
         return set_field(field);
     }
     if(mech_groove_panel_&&key.starts_with("groove_")) {
-        const char* name=key=="groove_width"?"mechGrooveWidth":key=="groove_depth"?"mechGrooveDepth":key=="groove_radius"?"mechGrooveRadius":nullptr;
+        const char* name=key=="groove_width"?"mechGrooveWidth":key=="groove_depth"?"mechGrooveDepth":key=="groove_radius"?"mechGrooveRadius":
+            key=="groove_length"?"mechReliefLength":nullptr;
         auto* field=name?mech_groove_panel_->findChild<QDoubleSpinBox*>(name):nullptr;
         if(!field||!std::isfinite(value)||value<field->minimum()||value>field->maximum())return false;
         return set_field(field);

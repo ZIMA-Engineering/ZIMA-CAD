@@ -75,7 +75,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
     const std::string& container_id, bool sheet_metal,
     std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset, bool herringbone_preset, bool internal_helical_preset, bool rack_preset,
-    std::optional<zima::document::gear_geometry::Kind> gear_kind_preset, document::SplineFamily spline_preset) {
+    std::optional<zima::document::gear_geometry::Kind> gear_kind_preset, document::SplineFamily spline_preset, bool straight_relief_preset) {
     if(workspace_.part_read_only(workspace_.active_document_id()))return;
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
@@ -423,6 +423,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : feature_kind == zima::document::FeatureKind::Extrusion
             ? zima::document::PartDocument::create_extrusion_container(source_sketch_id)
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
+    if(feature_kind==document::FeatureKind::MechGroove&&!edit_mode&&straight_relief_preset) {
+        const auto type=document::GrooveProfile::ReliefE;
+        initial.mech_groove.set_relief(type,document::relief_sizes(type).front());
+        initial.name=tr("Straight undercut E").toStdString();
+    }
     if(feature_kind==zima::document::FeatureKind::MechKeyway&&!edit_mode)
         initial.mech_keyway.table_id="din6885-1-maedler";
     if(feature_kind==zima::document::FeatureKind::MechGear&&!edit_mode) {

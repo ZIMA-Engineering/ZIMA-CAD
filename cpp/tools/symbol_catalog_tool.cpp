@@ -1,6 +1,7 @@
 #include <zima/symbols/definition.hpp>
 #include <zima/symbols/native_document.hpp>
 #include <zima/document/engineering_metadata.hpp>
+#include <zima/document/mech_groove.hpp>
 #include <nlohmann/json.hpp>
 #include <QFile>
 #include <zima/sketcher/text_geometry.hpp>
@@ -392,6 +393,36 @@ int main(int argc,char** argv) {
             std::filesystem::create_directories(path.parent_path());const auto definition=manual_bend_note();definition.save(path);
             if(symbols::Definition::load(path).serialized()!=definition.serialized())throw std::runtime_error("Bend-note library roundtrip differs");
             std::cout<<"Manual bend-note library created with editable text in all five languages\n";return 0;
+        }
+        if(argc==3&&std::string(argv[1])=="--reliefs") {
+            using Profile=document::GrooveProfile;
+            const auto directory=std::filesystem::u8path(argv[2])/"machine-elements";
+            std::filesystem::create_directories(directory);
+            for(auto type:{Profile::ReliefD,Profile::ReliefE,Profile::ReliefF,Profile::ReliefG}) {
+                const auto& sizes=document::relief_sizes(type);
+                const auto letter=document::relief_designation(type,sizes.front()).substr(0,1);
+                symbols::Definition d;d.id="ze:relief:"+letter;d.name="ZE-RELIEF-"+letter;
+                d.insertion_point={0,0};
+                for(const auto& row:sizes) {
+                    const auto label=document::relief_designation(type,row);
+                    document::MechGrooveParameters p;p.set_relief(type,row);
+                    auto s=document::relief_profile(d.id+":"+label,p);
+                    s.name=label;
+                    d.variants[label].sketches={s.id};d.sketches.push_back(std::move(s));
+                }
+                d.default_variant=document::relief_designation(type,sizes[sizes.size()/2]);
+                d.validate();
+                const auto file=directory/(d.name+".symz");
+                if(std::filesystem::exists(file))throw std::runtime_error("Use an empty symbol staging directory");
+                d.save(file);
+                const auto restored=symbols::Definition::load(file);
+                for(const auto& [key,v]:d.variants) {
+                    const auto evaluated=restored.evaluate(key);
+                    if(evaluated.size()!=1||evaluated.front().arcs.empty()||restored.serialized()!=d.serialized())
+                        throw std::runtime_error("Relief symbol roundtrip failed");
+                }
+            }
+            return 0;
         }
         if(argc==4&&std::string(argv[1])=="--thumbnail") {
             const auto font_path=std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/fonts/osifont-lgpl3fe.ttf";
