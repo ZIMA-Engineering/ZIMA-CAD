@@ -258,11 +258,16 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 wire=authored_feature_wire(part->session,selection_owner);
             }
-            else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
-                if(const auto* cut=assembly->session.document().find_cut(owner);cut&&!cut->definition.suppressed) {
+            else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
+                const auto& doc=assembly->session.document();
+                if(const auto weld=std::ranges::find(doc.welds,owner,&zima::assembly::Weld::id);
+                    weld!=doc.welds.end()&&doc.history_visible(owner)&&!weld->suppressed)
+                    wire=workspace::weld_preview(*weld);
+                else if(const auto* cut=doc.find_cut(owner);cut&&!cut->definition.suppressed) {
                     wire=cut->preview_wire;
                     std::erase_if(wire,[&](const auto& edge){return !zima::document::feature_material_wire_edge(cut->definition,edge);});
                 }
+            }
         }
         catch(const std::exception& error) {
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_FEATURE_PREVIEW"))
@@ -299,11 +304,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                     feature->feature_kind==document::FeatureKind::Chamfer)return true;
             }
         }
-        if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id()))
+        if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
+            const auto& welds=assembly->session.document().welds;
+            if(std::ranges::find(welds,owner,&zima::assembly::Weld::id)!=welds.end())return true;
             if(const auto* cut=assembly->session.document().find_cut(owner))
                 return cut->definition.feature_kind != document::FeatureKind::Feature ||
                     (cut->definition.feature.type != document::FeatureType::Axis &&
                      cut->definition.feature.type != document::FeatureType::Plane);
+        }
         return false;
     });
     viewer_->set_preserve_screen_position_on_resize(true);
@@ -1088,6 +1096,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                         workspace_.active_document_id()))
                     context_owner_id=sheet_profile_interaction_owner(
                         part->session.document(),context_owner_id);
+            if (candidate.kind==viewer::CandidateKind::Dimension&&
+                workspace_.part_read_only(workspace_.active_document_id()))return;
             if (!part_element_context_menu_enabled(context_owner_id)) return;
             if(candidate.kind==zima::viewer::CandidateKind::Symbol && !properties_dialog_) {
                 const auto id=candidate.semantic_key.substr(7);QMenu menu(this);
@@ -1324,7 +1334,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                          role == QStringLiteral("assembly-construction") ||
                          role == QStringLiteral("part-sketch") ||
                          role == QStringLiteral("assembly-sketch") ||
-                         role == QStringLiteral("assembly-cut") || role == QStringLiteral("assembly-sketch-container"))) {
+                         role == QStringLiteral("assembly-weld") || role == QStringLiteral("assembly-cut") || role == QStringLiteral("assembly-sketch-container"))) {
                         return item;
                     }
                     ++iterator;
@@ -2132,12 +2142,22 @@ void AssemblyWorkspaceWindow::create_layout() {
     connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
         if (index < 0) return;
         const auto tab_id=tabs_->tabData(index).toString();
+        if(tabs_->property("importAlerts").toMap().contains(tab_id))QTimer::singleShot(0,this,[this,tab_id]{
+            if(tabs_->tabData(tabs_->currentIndex()).toString()!=tab_id)return;
+            auto alerts=tabs_->property("importAlerts").toMap();const auto message=alerts.take(tab_id).toString();
+            if(message.isEmpty())return;
+            tabs_->setProperty("importAlerts",alerts);
+            tabs_->setTabTextColor(tabs_->currentIndex(),{});tabs_->setTabToolTip(tabs_->currentIndex(),{});
+            QMessageBox::information(this,tr("Nastavení importu"),message);
+        });
         if(tab_id.startsWith("web:")){select_browser(tab_id);return;}
         if(tab_id.startsWith("files:")){select_file_manager(tab_id);return;}
         if(tab_id.startsWith("preview:")){select_model_preview(tab_id);return;}
         if(tab_id.startsWith("render:")){select_render_tab(tab_id);return;}
         const bool from_render=active_render_page_!=nullptr;active_render_page_=nullptr;
-        if(from_render&&tab_id.toStdString()==workspace_.displayed_document_id()) {
+        if(from_render&&tab_id.toStdString()==workspace_.displayed_document_id()&&
+           (!viewer_->property("preImportPublication").isValid()||
+            viewer_->property("preImportPublication").toULongLong()!=viewer_->base_mesh_revision())) {
             update_document_area_visibility();rebuild_application_toolbar();return;
         }
         active_browser_=nullptr;
@@ -2691,6 +2711,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() == "part-container" ||
+                item->data(0, Qt::UserRole + 3).toString() == "assembly-weld" ||
                 item->data(0, Qt::UserRole + 3).toString() == "assembly-cut" ||
                 item->data(0, Qt::UserRole + 3).toString() ==
                     "part-hole-component") {
@@ -3118,7 +3139,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 properties->setEnabled(!weld->suppressed);
-                auto* toggle=menu.addAction(weld->suppressed?tr("Obnovit"):tr("Potlačit"));
+                auto* toggle=menu.addAction(resource_icon(weld->suppressed?"restore":"suppress"),weld->suppressed?tr("Obnovit"):tr("Potlačit"));
+                toggle->setObjectName("weldSuppressionAction");
                 auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
                 const auto* selected=exec_tree_menu(menu,item,position);
                 if(selected==properties){show_assembly_weld_properties(id);return;}

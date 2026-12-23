@@ -6,7 +6,9 @@
 #include "../cad_rain.hpp"
 #include "../figures/part_figure.hpp"
 #include <QScopeGuard>
-#include <zima/ui/operation_cancel.hpp>
+#include "tab_import.hpp"
+#include <zima/workspace/import_job.hpp>
+#include <QHBoxLayout>
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/workspace/import_operations.hpp>
@@ -120,10 +122,10 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 tr("The %1 command-line converter is not installed or configured.").arg(via));
             return;
         }
-        QTemporaryDir staging;
+        auto staging=std::make_shared<QTemporaryDir>();
         begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
         const auto transfer=run_background_task([&]{
-            return interchange::external_step::convert(program,path,staging);
+            return interchange::external_step::convert(program,path,*staging);
         });
         if(transfer.isEmpty()){
             finish_status_operation(tr("Import selhal"),false);
@@ -136,8 +138,10 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             QMessageBox::warning(this,tr("Import nelze provést"),tr("Import the rigged figure into a Part first."));
             return;
         }
-        if(workspace_.active_document_id()==id && active_sketch_id_.empty())
+        if(workspace_.active_document_id()==id && active_sketch_id_.empty()){
             import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,false,via=="Blender"?path:QString{});
+            tab_import::retain_input(this,QString::fromStdString(workspace_.displayed_document_id()),staging);
+        }
         return;
     }
     const bool neu=format==interchange::Format::Neu;
@@ -190,109 +194,171 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     }
     const auto cancelled=freecad?tr("FreeCAD import cancelled"):
         neu?tr("NEU import cancelled"):tr("STEP import cancelled");
-    std::stop_source stop;
-    const auto run_import=[&](std::function<void()> task) {
-        if(!cancellable) {
-            run_background_task(std::move(task));
-            return;
+    const auto id=workspace_.active_document_id();
+    const auto tab=QString::fromStdString(workspace_.displayed_document_id());
+    const auto name=QFileInfo(path).fileName();
+    if(tab_import::pending(this,tab))return;
+    const auto source=std::filesystem::path(path.toStdU16String());
+    const bool part=workspace_.open_part(id)!=nullptr;
+    if(!part&&!workspace_.open_assembly(id))return;
+    if(part&&workspace_.part_read_only(id))return;
+    const auto stop=std::make_shared<std::stop_source>();
+    workspace::PartImportOptions options;
+    options.mesh_deflection=mesh_deflection;
+    options.allow_invalid_step_geometry=allow_invalid_step_geometry;
+    options.recover_history=recover_history;
+    options.blender_source=std::filesystem::path(blender_source.toStdU16String());
+    if(cancellable)options.step_stop=stop->get_token();
+    const auto start=[=,this](auto job,auto completed) {
+        auto* poll=new QTimer(this);
+        poll->setObjectName("documentImportTask");
+        poll->setProperty("target",tab);
+        poll->setProperty("source",name);
+        auto* panel=new QFrame(viewer_);
+        panel->setObjectName("tabImportProgress");
+        panel->setAutoFillBackground(true);
+        panel->setFrameShape(QFrame::StyledPanel);
+        auto* line=new QHBoxLayout(panel);
+        auto* message=new QLabel(tr("Importuji %1…").arg(name),panel);
+        message->setTextFormat(Qt::PlainText);
+        line->addWidget(message);
+        if(cancellable){
+            auto* cancel=new QPushButton(tr("Zrušit"),panel);
+            cancel->setObjectName("stepImportCancel");
+            line->addWidget(cancel);
+            connect(cancel,&QPushButton::clicked,poll,[=,this]{
+                stop->request_stop();cancel->setEnabled(false);
+                cancel->setText(freecad?tr("Cancelling FreeCAD import…"):
+                    neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
+                panel->adjustSize();
+            });
         }
-        ui::OperationCancel buttons(*operation_activity_,"stepImportCancel",tr("Zrušit"));
-        auto* cancel=buttons.cancel();
-        connect(cancel,&QPushButton::clicked,&buttons,[&] {
-            stop.request_stop();
-            cancel->setEnabled(false);
-            cancel->setText(freecad?tr("Cancelling FreeCAD import…"):
-                neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
-            operation_activity_->overlay()->adjustSize();
+        const auto visible=[this,tab]{return tabs_->tabData(tabs_->currentIndex()).toString()==tab;};
+        const auto position=[this,panel,visible]{
+            if(!visible()){panel->hide();return;}
+            panel->adjustSize();panel->move(std::max(0,(viewer_->width()-panel->width())/2),12);
+            panel->show();panel->raise();
+        };
+        auto task=std::make_shared<std::future<void>>(tab_import::submit(std::move(job.calculate),stop->get_token()));
+        connect(poll,&QObject::destroyed,[stop,task]{
+            stop->request_stop();
+            if(task->valid())task->wait();
         });
-        const auto restore=qScopeGuard([&] {cad_rain_->end_import();});
-        cad_rain_->begin_import();
-        run_background_task(std::move(task),nullptr,cancel);
-    };
-    if (workspace_.open_part(workspace_.active_document_id())) {
-        begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
-        try {
-            zima::workspace::PartImportOptions options;
-            options.mesh_deflection = mesh_deflection;
-            options.allow_invalid_step_geometry = allow_invalid_step_geometry;
-            options.recover_history = recover_history;
-            options.blender_source = std::filesystem::path(blender_source.toStdU16String());
-            options.sketch_id = active_sketch_id_;
-            if(cancellable)options.step_stop=stop.get_token();
-            const auto report = zima::workspace::import_part(workspace_, workspace_.active_document_id(),
-                std::filesystem::u8path(path.toStdString()), options, run_import);
-            refresh_tabs(); refresh_scene();
-            if (format == zima::interchange::Format::Dxf) {
-                finish_status_operation(tr("DXF importováno: %1 entit").arg(report.dxf.imported_entities));
-                if (!report.dxf.warnings.empty()) {
-                    QStringList warnings;
-                    for (const auto& warning : report.dxf.warnings)
-                        if (!warnings.contains(QString::fromStdString(warning))) warnings << QString::fromStdString(warning);
-                    QMessageBox::information(this, tr("Upozornění importu DXF"), warnings.join("\n"));
+        connect(poll,&QTimer::timeout,this,[=,this,job=std::move(job)]() mutable {
+            if(!workspace_.find(id))stop->request_stop();
+            position();
+            if(task->wait_for(std::chrono::milliseconds(0))!=std::future_status::ready||
+               closing_||operation_activity_->active()||QApplication::activeModalWidget())return;
+            // Do not reallocate the live document list inside another editor.
+            if(!stop->stop_requested()&&(properties_dialog_||!active_sketch_id_.empty()||section_dialog_))return;
+            poll->stop();
+            QString failure;
+            try {
+                task->get();
+                kernel::check_step_cancelled(stop->get_token());
+                if(part)workspace_.require_part_write(id);
+                if(job.prepare_write){
+                    job.prepare_write(workspace_);
+                    job.prepare_write={};
+                    *task=tab_import::submit(std::move(job.write),stop->get_token());
+                    poll->start();return;
                 }
-            } else if(format==zima::interchange::Format::Step)
-                finish_status_operation(tr("STEP importován: %1 těles").arg(
-                    report.body_ids.size()));
-            else if(format==zima::interchange::Format::Iges)
-                finish_status_operation(tr("IGES importován"));
-            else if(recover_history) {
-                const auto& r=report.recovery;
-                if(!r.features) finish_status_operation(tr("Imported the exact solid without editable history."));
+                auto result=job.commit(workspace_);
+                poll->setObjectName({});panel->hide();
+                const bool current=visible();
+                refresh_tabs();
+                if(current)refresh_scene();
                 else {
-                    finish_status_operation(tr("Recovered %1 features and %2 sketches.").arg(r.features).arg(r.sketches));
-                    if(r.inferred || !r.skipped.empty()) {
-                        QStringList details;
-                        for(const auto& item:r.skipped) details<<QString::fromStdString(item);
-                        QMessageBox::information(this,tr("Nastavení importu"),r.inferred?
-                            tr("NEU sketches and end conditions were inferred from the final solid. Check them before editing."):
-                            tr("The shape matches. These dependencies were not transferred. Check the sketches before editing.")+
-                                "\n"+details.mid(0,12).join("\n")+(details.size()>12?"\n…":""));
+                    const auto displayed=tab.toStdString();
+                    document_presented_frames_.erase(displayed);
+                    retained_assembly_scenes_.erase(displayed);
+                    viewer_->discard_retained_scene(displayed);
+                    if(workspace_.displayed_document_id()==displayed)
+                        viewer_->setProperty("preImportPublication",QVariant::fromValue<qulonglong>(viewer_->base_mesh_revision()));
+                }
+                completed(result,current);
+            } catch(const kernel::StepImportCancelled&) {
+                if(visible())state_->setText(cancelled);
+            } catch(const std::exception& error) {
+                failure=tr(error.what());
+            }
+            poll->setObjectName({});panel->hide();panel->deleteLater();poll->deleteLater();
+            if(!failure.isEmpty()&&workspace_.find(id)){
+                if(visible())QMessageBox::warning(this,tr("Import selhal"),failure);
+                else tab_import::notify(tabs_,tab,tr("Import selhal")+" — "+name+"\n"+failure);
+            }
+            tab_import::clear_marker(tabs_,tab);
+        });
+        poll->start(35);
+        position();refresh_tabs();
+    };
+    try{
+        const auto inform=[this,tab](bool current,const QString& title,const QString& detail) {
+            if(current)QMessageBox::information(this,title,detail);
+            else tab_import::notify(tabs_,tab,title+"\n"+detail);
+        };
+        if(part){
+            start(workspace::prepare_part_import(workspace_,id,source,options),
+                [=,this](const workspace::PartImportReport& report,bool current=true){
+                const auto finish=[this,current](const QString& text){if(current)state_->setText(text);};
+                if (format == zima::interchange::Format::Dxf) {
+                    finish(tr("DXF importováno: %1 entit").arg(report.dxf.imported_entities));
+                    if (!report.dxf.warnings.empty()) {
+                        QStringList warnings;
+                        for (const auto& warning : report.dxf.warnings)
+                            if (!warnings.contains(QString::fromStdString(warning))) warnings << QString::fromStdString(warning);
+                        inform(current, tr("Upozornění importu DXF"), warnings.join("\n"));
+                    }
+                } else if(format==zima::interchange::Format::Step)
+                    finish(tr("STEP importován: %1 těles").arg(
+                        report.body_ids.size()));
+                else if(format==zima::interchange::Format::Iges)
+                    finish(tr("IGES importován"));
+                else if(recover_history) {
+                    const auto& r=report.recovery;
+                    if(!r.features) finish(tr("Imported the exact solid without editable history."));
+                    else {
+                        finish(tr("Recovered %1 features and %2 sketches.").arg(r.features).arg(r.sketches));
+                        if(r.inferred || !r.skipped.empty()) {
+                            QStringList details;
+                            for(const auto& item:r.skipped) details<<QString::fromStdString(item);
+                            inform(current,tr("Nastavení importu"),r.inferred?
+                                tr("NEU sketches and end conditions were inferred from the final solid. Check them before editing."):
+                                tr("The shape matches. These dependencies were not transferred. Check the sketches before editing.")+
+                                    "\n"+details.mid(0,12).join("\n")+(details.size()>12?"\n…":""));
+                        }
                     }
                 }
-            }
-            else if(neu) finish_status_operation(tr("NEU imported"));
-            else if(freecad) finish_status_operation(tr("FreeCAD imported"));
-            else finish_status_operation(tr("STL importován"));
-        } catch (const kernel::StepImportCancelled&) {
-            finish_status_operation(cancelled,false);
-        } catch (const std::exception& error) {
-            finish_status_operation(tr("Import selhal"), false);
-            QMessageBox::warning(this, tr("Import selhal"), tr(error.what()));
+                else if(neu) finish(tr("NEU imported"));
+                else if(freecad) finish(tr("FreeCAD imported"));
+                else finish(tr("STL importován"));
+            });
+        } else {
+            workspace::AssemblyImportOptions assembly;
+            assembly.geometry=options;assembly.insert_components_directly=insert_components_directly;
+            assembly.working_directory=working_directory_;assembly.templates=native_template_settings(application_settings_);
+            start(workspace::prepare_assembly_import(workspace_,id,source,assembly),
+                [=,this](const workspace::AssemblyImportReport& report,bool current=true){
+                if(current)state_->setText(tr("Import dokončen: %1 dílů, %2 podsestav").arg(report.part_ids.size()).arg(report.assembly_ids.size()));
+                if(!report.skipped_step_parts.empty()) {
+                    QStringList parts;
+                    for(const auto& part:report.skipped_step_parts)
+                        parts<<QString::fromStdString(part.name+" ["+part.definition_id+"]");
+                    inform(current,tr("Upozornění importu STEP"),
+                        tr("Následující neplatné STEP díly byly přeskočeny:\n%1")
+                            .arg(parts.join("\n")));
+                }
+                if(!report.dxf.warnings.empty()) {
+                    QStringList warnings;for(const auto& warning:report.dxf.warnings)
+                        if(!warnings.contains(QString::fromStdString(warning)))warnings << QString::fromStdString(warning);
+                    inform(current,tr("Upozornění importu DXF"),warnings.join("\n"));
+                }
+            });
         }
-        return;
-    }
-    if (!workspace_.open_assembly(workspace_.active_document_id())) return;
-    begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
-    try {
-        zima::workspace::AssemblyImportOptions options;
-        options.geometry.mesh_deflection=mesh_deflection;options.geometry.allow_invalid_step_geometry=allow_invalid_step_geometry;options.geometry.sketch_id=active_sketch_id_;
-        options.geometry.blender_source=std::filesystem::path(blender_source.toStdU16String());
-        options.insert_components_directly=insert_components_directly;
-        if(cancellable)options.geometry.step_stop=stop.get_token();
-        options.working_directory=working_directory_;options.templates=native_template_settings(application_settings_);
-        const auto report=zima::workspace::import_assembly(workspace_,workspace_.active_document_id(),
-            std::filesystem::u8path(path.toStdString()),options,run_import);
-        refresh_tabs();refresh_scene();
-        finish_status_operation(tr("Import dokončen: %1 dílů, %2 podsestav").arg(report.part_ids.size()).arg(report.assembly_ids.size()));
-        if(!report.skipped_step_parts.empty()) {
-            QStringList parts;
-            for(const auto& part:report.skipped_step_parts)
-                parts<<QString::fromStdString(part.name+" ["+part.definition_id+"]");
-            QMessageBox::information(this,tr("Upozornění importu STEP"),
-                tr("Následující neplatné STEP díly byly přeskočeny:\n%1")
-                    .arg(parts.join("\n")));
-        }
-        if(!report.dxf.warnings.empty()) {
-            QStringList warnings;for(const auto& warning:report.dxf.warnings)
-                if(!warnings.contains(QString::fromStdString(warning)))warnings << QString::fromStdString(warning);
-            QMessageBox::information(this,tr("Upozornění importu DXF"),warnings.join("\n"));
-        }
-    } catch (const kernel::StepImportCancelled&) {
-        finish_status_operation(cancelled,false);
-    } catch(const std::exception& error) {
-        finish_status_operation(tr("Import selhal"),false);
+    } catch(const std::exception& error){
         QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));
     }
+
 }
 
 void AssemblyWorkspaceWindow::export_file() {

@@ -3,6 +3,14 @@ template<class Run,class Flush>
 int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWindow& window,
         const std::filesystem::path& directory,Run run,Flush flush) {
     const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    const auto wait_for_import=[&]{
+        QElapsedTimer elapsed;elapsed.start();
+        while(window.findChild<QTimer*>("documentImportTask")&&elapsed.elapsed()<120000){
+            flush();QThread::msleep(3);
+        }
+        flush();
+        check(!window.findChild<QTimer*>("documentImportTask"),"Timed out waiting for background import");
+    };
     window.showMaximized();flush();
     kernel::OcctKernel engine;
     kernel::StepProduct part;part.definition_id="ui-import-part";part.name="UI import Part";
@@ -98,7 +106,7 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
             check(invalid&&!invalid->isChecked(),"Cancelled invalid option leaked to the next import");
             options->template findChild<QCheckBox*>("importDirectComponents")->click();
             if(allow)invalid->click();
-            options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
+            options->buttons()->button(QDialogButtonBox::Ok)->click();flush();wait_for_import();chooser.stop();
             const auto rows=command("component.list").at("items");
             check(rows.size()==static_cast<std::size_t>(expected-(allow?0:1)),"GUI invalid STEP option lost or admitted a Part");
             check(allow?error.isEmpty():!error.isEmpty(),"Skipped invalid STEP warning does not follow the import policy");
@@ -235,13 +243,13 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                     requested=!cancel->isEnabled()&&cancel->text()==QObject::tr("Cancelling STEP import…");
                 });
                 interrupt.start(1);
-                options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();interrupt.stop();
+                options->buttons()->button(QDialogButtonBox::Ok)->click();flush();wait_for_import();chooser.stop();interrupt.stop();
                 check(requested&&error.isEmpty()&&!window.findChild<QPushButton*>("stepImportCancel")
                         &&command("component.list").at("total")==0,"STEP Cancel did not discard the running import");
             }
             options=open_options();
             if(direct)options->template findChild<QCheckBox*>("importDirectComponents")->click();
-            options->buttons()->button(QDialogButtonBox::Ok)->click();flush();chooser.stop();
+            options->buttons()->button(QDialogButtonBox::Ok)->click();flush();wait_for_import();chooser.stop();
             check(error.isEmpty(),"Accepted import reported an error");
             const auto rows=command("component.list").at("items");
             check(rows.size()==(direct&&!use_iges?2u:1u),"GUI import option did not reach the native insertion path");
@@ -355,7 +363,20 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         };
         choose(1);choose(2);
         check(tabs->count()==count&&tabs->tabData(tabs->currentIndex())==filesId,"Cancelling exchange open changed tabs");
-        error.clear();chooser.start();choose(0);chooser.stop();
+        error.clear();chooser.start();choose(0);
+        const auto targetTab=tabs->tabData(tabs->currentIndex());
+        check(targetTab!=filesId&&window.findChild<QTimer*>("documentImportTask"),"No independently loading tab");
+        for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==filesId){tabs->setCurrentIndex(i);break;}
+        flush();
+        check(stack->isVisible()&&tabs->tabData(tabs->currentIndex())==filesId,"Loading blocked tab switching");
+        wait_for_import();chooser.stop();
+        check(tabs->tabData(tabs->currentIndex())==filesId,"Import stole the current tab");
+        for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==targetTab){tabs->setCurrentIndex(i);break;}
+        flush();
+        if(!error.isEmpty()||tabs->count()<=count||view->mesh().triangles.empty())
+            std::cerr<<"Files "<<name.toStdString()<<" error="<<error.toStdString()<<" tabs="<<tabs->count()
+                     <<" previous="<<count<<" mesh="<<view->mesh().triangles.size()<<" active="
+                     <<tabs->tabText(tabs->currentIndex()).toStdString()<<"\n";
         check(error.isEmpty()&&tabs->count()>count&&!view->mesh().triangles.empty(),"No model after Files import");
         if(assembly)check(command("component.list").at("total")==1,"Assembly did not receive imported component");
         command("save");flush();

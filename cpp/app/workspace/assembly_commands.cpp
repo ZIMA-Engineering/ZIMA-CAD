@@ -6,6 +6,9 @@
 #include "../assembly_activation_scene.hpp"
 #include "../component_insertion_staging.hpp"
 #include "../component_file_dialog.hpp"
+#include "../component_origin_dialog.hpp"
+#include <zima/workspace/component_copy.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include "../component_source_file.hpp"
 #include <QElapsedTimer>
 #include <QQuaternion>
@@ -97,7 +100,7 @@ void AssemblyWorkspaceWindow::insert_component_from_file(bool skeleton_only) {
         if(properties_dialog_==dialog)properties_dialog_=nullptr;
         if(path.isEmpty()||workspace_.active_document_id()!=target||workspace_.active_occurrence_path()!=occurrence)return;
         try {
-            choose_component_variant(open_component_source_file(workspace_,std::filesystem::u8path(path.toStdString())));
+            insert_component_path(std::filesystem::u8path(path.toStdString()));
         } catch(const std::exception& error) {
             QMessageBox::critical(this,tr("Vložení selhalo"),error.what());
         }
@@ -107,7 +110,70 @@ void AssemblyWorkspaceWindow::insert_component_from_file(bool skeleton_only) {
 
 void AssemblyWorkspaceWindow::choose_component_variant(const std::string& requested,const std::string&) {
     if(properties_dialog_){properties_dialog_->raise();return;}
-    insert_component(requested);
+    const auto* part=workspace_.open_part(requested);
+    if(part&&!part->path.empty())insert_component_path(part->path,requested);
+    else insert_component(requested);
+}
+
+void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path& path,const std::string& requested) {
+    const auto assembly=workspace_.active_document_id(),occurrence=workspace_.active_occurrence_path();
+    if(properties_dialog_||!workspace_.open_assembly(assembly))return;
+    const auto source=QString::fromStdU16String(path.u16string());
+    const auto working=QString::fromStdU16String(working_directory_.u16string());
+    const QFileInfo file(source);
+    const bool locked=workspace_.part_write_error&&!workspace_.part_write_error(path).empty();
+    const auto place=[this,assembly,occurrence,path,requested,working](const QString& target,bool copy) {
+        const auto current=[&] {
+            return workspace_.active_document_id()==assembly&&workspace_.active_occurrence_path()==occurrence&&
+                working_directory_==std::filesystem::path(working.toStdU16String())&&!properties_dialog_;
+        };
+        if(!current())return;
+        try {
+            const auto selected=target.isEmpty()?path:std::filesystem::path(target.toStdU16String());
+            std::string row;
+            if(copy) {
+                if(!file_manager_can_write(application_settings_,working,working)||
+                    QFileInfo(target).absoluteDir()!=QDir(working))
+                    throw std::invalid_argument(tr("The working directory is read only.").toStdString());
+                if(!requested.empty())if(const auto* part=workspace_.open_part(requested))
+                    row=part->session.document().family.row_id;
+                // Resolve in a private snapshot. A copy must not leave the
+                // original open or change a protected source, even transiently.
+                auto pending=workspace_;
+                const auto input=open_component_source_file(pending,path);
+                const auto generic=workspace::family_owner(pending,input);
+                ui::run_background_task([pending=std::move(pending),generic,selected] {
+                    workspace::copy_component_part(pending,generic,selected);
+                    return true;
+                });
+                if(!current()){synchronize_instance_files();return;}
+            }
+            auto id=target.isEmpty()&&!requested.empty()?requested:open_component_source_file(workspace_,selected);
+            if(!row.empty()) {
+                const auto table=workspace::family_table(workspace_,id);
+                const auto member=std::ranges::find(table.instances,row,&document::FamilyInstance::id);
+                if(member==table.instances.end())throw std::invalid_argument(tr("Family variant no longer exists.").toStdString());
+                id=workspace::open_family_instance(workspace_,kernel_,id,member->name,false);
+            }
+            if(current())insert_component(id);
+        } catch(const std::exception& error) {
+            synchronize_instance_files();
+            report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));
+        }
+    };
+    if(file.suffix().compare("prtz",Qt::CaseInsensitive)||(!locked&&file.absoluteDir()==QDir(working))) {
+        place({},false);return;
+    }
+    auto* choice=new ComponentOriginDialog(source,working,locked,
+        file_manager_can_write(application_settings_,working,working),this);
+    choice->setAttribute(Qt::WA_DeleteOnClose);
+    properties_dialog_=choice;
+    connect(choice,&QObject::destroyed,this,[this,choice]{if(properties_dialog_==choice)properties_dialog_=nullptr;});
+    connect(choice,&QDialog::accepted,this,[this,choice,place] {
+        if(properties_dialog_==choice)properties_dialog_=nullptr;
+        place(choice->target,choice->copying());
+    });
+    choice->show();
 }
 
 void AssemblyWorkspaceWindow::insert_component(

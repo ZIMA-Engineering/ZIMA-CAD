@@ -234,6 +234,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(blocked(root+"/EXAMPLE.PRTZ")==settings.text("Read only","Read only").toStdString()&&
                       blocked(root+"/project/example.prtz").empty()&&blocked(root+"-copy/example.prtz").empty()&&
                       blocked(root+"/example.asmz").empty(),"Incorrect library protection scope");
+                policy_settings.file_manager.sources.back().part_library=true;
+                policy_settings.file_manager.sources.back().enabled=false;
+                policy_settings.file_manager.sources.push_back({"override","Override",root+"/project",root+"/project",true,false,false});
+                policy_settings.base_config_path=dir.filePath("factory/config.ini");
+                const auto strict=part_library_policy(policy_settings);
+                check(!strict(std::filesystem::u8path((root+"/project/stock.prtz").toStdString())).empty()&&
+                    !strict(std::filesystem::u8path(dir.filePath("factory/lib/02-ENGINEERING-TABLES/stock.PRTZ").toStdString())).empty()&&
+                    !file_manager_can_write(policy_settings,root,root+"/project"),
+                    "A hidden library or the factory root was unlocked by a writable alias");
                 const auto before_read=commits;
                 family=new FamilyTableDialog("Base",data,[&](auto){++commits;},settings,&window,true);
                 family->set_references({ref});family->show();flush();

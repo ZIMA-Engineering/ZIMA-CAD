@@ -19,6 +19,10 @@ using namespace workspace_detail;
 
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
+    if(workspace_.part_read_only(workspace_.active_document_id())) {
+        const auto role=item?item->data(0,Qt::UserRole+3).toString():QString{};
+        if(!role.startsWith("body-properties")&&role!="document-measurement")return;
+    }
     if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {
         if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
            item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())

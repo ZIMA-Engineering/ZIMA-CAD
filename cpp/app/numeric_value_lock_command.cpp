@@ -26,6 +26,7 @@ QDoubleSpinBox* pending_field(QDialog* dialog,const std::string& owner,const std
 std::optional<bool> AssemblyWorkspaceWindow::parameter_value_locked(const std::string& source_owner,const std::string& source_key) {
     const auto [owner,key]=zima::workspace::value_lock_address(source_owner,represented_key(viewer_->mesh(),source_owner,source_key));
     if(!source_key.starts_with("parameter:")&&!source_key.starts_with("placement-reference:"))return {};
+    if(workspace_.part_read_only(workspace_.active_document_id()))return true;
     if(auto* field=pending_field(properties_dialog_,owner,key))return field->property("zimaValueLocked").toBool();
     try {return zima::workspace::value_locked(workspace_,workspace_.active_document_id(),owner,key);}
     catch(const zima::workspace::ValueLockError&){}
@@ -33,6 +34,7 @@ std::optional<bool> AssemblyWorkspaceWindow::parameter_value_locked(const std::s
 }
 void AssemblyWorkspaceWindow::toggle_parameter_value_lock(const std::string& source_owner,const std::string& source_key) {
     const auto [owner,key]=zima::workspace::value_lock_address(source_owner,represented_key(viewer_->mesh(),source_owner,source_key));
+    if(workspace_.part_read_only(workspace_.active_document_id()))return;
     if(auto* field=pending_field(properties_dialog_,owner,key)) {
         if(auto* action=field->findChild<QAction*>("valueLock:"+field->property("zimaValueLockKey").toString()))action->trigger();
         viewer_->update();return;

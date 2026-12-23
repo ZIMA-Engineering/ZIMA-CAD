@@ -309,10 +309,15 @@ int verify_browser_workspace(QApplication& application) {
         input.file_manager.identities.append(zima::app::StorageIdentity{"unique-a","Name","Company A"});
         zima::app::GlobalSettingsDialog save(input,&window);save.show();save.show_file_manager();flush();
         auto* rows=save.findChild<QTableWidget*>("fileManagerSources");
-        check(rows->columnCount()==6&&rows->item(rows->rowCount()-2,4)->checkState()==Qt::Unchecked,
+        check(rows->columnCount()==7&&rows->item(rows->rowCount()-2,4)->checkState()==Qt::Unchecked,
               "Storage must be opt-in");
         qobject_cast<QComboBox*>(rows->cellWidget(rows->rowCount()-2,5))->setCurrentIndex(1);
         rows->item(rows->rowCount()-2,4)->setCheckState(Qt::Checked);
+        rows->item(rows->rowCount()-2,6)->setCheckState(Qt::Checked);
+        for(int row=0;row<rows->rowCount();++row)
+            if(rows->item(row,0)&&rows->item(row,0)->data(Qt::UserRole)=="engineering_tables")
+                check(rows->item(row,6)->checkState()==Qt::Checked&&
+                    !(rows->item(row,6)->flags()&Qt::ItemIsUserCheckable),"Factory library switch is editable");
         auto* identities=save.findChild<QTableWidget*>("storageIdentities");
         auto* sections=save.findChild<QTabWidget*>("globalSettingsSections");
         sections->setCurrentWidget(identities->parentWidget());flush();
@@ -350,7 +355,7 @@ int verify_browser_workspace(QApplication& application) {
         }
         check(loaded[count-1].id=="engineering_tables","Engineering tables changed position");
         const auto& a=loaded.last();const auto& b=loaded[count];
-        check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&
+        check(!a.factory&&a.id=="custom-a"&&a.name=="Čepy"&&a.path=="Pins"&&a.enabled&&!a.read_only&&a.part_library&&!b.part_library&&
               a.storage&&a.storage_identity=="unique-a"&&b.storage_identity.isEmpty()&&!b.storage&&!b.factory&&b.id=="custom-b"&&b.path==directory.path()&&!b.enabled&&b.read_only,
               "Saving collapsed groups changed personal sources, order or permissions");
         std::cout<<"Collapsed source groups, paths, flags and order survived OK and reload\n";

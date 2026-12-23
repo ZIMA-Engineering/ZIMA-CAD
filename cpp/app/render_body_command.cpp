@@ -69,6 +69,10 @@ void AssemblyWorkspaceWindow::remember_document_camera(bool retain_scene) {
         else if(workspace_.open_drawing(id)&&workspace_stack_->currentWidget()==drawing_workspace_)
             document_presented_frames_[id]=drawing_workspace_->grab().toImage();
     }
+    // A Files or browser tab can hide a model that just finished importing.
+    // The old viewer packet must never receive the new Assembly generation.
+    if(viewer_&&viewer_->property("preImportPublication").isValid()&&
+       viewer_->property("preImportPublication").toULongLong()==viewer_->base_mesh_revision())return;
     if(retain_scene&&viewer_&&!properties_dialog_&&active_sketch_id_.empty()&&!part_rollback_&&
             !assembly_cut_rollback_&&!derived_copy_assembly_preview_&&
             !construction_parameter_preview_&&!primitive_origin_preview_mesh_&&

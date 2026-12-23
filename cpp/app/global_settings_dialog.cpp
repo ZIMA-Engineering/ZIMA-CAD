@@ -524,14 +524,16 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     };
     file_manager_sources_=new SourceTable(file_manager_page_);
     file_manager_sources_->setObjectName("fileManagerSources");
-    file_manager_sources_->setColumnCount(6);
-    file_manager_sources_->setHorizontalHeaderLabels({tr("Zapnuto"),tr("Název"),tr("Cesta"),tr("Pouze pro čtení"),QStringLiteral("STORAGE"),tr("Identity")});
+    file_manager_sources_->setColumnCount(7);
+    file_manager_sources_->setHorizontalHeaderLabels({tr("Zapnuto"),tr("Název"),tr("Cesta"),tr("Pouze pro čtení"),QStringLiteral("STORAGE"),tr("Identity"),tr("Part library")});
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(3,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(4,QHeaderView::ResizeToContents);
     file_manager_sources_->horizontalHeader()->setSectionResizeMode(5,QHeaderView::ResizeToContents);
+    file_manager_sources_->horizontalHeader()->setSectionResizeMode(6,QHeaderView::ResizeToContents);
+    file_manager_sources_->horizontalHeader()->moveSection(6,4);
     file_manager_sources_->verticalHeader()->hide();
     file_manager_sources_->setSelectionBehavior(QAbstractItemView::SelectRows);
     file_manager_sources_->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -577,6 +579,14 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         box->setMinimumContentsLength(12);box->setMaximumWidth(230);
         fill_identities(box,source.storage_identity);
         file_manager_sources_->setCellWidget(row,5,box);
+        auto* library=new QTableWidgetItem;
+        library->setCheckState(source.is_part_library()?Qt::Checked:Qt::Unchecked);
+        library->setFlags(library->flags()&~Qt::ItemIsEditable);
+        library->setToolTip(tr("Protect this source and its subfolders. Insert Parts as read-only links or editable working copies."));
+        if(source.factory)library->setFlags(library->flags()&~Qt::ItemIsUserCheckable&~Qt::ItemIsEnabled);
+        if(source.factory_part_library())
+            read_only->setFlags(read_only->flags()&~Qt::ItemIsUserCheckable&~Qt::ItemIsEnabled);
+        file_manager_sources_->setItem(row,6,library);
     };
     const auto source_group=[&](const QString& title,const QString& id){
         auto* table=file_manager_sources_;
@@ -659,7 +669,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         auto* b=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(target,5));
         const int previous=a->currentIndex();
         a->setCurrentIndex(b->currentIndex());b->setCurrentIndex(previous);
-        for(int column=0;column<5;++column){
+        for(int column:{0,1,2,3,4,6}){
             auto* first=file_manager_sources_->takeItem(row,column);
             auto* second=file_manager_sources_->takeItem(target,column);
             file_manager_sources_->setItem(target,column,first);file_manager_sources_->setItem(row,column,second);
@@ -963,6 +973,7 @@ bool GlobalSettingsDialog::submit() {
         source.name=source.factory?name->data(Qt::UserRole).toString():name->text().trimmed();
         source.path=QDir::fromNativeSeparators(file_manager_sources_->item(row,2)->text().trimmed());
         source.read_only=file_manager_sources_->item(row,3)->checkState()==Qt::Checked;
+        source.part_library=!source.factory&&file_manager_sources_->item(row,6)->checkState()==Qt::Checked;
         source.storage=file_manager_sources_->item(row,4)->checkState()==Qt::Checked;
         source.storage_identity=qobject_cast<QComboBox*>(file_manager_sources_->cellWidget(row,5))->currentData().toString();
         const auto& ids=settings_.file_manager.identities;

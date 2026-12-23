@@ -1,4 +1,5 @@
 #include <zima/workspace/family_operations.hpp>
+#include "tab_import.hpp"
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include "workspace_internal.hpp"
 #include "model_label.hpp"
@@ -460,7 +461,9 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
             id = *already_open;
             if(choose_family&&workspace_.open_part(id)) {
                 id=workspace::family_owner(workspace_,id);
-                if(!choose(&workspace_.open_part(id)->session.document()))return true;
+                const auto* original=workspace_.open_part(id);
+                if(!original)throw std::invalid_argument("The owning family document is not open.");
+                if(!choose(&original->session.document()))return true;
             }
         } else if(path.endsWith(".symz",Qt::CaseInsensitive)) {
             id=workspace::open_symbol_document(workspace_,opened_path);
@@ -752,6 +755,10 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
     }
     tabs_phase("labels");
     for (int index = 0; index < tabs_->count(); ++index) {
+        const auto key=tabs_->tabData(index).toString();
+        if(tab_import::pending(this,key))tabs_->setTabText(index,"… "+tabs_->tabText(index));
+        if(const auto msg=tabs_->property("importAlerts").toMap().value(key).toString();!msg.isEmpty())
+            tab_import::notify(tabs_,key,msg);
         // Keep the slot width stable, with the close button near the tab's right edge.
         auto* close_slot = new QWidget(tabs_);
         close_slot->setFixedSize(48, 22);

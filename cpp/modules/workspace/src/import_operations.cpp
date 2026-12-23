@@ -1,3 +1,4 @@
+#include <zima/workspace/import_job.hpp>
 #include <zima/workspace/import_operations.hpp>
 #include <zima/kernel/step_source_document.hpp>
 #include <zima/interchange/interchange.hpp>
@@ -60,6 +61,17 @@ PartImportReport import_sketch(Workspace& live,const std::string& id,const std::
 PartImportReport import_part(Workspace& live, const std::string& document_id,
     const std::filesystem::path& source, const PartImportOptions& options,
     const std::function<void(std::function<void()>)>& runner) {
+    if(!options.sketch_id.empty()&&interchange::format_from_path(source)==interchange::Format::Dxf){
+        if(!live.open_part(document_id))throw ImportOperationError("unsupported_document", "This import requires an open Part.");
+        return import_sketch(live,document_id,source,options,runner);
+    }
+    auto job=prepare_part_import(live,document_id,source,options);
+    if(runner)runner(std::move(job.calculate));else job.calculate();
+    return job.commit(live);
+}
+
+ImportJob<PartImportReport> prepare_part_import(const Workspace& live,std::string document_id,
+        const std::filesystem::path& source,const PartImportOptions& options) {
     const auto* part = live.open_part(document_id);
     if (!part) throw ImportOperationError("unsupported_document", "This import requires an open Part.");
     const auto format = interchange::format_from_path(source);
@@ -75,7 +87,7 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
         throw ImportOperationError("file_not_found", "The import source file does not exist.");
     if (!options.sketch_id.empty() && format != interchange::Format::Dxf)
         throw ImportOperationError("invalid_arguments", "Only DXF can be imported into a Sketch.");
-    if(format==interchange::Format::Dxf&&!options.sketch_id.empty())return import_sketch(live,document_id,source,options,runner);
+    if(!options.sketch_id.empty())throw ImportOperationError("invalid_arguments","The requested Sketch does not exist.");
     const auto& before = part->session.document();
     if (format == interchange::Format::Dxf) {
         const auto* body = before.body_history.find(before.body_history.active_body_id());
@@ -89,10 +101,15 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
     std::set<std::string> old_bodies, old_containers;
     for (const auto& body : before.body_history.bodies()) old_bodies.insert(body.scope.id);
     for (const auto& container : before.history) old_containers.insert(container.id);
-    std::optional<interchange::StepImportedPart> imported;
-    PartImportReport report;
-    std::function<void()> task = [document=before, previous=part->session.calculated_boundaries(),
-                       source=std::filesystem::absolute(source), options, format, &imported, &report]() mutable {
+    struct Result {
+        std::optional<interchange::StepImportedPart> imported;
+        PartImportReport report;
+    };
+    auto result=std::make_shared<Result>();
+    ImportJob<PartImportReport> job;
+    job.calculate = [document=before, previous=part->session.calculated_boundaries(),
+                       source=std::filesystem::absolute(source), options, format, state=result]() mutable {
+        auto& [imported,report]=*state;
         if (format == interchange::Format::Dxf) {
             auto result = interchange::import_dxf_part(std::move(document), previous, source,
                 options.sketch_id, options.unitless_scale_mm, options.maximum_entities);
@@ -118,21 +135,25 @@ PartImportReport import_part(Workspace& live, const std::string& document_id,
             report.body_calculated=true;
         }
     };
-    if (runner) runner(std::move(task)); else task();
-    if(format==interchange::Format::Step || format==interchange::Format::Neu ||
-       format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.step_stop);
-    if (!imported) throw ImportOperationError("incomplete_import", "The import runner did not complete the calculation.");
-    for (const auto& body : imported->document.body_history.bodies())
-        if (!old_bodies.contains(body.scope.id)) report.body_ids.push_back(body.scope.id);
-    for (const auto& container : imported->document.history)
-        if (!old_containers.contains(container.id)) report.container_ids.push_back(container.id);
-    auto* target = live.open_part(document_id);
-    if (!target || target->runtime_identity != identity || target->session.revision() != revision ||
-        target->session.data_generation() != generation || target->session.document().body_history.active_body_id() != active_body)
-        throw ImportOperationError("document_changed", "The target Part changed while importing; its current data was preserved.");
-    if (imported->document.document_id != document_id)
-        throw ImportOperationError("identity_changed", "Import cannot replace the target document identity.");
-    target->session.commit(std::move(imported->document), std::move(imported->calculated));
-    return report;
+    job.commit=[result,format,options,document_id,identity,revision,generation,active_body,
+                old_bodies=std::move(old_bodies),old_containers=std::move(old_containers)](Workspace& live) {
+        auto& [imported,report]=*result;
+        if(format==interchange::Format::Step || format==interchange::Format::Neu ||
+           format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.step_stop);
+        if (!imported) throw ImportOperationError("incomplete_import", "The import runner did not complete the calculation.");
+        for (const auto& body : imported->document.body_history.bodies())
+            if (!old_bodies.contains(body.scope.id)) report.body_ids.push_back(body.scope.id);
+        for (const auto& container : imported->document.history)
+            if (!old_containers.contains(container.id)) report.container_ids.push_back(container.id);
+        auto* target = live.open_part(document_id);
+        if (!target || target->runtime_identity != identity || target->session.revision() != revision ||
+            target->session.data_generation() != generation || target->session.document().body_history.active_body_id() != active_body)
+            throw ImportOperationError("document_changed", "The target Part changed while importing; its current data was preserved.");
+        if (imported->document.document_id != document_id)
+            throw ImportOperationError("identity_changed", "Import cannot replace the target document identity.");
+        target->session.commit(std::move(imported->document), std::move(imported->calculated));
+        return std::move(report);
+    };
+    return job;
 }
 }

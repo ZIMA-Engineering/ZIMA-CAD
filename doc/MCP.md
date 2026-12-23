@@ -91,7 +91,7 @@ prompt, subscription or remote-execution endpoints.
 
 ## Using the modelling tools
 
-In a standalone session, follow `nextCursor` on `tools/list` by passing
+In standalone and live sessions, follow `nextCursor` on `tools/list` by passing
 `{"cursor":"model"}`. The first page keeps the three original tools. Modern
 clients include the current workspace ID in every modelling tool call.
 Use `cad_context` with `{"detail":"compact"}` or `{"detail":"detailed"}` for
@@ -150,7 +150,7 @@ to `cad_batch` only if you want to keep the result.
   graph and original identities. It cannot certify downstream Drawings or
   Assembly clearances. Pagination limits the returned cases only.
 - `cad_components` distinguishes occurrences by `instance_path` and supports
-  coordinate conversion. After build 2026122301, standalone clients can pass
+  coordinate conversion. After build 2026122301, clients can pass
   `{"collisions":true,"limit":12,"offset":0}` to check the active Assembly's
   last calculated state. Regenerate explicitly first if required. The only other
   options in this mode are `limit` (1–100) and `offset` (zero-based). Each call
@@ -176,7 +176,13 @@ Set `ZIMA_CAD_MCP_LIVE=1` for the desktop before launching it. Keep the secret
 out of arguments, saved project files, logs and other processes. Run the
 client with `--mcp --mcp-live`. Omit `--mcp-document`. This connection
 uses the active desktop workspace, including unsaved edits and the desktop
-selection. Start with `cad_context`. Only the three console tools are exposed.
+selection. Start with `cad_context`. The `model` page exposes the same 16
+modelling tools as the standalone server. Private trials and atomic edits
+in the visible desktop operate on an existing active document. Use
+`cad_command` to create or open a document first. Partial commits and
+`new` inside a live batch are rejected. Only the completed edit is published
+as a single Undo step. Named checkpoints and tracked revision summaries belong
+to the current connection. Disconnecting releases them.
 
 The bridge permits writes only with the desktop's working-directory access,
 `--mcp-write` and the same explicit working directory. Review mode stays
@@ -192,6 +198,46 @@ directory and document IDs. Save the result explicitly before disconnecting.
 The desktop can open the saved file separately after disconnect. Read-only
 clients still inspect the desktop. Standalone MCP keeps its own workspace.
 See [background modelling](AI_CONSOLE.md#background-modelling).
+
+## Recovering a desktop calculation
+
+The visible desktop also provides `cad_job_start`, `cad_job_status` and
+`cad_job_cancel`. Choose a fresh lowercase UUID on the client and keep it
+before submitting. For example, submit these arguments to `cad_job_start`
+to inspect the last calculated Assembly.
+
+```json
+{
+  "job_id": "f40b2ff8-194c-431c-bc4b-daada3197daa",
+  "tool": "cad_components",
+  "arguments": {"collisions": true}
+}
+```
+
+Poll `cad_job_status` with that `job_id`. After a transport failure, connect
+to the same running desktop and working directory with the same permissions,
+read `cad_context` and poll again. Modern clients must include the newly
+returned `workspace` alongside `job_id`. Retrying the identical start returns
+the existing status. Reusing the ID with a different request fails.
+
+- Jobs run on a private native copy. A status request publishes a finished
+  atomic edit once, after checking the original document identities, input
+  generations, context and permissions. If these changed, inspect the current
+  model before submitting a fresh request. The desktop never saves an edit
+  implicitly.
+- Check `state` for `running`, `cancelling`, `completed`, `failed` or
+  `cancelled`. Inspect the terminal `result`, including its `ok` field.
+  PNGs appear as MCP image blocks. Progress includes elapsed time and step
+  counts for multi-command work. Cancellation discards unpublished changes.
+  A running kernel call can finish before cancellation takes effect.
+- One pending job is allowed at a time. Poll a cancelled job through its
+  terminal state. The desktop retains eight results and remembers up to
+  4096 submitted IDs until the endpoint closes. An expired ID cannot replay
+  a command. These results do not survive a desktop restart.
+- Jobs accept model calculations, trials, batches and scripts. Use direct
+  calls for checkpoints, deltas and individual `cad_command` operations.
+  The separate CLI worker and standalone mode have their own process lifetime
+  and do not provide this recovery interface.
 
 See the [shared CAD command guide](CAD_COMMAND_LINE.md) and
 [Windows verification](verification/20261213-mcp-drawings-guides.md).

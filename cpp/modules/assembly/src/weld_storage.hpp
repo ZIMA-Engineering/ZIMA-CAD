@@ -14,7 +14,7 @@ inline void validate_weld(const Weld& w) {
                       (w.spots&&(!w.route||w.spots->size()!=d.count))) :
                      (d.material.empty()||!positive(d.density_kg_m3)||w.spots))
         throw std::invalid_argument("Invalid weld definition.");
-    if(w.id.empty()||!positive(d.size)||
+    if((d.centred&&(d.is_spot()||d.reverse))||w.id.empty()||!positive(d.size)||
        !std::isfinite(d.crown)||d.crown<0||!std::isfinite(d.offset)||d.offset<0||
        !positive(d.length)||!positive(d.pitch)||!d.count||d.count>1000||
        d.faces[0].occurrence==d.faces[1].occurrence)
@@ -57,6 +57,7 @@ WeldJson save_welds(const std::vector<Weld>& welds,GeometryId save) {
             {"size",d.size},{"crown",d.crown},{"reverse",d.reverse},{"opposite",d.opposite},{"full",d.full},
             {"offset",d.offset},{"length",d.length},{"pitch",d.pitch},{"count",d.count},{"suppressed",w.suppressed},
             {"route",std::move(route)},{"solid",w.solid?WeldJson(save(*w.solid)):WeldJson(nullptr)}});
+        if(d.centred)output.back()["centred"]=true;
     }
     return output;
 }
@@ -81,6 +82,7 @@ std::vector<Weld> load_welds(const WeldJson& array,Load load) {
             throw std::invalid_argument("Invalid weld definition.");
         j.at("material").get_to(d.material);j.at("density_kg_m3").get_to(d.density_kg_m3);
         j.at("size").get_to(d.size);j.at("crown").get_to(d.crown);
+        d.centred=j.value("centred",false);
         j.at("reverse").get_to(d.reverse);j.at("opposite").get_to(d.opposite);j.at("full").get_to(d.full);
         j.at("offset").get_to(d.offset);j.at("length").get_to(d.length);j.at("pitch").get_to(d.pitch);j.at("count").get_to(d.count);
         const auto& r=j.at("route");

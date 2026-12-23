@@ -179,10 +179,13 @@ struct Section {
     gp_Vec along;
 };
 std::vector<Section> sections(const WeldDefinition& d,const WeldRoute& r) {
-    const double length=d.full?r.span:d.length,offset=d.full?0.:d.offset;
+    const double length=d.full?r.span:d.length,offset=d.start_offset(r.span);
     const auto count=d.full?1u:d.count;
-    if(count==0||count>1000||length<=tol||offset<0||(count>1&&d.pitch<=length+tol)||
-        offset+(count-1)*d.pitch+length>r.span+tol||d.crown<0||d.size<=tol)
+    if(count>1&&d.pitch<=length+tol)
+        reject("Enter a positive length. For separate welds the pitch must exceed the length.");
+    if(!d.full&&count>0&&(offset<-tol||offset+d.run_length()>r.span+tol))
+        reject("The weld run and offset exceed the available length.");
+    if(count==0||count>1000||length<=tol||offset<-tol||d.crown<0||d.size<=tol)
         reject("Check weld size, offset, length, pitch and count.");
     auto root=point(r.start);
     auto t=axis(r.tangent),u=axis(r.first),v=axis(r.second);
@@ -235,6 +238,57 @@ void check_interference(const TopoDS_Shape& deposit,const TopoDS_Shape& other) {
     if(!left.IsOut(right)&&volume(common(deposit,other))>1e-8)
         reject("Weld metal overlaps an existing solid or another weld.");
 }
+}
+
+WeldEdgeInput weld_edge_input(const assembly::PartOccurrence& part,const kernel::ViewerEdge& pick) try {
+    if(!pick.reference.valid()||part.source_missing||!part.placement_valid)reject(bad_route);
+    // Display data supplies only the stable IDs. Use the actual B-Rep for
+    // straightness, endpoints and incidence, even on a split or trimmed edge.
+    std::vector<kernel::CalculatedTopologyReference> ids{kernel::EdgeReference{pick.reference.owner_id,pick.reference.semantic_key,{}}};
+    const auto add=[&](const kernel::FaceReference& face){
+        if(!face.valid())return;
+        kernel::FaceReference local{face.owner_id,face.semantic_key,{}};
+        if(std::none_of(ids.begin()+1,ids.end(),[&](const auto& id){return std::get<kernel::FaceReference>(id)==local;}))
+            ids.emplace_back(std::move(local));
+    };
+    for(const auto& face:pick.edge_treatment_side_references)add(face);
+    if(ids.size()<3)for(const auto& face:part.calculated_source->mesh.triangle_references)add(face);
+    const auto native=kernel::read_calculated_body_topology(part.calculated_source.get(),ids);
+    const auto& shapes=native.referenced_shapes;
+    if(shapes.size()!=ids.size()||shapes.front().size()!=1)reject(bad_route);
+    const auto& edge=shapes.front().front();
+    BRepAdaptor_Curve curve(TopoDS::Edge(edge));
+    if(curve.GetType()!=GeomAbs_Line)reject(bad_route);
+    const auto transform=placement(part.placement);
+    WeldEdgeInput result;
+    result.start=vec(curve.Value(curve.FirstParameter()).Transformed(transform).XYZ());
+    result.end=vec(curve.Value(curve.LastParameter()).Transformed(transform).XYZ());
+    for(std::size_t i=1;i<shapes.size();++i) {
+        if(shapes[i].size()!=1)continue;
+        const auto& face=shapes[i].front();
+        if(BRepAdaptor_Surface(TopoDS::Face(face)).GetType()!=GeomAbs_Plane)continue;
+        for(TopExp_Explorer it(face,TopAbs_EDGE);it.More();it.Next())if(edge.IsSame(it.Current())) {
+            const auto& ref=std::get<kernel::FaceReference>(ids[i]);
+            result.faces.push_back({part.occurrence_id,part.source_document_id,ref.owner_id,ref.semantic_key});
+            break;
+        }
+    }
+    if(result.faces.empty())reject(bad_route);
+    return result;
+} catch(const Standard_Failure&){reject(bad_route);}
+
+bool weld_edge_matches(const WeldEdgeInput& edge,const assembly::WeldRoute& guide,
+                       const assembly::WeldDefinition& d,unsigned row) {
+    auto root=point(guide.start);
+    const auto t=axis(guide.tangent);
+    if(d.kind==assembly::WeldDefinition::Kind::Butt&&row==1)root.Translate(axis(guide.first)*guide.gap);
+    const gp_Vec a(root,point(edge.start)),b(root,point(edge.end));
+    const auto parallel=gp_Vec(point(edge.start),point(edge.end));
+    if(parallel.Magnitude()<=tol||parallel.Crossed(t).Magnitude()>tol)return false;
+    const auto from=a.Dot(t),to=b.Dot(t);
+    if(std::min(from,to)>tol||std::max(from,to)<guide.span-tol)return false;
+    const auto distance=a-t*from;
+    return distance.Magnitude()<=tol||(d.kind==assembly::WeldDefinition::Kind::Butt&&(distance-axis(guide.second)*guide.depth).Magnitude()<=tol);
 }
 
 assembly::WeldRoute weld_guide(const assembly::AssemblyDocument& doc,const assembly::WeldDefinition& d) try {
@@ -295,6 +349,7 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     }
     auto solid=kernel::make_weld_result(deposit,w.id);
     if(!solid.has_solid()||solid.kernel_shape.empty()||!std::isfinite(solid.volume))reject(invalid);
+    if(d.centred&&!d.full)w.definition.offset=d.start_offset(frame.span);
     w.spots.reset();w.route=frame;w.solid=kernel::BodySnapshot(std::move(solid));
 } catch(const Standard_Failure&){reject(invalid);}
 

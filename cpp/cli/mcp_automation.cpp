@@ -173,6 +173,9 @@ McpAutomation::McpAutomation(workspace::Workspace& ws,CadAi::CommandSession& ses
     :ws_(ws),session_(session),writable_(writable){
     if(!settings.config_layers.empty())config_=settings.config_layers.front().parent_path();
 }
+void McpAutomation::publish_edit(workspace::DocumentState& live,const workspace::DocumentState& updated){
+    publish(live,updated);
+}
 bool McpAutomation::handles(const QString& name){
     return std::ranges::any_of(definitions,[&](auto d){return name==d.name;});
 }
@@ -488,6 +491,7 @@ McpJson McpAutomation::parametric(const Json& args){
     int passed=0;
     Json results=Json::array();
     for(auto& values:variants){
+        if(progress&&!progress(static_cast<int>(results.size())))return failure("cancelled");
         if(Clock::now()-start>=std::chrono::milliseconds(limit))break;
         const auto t=Clock::now();
         Json row={{"input",values},{"ok",false}};
@@ -672,7 +676,8 @@ McpJson McpAutomation::components(const Json& q){
         if(limit<1||limit>100||offset<0)return failure("invalid_page");
         const auto start=Clock::now();
         const auto input=workspace::collision_input(d,workspace::CollisionPaths::InstanceIds);
-        const auto report=workspace::check_collisions(input,std::atomic_bool{false});
+        const std::atomic_bool running{false};
+        const auto report=workspace::check_collisions(input,cancellation?*cancellation:running);
         auto items=Json::array();
         for(std::size_t i=offset;i<report.overlaps.size()&&items.size()<limit;++i){
             const auto& pair=report.overlaps[i];
@@ -786,6 +791,7 @@ McpJson McpAutomation::batch(const Json& args,bool script){
     std::size_t budget=4*1024*1024;
     int instructions=0;
     while(!stack.empty()){
+        if(progress&&!progress(index)){stop("cancelled","");break;}
         auto& frame=stack.back();
         if(frame.pc==frame.block->size()){
             if(++frame.iteration<frame.count)frame.pc=0;
@@ -834,7 +840,7 @@ McpJson McpAutomation::batch(const Json& args,bool script){
                 "fit","delete_file","rename_file","component.open","component.activate","component.deactivate",
                 "document.family.open","document.family.set","drawing.title.set"};
             if(blocked.contains(cmd)||cmd.starts_with("export.")||cmd.starts_with("import.")||
-               cmd.starts_with("template.")||cmd.starts_with("browser.")||(cmd=="new"&&index!=0))
+               cmd.starts_with("template.")||cmd.starts_with("browser.")||(cmd=="new"&&(index!=0||progress)))
                 throw std::invalid_argument("unsafe_batch_command");
             auto input=step.value("arguments",Json::object());
             if(!input.is_object())throw std::invalid_argument("invalid_arguments");

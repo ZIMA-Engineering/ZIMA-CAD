@@ -103,6 +103,32 @@ void run() {
         const double radius=8.5,theta=2*std::asin(4./radius);
         near(convex.solid->get().volume,160*(16+radius*radius*(theta-std::sin(theta))/2));
     }
+    {
+        auto row=w;
+        auto& run=row.definition;
+        run.centred=true;run.count=2;run.length=10;run.pitch=10;
+        reject([&]{workspace::calculate_weld(doc,row);});
+        run.pitch=9;reject([&]{workspace::calculate_weld(doc,row);});
+        run.pitch=20;workspace::calculate_weld(doc,row);
+        near(run.offset,135);near(row.solid->get().volume,320);
+        auto copy=doc;copy.welds.push_back(row);copy.synchronize_history();
+        AssemblySession history(copy);
+        copy.components.at(1).placement.x+=10;
+        workspace::regenerate_welds(copy);
+        const auto inspect=[](const Weld& value,double offset) {
+            check(value.calculated()&&value.definition.centred,"Lost centred weld");
+            near(value.definition.offset,offset);
+            const auto strips=workspace::weld_contacts(value);
+            check(strips.size()==2,"Wrong number of segments");
+            near(std::abs(strips[1][0].start.x-strips[0][0].start.x),20);
+            near(std::abs(strips[0][0].along.x),10);
+            near(std::abs(strips[0][0].start.x-value.route->start.x),offset);
+        };
+        inspect(copy.welds.front(),130);
+        inspect(AssemblyDocument::from_serialized(copy.serialized()).welds.front(),130);
+        history.commit(copy);check(history.undo(),"Centred weld Undo");inspect(history.document().welds.front(),135);
+        check(history.redo(),"Centred weld Redo");inspect(history.document().welds.front(),130);
+    }
     auto over=w;over.definition.offset=51;reject([&]{workspace::calculate_weld(doc,over);});
     over=w;over.definition.size=100;reject([&]{workspace::calculate_weld(doc,over);});
     over=w;over.definition.density_kg_m3=0;reject([&]{workspace::calculate_weld(doc,over);});

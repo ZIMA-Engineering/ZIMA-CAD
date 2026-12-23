@@ -527,6 +527,9 @@ void verifyHostAndConsole(const QString& directory) {
         CadAi::Preferences value;value.access=mode;value.showModelling=showModelling;return value;
     },&provider};
     ai.restricted_execute=restricted;
+    int publications=0;
+    ai.workspace=&live;
+    ai.desktop_changed=[&]{++publications;};
     ai.config_path=QDir::current().absoluteFilePath("config/config.ini");
     ai.copy_part=[&](const QString& id,const QString& path){
         static_cast<void>(live.save_copy(id.toStdString(),std::filesystem::path(path.toStdU16String())));
@@ -571,10 +574,123 @@ void verifyHostAndConsole(const QString& directory) {
         auto capture=tool("cad_context");
         check(capture["cad"].toObject()["active_document"]==QString::fromStdString(part),"Wrong live Part");
         check(tool("cad_command",request("save",{}))["code"]=="access_denied","Live client bypassed GUI review");
+        check(tool("cad_batch",{{"commands",QJsonArray{box}}})["code"]=="access_denied","Batch bypassed GUI review");
         mode=Access::WorkingDirectory;
         check(tool("cad_command",request("history.list",{}))["code"]=="context_changed","Live client followed new permissions");
         tool("cad_context");
         check(tool("cad_command",request("history.list",{}))["ok"].toBool(),"Missing live history");
+        const auto modelPage=rpc("tools/list",{{"cursor","model"}})["tools"].toArray();
+        check(modelPage.size()>=19,"Missing live tools");
+        const auto reconnect=[&]{
+            peer.closeWriteChannel();
+            waitFor([&]{return peer.state()==QProcess::NotRunning;});
+            check(peer.exitCode()==0,"Live process failed");
+            QCoreApplication::processEvents();
+            peer.start(liveCli,{"--config",ai.config_path,"--working-directory",ai.working_directory(),
+                                "--mcp","--mcp-live","--mcp-write"});
+            check(peer.waitForStarted(),"Bridge restart failed");
+            rpc("initialize",{{"protocolVersion","2025-11-25"},{"capabilities",QJsonObject{}},
+                               {"clientInfo",QJsonObject{{"name","reconnect"},{"version","1"}}}});
+            rpc("notifications/initialized",{},true);
+            return tool("cad_context");
+        };
+        run("new part MCP-live-job");
+        const auto owner=live.active_document_id();
+        const auto rev=[&]{return live.open_part(owner)->session.revision();};
+        const auto initial=rev();
+        tool("cad_context");
+        const auto axis=request("construction.create",{{"kind","axis"},{"name","Job axis"}});
+        const QJsonObject batch{{"commands",QJsonArray{box,axis}}};
+        const auto rejected=tool("cad_batch",{{"commands",QJsonArray{box,request("save")}}});
+        check(!rejected["ok"].toBool()&&initial==rev()&&!publications,"Failed batch leaked changes");
+        const auto trial=tool("cad_dry_run",batch);
+        if(!trial["ok"].toBool())std::cerr<<QJsonDocument(trial).toJson().constData();
+        check(trial["ok"].toBool()&&!trial["committed"].toBool()&&initial==rev(),"Trial wrote desktop history or failed");
+        const auto submit=[&](const QString& name,const QJsonObject& args){
+            QJsonObject spec{{"job_id",QUuid::createUuid().toString(QUuid::WithoutBraces)},{"tool",name},{"arguments",args}};
+            const auto response=tool("cad_job_start",spec);
+            check(response["state"]=="running","Could not submit native desktop job");
+            return spec;
+        };
+        const auto poll=[&](const QJsonObject& spec){
+            QJsonObject response;
+            waitFor([&]{
+                response=tool("cad_job_status",{{"job_id",spec["job_id"]}});
+                return response.contains("result");
+            });
+            return response;
+        };
+        check(tool("cad_context",{{"detail","compact"}})["model"].toObject()["type"]=="part","Live context detail missing");
+        check(tool("cad_checkpoint",{{"name","temporary"}})["ok"].toBool(),"Missing temporary checkpoint");
+        const auto first=submit("cad_batch",batch);
+        reconnect();
+        const auto recovered=poll(first);
+        if(recovered["state"]!="completed")std::cerr<<QJsonDocument(recovered).toJson().constData();
+        check(recovered["state"]=="completed"&&recovered["completed_steps"]==2&&initial!=rev()&&publications==1,
+              "Job lost or duplicated across disconnect");
+        const auto edited=rev();
+        check(tool("cad_job_start",first)==recovered&&poll(first)==recovered&&rev()==edited&&publications==1,
+              "Replayed desktop edit");
+        auto different=first;different["tool"]="cad_validate";
+        check(tool("cad_job_start",different)["code"]=="job_id_conflict","Reused job identity");
+        check(tool("cad_validate")["ok"].toBool()&&tool("cad_topology")["ok"].toBool(),"Missing live Part inspection");
+        const auto picture=rpc("tools/call",{{"name","cad_snapshot"},{"arguments",QJsonObject{}}})["content"].toArray();
+        check(picture.size()>1&&picture.at(1).toObject()["type"]=="image"&&
+            QByteArray::fromBase64(picture.at(1).toObject()["data"].toString().toLatin1()).startsWith("\x89PNG"),
+            "Missing live PNG");
+        const auto photo=submit("cad_snapshot",{{"views",QJsonArray{"FRONT","TOP"}}});
+        check(poll(photo)["state"]=="completed","Snapshot job failed");
+        const auto photos=rpc("tools/call",{{"name","cad_job_status"},
+            {"arguments",QJsonObject{{"job_id",photo["job_id"]}}}})["content"].toArray();
+        check(photos.size()==3&&photos.at(2).toObject()["type"]=="image","Lost retained views");
+        const auto cancelled=submit("cad_batch",batch);
+        tool("cad_job_cancel",{{"job_id",cancelled["job_id"]}});
+        check(poll(cancelled)["state"]=="cancelled"&&rev()==edited&&publications==1,"Cancelled job committed");
+        const auto stale=submit("cad_batch",batch);
+        run("undo");
+        check(rev()==initial,"Live edit did not undo as one step");
+        check(poll(stale)["result"].toObject()["code"]=="context_changed"&&initial==rev(),"Late job overwrote newer work");
+        run("redo");run("save");tool("cad_context");
+        check(tool("cad_checkpoint_list")["checkpoints"].toArray().isEmpty(),"Client inherited old checkpoints");
+        check(tool("cad_checkpoint",{{"name","solid"}})["ok"].toBool(),"Cannot checkpoint live Part");
+        check(tool("cad_command",request("undo"))["ok"].toBool(),"Cannot undo from bridge");
+        check(tool("cad_delta",{{"checkpoint","solid"}})["ok"].toBool(),"Missing checkpoint delta");
+        check(tool("cad_restore",{{"name","solid"}})["changed"].toBool()&&publications==2,"Live restore did not publish");
+        check(tool("cad_checkpoint_delete",{{"name","solid"}})["ok"].toBool(),"Cannot delete live checkpoint");
+        run("save");
+        run("new assembly MCP-live-group");
+        const auto group=live.active_document_id();
+        tool("cad_context");
+        const auto insert=request("component.insert",{{"source",QString::fromStdString(owner)}});
+        check(tool("cad_command",insert)["ok"].toBool()&&tool("cad_command",insert)["ok"].toBool(),"Cannot insert repeated Part");
+        const auto collisions=tool("cad_components",{{"collisions",true}});
+        if(collisions["total"]!=1)std::cerr<<QJsonDocument(collisions).toJson().constData();
+        check(collisions["complete"].toBool()&&collisions["total"]==1,"Missed coincident occurrences");
+        run("save");
+        run("new drawing MCP-live-sheet");
+        const auto drawing=live.active_document_id();
+        run("save");
+        showModelling=false;
+        for(const bool isDrawing:{false,true}){
+            const auto id=isDrawing?drawing:group;
+            run("activate "+QString::fromStdString(id));
+            auto context=reconnect();
+            if(!context["background"].toBool())std::cerr<<QJsonDocument(context).toJson().constData();
+            check(context["background"].toBool()&&context["cad"].toObject()["active_document"]!=QString::fromStdString(id),
+                "Missing independent native Assembly or Drawing");
+            const auto command=isDrawing?request("drawing.sheet.create",{{"name","Test sheet"},{"format","A3"},{"scale",2}}):
+                request("construction.create",{{"kind","axis"},{"name","Private axis"}});
+            const auto change=tool("cad_command",command);
+            if(!change["ok"].toBool())std::cerr<<QJsonDocument(change).toJson().constData();
+            check(change["ok"].toBool(),"Native worker edit failed");
+            const auto save=tool("cad_command",request("save"));
+            if(!save["ok"].toBool())std::cerr<<QJsonDocument(save).toJson().constData();
+            check(save["ok"].toBool()&&live.active_document_id()==id&&!live.open_drawing(drawing)->is_dirty()&&
+                !live.open_assembly(group)->session.is_dirty(),"Native background save changed desktop");
+        }
+        showModelling=true;
+        run("activate "+QString::fromStdString(part));
+        reconnect();
         run("activate "+QString::fromStdString(inside));
         check(tool("cad_command",request("save",{}))["code"]=="context_changed","Live client silently followed another document");
         run("activate "+QString::fromStdString(part));
@@ -593,8 +709,10 @@ void verifyHostAndConsole(const QString& directory) {
         if(!privateContext["background"].toBool())std::cerr<<QJsonDocument(privateContext).toJson().constData();
         check(privateContext["background"].toBool()&&privateContext["cad"].toObject()["active_document"]!=QString::fromStdString(part),
             "External MCP did not receive an independent copy");
+        check(tool("cad_job_start",first)["code"]=="jobs_require_visible_desktop","Private job was redirected");
         const auto beforeWorker=mutations;
         check(tool("cad_command",box)["ok"].toBool()&&mutations==beforeWorker,"External worker changed the desktop");
+        check(tool("cad_validate")["ok"].toBool(),"Background tool not forwarded");
         check(tool("cad_command",request("save",{}))["ok"].toBool(),"External background save failed");
         showModelling=true;
         check(tool("cad_command",box)["code"]=="context_changed"&&mutations==beforeWorker,

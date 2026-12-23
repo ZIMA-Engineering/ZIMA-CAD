@@ -325,6 +325,23 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
         std::distance(fs::directory_iterator(foreign.output_directory),fs::directory_iterator{})==1,
         "Failed import recursively removed a foreign file");
 
+    // Another tab can create the final target after name allocation, while
+    // the background writer still owns only its private staging files.
+    workspace::AssemblyImportOptions race;race.output_directory=dir/"target-race";
+    const auto revision_before_race=live.open_assembly(owner)->session.revision();
+    calls=0;rejected=false;
+    const auto competing=race.output_directory/"part-1.prtz";
+    try {static_cast<void>(workspace::import_assembly(live,owner,dxf,race,[&](auto task){
+        task();
+        if(++calls==2)std::ofstream(competing)<<"concurrent";
+    }));}catch(const std::exception&){rejected=true;}
+    std::string preserved;
+    std::ifstream(competing)>>preserved;
+    require(rejected&&calls==2&&preserved=="concurrent"&&
+            live.open_assembly(owner)->session.revision()==revision_before_race&&
+            std::distance(fs::directory_iterator(race.output_directory),fs::directory_iterator{})==1,
+            "Import overwrote a newly created file or left staged files behind");
+
     // Default destination follows the working directory even for an owner saved elsewhere.
     kernel.export_step(root,document::path_to_utf8(source));
     workspace::Workspace direct;

@@ -133,6 +133,12 @@ void Host::register_commands(){
         const bool template_command=command.name.starts_with("template.")||command.name=="undo"||command.name=="redo"||command.name=="close"||command.name=="activate";
         if(state.editing&&!(state.template_editor_ready&&template_command&&workspace::is_drawing_template(workspace_,workspace_.active_document_id())))return Result::failure("editing_in_progress",tr("Nejprve dokončete nebo zrušte otevřenou editaci."));
         if(command.name=="component.activate"||command.name=="component.deactivate")return Result::success();
+        if(workspace_.part_read_only(workspace_.active_document_id())&&
+           command.name!="open"&&command.name!="activate"&&command.name!="new"&&
+           command.name!="close"&&command.name!="cd"&&command.name!="fit"&&
+           command.name!="document.family.open"&&command.name!="component.open"&&
+           !command.name.starts_with("export."))
+            return Result::failure("read_only",tr("Read only"));
         if(workspace_.active_document_id()!=workspace_.displayed_document_id()||!state.active_occurrence.empty()) {
             const auto& actual=workspace_.active_occurrence_path();
             const auto address=actual.empty()?std::optional<workspace::OccurrenceAddress>{}:

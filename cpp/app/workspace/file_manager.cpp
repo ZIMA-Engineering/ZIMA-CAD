@@ -10,6 +10,7 @@
 #include "../batch_rename_dialog.hpp"
 #include <zima/command_host/host.hpp>
 #include "../model_preview_tab.hpp"
+#include "tab_import.hpp"
 #include "../dxf/editor.hpp"
 #include "../figures/figure_tab.hpp"
 #include "../dxf/dwg_import.hpp"
@@ -197,7 +198,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                     return;
                 }
                 QString transfer=path;
-                std::unique_ptr<QTemporaryDir> staging;
+                std::shared_ptr<QTemporaryDir> staging;
                 const auto suffix=QFileInfo(path).suffix();
                 const auto via=interchange::external_step::application(suffix);
                 if(!via.isEmpty()){
@@ -208,8 +209,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                         return;
                     }
                     // Both import prompts have been accepted. Keep the isolated STEP
-                    // alive until the synchronous native import has frozen its geometry.
-                    staging=std::make_unique<QTemporaryDir>();
+                    // alive until the background reader has frozen its geometry.
+                    staging=std::make_shared<QTemporaryDir>();
                     begin_status_operation(tr("Importuji %1…").arg(QFileInfo(path).fileName()));
                     transfer=run_background_task([&]{
                         return interchange::external_step::convert(program,path,*staging);
@@ -231,6 +232,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 const auto error=create_document(type,name);
                 if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
                 import_selected_file(transfer,mesh,direct,invalid,recover,via=="Blender"?path:QString{});
+                tab_import::retain_input(this,QString::fromStdString(workspace_.displayed_document_id()),staging);
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {
                 if(!ready())return;
@@ -321,7 +323,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 if(workspace_.displayed_document_id()!=target.root)return;
                 if(!target.path.empty()&&!activate_occurrence_for_test(target.path))return;
                 if(!workspace_.open_assembly(workspace_.active_document_id()))return;
-                try {choose_component_variant(open_component_source_file(workspace_,native_path(file)));}
+                try {insert_component_path(native_path(file));}
                 catch(const std::exception& error){report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));}
             });
         }
@@ -455,7 +457,8 @@ bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
     if(properties_dialog_||!active_sketch_id_.empty()){state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return false;}
     const QString canonical=QFileInfo(path).canonicalFilePath();if(canonical.isEmpty())return false;
     const QString id="preview:"+canonical;auto found=preview_tabs_.find(id);if(found!=preview_tabs_.end()){select_model_preview(id);refresh_tabs();return true;}
-    begin_status_operation(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
+    const bool async=QStringList{"step","stp","iges","igs"}.contains(QFileInfo(canonical).suffix().toLower());
+    if(!async)begin_status_operation(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
     std::unique_ptr<QWidget> pending;
     try{
         if(canonical.endsWith(".glb",Qt::CaseInsensitive)){
@@ -482,9 +485,29 @@ bool AssemblyWorkspaceWindow::open_model_preview(const QString& path){
         }
         else if(QFileInfo(path).suffix().compare("pdf",Qt::CaseInsensitive)==0)pending=std::make_unique<PdfPreviewTab>(canonical,preview_stack_);
         else if(QFileInfo(path).suffix().compare("dxf",Qt::CaseInsensitive)==0){auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->load_dxf();pending=std::move(page);}
-        else{auto data=run_background_task([canonical]{return load_step_preview(canonical);});auto page=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);page->set_step(std::move(data));pending=std::move(page);}
+        else{
+            auto tab=std::make_unique<ModelPreviewTab>(canonical,preview_stack_);
+            auto* page=tab.get();
+            auto* details=page->findChild<QLabel*>("previewDetails");
+            details->setText(tr("Načítám náhled: %1").arg(QFileInfo(path).fileName()));
+            auto result=std::make_shared<StepPreviewData>();
+            std::stop_source stop;
+            auto task=std::make_shared<std::future<void>>(tab_import::submit([canonical,result]{
+                *result=load_step_preview(canonical);
+            },stop.get_token()));
+            auto* poll=new QTimer(page);
+            connect(page,&QObject::destroyed,[stop]() mutable {stop.request_stop();});
+            connect(poll,&QTimer::timeout,page,[this,page,details,result,task,poll]{
+                if(task->wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
+                poll->stop();poll->deleteLater();
+                try{task->get();page->set_step(std::move(*result));}
+                catch(const std::exception& error){details->setText(tr("Načtení náhledu selhalo")+" — "+tr(error.what()));}
+            });
+            poll->start(35);
+            pending=std::move(tab);
+        }
         auto* page=pending.release();preview_tabs_[id]=page;preview_stack_->addWidget(page);active_preview_=page;active_browser_=nullptr;active_file_manager_=nullptr;active_render_page_=nullptr;
-        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();finish_status_operation(tr("Náhled načten."));return true;
+        preview_stack_->setCurrentWidget(page);refresh_tabs();update_document_area_visibility();if(!async)finish_status_operation(tr("Náhled načten."));return true;
     }catch(const std::exception& error){finish_status_operation(tr("Načtení náhledu selhalo"),false);report_operation_error(tr("Načtení náhledu selhalo"),QObject::tr(error.what()));}
     return false;
 }

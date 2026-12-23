@@ -10,6 +10,18 @@
 #include <zima/ui/properties_subwindow.hpp>
 
 namespace zima::app {
+inline void validate_path_name(const QString& name) {
+    static const QRegularExpression invalid(
+        QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]"));
+    static const QRegularExpression reserved(
+        QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\.|$)"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (name.isEmpty() || name == "." || name == ".." || name.endsWith('.') ||
+        invalid.match(name).hasMatch() || reserved.match(name).hasMatch())
+      throw std::runtime_error(
+          QObject::tr("Enter a valid file or folder name.").toStdString());
+}
+
 class PathNameDialog final : public zima::ui::PropertiesSubWindow {
 public:
   PathNameDialog(const QString &title, const QString &initial,
@@ -29,15 +41,7 @@ public:
 protected:
   bool submit() override {
     const QString name = name_->text().trimmed();
-    static const QRegularExpression invalid(
-        QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]"));
-    static const QRegularExpression reserved(
-        QStringLiteral("^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\.|$)"),
-        QRegularExpression::CaseInsensitiveOption);
-    if (name.isEmpty() || name == "." || name == ".." || name.endsWith('.') ||
-        invalid.match(name).hasMatch() || reserved.match(name).hasMatch())
-      throw std::runtime_error(
-          QObject::tr("Enter a valid file or folder name.").toStdString());
+    validate_path_name(name);
     create_(name);
     return true;
   }

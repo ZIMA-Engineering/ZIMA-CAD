@@ -2,6 +2,7 @@
 #pragma once
 #include "settings.hpp"
 #include <aitools.h>
+#include <atomic>
 #include <deque>
 
 namespace zima::cli {
@@ -19,6 +20,10 @@ public:
     static QJsonArray tools(bool modern);
     static bool handles(const QString&);
     Reply call(const QString&,const QJsonObject&);
+    // Desktop computations report successful steps and may stop between them.
+    std::function<bool(int)> progress;
+    const std::atomic_bool* cancellation{};
+    static void publish_edit(workspace::DocumentState&,const workspace::DocumentState&);
     void record_command(const QJsonObject&,const Reply&);
 private:
     using Json=McpJson;

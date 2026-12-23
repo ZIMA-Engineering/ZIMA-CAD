@@ -29,6 +29,11 @@ struct WeldDefinition {
     // Centre of the row relative to the contact centroid in the first
     // occurrence's contact frame. Angle in degrees, pitch centre to centre.
     double spot_x{},spot_y{},spot_angle{};
+    bool centred{}; // Centre the whole intermittent run on the current seam.
+    [[nodiscard]] double run_length() const { return length+(double(count)-1.)*pitch; }
+    [[nodiscard]] double start_offset(double span) const {
+        return full?0.:(centred?(span-run_length())/2.:offset);
+    }
     [[nodiscard]] bool is_spot()const{return kind==Kind::Spot;}
     bool operator==(const WeldDefinition&) const = default;
 };

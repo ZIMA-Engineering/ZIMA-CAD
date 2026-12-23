@@ -28,15 +28,27 @@ inline CommandSession::Reply failure(const QString& code){
     return {QJsonObject{{"code",code},{"ok",false}},false};
 }
 
-// No remote command language. Send one of the three console calls on one
-// user-local channel. A disconnected transport must never retry an edit.
+inline bool history_tool(const QString& name){
+    return name=="cad_checkpoint"||name=="cad_checkpoint_list"||name=="cad_checkpoint_delete"||
+        name=="cad_restore"||name=="cad_delta";
+}
+inline bool model_tool(const QString& name){
+    return history_tool(name)||name=="cad_topology"||name=="cad_validate"||name=="cad_snapshot"||name=="cad_components"||
+        name=="cad_dependencies"||name=="cad_parametric_test"||name=="cad_diagnose"||
+        name=="cad_dry_run"||name=="cad_batch"||name=="cad_script"||name=="cad_catalog";
+}
+inline bool job_tool(const QString& name){
+    return name=="cad_job_start"||name=="cad_job_status"||name=="cad_job_cancel";
+}
+
+// A disconnected transport must never retry an edit.
 class Client {
     QLocalSocket socket_;
     QByteArray line(int timeout){
         while(!socket_.canReadLine()){
-            if(socket_.bytesAvailable()>1024*1024||!socket_.waitForReadyRead(timeout))return {};
+            if(socket_.bytesAvailable()>6*1024*1024||!socket_.waitForReadyRead(timeout))return {};
         }
-        return socket_.readLine(1024*1024);
+        return socket_.readLine(6*1024*1024);
     }
 public:
     bool connectToConsole(bool write,const QString& path){
@@ -96,7 +108,7 @@ public:
                         ready=true;client->write(encode({{"connected",true}}));continue;
                     }
                     const auto name=msg["tool"].toString();
-                    if(busy_||!(name=="cad_command"||name=="cad_context"||name=="cad_help")||!msg["arguments"].isObject()){
+                    if(busy_||!(name=="cad_command"||name=="cad_context"||name=="cad_help"||model_tool(name)||job_tool(name))||!msg["arguments"].isObject()){
                         client->write(encode({{"data",failure("live_busy").data},{"success",false}}));
                         continue;
                     }

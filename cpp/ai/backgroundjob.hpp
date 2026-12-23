@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "aiaccess.h"
+#include "liveconnection.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonDocument>
@@ -36,14 +37,15 @@ public:
         if(!check||access==Access::ReadOnly||!QFileInfo(executable).isExecutable()||!QFileInfo(config).isFile())return false;
         root=snapshot["currentDirectory"].toString();
         directory=QDir(root).filePath("AI-"+QUuid::createUuid().toString(QUuid::WithoutBraces));
-        const auto target=QDir(directory).filePath("Result.prtz");
+        const auto document=publicContext(snapshot)["activeDocument"].toObject();
+        const auto type=document["type"].toString();
+        const auto target=QDir(directory).filePath(type=="assembly"?"Result.asmz":type=="drawing"?"Result.drwz":"Result.prtz");
         const auto checked=[&]{return check(std::filesystem::path(target.toStdU16String()));};
         if(!checked()||!QDir(root).mkdir(QFileInfo(directory).fileName())||!checked())return false;
         QStringList arguments{"--config",config,"--working-directory",directory,"--mcp","--mcp-write"};
-        const auto document=publicContext(snapshot)["activeDocument"].toObject();
         try {
             if(!document.isEmpty()) {
-                if(document["type"]!="part"||!copy||document["id"].toString().isEmpty())
+                if((type!="part"&&type!="assembly"&&type!="drawing")||!copy||document["id"].toString().isEmpty())
                     throw std::invalid_argument("unsupported_background_source");
                 copy(document["id"].toString(),target);
                 arguments<<"--mcp-document"<<target;
@@ -63,7 +65,7 @@ public:
         return true;
     }
     void call(const QString& name,const QJsonObject& args,Done done) {
-        if(failed||pending||!(name=="cad_context"||name=="cad_command"||name=="cad_help")) {
+        if(failed||pending||!(name=="cad_context"||name=="cad_command"||name=="cad_help"||Live::model_tool(name))) {
             done(error(failed?"background_process_failed":"background_busy"));return;
         }
         pending=std::move(done);
@@ -108,7 +110,7 @@ private:
     }
     void read() {
         if(failed)return;
-        if(process.bytesAvailable()>2*1024*1024){fail();return;}
+        if(process.bytesAvailable()>6*1024*1024){fail();return;}
         while(process.canReadLine()) {
             const auto response=QJsonDocument::fromJson(process.readLine()).object();
             const auto result=response["result"].toObject();
@@ -125,6 +127,9 @@ private:
             const auto content=result["content"].toArray().first().toObject()["text"].toString();
             auto data=QJsonDocument::fromJson(content.toUtf8()).object();
             if(data.isEmpty()){fail();return;}
+            auto media=result["content"].toArray();
+            media.removeFirst();
+            if(!media.isEmpty())data["images"]=media;
             const bool ok=!result["isError"].toBool(true);
             if(ok&&tool=="cad_context") {
                 data["background"]=true;

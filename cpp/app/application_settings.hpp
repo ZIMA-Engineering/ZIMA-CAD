@@ -23,6 +23,11 @@ struct FileManagerSource {
     bool factory{};
     bool storage{};
     QString storage_identity;
+    bool part_library{};
+    [[nodiscard]] bool factory_part_library() const {
+        return factory && (id=="native" || id=="sheet_metal" || id=="engineering_tables");
+    }
+    [[nodiscard]] bool is_part_library() const { return factory_part_library() || part_library; }
 };
 
 struct StorageIdentity {

@@ -196,12 +196,16 @@ next request, even when the documents share a directory.
 
 **Show AI modelling steps in the active document** is on by default. Turn it
 off to run a write-enabled request in a separate native CLI process while
-you work in the desktop. The process starts with a snapshot of the editable
-Part, including unsaved edits, under a new document identity in
-`AI-<uuid>/Result.prtz` in the working directory. Starting without a document
-gives it an empty workspace. Assemblies, Drawings and protected Parts are
-unsupported starting documents. There is no automatic switch back to desktop
-editing if the worker fails. Read-only requests still inspect the desktop.
+you work in the desktop. The worker starts from a native copy of the active
+Part, Assembly or Drawing, including unsaved changes in that document.
+The copy has a new identity and lives in `AI-<uuid>` under the working
+directory as `Result.prtz`, `Result.asmz` or `Result.drwz`. A linked Drawing
+copy includes its primary model. Assembly copies retain component links.
+Save component changes before relying on them in a separate process.
+
+Starting without a document gives the worker an empty workspace. A protected
+Part must first be copied to an editable location using Files. If the worker
+fails, the request stops. Read-only requests still inspect the desktop.
 
 Ask the assistant to **save** before finishing. Use **Open saved result**
 to inspect the separate document. Changes are never merged into the original.

@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "../common/part_library_roots.hpp"
 #include "storage_transfer.hpp"
 #include "tree_branch_guides.hpp"
 
@@ -1651,29 +1652,22 @@ static const FileManagerSource* file_manager_source_policy(const ApplicationSett
     }
     return policy;
 }
-// Snapshot the same longest-root policy for worker-thread document loads and saves.
+static PartLibraryRoots part_roots(const ApplicationSettings& settings) {
+    PartLibraryRoots roots;
+    roots.add_factory(settings.base_config_path);
+    for(const auto& source:settings.file_manager.sources)
+        if(source.enabled||source.is_part_library())
+            roots.add(source.resolved_path,source.read_only,source.is_part_library());
+    return roots;
+}
 std::function<std::string(const std::filesystem::path&)> part_library_policy(const ApplicationSettings& settings) {
-    std::vector<std::pair<QString,bool>> roots;
-    for(const auto& source:settings.file_manager.sources)if(source.enabled&&!source.resolved_path.isEmpty()) {
-        const QFileInfo info(source.resolved_path);
-        const auto canonical=info.canonicalFilePath();
-        roots.emplace_back(canonical.isEmpty()?info.absoluteFilePath():canonical,source.read_only);
-    }
     const auto message=settings.text("Read only","Read only").toStdString();
-    return [roots=std::move(roots),message](const std::filesystem::path& file)->std::string {
-        if(file.empty()||QString::fromStdString(document::path_to_utf8(file.extension())).compare(".prtz",Qt::CaseInsensitive))return {};
-        std::error_code error;
-        const auto canonical=std::filesystem::weakly_canonical(file,error);
-        const auto path=QFileInfo(QString::fromStdString(document::path_to_utf8(error?file:canonical))).absoluteFilePath();
-        qsizetype length=-1;
-        bool locked=false;
-        for(const auto& [root,read_only]:roots)if(root.size()>length&&path_belongs_to(path,root)){
-            length=root.size();locked=read_only;
-        }
-        return locked?message:std::string{};
+    return [roots=part_roots(settings),message](const std::filesystem::path& file)->std::string {
+        return roots.protects(file)?message:std::string{};
     };
 }
 static bool file_manager_source_writable(const ApplicationSettings& settings,const QString& working,const QString& directory){
+    if(part_roots(settings).locked(QFileInfo(directory).canonicalFilePath(),true))return false;
     if(const auto* source=file_manager_source_policy(settings,directory))return !source->read_only;
     const QString path=QFileInfo(directory).canonicalFilePath(),root=QFileInfo(working).canonicalFilePath();
     return !path.isEmpty()&&!root.isEmpty()&&path_belongs_to(path,root);

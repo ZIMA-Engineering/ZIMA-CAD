@@ -240,7 +240,7 @@ void AssemblyWorkspaceWindow::create_command_console() {
         for(auto it=paths.cbegin();it!=paths.cend();++it)
             if(it.key()!="WorkingDirectory" && !it.value().isEmpty())protectedPaths.append(it.value());
         for(const auto& source:application_settings_.file_manager.sources)
-            if((source.factory || source.read_only) && !source.resolved_path.isEmpty())protectedPaths.append(source.resolved_path);
+            if((source.factory || source.read_only || source.is_part_library()) && !source.resolved_path.isEmpty())protectedPaths.append(source.resolved_path);
         protectedPaths.removeDuplicates();
         const auto context=command_host_->execute_text("context");
         const auto documents=command_host_->execute_text("documents");
@@ -251,9 +251,18 @@ void AssemblyWorkspaceWindow::create_command_console() {
     };
     ai.preferences=[]{return CadAi::preferences();};
     ai.config_path=application_settings_.base_config_path;
+    ai.workspace=&workspace_;
+    ai.desktop_ready=[this]{
+        return !closing_&&!properties_dialog_&&active_sketch_id_.empty()&&!console_executing_&&
+            !operation_activity_->active()&&!section_dialog_&&!active_file_manager_&&!active_browser_&&!active_preview_;
+    };
+    ai.desktop_changed=[this]{
+        apply_console_change({command_host::ChangeKind::Model,workspace_.active_document_id(),true});
+    };
     ai.copy_part=[this](const QString& id,const QString& path) {
         const auto source=id.toStdString();
-        if(!workspace_.open_part(source)||workspace_.part_read_only(source))
+        if(workspace_.open_part(source)?workspace_.part_read_only(source):
+           !workspace_.open_assembly(source)&&!workspace_.open_drawing(source))
             throw std::invalid_argument("access_denied");
         static_cast<void>(workspace_.save_copy(source,std::filesystem::path(path.toStdU16String())));
     };

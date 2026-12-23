@@ -1,6 +1,10 @@
 #include "runner.hpp"
 #include "mcp_server.hpp"
 #include "settings.hpp"
+#include "../common/part_library_roots.hpp"
+#include <QSettings>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include "../app/application_instance.hpp"
 #include <zima/document/file_path.hpp>
 #include <QGuiApplication>
@@ -115,6 +119,27 @@ int run(const std::vector<std::string>& arguments,const fs::path& executable,
         QCoreApplication::instance()->setProperty("zimaToleranceParentheses",settings.tolerance_parentheses);
         app::ApplicationInstance instance;
         workspace::Workspace workspace;kernel::OcctKernel kernel;
+        PartLibraryRoots roots;
+        // A project may change the visible sources, but cannot unlock a library.
+        for(const auto& layer:settings.config_layers) {
+            const auto file=QString::fromStdU16String(layer.u16string());
+            if(layer!=settings.project_config||layer==settings.config_layers.front())roots.add_factory(file);
+            if(!QFileInfo::exists(file))continue;
+            QSettings ini(file,QSettings::IniFormat);
+            const auto sources=QJsonDocument::fromJson(ini.value("FileManager/Sources").toString().toUtf8()).array();
+            for(const auto& entry:sources) {
+                const auto source=entry.toObject();
+                const auto path=QDir::fromNativeSeparators(source["path"].toString().trimmed());
+                const auto id=source["id"].toString();
+                const bool library=source["partLibrary"].toBool()||(source["factory"].toBool()&&
+                    (id=="native"||id=="sheet_metal"||id=="engineering_tables"));
+                if(!path.isEmpty()&&(library||source["enabled"].toBool(true)))
+                    roots.add(QFileInfo(file).absoluteDir().absoluteFilePath(path),source["readOnly"].toBool(true),library);
+            }
+        }
+        workspace.part_write_error=[roots=std::move(roots),message=settings.translate("Read only")](const auto& file) {
+            return roots.protects(file)?message:std::string{};
+        };
         workspace.file_reservation=[&](const auto& path){instance.reserve_file(QString::fromStdString(document::path_to_utf8(path)));};
         command_host::Options adapters;
         adapters.browser_directory=settings.browser_directory;

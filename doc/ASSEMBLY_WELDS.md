@@ -20,6 +20,15 @@ click its field to replace it. The wire shows the pending shape. Only
 **OK** commits a joint. To edit it, right-click the weld in the Tree and
 choose **Properties**. The Tree also offers suppression, restoration and removal.
 
+For a straight fillet or butt weld, you can start by selecting a straight edge.
+Confirm the supporting faces if the edge has more than one possible joint.
+The weld keeps the original support references. Selecting a weld in the View
+or Tree highlights its wire and selects the same weld in both places.
+Enable **Place an ISO 2553 symbol after OK** to open the symbol editor with
+values from the new joint. The symbol is a separate, editable indication.
+Cancelling its placement leaves the weld in place. Later changes to the weld
+do not update the indication.
+
 * For a **fillet weld**, pick faces meeting along one straight line. Enter
   the effective throat **a**. The legs have equal length. The material side
   comes from each face's orientation on its final solid.
@@ -31,10 +40,12 @@ choose **Properties**. The Tree also offers suppression, restoration and removal
 * For both types, leave reinforcement at zero for a flat surface. A positive
   value specifies the sagitta of a convex circular arc. Choose the filler
   material in the material library. Check its displayed density.
-* Clear **Full length** for a partial or intermittent weld. Set the first
-  offset, segment length and number of segments. When the count exceeds one,
-  enter the start-to-start pitch. **Start at the other end** reverses the
-  direction along the seam. The example below uses four separate solids.
+* Clear **Full length** for a partial or intermittent weld. Choose the first
+  end, centre or second end. End offsets are measured inwards. Centring keeps
+  the whole run centred on the joint after regeneration. For separate welds,
+  the start-to-start pitch must exceed segment length. Two 10 mm segments at
+  a 20 mm pitch cover a 30 mm span with a 10 mm gap. On a centred 75 mm seam,
+  each end is 22.5 mm from the nearest segment.
 
 * For a **resistance spot weld**, pick two opposite, touching planar
   sheet faces. Set the diameter and number of spots. For a row, set the

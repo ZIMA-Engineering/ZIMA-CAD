@@ -1,3 +1,4 @@
+#include <zima/workspace/import_job.hpp>
 #include <zima/workspace/assembly_import_operations.hpp>
 #include <zima/assembly/scene_composition.hpp>
 #include <zima/kernel/step_source_document.hpp>
@@ -33,6 +34,8 @@ void import_parameters(document::PartDocument& doc,const document::PartDocument&
 struct ImportDirectory {
     std::filesystem::path path;
     std::vector<std::filesystem::path> files;
+    std::map<std::filesystem::path,std::filesystem::path> stages;
+    std::vector<std::filesystem::path> published;
     bool keep{};
     bool created{};
     ImportDirectory(const std::filesystem::path& requested,const std::filesystem::path& base) {
@@ -51,22 +54,42 @@ struct ImportDirectory {
     }
     ImportDirectory(const ImportDirectory&)=delete;
     ~ImportDirectory() {
-        if(keep)return;
         std::error_code error;
+        if(!keep)for(const auto& file:published)std::filesystem::remove(file,error);
         for(const auto& file:files)std::filesystem::remove(file,error);
-        if(created)std::filesystem::remove(path,error); // Never remove a pre-existing directory.
+        if(created&&!keep)std::filesystem::remove(path,error); // Never remove a pre-existing directory.
     }
     void track(const std::filesystem::path& file) {
         if(file.lexically_normal().parent_path()!=path)
             throw ImportOperationError("invalid_destination","An imported native file escaped its destination directory.");
-        files.push_back(file);
-        auto temporary=file;temporary += ".tmp";files.push_back(std::move(temporary));
+        const auto temporary=path/(".zima-import-"+kernel::make_stable_id()+".tmp");
+        stages.emplace(file,temporary);
+        files.push_back(temporary);files.push_back(temporary);files.back()+=".tmp";
+    }
+    void publish() {
+        // Never overwrite a file created in another tab during calculation or I/O.
+        published.reserve(stages.size());
+        for(const auto& [target,stage]:stages) {
+            std::error_code error;
+            std::filesystem::create_hard_link(stage,target,error);
+            if(error)std::filesystem::copy_file(stage,target);
+            published.push_back(target);
+        }
     }
 };
 }
 AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
     const std::filesystem::path& source,const AssemblyImportOptions& options,
     const std::function<void(std::function<void()>)>& runner) {
+    auto job=prepare_assembly_import(live,owner,source,options);
+    if(runner)runner(std::move(job.calculate));else job.calculate();
+    job.prepare_write(live);
+    if(runner)runner(std::move(job.write));else job.write();
+    return job.commit(live);
+}
+
+ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,std::string owner,
+        const std::filesystem::path& source,const AssemblyImportOptions& options) {
     const auto* target=live.open_assembly(owner);
     if(!target)throw ImportOperationError("unsupported_document","This import requires an open Assembly.");
     const auto format=interchange::format_from_path(source);
@@ -82,21 +105,31 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
         throw ImportOperationError("file_not_found","The import source file does not exist.");
     if(!options.geometry.sketch_id.empty())
         throw ImportOperationError("invalid_arguments","Assembly file import creates a new component; it cannot append to an existing Sketch.");
-    const auto before=target->session.document();
+    auto before=target->session.document();
     const auto identity=target->runtime_identity;
     const auto revision=target->session.revision(),generation=target->session.data_generation();
-    const auto unchanged=[&]() {
+    const auto unchanged=[owner,identity,revision,generation](const Workspace& live) {
         const auto* current=live.open_assembly(owner);
         if(!current || current->runtime_identity!=identity || current->session.revision()!=revision ||
            current->session.data_generation()!=generation)
             throw ImportOperationError("document_changed","The target Assembly changed while importing; its current data was preserved.");
     };
     const auto base=options.working_directory;
-    ImportDirectory directory(options.output_directory,base.empty()?std::filesystem::current_path():base);
-    AssemblyImportReport report;report.directory=directory.path;
-    std::optional<interchange::StepAssemblyImport> imported;
-    std::function<void()> calculate=[&,source=std::filesystem::absolute(source),precision=before.document_precision,
+    struct Result {
+        std::shared_ptr<ImportDirectory> output;
+        AssemblyImportReport report;
+        std::optional<interchange::StepAssemblyImport> imported;
+        Workspace prepared;
+        std::set<std::string> ids;
+        bool saved{};
+    };
+    auto state=std::make_shared<Result>();
+    state->output=std::make_shared<ImportDirectory>(options.output_directory,base.empty()?std::filesystem::current_path():base);
+    state->report.directory=state->output->path;
+    ImportJob<AssemblyImportReport> job;
+    job.calculate=[state,format,source=std::filesystem::absolute(source),precision=before.document_precision,
                                      units=before.document_units,geometry=options.geometry,templates=options.templates] {
+        auto& directory=*state->output;auto& imported=state->imported;auto& report=state->report;
         const double cut_tolerance=templates?templates->sheet_cut_tolerance:.05;
         document::validate_sheet_cut_tolerance(cut_tolerance);
         char tolerance[64];const auto encoded=std::to_chars(tolerance,tolerance+sizeof(tolerance),cut_tolerance);
@@ -149,126 +182,134 @@ AssemblyImportReport import_assembly(Workspace& live,const std::string& owner,
             }
         }
     };
-    const auto check_cancelled=[&] {
+    const auto check_cancelled=[format,options] {
         if(format==interchange::Format::Step || format==interchange::Format::Neu ||
            format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.geometry.step_stop);
     };
-    if(runner)runner(std::move(calculate));else calculate();
-    check_cancelled();
-    if(!imported)throw ImportOperationError("incomplete_import","The import runner did not complete the calculation.");
-    unchanged();
-    std::vector<assembly::PartOccurrence> insertions;
-    const bool hierarchy=!imported->assemblies.empty();
-    if(hierarchy) {
-        if(options.insert_components_directly) {
-            // import_step_assembly always supplies an identity root, wrapping
-            // nonidentity STEP roots inside it. Removing precisely that level
-            // preserves every authored placement and repeated-product identity.
-            if(imported->root_occurrence.placement!=assembly::ComponentPlacement{})
-                throw std::logic_error("STEP import produced a nonidentity document root");
-            auto root=imported->assemblies.begin()+imported->root_index;
-            insertions=std::move(root->document.components);
-            imported->assemblies.erase(root);
-        } else insertions.push_back(std::move(imported->root_occurrence));
-    }
-    // Remap every definition before insertion so all dependency links point to
-    // collision-free native files in the selected working directory.
-    if(options.output_directory.empty()) {
-        std::map<std::string,std::filesystem::path> paths;
-        std::set<std::filesystem::path> reserved;
-        const auto allocate=[&](const std::string& id,const std::filesystem::path& original) {
-            const auto stem=document::path_to_utf8(interchange::exchange_stem(source))+"_"+document::path_to_utf8(original.stem());
-            for(std::size_t suffix=0;;++suffix) {
-                auto candidate=directory.path/std::filesystem::u8path(stem+(suffix?"_"+std::to_string(suffix):"")+document::path_to_utf8(original.extension()));
-                auto temporary=candidate;temporary += ".tmp";
-                if(std::filesystem::exists(candidate)||std::filesystem::exists(temporary)||live.document_id_for_path(candidate)||reserved.contains(candidate))continue;
-                reserved.insert(candidate);paths.emplace(id,candidate);return candidate;
-            }
-        };
-        for(auto& part:imported->parts)part.path=allocate(part.document.document_id,part.path);
-        for(auto& assembly:imported->assemblies)assembly.path=allocate(assembly.document.document_id,assembly.path);
-        for(auto& assembly:imported->assemblies)for(auto& component:assembly.document.components)
-            component.source_path=paths.at(component.source_document_id);
-        for(auto& occurrence:insertions)
-            occurrence.source_path=paths.at(occurrence.source_document_id);
-    }
-    // Build the complete insertion privately through existing model contracts.
-    Workspace prepared;
-    prepared.documents().reserve(1+imported->parts.size()+imported->assemblies.size());
-    prepared.add_assembly(before);
-    std::set<std::string> ids{owner};
-    const auto check_source=[&](const std::string& id,const std::filesystem::path& path) {
-        if(id.empty() || !ids.insert(id).second || live.find(id) || live.document_id_for_path(path))
-            throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
-        directory.track(path);report.files.push_back(path);
-    };
-    for(auto& part:imported->parts) {
-        check_source(part.document.document_id,part.path);report.part_ids.push_back(part.document.document_id);
-        prepared.add_part(std::move(part.document),std::move(part.calculated),part.path);
-        prepared.open_part(report.part_ids.back())->background_import_source=true;
-    }
-    for(auto& assembly:imported->assemblies) {
-        check_source(assembly.document.document_id,assembly.path);report.assembly_ids.push_back(assembly.document.document_id);
-        prepared.add_assembly(std::move(assembly.document),assembly.path);
-        prepared.open_assembly(report.assembly_ids.back())->background_import_source=true;
-    }
-    if(hierarchy) {
-        auto next=before;
-        for(auto& occurrence:insertions) {
-            report.occurrence_ids.push_back(occurrence.occurrence_id);
-            if(report.occurrence_id.empty()) {
-                report.occurrence_id=occurrence.occurrence_id;
-                report.source_document_id=occurrence.source_document_id;
-            }
-            next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence.occurrence_id);
-            next.components.push_back(std::move(occurrence));
+    job.prepare_write=[state,check_cancelled,unchanged,source,options,owner,before=std::move(before)](Workspace& live) {
+        auto& directory=*state->output;auto& imported=state->imported;auto& report=state->report;
+        auto& prepared=state->prepared;auto& ids=state->ids;
+        check_cancelled();
+        if(!imported)throw ImportOperationError("incomplete_import","The import runner did not complete the calculation.");
+        unchanged(live);
+        std::vector<assembly::PartOccurrence> insertions;
+        const bool hierarchy=!imported->assemblies.empty();
+        if(hierarchy) {
+            if(options.insert_components_directly) {
+                // import_step_assembly always supplies an identity root, wrapping
+                // nonidentity STEP roots inside it. Removing precisely that level
+                // preserves every authored placement and repeated-product identity.
+                if(imported->root_occurrence.placement!=assembly::ComponentPlacement{})
+                    throw std::logic_error("STEP import produced a nonidentity document root");
+                auto root=imported->assemblies.begin()+imported->root_index;
+                insertions=std::move(root->document.components);
+                imported->assemblies.erase(root);
+            } else insertions.push_back(std::move(imported->root_occurrence));
         }
-        // Preflight the immutable sources and their topology. Building a full
-        // flattened mesh here would discard it before the live view is ready.
-        assembly::validate_scene_input(next);
-        prepared.open_assembly(owner)->session.commit(std::move(next));
-    } else {
-        report.source_document_id=report.part_ids.at(0);
-        report.occurrence_id=prepared.insert_open_part(owner,report.source_document_id,prepared.open_part(report.source_document_id)->session.document().name);
-        report.occurrence_ids.push_back(report.occurrence_id);
-    }
-    std::function<void()> save=[&] {
+        // Remap every definition before insertion so all dependency links point to
+        // collision-free native files in the selected working directory.
+        if(options.output_directory.empty()) {
+            std::map<std::string,std::filesystem::path> paths;
+            std::set<std::filesystem::path> reserved;
+            const auto allocate=[&](const std::string& id,const std::filesystem::path& original) {
+                const auto stem=document::path_to_utf8(interchange::exchange_stem(source))+"_"+document::path_to_utf8(original.stem());
+                for(std::size_t suffix=0;;++suffix) {
+                    auto candidate=directory.path/std::filesystem::u8path(stem+(suffix?"_"+std::to_string(suffix):"")+document::path_to_utf8(original.extension()));
+                    auto temporary=candidate;temporary += ".tmp";
+                    if(std::filesystem::exists(candidate)||std::filesystem::exists(temporary)||live.document_id_for_path(candidate)||reserved.contains(candidate))continue;
+                    reserved.insert(candidate);paths.emplace(id,candidate);return candidate;
+                }
+            };
+            for(auto& part:imported->parts)part.path=allocate(part.document.document_id,part.path);
+            for(auto& assembly:imported->assemblies)assembly.path=allocate(assembly.document.document_id,assembly.path);
+            for(auto& assembly:imported->assemblies)for(auto& component:assembly.document.components)
+                component.source_path=paths.at(component.source_document_id);
+            for(auto& occurrence:insertions)
+                occurrence.source_path=paths.at(occurrence.source_document_id);
+        }
+        // Build the complete insertion privately through existing model contracts.
+        prepared.documents().reserve(1+imported->parts.size()+imported->assemblies.size());
+        prepared.add_assembly(before);
+        ids.insert(owner);
+        const auto check_source=[&](const std::string& id,const std::filesystem::path& path) {
+            if(id.empty() || !ids.insert(id).second || live.find(id) || live.document_id_for_path(path))
+                throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
+            directory.track(path);report.files.push_back(path);
+        };
+        for(auto& part:imported->parts) {
+            check_source(part.document.document_id,part.path);report.part_ids.push_back(part.document.document_id);
+            prepared.add_part(std::move(part.document),std::move(part.calculated),part.path);
+            prepared.open_part(report.part_ids.back())->background_import_source=true;
+        }
+        for(auto& assembly:imported->assemblies) {
+            check_source(assembly.document.document_id,assembly.path);report.assembly_ids.push_back(assembly.document.document_id);
+            prepared.add_assembly(std::move(assembly.document),assembly.path);
+            prepared.open_assembly(report.assembly_ids.back())->background_import_source=true;
+        }
+        if(hierarchy) {
+            auto next=before;
+            for(auto& occurrence:insertions) {
+                report.occurrence_ids.push_back(occurrence.occurrence_id);
+                if(report.occurrence_id.empty()) {
+                    report.occurrence_id=occurrence.occurrence_id;
+                    report.source_document_id=occurrence.source_document_id;
+                }
+                next.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,occurrence.occurrence_id);
+                next.components.push_back(std::move(occurrence));
+            }
+            // Preflight the immutable sources and their topology. Building a full
+            // flattened mesh here would discard it before the live view is ready.
+            assembly::validate_scene_input(next);
+            prepared.open_assembly(owner)->session.commit(std::move(next));
+        } else {
+            report.source_document_id=report.part_ids.at(0);
+            report.occurrence_id=prepared.insert_open_part(owner,report.source_document_id,prepared.open_part(report.source_document_id)->session.document().name);
+            report.occurrence_ids.push_back(report.occurrence_id);
+        }
+    };
+    job.write=[state,check_cancelled] {
+        auto& report=state->report;auto& prepared=state->prepared;
         for(const auto& id:report.part_ids) {
             check_cancelled();
-            const auto& part=*prepared.open_part(id);part.session.document().save(part.path,part.session.calculated_boundaries());
+            const auto& part=*prepared.open_part(id);part.session.document().save(state->output->stages.at(part.path),part.session.calculated_boundaries());
         }
         for(const auto& id:report.assembly_ids) {
             check_cancelled();
-            const auto& assembly=*prepared.open_assembly(id);assembly.session.document().save(assembly.path);
+            const auto& assembly=*prepared.open_assembly(id);assembly.session.document().save(state->output->stages.at(assembly.path),{},assembly.path);
         }
+        state->saved=true;
     };
-    bool saved=false;std::function<void()> write=[&]{save();saved=true;};
-    if(runner)runner(std::move(write));else write();
-    check_cancelled();
-    if(!saved)throw ImportOperationError("incomplete_import","The import runner did not finish writing the native documents.");
-    unchanged();
-    // Prepare the owner's Undo step before touching the live document list.
-    auto committed=live.open_assembly(owner)->session;
-    committed.commit(prepared.open_assembly(owner)->session.document());
-    for(const auto& path:report.files)if(live.document_id_for_path(path))
-        throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
-    for(const auto& id:ids)if(id!=owner && live.find(id))
-        throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
-    auto& documents=live.documents();documents.reserve(documents.size()+prepared.size()-1);
-    const auto previous_size=documents.size();
-    static_assert(std::is_nothrow_move_assignable_v<assembly::AssemblySession>);
-    try { for(auto& state:prepared.documents()) {
-        const auto& id=std::visit([](const auto& value)->const std::string& {
-            if constexpr(std::is_same_v<std::decay_t<decltype(value)>,DrawingState>)return value.document().document_id;
-            else return value.session.document().document_id;
-        },state);
-        if(id!=owner)documents.push_back(std::move(state));
-    }} catch(...) {
-        while(documents.size()>previous_size)documents.pop_back();
-        throw;
-    }
-    live.open_assembly(owner)->session=std::move(committed);
-    directory.keep=true;
-    return report;
+    job.commit=[state,check_cancelled,unchanged,owner](Workspace& live) {
+        auto& report=state->report;auto& prepared=state->prepared;
+        auto& ids=state->ids;
+        check_cancelled();
+        if(!state->saved)throw ImportOperationError("incomplete_import","The import runner did not finish writing the native documents.");
+        unchanged(live);
+        // Prepare the owner's Undo step before touching the live document list.
+        auto committed=live.open_assembly(owner)->session;
+        committed.commit(prepared.open_assembly(owner)->session.document());
+        for(const auto& path:report.files)if(live.document_id_for_path(path))
+            throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
+        for(const auto& id:ids)if(id!=owner && live.find(id))
+            throw ImportOperationError("identity_conflict","An imported source conflicts with an open document.");
+        state->output->publish();
+        auto& documents=live.documents();documents.reserve(documents.size()+prepared.size()-1);
+        const auto previous_size=documents.size();
+        static_assert(std::is_nothrow_move_assignable_v<assembly::AssemblySession>);
+        try { for(auto& pending:prepared.documents()) {
+            const auto& id=std::visit([](const auto& value)->const std::string& {
+                if constexpr(std::is_same_v<std::decay_t<decltype(value)>,DrawingState>)return value.document().document_id;
+                else return value.session.document().document_id;
+            },pending);
+            if(id!=owner)documents.push_back(std::move(pending));
+        }} catch(...) {
+            while(documents.size()>previous_size)documents.pop_back();
+            throw;
+        }
+        live.open_assembly(owner)->session=std::move(committed);
+        state->output->keep=true;
+        return std::move(report);
+    };
+    return job;
 }
 }

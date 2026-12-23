@@ -1,5 +1,6 @@
 #include "command_console.hpp"
 #include <liveconnection.hpp>
+#include "../cli/mcp_desktop.hpp"
 #include <backgroundjob.hpp>
 #include <QFileInfo>
 #include "aiprovider.h"
@@ -136,7 +137,9 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
             // Bind the target once per connection. Never send a worker command
             // to a live tab after Stop, a preference change or a process failure.
             auto isolated=std::make_shared<std::optional<bool>>();
-            new CadAi::Live::Server(this,[this,session,permit,isolated,access](const QString& name,const QJsonObject& args,
+            auto desktop=std::make_shared<cli::DesktopTools>(ai_options_.workspace,ai_options_.config_path,
+                ai_options_.snapshot,ai_options_.desktop_ready,ai_options_.desktop_changed);
+            new CadAi::Live::Server(this,[this,session,permit,isolated,access,desktop](const QString& name,const QJsonObject& args,
                                     bool write,const QString& path,bool first,CadAi::Live::Server::Complete done){
                 if(ai_pending_||local_executing_||QApplication::activeModalWidget()||QApplication::activePopupWidget())
                     return done(CadAi::Live::failure("live_busy"));
@@ -151,13 +154,15 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
                 }
                 if(requested!=**isolated)return done(CadAi::Live::failure("context_changed"));
                 if(**isolated){
+                    if(CadAi::Live::job_tool(name))return done(CadAi::Live::failure("jobs_require_visible_desktop"));
                     if(!*permit||!external_background_||!background_current())
                         return done(CadAi::Live::failure("background_unavailable"));
                     return background_->call(name,args,std::move(done));
                 }
                 if(first||name=="cad_context")session->begin(points_,point_context_);
-                done(session->call(name,args));
-            },[this,isolated,session]{
+                done(desktop->call(*session,name,args,*permit&&access()==CadAi::Access::WorkingDirectory));
+            },[this,isolated,session,desktop]{
+                desktop->disconnect();
                 isolated->reset();
                 session->cancel();
                 if(external_background_){external_background_=false;stop_background(true);refresh_ai();}
@@ -466,7 +471,7 @@ bool CommandConsole::start_background(const QJsonObject& snapshot,CadAi::Access 
     auto* job=new CadAi::BackgroundJob(this,access);
     if(!job->prepare(snapshot,ai_options_.config_path,ai_options_.copy_part)){
         job->deleteLater();
-        output_->appendPlainText(tr("Cannot start background modelling. Use an editable Part or an empty workspace and a writable project folder."));
+        output_->appendPlainText(tr("Cannot start background modelling. Use an editable Part, Assembly, Drawing or an empty workspace and a writable project folder."));
         return false;
     }
     background_=job;

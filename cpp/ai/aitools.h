@@ -46,8 +46,9 @@ public:
             canChange({{"command","regenerate"},{"arguments",QJsonObject{}}});
     }
     bool pending() const { return !pending_.isEmpty(); }
-private:
     bool current() const;
+    bool has_points() const { return !points_.isEmpty(); }
+private:
     bool canChange(const QJsonObject& request) const;
     static Reply accessDenied();
     Reply execute(const QJsonObject& request);

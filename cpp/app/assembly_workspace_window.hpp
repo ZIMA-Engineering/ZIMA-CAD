@@ -1085,6 +1085,7 @@ private:
     void rebuild_insert_menu();
     [[nodiscard]] bool has_insertable_component() const;
     void insert_component_from_file(bool skeleton_only = false);
+    void insert_component_path(const std::filesystem::path& path, const std::string& requested = {});
     void insert_component(const std::string& source_document_id, bool activate_after = false);
     void choose_component_variant(const std::string& source_document_id,
         const std::string& replaced_instance_path = {});

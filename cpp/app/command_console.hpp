@@ -14,6 +14,7 @@ class QLineEdit;
 class QPushButton;
 class QLabel;
 class AiProvider;
+namespace zima::workspace { class Workspace; }
 namespace zima::app {
 class CommandConsole final : public QWidget {
 public:
@@ -31,6 +32,9 @@ public:
         std::function<void(const QString&,const QString&)> copy_part;
         std::function<bool(const QString&)> open_result;
         QString config_path;
+        workspace::Workspace* workspace{};
+        std::function<bool()> desktop_ready;
+        std::function<void()> desktop_changed;
     };
     explicit CommandConsole(Execute execute, QWidget* parent = nullptr);
     CommandConsole(Execute execute, AiOptions ai, QWidget* parent = nullptr);

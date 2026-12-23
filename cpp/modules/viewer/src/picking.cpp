@@ -582,7 +582,8 @@ static std::vector<PickCandidate> ray_hits(
             (!include_figures && kernel::figure::display_only(mesh.triangle_references[triangle].semantic_key)) ||
             (!mesh.triangle_references[triangle].valid() &&
              !(include_occurrence_surfaces &&
-               (!mesh.triangle_references[triangle].instance_path.empty()||!occurrence_prefix.empty())))) continue;
+               (!mesh.triangle_references[triangle].instance_path.empty()||!occurrence_prefix.empty()||
+                mesh.triangle_references[triangle].owner_id.starts_with("assembly-weld:"))))) continue;
         if (const auto distance=triangle_hit(mesh,triangle,ray_origin,ray_direction)) {
             auto reference=mesh.triangle_references[triangle];
             if(!occurrence_prefix.empty())reference.instance_path=occurrence_prefix+reference.instance_path;
@@ -804,7 +805,7 @@ std::vector<EdgePickCandidate> ordered_edge_candidates(
             (edge.reference.semantic_key.starts_with("thread:wire:") ||
              edge.reference.semantic_key.starts_with(
                  "hole:cosmetic-thread:"));
-        if ((!edge.reference.valid() && !cosmetic_thread) ||
+        if ((!edge.reference.valid() && !cosmetic_thread && !edge.reference.owner_id.starts_with("assembly-weld:")) ||
             edge.points.size() < 2) continue;
         double nearest_ray_distance = std::numeric_limits<double>::max();
         bool hit = false;
@@ -1337,6 +1338,19 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
         }
         const auto& faces = geometry == CandidateGeometry::Display
             ? display_face_hits : persisted_face_hits;
+        // Weld presentation tags intentionally have no topology key. Only
+        // offer the authored feature, never a face or edge for a CAD reference.
+        const auto weld_hit=[&](const auto& ref,double distance,std::size_t index) {
+            constexpr std::string_view prefix="assembly-weld:";
+            if(!ref.semantic_key.empty()||!ref.owner_id.starts_with(prefix))return false;
+            if(!query&&geometry==CandidateGeometry::Display) {
+                const auto owner=ref.owner_id.substr(prefix.size());
+                if(std::ranges::none_of(result,[&](const auto& item) {
+                    return item.kind==CandidateKind::Container&&item.owner_id==owner&&item.instance_path==ref.instance_path;
+                }))result.push_back({CandidateKind::Container,distance,index,owner,{},ref.instance_path,geometry});
+            }
+            return true;
+        };
         for (const auto& face : faces) {
             if (kernel::figure::display_only(face.reference.semantic_key) &&
                 (query || geometry!=CandidateGeometry::Display)) continue;
@@ -1379,6 +1393,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
                 result.push_back({CandidateKind::Occurrence, face.distance, face.triangle,
                                   {}, {}, face.reference.instance_path, geometry});
             }
+            if(weld_hit(face.reference,face.distance,face.triangle))continue;
             // A mannequin has material tags for shading, but no selectable topology.
             // Keep the ordinary occurrence above for the Assembly, and the
             // single feature owner below when the Part itself is active.
@@ -1452,6 +1467,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             // parent from an invisible position in otherwise empty space.
             if(edge_visible&&edge.edge<source.edges.size()&&!edge_visible(source.edges[edge.edge]))continue;
             if(geometry==CandidateGeometry::OriginalReference&&obsolete_state_reference(edge.reference))continue;
+            if(weld_hit(edge.reference,edge.distance,edge.edge))continue;
             // Screen-sized render symbols are picked by MeshView against the
             // same projected strokes it paints, never their world-sized wire.
             if(edge.reference.semantic_key.starts_with("render:marker:"))continue;

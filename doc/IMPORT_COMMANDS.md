@@ -272,8 +272,16 @@ Results contain `document`, `source`, new `bodies`/`containers` IDs, `sketch`,
 `import_block`, `source_entities`, `imported_entities`, `warnings`, `body_calculated`,
 `changed` and new `revision`. DXF-specific fields are empty/zero for 3D imports.
 
-Calculation owns an input-Part snapshot. GUI uses existing background jobs; CLI is
-synchronous. Workers do not mutate Workspace. After success, the main thread checks
+The desktop queues exchange file calculations on a worker. For example, after
+accepting the STEP or IGES options, switch to another document while the
+destination tab shows an ellipsis. Completion leaves the selected tab active.
+A warning on an inactive tab is presented when you return to it. Native
+Assembly sources are staged and published without replacing existing files.
+The target can wait for an open editor to close before publishing. Appending
+DXF to a Sketch still uses the active editing session.
+
+Calculation owns an input-Part snapshot. The CLI waits for completion.
+Workers do not mutate the live Workspace. After success, the main thread checks
 open identity, revision, data generation and active Body before one combined
 model/result commit and one Undo step. Failure, close/reopen or concurrent target
 changes preserve current data.

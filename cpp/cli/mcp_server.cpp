@@ -49,7 +49,7 @@ QJsonArray protected_roots(const Settings& settings, bool writable) {
             if (!sources.isArray()) throw std::runtime_error("Invalid File Manager source list");
             for (const auto& entry : sources.array()) {
                 const auto source = entry.toObject();
-                if (source["factory"].toBool() || source["readOnly"].toBool(true))
+                if (source["factory"].toBool() || source["partLibrary"].toBool() || source["readOnly"].toBool(true))
                     add(source["path"].toString());
             }
         }
@@ -70,12 +70,12 @@ QJsonObject snapshot(Host& host, const QJsonArray& roots) {
             {"protectedDirectories",roots}};
 }
 
-QJsonArray tools(bool current,bool live=false) {
+QJsonArray tools(bool current) {
     QJsonArray result;
     for (const auto& entry : CadAi::toolDefinitions()) {
         auto tool = entry.toObject();
         tool.remove("type");
-        if(!live&&tool["name"]=="cad_context"){
+        if(tool["name"]=="cad_context"){
             auto schema=tool["inputSchema"].toObject();
             schema["properties"]=QJsonObject{{"detail",QJsonObject{{"type","string"},{"enum",QJsonArray{"compact","detailed"}}}}};
             tool["inputSchema"]=schema;
@@ -182,8 +182,29 @@ QByteArray McpServer::receive(const std::string& line, bool too_large) {
     if (!current && phase_ != Phase::Ready) return error(-32002,"Server not initialized");
     if (method == "tools/list") {
         if(live_){
+            if(params["cursor"]=="model"){
+                QJsonArray page;
+                for(auto tool:McpAutomation::tools(current))
+                    if(CadAi::Live::model_tool(tool.toObject()["name"].toString()))page.append(tool);
+                for(const auto& name:{"cad_job_start","cad_job_status","cad_job_cancel"}){
+                    const bool start=QString(name)=="cad_job_start";
+                    QJsonObject props{{"job_id",QJsonObject{{"type","string"},{"format","uuid"}}}};
+                    QJsonArray required{"job_id"};
+                    if(start){
+                        props["tool"]=QJsonObject{{"type","string"}};
+                        props["arguments"]=QJsonObject{{"type","object"}};
+                        required.append("tool");
+                    }
+                    if(current){props["workspace"]=QJsonObject{{"type","string"}};required.append("workspace");}
+                    const auto purpose=start?"Submit a live model calculation or atomic edit with a fresh lowercase UUID. Poll cad_job_status to publish. Keep this ID across disconnects. Checkpoints require direct calls.":
+                        QString(name)=="cad_job_cancel"?"Request cancellation before publication.":"Return live job progress or recover its retained result and images.";
+                    page.append(QJsonObject{{"name",name},{"description",purpose},{"inputSchema",QJsonObject{
+                        {"type","object"},{"properties",props},{"required",required},{"additionalProperties",false}}}});
+                }
+                return success({{"tools",page}});
+            }
             if(params.contains("cursor")&&params["cursor"]!="")return error(-32602,"Unknown cursor");
-            return success({{"tools",tools(current,true)}});
+            return success({{"tools",tools(current)},{"nextCursor","model"}});
         }
         if (params["cursor"]=="model")return success({{"tools",McpAutomation::tools(current)}});
         if (params.contains("cursor") && params["cursor"] != "") return error(-32602,"Unknown cursor");
@@ -191,12 +212,13 @@ QByteArray McpServer::receive(const std::string& line, bool too_large) {
     }
     if (method != "tools/call") return error(-32601,"Method not found");
     const auto name = params["name"].toString();
-    if(live_&&McpAutomation::handles(name))return error(-32602,"Unknown live tool");
-    if (name != "cad_help" && name != "cad_context" && name != "cad_command" && !McpAutomation::handles(name))
+    const bool liveTool=live_&&(CadAi::Live::model_tool(name)||CadAi::Live::job_tool(name));
+    if(live_&&McpAutomation::handles(name)&&!liveTool)return error(-32602,"Unknown live tool");
+    if (name != "cad_help" && name != "cad_context" && name != "cad_command" && !McpAutomation::handles(name) && !liveTool)
         return error(-32602,"Unknown tool");
     if (params.contains("arguments") && !params["arguments"].isObject()) return error(-32602,"Invalid tool arguments");
     auto args = params["arguments"].toObject();
-    if (current && (name == "cad_command" || McpAutomation::handles(name)) && args.take("workspace") != workspace_id_)
+    if (current && (name == "cad_command" || McpAutomation::handles(name)||liveTool) && args.take("workspace") != workspace_id_)
         return error(-32602,"Use the workspace ID from cad_context");
     try {
         auto detail=!live_&&name=="cad_context"?args.take("detail"):QJsonValue(QJsonValue::Undefined);

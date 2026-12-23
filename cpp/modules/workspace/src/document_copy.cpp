@@ -3,6 +3,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/save_properties.hpp>
 #include <zima/document/document_copy_json.hpp>
+#include <zima/workspace/component_copy.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/drawing/drawing_payload.hpp>
 #include <map>
@@ -27,11 +28,11 @@ struct StagingDirectory {
 };
 }
 
-std::vector<std::filesystem::path> Workspace::save_copy(
+static std::vector<std::filesystem::path> write_copy(const Workspace& live,
         const std::string& document_id, const fs::path& requested_target,
-        const fs::path& drawing_search_directory, bool overwrite_library) const {
-    require_part_write(document_id,requested_target);
-    const auto* source=find(document_id);
+        const fs::path& drawing_search_directory, bool overwrite_library,bool component_only) {
+    live.require_part_write(component_only?std::string{}:document_id,requested_target);
+    const auto* source=live.find(document_id);
     if (!source) throw std::invalid_argument("Dokument není otevřený.");
     const auto* library=std::get_if<PartState>(source);
     overwrite_library=overwrite_library&&library&&library->native_drawing_template;
@@ -65,7 +66,7 @@ std::vector<std::filesystem::path> Workspace::save_copy(
             auto doc=part->session.document();auto boundaries=part->session.calculated_boundaries();
             if(refresh_save_properties(doc,boundaries))part->session.update_save_analysis(std::move(doc),std::move(boundaries));
         } else if(auto* assembly=std::get_if<AssemblyState>(&analyzed)) {
-            auto context=*this;
+            auto context=live;
             if(!context.open_assembly(original_id))context.add_assembly(assembly->session.document(),assembly->path);
             context.refresh_source_geometry();
             auto doc=context.open_assembly(original_id)->session.document();
@@ -212,8 +213,8 @@ std::vector<std::filesystem::path> Workspace::save_copy(
         auto model_path=definition.source_path;
         if(!model_path.empty()&&model_path.is_relative())model_path=source_path.parent_path()/model_path;
         if(model_id.empty()&&!model_path.empty())
-            if(const auto open=document_id_for_path(model_path))model_id=*open;
-        const DocumentState* model=model_id.empty()?nullptr:find(model_id);
+            if(const auto open=live.document_id_for_path(model_path))model_id=*open;
+        const DocumentState* model=model_id.empty()?nullptr:live.find(model_id);
         if(!model) {
             if(model_path.empty())throw std::invalid_argument("Zdrojový dokument výkresu nelze otevřít.");
             const auto type=native_document_type(model_path);
@@ -222,11 +223,11 @@ std::vector<std::filesystem::path> Workspace::save_copy(
             loaded_model.emplace();
             if(type==NativeDocumentType::Part) {
                 std::vector<zima::kernel::BodyResult> boundaries;
-                auto definition=read_family_part(this,model_path,model_id,boundaries);
+                auto definition=read_family_part(&live,model_path,model_id,boundaries);
                 model_id=definition.document_id;
                 loaded_model->add_part(std::move(definition),std::move(boundaries),model_path);
             } else {
-                auto definition=read_family_assembly(this,model_path,model_id,false);
+                auto definition=read_family_assembly(&live,model_path,model_id,false);
                 model_id=definition.document_id;
                 loaded_model->add_assembly(std::move(definition),model_path);
             }
@@ -245,7 +246,7 @@ std::vector<std::filesystem::path> Workspace::save_copy(
     } else append_copy(*source,document_id,target,new_id);
 
     const bool family_member=std::visit([](const auto& value){if constexpr(requires{value.session;})return !value.session.document().family.parent_id.empty();else return false;},*source);
-    if (!std::holds_alternative<DrawingState>(*source)&&!family_member&&!(library&&(library->native_drawing_template||library->symbol_definition))) {
+    if (!component_only&&!std::holds_alternative<DrawingState>(*source)&&!family_member&&!(library&&(library->native_drawing_template||library->symbol_definition))) {
         std::vector<DrawingState> drawings;
         std::set<fs::path> open_paths;
         std::set<std::string> seen_ids;
@@ -262,7 +263,7 @@ std::vector<std::filesystem::path> Workspace::save_copy(
                 drawings.push_back(state);
         };
         // Open documents are authoritative, including unsaved drawing edits.
-        for (const auto& state:documents()) if (const auto* drawing=std::get_if<DrawingState>(&state)) {
+        for (const auto& state:live.documents()) if (const auto* drawing=std::get_if<DrawingState>(&state)) {
             if (!drawing->path.empty()) open_paths.insert(normalized(drawing->path));
             add(*drawing);
         }
@@ -302,13 +303,13 @@ std::vector<std::filesystem::path> Workspace::save_copy(
     }
     // Preflight the whole set before any destination is written.
     for (const auto& file:pending)
-        if ((fs::exists(native_file_io_path(file.target))&&(!overwrite_library||!fs::is_regular_file(native_file_io_path(file.target)))) || document_id_for_path(file.target))
+        if ((fs::exists(native_file_io_path(file.target))&&(!overwrite_library||!fs::is_regular_file(native_file_io_path(file.target)))) || live.document_id_for_path(file.target))
             throw std::invalid_argument("Cílový soubor již existuje: "+zima::document::path_to_utf8(file.target));
     const auto staging_path=target.parent_path()/(".zima-copy-"+new_id);
     if (!fs::create_directory(native_file_io_path(staging_path))) throw std::runtime_error("Nelze připravit adresář pro kopii.");
     StagingDirectory staging{staging_path};
-    for (const auto& file:pending) require_part_write({},file.target);
-    for (const auto& file:pending) reserve_file(file.target);
+    for (const auto& file:pending) live.require_part_write({},file.target);
+    for (const auto& file:pending) live.reserve_file(file.target);
     for (const auto& file:pending) file.write(staging.path/file.target.filename());
     std::vector<fs::path> published;
     const auto previous=staging.path/"previous-library";
@@ -321,7 +322,10 @@ std::vector<std::filesystem::path> Workspace::save_copy(
             // destination. Staging is a sibling on the same filesystem, so a
             // rename publishes the complete file without requiring Windows
             // hard-link privileges.
-            fs::rename(native_file_io_path(staging.path/file.target.filename()),native_file_io_path(file.target));
+            if(component_only) {
+                // Refuse a destination created by a second caller since preflight.
+                fs::copy_file(native_file_io_path(staging.path/file.target.filename()),native_file_io_path(file.target));
+            } else fs::rename(native_file_io_path(staging.path/file.target.filename()),native_file_io_path(file.target));
             published.push_back(file.target);
         }
     } catch (...) {
@@ -330,5 +334,19 @@ std::vector<std::filesystem::path> Workspace::save_copy(
         throw;
     }
     return published;
+}
+
+std::vector<std::filesystem::path> Workspace::save_copy(
+        const std::string& document_id, const fs::path& requested_target,
+        const fs::path& drawing_search_directory, bool overwrite_library) const {
+    return write_copy(*this,document_id,requested_target,drawing_search_directory,overwrite_library,false);
+}
+
+void copy_component_part(const Workspace& live,const std::string& id,const fs::path& target) {
+    const auto* source=live.open_part(id);
+    if(!source||source->native_drawing_template||source->symbol_definition||
+        !source->session.document().family.parent_id.empty())
+        throw std::invalid_argument("Invalid component source.");
+    (void)write_copy(live,id,target,{},false,true);
 }
 } // namespace zima::workspace

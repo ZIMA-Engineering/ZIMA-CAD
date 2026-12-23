@@ -3011,10 +3011,17 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     auto datums = origin_viewer_mesh(zima::document::viewer_mesh_bounds_diagonal(scene));
     append_viewer_mesh(datums, construction_viewer_mesh());
     for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
-        for(auto& edge:spot_wires(*weld.spots,weld.id))datums.edges.push_back(std::move(edge));
+        for(auto& edge:spot_wires(*weld.spots,weld.id)) {
+            edge.reference.owner_id="assembly-weld:"+weld.id;
+            datums.edges.push_back(std::move(edge));
+        }
     }
     for(const auto& weld:welds)if(!weld.suppressed&&weld.solid) {
         auto deposit=weld.solid->get().mesh;
+        for(auto& edge:deposit.edges) {
+            edge.reference={"assembly-weld:"+weld.id,{},{}};
+            edge.display_owner_id=weld.id;
+        }
         // Presentation tag only. An empty semantic key cannot become a
         // persistent face reference to an unowned fragment of the deposit.
         deposit.triangle_references.assign(deposit.triangles.size()/3,

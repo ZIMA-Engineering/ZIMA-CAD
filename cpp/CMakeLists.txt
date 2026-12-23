@@ -1025,7 +1025,8 @@ target_link_libraries(zima-cad-cpp PRIVATE zima_render zima_drawing_render zima_
 install(TARGETS zima-cad-cpp RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # A console-subsystem executable. Qt Gui runs offscreen for shared PDF painting; no Widgets are created.
-add_library(zima_mcp STATIC cli/mcp_server.cpp cli/mcp_automation.cpp cli/mcp_geometry.cpp)
+add_library(zima_mcp STATIC cli/mcp_server.cpp cli/mcp_automation.cpp cli/mcp_geometry.cpp cli/mcp_desktop.cpp)
+target_link_libraries(zima-cad-cpp PRIVATE zima_mcp)
 target_link_libraries(zima_mcp PUBLIC zima_command_host zima_ai PRIVATE TKBRep TKTopAlgo TKGeomBase TKBO TKMath)
 target_compile_options(zima_mcp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 add_executable(zima-cad-cli cli/main.cpp cli/runner.cpp cli/settings.cpp)
@@ -1294,9 +1295,11 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_ai_contract_tests tests/ai_contract_tests.cpp app/command_console.cpp
         app/ai_settings_page.cpp app/file_dialog.cpp app/resource_icon.cpp)
     target_include_directories(zima_ai_contract_tests PRIVATE app)
-    target_link_libraries(zima_ai_contract_tests PRIVATE zima_ai zima_command_host zima_ui Qt6::Widgets)
+    target_link_libraries(zima_ai_contract_tests PRIVATE zima_mcp zima_ai zima_command_host zima_ui Qt6::Widgets)
     target_compile_options(zima_ai_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_dependencies(zima_ai_contract_tests zima-cad-cli)
     add_test(NAME zima_ai_contract COMMAND zima_ai_contract_tests -platform offscreen)
+    set_property(TEST zima_ai_contract PROPERTY ENVIRONMENT "ZIMA_TEST_LIVE_CLI=$<TARGET_FILE:zima-cad-cli>")
     set_tests_properties(zima_ai_contract PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90)
     add_executable(zima_cpp_cache_storage_contract_tests tests/cache_storage_contract_tests.cpp)
     target_link_libraries(zima_cpp_cache_storage_contract_tests PRIVATE zima_document_core nlohmann_json::nlohmann_json ZLIB::ZLIB zstd::libzstd OpenSSL::Crypto)

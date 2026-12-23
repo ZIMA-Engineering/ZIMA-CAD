@@ -3112,6 +3112,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         viewer_->set_candidate_filter([this, path](const auto& candidate) {
             if (candidate.kind != viewer::CandidateKind::Container) return true;
             const auto* active = workspace_.open_assembly(workspace_.active_document_id());
+            if(active&&candidate.instance_path==path&&!properties_dialog_) {
+                const auto& doc=active->session.document();
+                const auto weld=std::ranges::find(doc.welds,candidate.owner_id,&assembly::Weld::id);
+                if(weld!=doc.welds.end())return weld->calculated()&&!weld->suppressed&&doc.history_visible(weld->id);
+            }
             if (active && candidate.instance_path==path)
                 if (const auto* sketch=active->session.document().find_sketch_container(candidate.owner_id))
                     return !sketch->suppressed;

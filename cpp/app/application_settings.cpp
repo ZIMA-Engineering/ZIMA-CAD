@@ -377,6 +377,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
             source.path = object.value("path").toString();
             source.enabled = object.value("enabled").toBool(true);
             source.read_only = object.value("readOnly").toBool(true);
+            source.part_library = object.value("partLibrary").toBool(false);
             source.storage_identity = object.value("identity").toString();
             source.storage = object.value("storage").toBool(false);
             source.factory = object.value("factory").toBool(false);
@@ -401,6 +402,7 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
                     if(legacy_catalog)source.read_only=factory->read_only;
                 }
             }
+            if(source.factory_part_library())source.read_only=true;
             result.file_manager.sources.push_back(std::move(source));
         }
     }
@@ -536,6 +538,7 @@ bool ApplicationSettings::save(QString* error) const {
         object.insert("path", QDir::fromNativeSeparators(source.path));
         object.insert("enabled", source.enabled);
         object.insert("readOnly", source.read_only);
+        if(source.part_library)object.insert("partLibrary",true);
         object.insert("factory", source.factory);
         if(!source.storage_identity.isEmpty())object.insert("identity",source.storage_identity);
         if(source.storage)object.insert("storage",true);

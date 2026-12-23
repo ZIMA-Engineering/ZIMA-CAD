@@ -189,6 +189,17 @@ or **Skip**. **Cancel** stops the entire batch before copying starts. The
 previous file stays in place until the replacement is ready. Existing
 directories are never merged. Symbolic links and junctions are rejected.
 
+Select **Part library** on a custom source to protect native Parts under that
+path, including subfolders. Hiding the source or adding a second writable
+source for the same folder preserves protection. Family Table variants remain
+available. Editing a shared source requires an independent working copy.
+
+When inserting a Part from a library or outside the working directory, choose
+to link the original or create an independent copy. If the working directory
+already contains a different file of the same name, you can reuse it or choose
+a new name for the copy. Repeated links share a source. Each occurrence keeps
+its own Assembly placement.
+
 Global Settings > File Manager controls source order, enabled state, path and
 read-only state. Factory sources are provided for drawing formats, materials,
 symbols, templates, folder templates, sheet-metal assets, native ZIMA-CAD library content,

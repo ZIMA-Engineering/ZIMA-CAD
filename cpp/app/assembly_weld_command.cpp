@@ -1,5 +1,6 @@
 #include "workspace/workspace_internal.hpp"
 #include "reference_display.hpp"
+#include "sheet_anchor_controls.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/symbols/definition.hpp>
 #include <zima/symbols/placement.hpp>
@@ -33,6 +34,43 @@ using assembly::Weld;
 using assembly::WeldDefinition;
 using assembly::WeldFace;
 using Kind=WeldDefinition::Kind;
+symbols::Placement weld_symbol(const QString& root,const Weld* weld=nullptr) {
+    const auto file=QDir(root).filePath("welding/ZE-WELDING-ISO2553.symz");
+    const auto definition=symbols::Definition::load(std::filesystem::path(file.toStdU16String()));
+    symbols::Placement placement;
+    auto& symbol=placement.symbol;
+    symbol.id=kernel::make_stable_id();
+    symbol.definition=definition.serialized();
+    symbol.variant=definition.default_variant;
+    placement.leader_ending=definition.leader_ending;
+    placement.leader=definition.frame_layout.has_value()||definition.reference_line_layout.has_value();
+    if(placement.leader){symbol.x=15;symbol.y=8;}
+    placement.perpendicular_leader=true;
+    if(weld) {
+        const auto& d=weld->definition;
+        const auto mm=[](double n){
+            auto s=QString::number(n,'f',6);
+            while(s.endsWith('0'))s.chop(1);
+            if(s.endsWith('.'))s.chop(1);
+            return s.toStdString();
+        };
+        symbol.use_cad_variant=false;
+        if(d.is_spot()){
+            symbol.variant="SPOT/interface";
+            symbol.text_values["Spot diameter"]=mm(d.size);
+            symbol.text_values["Spot series"]=d.count>1?std::to_string(d.count)+" ("+mm(d.pitch)+")":"";
+        } else {
+            const bool fillet=d.kind==Kind::Fillet;
+            symbol.variant=fillet?"FILLET/arrow_side":"SQUARE-BUTT/arrow_side";
+            symbol.text_values["Arrow size"]=(fillet?"a":"s")+mm(d.size);
+            symbol.text_values["Arrow length"]=d.full?"":d.count==1?mm(d.length):
+                std::to_string(d.count)+" x "+mm(d.length)+" ("+mm(d.pitch-d.length)+")";
+        }
+        if(!definition.variants.contains(symbol.variant))throw std::invalid_argument("Invalid weld definition.");
+    }
+    return placement;
+}
+
 class WeldDialog final : public ui::PropertiesSubWindow {
 public:
     Weld pending;
@@ -42,6 +80,9 @@ public:
     std::function<QString(const WeldFace&)> label;
     int active{-1};
     std::array<bool,2> inspected{};
+    std::array<std::optional<workspace::WeldEdgeInput>,2> edge_inputs;
+    QCheckBox* add_symbol{};
+    QLabel* spacing{};
 
     WeldDialog(Weld initial,const QString& root,QWidget* parent,bool creating=false)
         :PropertiesSubWindow(creating?tr("Weld…"):tr("3D weld…"),parent),pending(std::move(initial)) {
@@ -153,22 +194,34 @@ public:
         auto* full=new QCheckBox(tr("Full length"),this);
         full->setObjectName("weldFull");full->setChecked(d.full);
         form->addRow(QString(),full);
-        auto* reverse=new QCheckBox(tr("Start at the other end"),this);
-        reverse->setChecked(d.reverse);
-        form->addRow(QString(),reverse);
-        connect(reverse,&QCheckBox::toggled,this,[this](bool on){pending.definition.reverse=on;notify();});
+        auto* anchors=sheet_anchor::make_row(this,"weld",[this](int position){
+            auto& def=pending.definition;
+            def.reverse=position==sheet_anchor::Last;
+            def.centred=position==sheet_anchor::Middle;
+            notify();
+        });
+        auto* group=anchors->findChild<QButtonGroup*>("weldAnchorGroup");
+        group->button(sheet_anchor::Middle)->setToolTip(tr("Centre the entire weld run on the joint."));
+        group->button(d.centred?sheet_anchor::Middle:d.reverse?sheet_anchor::Last:sheet_anchor::First)->setChecked(true);
+        form->addRow(anchors);
         auto* offset=length("weldOffset",new QLabel(tr("Start offset"),this),d.offset,0);
         auto* segment=length("weldLength",new QLabel(tr("Segment length"),this),d.length,1e-6);
         auto* count=new QSpinBox(this);
         count->setObjectName("weldCount");count->setRange(1,1000);count->setValue(d.count);
         form->addRow(tr("Počet"),count);
         auto* pitch=length("weldPitch",new QLabel(tr("Pitch"),this),d.pitch,1e-6);
+        spacing=new QLabel(this);spacing->setObjectName("weldSpacing");spacing->setWordWrap(true);
+        form->addRow(spacing);
+        add_symbol=new QCheckBox(tr("Place an ISO 2553 symbol after OK"),this);
+        add_symbol->setObjectName("weldAddSymbol");
+        form->addRow(add_symbol);
         const auto repeat=[=,this] {
             auto& def=pending.definition;
             const bool spot=def.is_spot();
             def.full=!spot&&full->isChecked();def.count=count->value();
-            for(QWidget* control:std::array<QWidget*,3>{reverse,offset,segment})
+            for(QWidget* control:std::array<QWidget*,3>{anchors,offset,segment})
                 form->setRowVisible(control,!spot&&!def.full);
+            form->setRowVisible(spacing,!spot&&!def.full);
             form->setRowVisible(count,!def.full);
             form->setRowVisible(angle,spot&&def.count>1);
             form->setRowVisible(pitch,!def.full&&def.count>1);notify();
@@ -185,8 +238,9 @@ public:
                 form->setRowVisible(field,!spot);
             form->setRowVisible(opposite,i==1);
             form->setRowVisible(x,spot);form->setRowVisible(y,spot);
-            if(spot){def.material.clear();def.density_kg_m3=0;}
-            else if(def.material.empty())select_material();
+            if(spot){def.material.clear();def.density_kg_m3=0;edge_inputs={};}
+            if(!spot)hint->setText(hint->text()+" "+tr("You can also select a straight edge and the mating face."));
+            if(!spot&&def.material.empty())select_material();
             repeat();
         };
         set_kind(type->currentIndex());
@@ -195,11 +249,34 @@ public:
         connect(count,&QSpinBox::valueChanged,this,repeat);repeat();
         status=new QLabel(this);status->setWordWrap(true);status->setObjectName("weldStatus");
         content_layout()->addWidget(status);
-        set_initial_size({540,630});
+        set_initial_size({570,740});
     }
-    void select(WeldFace face) {
+    void select(const assembly::AssemblyDocument& doc,WeldFace face,std::optional<workspace::WeldEdgeInput> edge) {
         if(active<0||face.occurrence==pending.definition.faces[1-active].occurrence)return;
-        pending.definition.faces[active]=std::move(face);
+        auto& def=pending.definition;
+        auto trial=def;
+        auto inputs=edge_inputs;inputs[active]=std::move(edge);
+        trial.faces[active]=std::move(face);
+        if((inputs[0]||inputs[1])&&!trial.faces[1-active].key.empty()) {
+            // Resolve adjacent planar sides against the exact, finite joint.
+            // Never use the first face in the renderer as a tie breaker.
+            std::optional<WeldDefinition> chosen;
+            const auto choices=[&](unsigned i){return inputs[i]?inputs[i]->faces:std::vector{trial.faces[i]};};
+            const auto first=choices(0),second=choices(1);
+            for(const auto& a:first)for(const auto& b:second){
+                trial.faces={a,b};
+                try{
+                    const auto route=workspace::weld_guide(doc,trial);
+                    if((inputs[0]&&!workspace::weld_edge_matches(*inputs[0],route,trial,0))||
+                       (inputs[1]&&!workspace::weld_edge_matches(*inputs[1],route,trial,1)))continue;
+                    if(chosen){status->setText(tr("Select the two faces to specify the weld side."));return;}
+                    chosen=trial;
+                }catch(const workspace::WeldCalculationError&){}
+            }
+            if(!chosen){status->setText(tr("The faces do not define a single straight weld path."));return;}
+            trial=*chosen;inputs={};
+        }
+        def.faces=std::move(trial.faces);edge_inputs=std::move(inputs);
         inspected[active]=true;
         active=pending.definition.faces[1-active].key.empty()?1-active:-1;
         refresh();
@@ -255,16 +332,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         // it must leave no partial deposit or intermediate Undo transaction.
         symbols::Placement placement;
         try {
-            const auto file=QDir(application_settings_.resolved_paths.value("Symbols"))
-                .filePath("welding/ZE-WELDING-ISO2553.symz");
-            const auto definition=symbols::Definition::load(std::filesystem::u8path(file.toStdString()));
-            placement.symbol.id=kernel::make_stable_id();
-            placement.symbol.definition=definition.serialized();
-            placement.symbol.variant=definition.default_variant;
-            placement.leader_ending=definition.leader_ending;
-            placement.leader=definition.frame_layout.has_value()||definition.reference_line_layout.has_value();
-            if(placement.leader){placement.symbol.x=15;placement.symbol.y=8;}
-            placement.perpendicular_leader=true;
+            placement=weld_symbol(application_settings_.resolved_paths.value("Symbols"));
         }catch(const std::exception&){
             dialog->representation->setCurrentIndex(0);
             dialog->status->setText(tr("Symbol nelze načíst. Zkontrolujte jeho definici."));return;
@@ -290,7 +358,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         pending.invalidate();
         if(pending.definition.is_spot()) {
             auto& d=pending.definition;
-            d.reverse=d.opposite=false;d.offset=d.crown=0;d.length=40;
+            d.centred=d.reverse=d.opposite=false;d.offset=d.crown=0;d.length=40;
         }else pending.definition.spot_x=pending.definition.spot_y=pending.definition.spot_angle=0;
         if(id.empty()) {
             candidate.welds.push_back(pending);
@@ -321,7 +389,8 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         current->session.commit(std::move(candidate));
     };
     const auto reference=[this,path,doc_id,dialog](const viewer::ViewerCandidate& c)->std::optional<WeldFace>{
-        if(dialog->active<0||c.kind!=viewer::CandidateKind::Face||c.geometry!=viewer::CandidateGeometry::Display||
+        const bool edge=c.kind==viewer::CandidateKind::Edge&&!dialog->pending.definition.is_spot();
+        if(dialog->active<0||(!edge&&c.kind!=viewer::CandidateKind::Face)||c.geometry!=viewer::CandidateGeometry::Display||
            c.owner_id.empty()||c.semantic_key.empty()||c.instance_path.empty())return {};
         const auto full=assembly::InstancePath::decode(c.instance_path);
         if(full.parent().value_or(assembly::InstancePath{})!=path||full.occurrence_ids.empty())return {};
@@ -330,8 +399,11 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
            part->occurrence_id==dialog->pending.definition.faces[1-dialog->active].occurrence)return {};
         return WeldFace{part->occurrence_id,part->source_document_id,c.owner_id,c.semantic_key};
     };
-    dialog->changed=[this,dialog,reference,path,doc_id,guide=w.route,previous=w.definition]() mutable {
-        viewer_->set_selection_contract({viewer::CandidateKind::Face});
+    dialog->changed=[this,dialog,reference,path,doc_id,guide=w.route,previous=w.definition,
+                     resolve=!w.calculated(),reason=QString{}]() mutable {
+        using Pick=viewer::CandidateKind;
+        if(dialog->pending.definition.is_spot())viewer_->set_selection_contract({Pick::Face});
+        else viewer_->set_selection_contract({Pick::Edge,Pick::Face});
         viewer_->set_candidate_filter([reference](const auto& c){return reference(c).has_value();},false);
         const auto& d=dialog->pending.definition;
         std::vector<viewer::ViewerCandidate> selected;
@@ -348,29 +420,69 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
             c.geometry_index=std::distance(faces.begin(),hit);selected.push_back(std::move(c));
         }
         viewer_->set_inspected_faces(std::move(selected));
-        if(previous.faces!=d.faces||previous.kind!=d.kind) {
-            previous=d;guide.reset();dialog->status->clear();
+        if(resolve||previous.faces!=d.faces||previous.kind!=d.kind) {
+            resolve=false;previous=d;guide.reset();reason.clear();
             if(!d.faces[0].key.empty()&&!d.faces[1].key.empty()) {
                 try{guide=workspace::weld_guide(workspace_.open_assembly(doc_id)->session.document(),d);}
-                catch(const std::exception& e){dialog->status->setText(tr(e.what()));}
+                catch(const std::exception& e){reason=tr(e.what());}
             }
         }
+        auto message=reason;
+        if(!d.is_spot()&&!d.full){
+            const auto mm=[](double n){return QLocale().toString(n,'f',3);};
+            auto* field=dialog->findChild<QDoubleSpinBox*>("weldOffset");
+            const QSignalBlocker block(field);
+            field->setEnabled(!d.centred);
+            field->setValue(d.centred&&guide?std::max(0.,d.start_offset(guide->span)):d.offset);
+            QStringList lengths;
+            if(d.count>1)lengths<<tr("Gap between segments: %1 mm").arg(mm(d.pitch-d.length));
+            if(guide)lengths<<tr("Run: %1 of %2 mm").arg(mm(d.run_length()),mm(guide->span));
+            dialog->spacing->setText(lengths.join("   ·   "));
+            if(d.count>1&&d.pitch<=d.length+1e-7)
+                message=tr("Enter a positive length. For separate welds the pitch must exceed the length.");
+            else if(guide&&(d.start_offset(guide->span)<-1e-7||d.start_offset(guide->span)+d.run_length()>guide->span+1e-7))
+                message=tr("The weld run and offset exceed the available length.");
+        }
+        dialog->status->setText(message);
         auto preview=dialog->pending;preview.route=guide;
         auto edges=workspace::weld_preview(preview);
         if(!path.occurrence_ids.empty())for(auto& edge:edges)for(auto& p:edge.points)
             p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);
         viewer_->set_transient_edges(std::move(edges));
     };
-    feature_reference_pick_=[this,reference,dialog](const viewer::ViewerCandidate& c) {
-        if(auto face=reference(c)){dialog->select(*face);viewer_->clear_selection();}
+    feature_reference_pick_=[this,reference,dialog,doc_id](const viewer::ViewerCandidate& c) {
+        const auto face=reference(c);
+        if(!face)return;
+        const auto& input=workspace_.open_assembly(doc_id)->session.document();
+        if(c.kind==viewer::CandidateKind::Edge) {
+            const auto edge=viewer_->candidate_edge(c);
+            if(!edge)return;
+            try{
+                auto sides=workspace::weld_edge_input(*input.find_occurrence(face->occurrence),*edge);
+                auto first=sides.faces.front();
+                dialog->select(input,std::move(first),std::move(sides));
+            }catch(const std::exception&){
+                dialog->status->setText(tr("Select a straight edge adjoining a planar face."));
+            }
+        } else dialog->select(input,*face,{});
+        viewer_->clear_selection();
     };
     feature_reference_end_=[dialog]{dialog->active=-1;dialog->inspected={};dialog->refresh();};
-    connect(dialog,&QDialog::finished,this,[this,dialog] {
+    connect(dialog,&QDialog::finished,this,[this,dialog,doc_id](int result) {
         dialog->changed={};feature_reference_pick_={};feature_reference_end_={};
         editing_weld_.clear();properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
         viewer_->set_transient_edges({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
         viewer_->set_inspected_faces({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        if(result==QDialog::Accepted&&dialog->add_symbol->isChecked()&&workspace_.active_document_id()==doc_id){
+            const auto& welds=workspace_.open_assembly(doc_id)->session.document().welds;
+            const auto saved=std::ranges::find(welds,dialog->pending.id,&Weld::id);
+            if(saved!=welds.end()&&saved->calculated())try{
+                show_model_symbol_properties({},weld_symbol(application_settings_.resolved_paths.value("Symbols"),&*saved));
+            }catch(const std::exception&){
+                report_operation_error(tr("Weld…"),tr("Symbol nelze načíst. Zkontrolujte jeho definici."));
+            }
+        }
     });
     preserve_view_on_refresh_=true;
     if(!id.empty())refresh_scene();
@@ -433,7 +545,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(session.document().welds.empty(),"Symbol created a deposit");
     window.weld_action_->trigger();flush();
     dialog=current();check(dialog,"Cannot reopen after symbol");
-    const auto select=[&](int row,bool spot=false){
+    const auto select=[&](int row,bool spot=false,bool edge=false){
         const auto& part=model.components.at(row);
         const auto path=assembly::InstancePath{{part.occurrence_id}}.encoded();
         auto* view=window.viewer_;view->fit_all();flush();
@@ -452,6 +564,13 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         }
         check(!supports.empty(),"No test face on occurrence "+path+" of "+std::to_string(mesh.triangle_references.size())+" triangles");
         const auto wanted=[&](const auto& c){
+            if(edge){
+                if(c.kind!=viewer::CandidateKind::Edge||c.instance_path!=path)return false;
+                const auto e=view->candidate_edge(c);
+                return e&&e->points.size()>=2&&std::ranges::all_of(e->points,[](const auto& p){
+                    return std::abs(p.y-5)<1e-6&&std::abs(p.z)<1e-6;
+                });
+            }
             return c.kind==viewer::CandidateKind::Face&&c.instance_path==path&&supports.contains({c.owner_id,c.semantic_key});
         };
         std::optional<QPointF> hit;
@@ -484,6 +603,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(dialog->active==0,"Reference field did not arm replacement");
     select(0);
     check(dialog->active==-1&&dialog->pending.definition.faces==picked,"Replacement changed the other support");
+    faces->cellClicked(1,2);flush();select(1,false,true);
+    check(dialog->active==-1&&dialog->pending.definition.faces==picked,"Edge did not resolve to the original support pair");
     auto ok=[&]{
         auto* d=current();check(d,"Dialog closed unexpectedly");
         d->buttons()->button(QDialogButtonBox::Ok)->click();flush();
@@ -505,6 +626,45 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     const auto count=window.viewer_->mesh().triangles.size();
     check(count>before,"Weld hidden from display "+std::to_string(count)+" vs "+std::to_string(before));
     if(!output.isEmpty())window.grab().save(output+"/weld-result.png");
+    const auto pick_deposit=[&](const Weld& target) {
+        auto* view=window.viewer_;view->fit_all();flush();
+        const auto revision=window.workspace_.open_assembly(model.document_id)->session.revision();
+        const auto wanted=[&](const auto& c){return c.kind==viewer::CandidateKind::Container&&c.owner_id==target.id;};
+        std::optional<QPointF> hit;
+        for(int y=3;y<view->height()&&!hit;y+=6)for(int x=3;x<view->width()&&!hit;x+=6)
+            if(std::ranges::any_of(view->selection_candidates_at({double(x),double(y)}),wanted))
+                hit=QPointF(x,y);
+        check(hit.has_value(),"No ordinary Weld candidate");
+        const auto send=[&](QEvent::Type type,Qt::MouseButton button){
+            QMouseEvent event(type,*hit,QPointF(view->mapToGlobal(hit->toPoint())),button,
+                              type==QEvent::MouseButtonPress?button:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&event);flush();
+        };
+        send(QEvent::MouseMove,Qt::NoButton);
+        for(auto n=view->selection_candidates_at(*hit).size();n>0;--n){
+            if(view->offered_candidate()&&wanted(*view->offered_candidate()))break;
+            send(QEvent::MouseButtonPress,Qt::RightButton);send(QEvent::MouseButtonRelease,Qt::RightButton);
+        }
+        send(QEvent::MouseButtonPress,Qt::LeftButton);send(QEvent::MouseButtonRelease,Qt::LeftButton);
+        auto* item=window.tree_->currentItem();
+        check(item&&item->data(0,Qt::UserRole+3)=="assembly-weld"&&item->data(0,Qt::UserRole).toString().toStdString()==target.id,
+              "Weld selection did not synchronize the Tree");
+        view->clear_selection();
+        window.tree_->scrollToItem(item);flush();
+        const auto point=window.tree_->visualItemRect(item).center();
+        auto* scene=window.tree_->viewport();
+        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+            QMouseEvent click(type,point,scene->mapToGlobal(point),Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(scene,&click);flush();
+        }
+        check(view->confirmed_candidate()&&wanted(*view->confirmed_candidate())&&!window.properties_dialog_&&
+              revision==window.workspace_.open_assembly(model.document_id)->session.revision(),"Tree did not select the Weld without editing");
+    };
+    pick_deposit(weld);
+    const auto iso=weld_symbol(window.application_settings_.resolved_paths.value("Symbols"),&weld);
+    check(iso.symbol.variant=="FILLET/arrow_side"&&iso.symbol.text_values.at("Arrow size")=="a4"&&
+          iso.symbol.text_values.at("Arrow length")=="4 x 40 (30)","Weld symbol parameters lost");
     const auto saved=directory/"WELD-SAVED.asmz";
     session.document().save(saved);
     if(!output.isEmpty()) {
@@ -544,10 +704,32 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     ok();
     check(!current()&&session.data_generation()==generation,"Unchanged OK modified the assembly");
     window.show_assembly_weld_properties(id);flush();
+    dialog=current();
+    dialog->findChild<QSpinBox*>("weldCount")->setValue(2);
+    dialog->findChild<QDoubleSpinBox*>("weldLength")->setValue(10.);
+    dialog->findChild<QDoubleSpinBox*>("weldPitch")->setValue(10.);
+    check(!dialog->status->text().isEmpty(),"Zero gap not reported");
+    ok();check(current()&&session.data_generation()==generation,"Nonpositive gap accepted");
+    dialog->findChild<QDoubleSpinBox*>("weldPitch")->setValue(20.);
+    dialog->findChild<QPushButton*>("weldOtherEndpoint")->click();
+    check(dialog->pending.definition.reverse&&!dialog->pending.definition.centred,"Wrong endpoint");
+    dialog->findChild<QPushButton*>("weldMidpoint")->click();
+    check(dialog->spacing->isVisible()&&dialog->status->text().isEmpty()&&
+          !dialog->findChild<QDoubleSpinBox*>("weldOffset")->isEnabled(),"Centred controls lost");
+    dialog->findChild<QCheckBox*>("weldAddSymbol")->click();
+    ok();check(window.properties_dialog_&&window.properties_dialog_->objectName()=="symbolAttachmentDialog",
+          "A confirmed 3D weld did not offer symbol placement");
+    window.properties_dialog_->reject();flush();
+    check(session.document().welds.front().definition.centred&&session.document().symbol_annotations.empty()&&
+          std::abs(session.document().welds.front().definition.offset-135.)<1e-7&&session.undo()&&
+          session.document().welds.front().definition==loaded.welds.front().definition,"Symbol Cancel or Undo lost the row");
+    window.refresh_scene();flush();
+    const auto generation_after_undo=session.data_generation();
+    window.show_assembly_weld_properties(id);flush();
     current()->findChild<QDoubleSpinBox*>("weldSize")->setValue(200);
-    ok();check(current()&&session.data_generation()==generation,"Failed OK committed");
+    ok();check(current()&&session.data_generation()==generation_after_undo,"Failed OK committed");
     current()->reject();flush();
-    check(session.data_generation()==generation&&window.viewer_->mesh().triangles.size()==count,"Cancel lost geometry");
+    check(session.data_generation()==generation_after_undo&&window.viewer_->mesh().triangles.size()==count,"Cancel lost geometry");
     window.show_assembly_weld_properties(id);flush();
     current()->findChild<QDoubleSpinBox*>("weldSize")->setValue(200);
     ok();check(current(),"Expected first failed OK");
@@ -667,6 +849,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         const auto p=spot.spots->at(i).centre;
         check(std::abs(p.x)<1e-7&&std::abs(p.y+15.-10*i)<1e-7&&std::abs(p.z)<1e-7,"Spot centres moved");
     }
+    pick_deposit(spot);
+    check(weld_symbol(window.application_settings_.resolved_paths.value("Symbols"),&spot).symbol.text_values.at("Spot series")=="4 (10)","Spot series lost");
     const auto stamp=lap.revision();
     window.show_assembly_weld_properties(spot.id);flush();ok();
     check(!current()&&lap.revision()==stamp,"Unchanged spots created a transaction");
