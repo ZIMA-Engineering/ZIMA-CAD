@@ -584,6 +584,42 @@ int main(int argc,char** argv) {
         document::PartDocument::create_default(),{},colored_step);
     require(has_style(step_colors.document,"#123456",true),
         "STEP body or exact face color did not round-trip");
+    // Two placements share a frozen definition but must never share the
+    // imported feature owner in their exact face styles.
+    {
+        kernel::StepProduct leaf;
+        leaf.name="Colored part";leaf.definition_id="colored";
+        leaf.body=colored_body;leaf.appearance=colored;
+        auto second=leaf;
+        second.name="Second placement";second.translation={55,11,0};
+        second.rotation_degrees={5,10,20};
+        kernel::StepProduct pair;
+        pair.definition_id="pair";pair.name="Pair";pair.children={leaf,second};
+        const auto repeated=temp/"repeated-colored.step";
+        kernel.export_step(pair,document::path_to_utf8(repeated));
+        auto result=interchange::import_step_part(
+            document::PartDocument::create_default(),{},repeated);
+        const auto& doc=result.document;
+        const auto& bodies=doc.body_history.bodies();
+        require(bodies.size()==2&&doc.history.size()==2&&
+            doc.history[0].id!=doc.history[1].id&&
+            doc.history[0].imported_step.frozen_brep&&
+            doc.history[0].imported_step.frozen_brep==doc.history[1].imported_step.frozen_brep,
+            "Repeated STEP occurrence did not reuse its definition");
+        const auto& first_frame=bodies[0].scope.placement;
+        const auto& second_frame=bodies[1].scope.placement;
+        require(std::abs(std::abs(second_frame.x-first_frame.x)-55.)<1e-7&&
+                std::abs(std::abs(second_frame.y-first_frame.y)-11.)<1e-7,
+            "Repeated STEP occurrences lost their distinct placements");
+        for(std::size_t n=0;n<2;++n) {
+            const auto prefix=doc.history[n].id+"::";
+            require(std::ranges::any_of(doc.appearance.groups,[&](const auto& group) {
+                return group.body_id==bodies[n].scope.id&&group.style.color=="#E04020"&&
+                    !group.faces.empty()&&std::ranges::all_of(group.faces,
+                        [&](const auto& face){return face.starts_with(prefix);});
+            }),"Repeated STEP face color points to the wrong occurrence");
+        }
+    }
     for (const auto offset : {kernel::Vec3{40,-875,0},kernel::Vec3{-13,23,9}}) {
         auto candidate=step_colors.document;
         auto& placement=candidate.history.front().placement;

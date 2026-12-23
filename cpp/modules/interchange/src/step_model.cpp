@@ -9,6 +9,7 @@
 #include <zima/kernel/step_source_document.hpp>
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <set>
 #include <sstream>
 #include <iomanip>
@@ -19,9 +20,9 @@
 #include <cstdlib>
 namespace zima::interchange {
 namespace {
-std::string insert_body(document::PartDocument& doc, document::HistoryContainer container,
+std::string insert_body(document::PartDocument& doc, document::BodyHistoryGraph& graph,
+        document::HistoryContainer container,
         const StepPart& node, bool global, std::size_t import_index = 0) {
-    auto graph=doc.body_history;
     if(graph.bodies().empty()&&!doc.history.empty()) {
         static_cast<void>(document::create_origin_bound_body(graph, doc.document_id, doc.name));
         for(const auto& entry:doc.history_order)graph.insert(entry);
@@ -41,7 +42,7 @@ std::string insert_body(document::PartDocument& doc, document::HistoryContainer 
         graph.update_body(std::move(body));
     }
     if(global)graph.move_body(id,import_index);
-    doc.history.push_back(std::move(container));doc.set_body_history(std::move(graph));
+    doc.history.push_back(std::move(container));
     return id;
 }
 void apply_imported_appearance(document::PartDocument& doc,
@@ -136,13 +137,21 @@ StepImportedPart import_step_part(document::PartDocument doc,
     phase("source and product inspection");
     std::vector<document::HistoryContainer> containers;
     std::vector<kernel::StepRequest> requests;
+    // Every request here is unplaced and uses the same source and import
+    // options. Only the occurrence's container, placement and face owner vary.
+    std::map<std::string,std::size_t> definitions;
+    std::vector<std::size_t> occurrence_definitions;
     for(const auto& node:nodes)if(!node.assembly) {
         auto container=document::PartDocument::create_imported_step_container(
             blender_source.empty()?absolute:std::filesystem::absolute(blender_source),node.definition_id,node.name);
         container.imported_step.mesh_deflection=mesh_deflection;
         container.imported_step.allow_invalid_geometry=allow_invalid_geometry;
-        requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});
-        requests.back().allow_invalid_geometry=allow_invalid_geometry;
+        const auto [it,first]=definitions.try_emplace(node.definition_id,requests.size());
+        occurrence_definitions.push_back(it->second);
+        if(first) {
+            requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});
+            requests.back().allow_invalid_geometry=allow_invalid_geometry;
+        }
         containers.push_back(std::move(container));
     }
     if(requests.empty())throw std::runtime_error("STEP neobsahuje žádné díly");
@@ -150,17 +159,30 @@ StepImportedPart import_step_part(document::PartDocument doc,
     auto frozen=kernel.freeze_step_components(requests,prepared.get());
     phase("topology capture and native archive");
     prepared.reset();
+    // Commit the complete graph once. set_body_history copies and validates
+    // the whole Part, including every previously inserted feature.
+    auto graph=doc.body_history;
+    doc.history.reserve(doc.history.size()+containers.size());
     std::size_t index=0;
     for(const auto& node:nodes)if(!node.assembly) {
         kernel::check_step_cancelled(stop);
         auto container=std::move(containers.at(index));
-        container.imported_step.frozen_brep=std::move(frozen.at(index).brep);
-        container.imported_step.topology=std::move(frozen.at(index).topology);
-        const auto body_id=insert_body(doc,std::move(container),node,true,index);
-        apply_imported_appearance(doc,body_id,
-            std::move(frozen.at(index).appearance));
+        const auto def=occurrence_definitions.at(index);
+        const auto& component=frozen.at(def);
+        container.imported_step.frozen_brep=component.brep;
+        container.imported_step.topology=component.topology;
+        auto appearance=component.appearance;
+        const auto& owner=requests[def].reference_owner_id;
+        if(owner!=container.id) {
+            const auto prefix=owner+"::";
+            for(auto& group:appearance.groups)for(auto& face:group.faces)
+                if(face.starts_with(prefix))face.replace(0,owner.size(),container.id);
+        }
+        const auto body_id=insert_body(doc,graph,std::move(container),node,true,index);
+        apply_imported_appearance(doc,body_id,std::move(appearance));
         ++index;
     }
+    doc.set_body_history(std::move(graph));
     phase("source disposal and history ownership");
     kernel::check_step_cancelled(stop);
     auto calculated=kernel.evaluate_history_incremental(doc.kernel_operations(),previous);
@@ -211,8 +233,10 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         auto container=std::move(containers[i]);
         container.imported_step.frozen_brep=std::move(frozen[i].brep);
         container.imported_step.topology=std::move(frozen[i].topology);
-        const auto body_id=insert_body(doc,std::move(container),
+        auto graph=doc.body_history;
+        const auto body_id=insert_body(doc,graph,std::move(container),
             *unique_parts[i],false);
+        doc.set_body_history(std::move(graph));
         apply_imported_appearance(doc,body_id,
             std::move(frozen[i].appearance));
         auto calculated=kernel.evaluate_history(doc.kernel_operations());

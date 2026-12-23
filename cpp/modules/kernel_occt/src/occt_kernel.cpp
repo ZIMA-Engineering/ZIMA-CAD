@@ -3896,6 +3896,11 @@ void capture_step_topology_kind(
         const TopoDS_Shape shape = explorer.Current();
         if (!runtime_shapes.Contains(shape)) runtime_shapes.Add(shape);
     }
+    // IsPartner compares the underlying TShape only. Index all locations in
+    // runtime order, preserving the exact-location preference and ambiguity.
+    std::unordered_map<const TopoDS_TShape*,std::vector<int>> partners;
+    for(int i=1;i<=runtime_shapes.Size();++i)
+        partners[runtime_shapes.FindKey(i).TShape().get()].push_back(i);
     std::map<int, std::vector<Candidate>> by_runtime_shape;
     for (int index = 1; index <= model->NbEntities(); ++index) {
         const auto entity = model->Value(index);
@@ -3903,33 +3908,21 @@ void capture_step_topology_kind(
         const TopoDS_Shape shape = TransferBRep::ShapeResult(transfer, entity);
         if (shape.IsNull()) continue;
         if (shape.ShapeType() != shape_kind) continue;
-        std::vector<int> runtime_indices;
         const int exact_runtime_index = runtime_shapes.FindIndex(shape);
-        if (exact_runtime_index != 0) {
-            runtime_indices.push_back(exact_runtime_index);
-        } else {
-            // STEP assemblies transfer one definition subshape and place the
-            // same TShape into one or more product occurrences. IsPartner()
-            // follows that source relation without using traversal position.
-            for (int runtime_index = 1;
-                 runtime_index <= runtime_shapes.Size(); ++runtime_index) {
-                if (runtime_shapes.FindKey(runtime_index).IsPartner(shape)) {
-                    runtime_indices.push_back(runtime_index);
-                }
-            }
-        }
-        if (runtime_indices.empty()) continue;
+        const auto found=partners.find(shape.TShape().get());
+        if(found==partners.end())continue;
         const int source_entity_number = model->Number(entity);
         if (source_entity_number <= 0) continue;
         const std::string source_label =
             "#" + std::to_string(source_entity_number);
-        for (const int runtime_index : runtime_indices) {
+        for (const int runtime_index : found->second) {
+            if(exact_runtime_index!=0&&runtime_index!=exact_runtime_index)continue;
             const TopoDS_Shape runtime_shape =
                 runtime_shapes.FindKey(runtime_index);
             const std::string locator = step_shape_locator(runtime_shape);
             std::string semantic_key =
                 std::string(semantic_prefix) + source_label;
-            if (runtime_indices.size() > 1) {
+            if (exact_runtime_index==0&&found->second.size() > 1) {
                 // One STEP definition can appear many times in an assembly.
                 // The parent remains the source STEP entity; the occurrence
                 // role comes from its persisted placement/shape locator.
@@ -10162,9 +10155,7 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
             unoriented_actual[step_shape_locator(shape)].push_back(index);
         }
         const auto geometrically_same=[&](const TopoDS_Shape& left,
-                const TopoDS_Shape& right) {
-            Bnd_Box left_box,right_box;
-            BRepBndLib::Add(left,left_box);BRepBndLib::Add(right,right_box);
+                const TopoDS_Shape& right,const Bnd_Box& left_box,const Bnd_Box& right_box) {
             if(left_box.IsVoid()!=right_box.IsVoid())return false;
             double scale=1.;
             if(!left_box.IsVoid()) {
@@ -10208,6 +10199,46 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
                 left_properties.CentreOfMass().Distance(
                     right_properties.CentreOfMass())<=1e-7*scale;
         };
+        // The sewing fallback used to recompute both bounds for every pair.
+        // Index only on first use. The global scale is an upper bound on the
+        // pairwise tolerance; the original six bounds and exact geometry tests
+        // still decide the match. Void boxes can only match other void boxes.
+        struct Bound { double xmin; int index; Bnd_Box box; };
+        std::vector<Bound> bounds,void_bounds;
+        double maximum_scale=1.;
+        const auto scale_of=[](const Bnd_Box& box,double& xmin) {
+            double y,z,x1,y1,z1;
+            box.Get(xmin,y,z,x1,y1,z1);
+            return std::max({1.,std::abs(xmin),std::abs(y),std::abs(z),
+                std::abs(x1),std::abs(y1),std::abs(z1)});
+        };
+        const auto unique_match=[&](const TopoDS_Shape& child) {
+            if(bounds.empty()&&void_bounds.empty()) {
+                bounds.reserve(actual.Size());
+                for(int index=1;index<=actual.Size();++index) {
+                    Bound bound{0.,index,{}};
+                    BRepBndLib::Add(actual.FindKey(index),bound.box);
+                    if(bound.box.IsVoid()){void_bounds.push_back(bound);continue;}
+                    maximum_scale=std::max(maximum_scale,scale_of(bound.box,bound.xmin));
+                    bounds.push_back(bound);
+                }
+                std::ranges::sort(bounds,{},&Bound::xmin);
+            }
+            Bnd_Box box;
+            BRepBndLib::Add(child,box);
+            double xmin=0.;
+            const auto tolerance=box.IsVoid()?0.:1e-7*std::max(maximum_scale,scale_of(box,xmin));
+            const auto& candidates_by_x=box.IsVoid()?void_bounds:bounds;
+            auto it=std::partition_point(candidates_by_x.begin(),candidates_by_x.end(),
+                [&](const Bound& b){return xmin-b.xmin>tolerance;});
+            int match=0;
+            for(;it!=candidates_by_x.end()&&it->xmin-xmin<=tolerance;++it) {
+                if(!geometrically_same(child,actual.FindKey(it->index),box,it->box))continue;
+                if(match)return 0;
+                match=it->index;
+            }
+            return match;
+        };
         // One immutable runtime shape may be reached through many IGES source
         // parents. Compute its exact locator once, including collision counting.
         std::vector<std::optional<std::string>> locators(static_cast<std::size_t>(actual.Size())+1);
@@ -10232,14 +10263,7 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
                             matched->second.size()==1)
                         runtime_index=matched->second.front();
                 }
-                if(runtime_index==0) {
-                    std::vector<int> matches;
-                    for(int index=1;index<=actual.Size();++index)
-                        if(geometrically_same(children.FindKey(j),
-                                actual.FindKey(index)))
-                            matches.push_back(index);
-                    if(matches.size()==1)runtime_index=matches.front();
-                }
+                if(runtime_index==0)runtime_index=unique_match(children.FindKey(j));
                 if (runtime_index == 0) continue;
                 const auto& child = actual.FindKey(runtime_index);
                 const auto& locator = locator_for(runtime_index);
