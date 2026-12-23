@@ -34,7 +34,7 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
         check(active_edit?window.activate_occurrence_for_test(path):window.open_component_source(path),
             "Cannot enter hole source Part");flush();
     };
-    const auto return_to_assembly=[&] {
+    const auto return_to_assembly=[&](const auto& retained_vertices,const auto& retained_triangles,const auto& retained_references) {
         const auto publication=view.base_mesh_revision(),references=view.reference_mesh_build_count();
         const auto uploads=view.property("gpuMeshUploadCount").toULongLong();
         if(active_edit&&qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN"))
@@ -43,6 +43,15 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
         else for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
         flush();render_frame();
         check(window.active_occurrence_path_for_test().empty(),"Return retained active Part ownership");
+        if(!active_edit) {
+            // A standalone Part is a dependency. Tab navigation keeps the
+            // previous publication until the user explicitly regenerates.
+            check(view.mesh().vertices==retained_vertices&&view.mesh().triangles==retained_triangles&&
+                view.mesh().triangle_references==retained_references,"Tab change refreshed a dependent Assembly");
+            auto* regenerate=window.findChild<QAction*>("regenerateDocumentAction");
+            check(regenerate&&regenerate->isEnabled(),"Explicit Assembly regeneration unavailable");
+            regenerate->trigger();flush();render_frame();
+        }
         if(active_edit&&qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN"))
             check(view.base_mesh_revision()==publication&&view.reference_mesh_build_count()==references&&
                 view.property("gpuMeshUploadCount").toULongLong()==uploads,
@@ -77,7 +86,10 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     check(radius>1e-3,"Hole refresh fixture has no suitable facet");
     const auto degrees=180./std::acos(-1.);
     document::Placement placement;
-    placement.x=center.x-.01*direction.x;placement.y=center.y-.01*direction.y;placement.z=center.z-.01*direction.z;
+    const bool boss=qEnvironmentVariableIsSet("ZIMA_VERIFY_CHANGED_PROFILE_OK")&&
+        qEnvironmentVariableIsSet("ZIMA_VERIFY_ADDITIVE_PROFILE");
+    const auto outside=boss?2.*radius:.01;
+    placement.x=center.x-outside*direction.x;placement.y=center.y-outside*direction.y;placement.z=center.z-outside*direction.z;
     placement.rotation_y=degrees*std::acos(std::clamp(direction.z,-1.,1.));placement.rotation_z=degrees*std::atan2(direction.y,direction.x);
     const auto hole=qEnvironmentVariableIsSet("ZIMA_VERIFY_CHANGED_PROFILE_OK")
         ?commit_profile(placement,radius,2.*radius+.01)
@@ -89,7 +101,7 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
         "Hole fixture did not produce visible authored material faces");
     const auto calculations=kernel::body_calculation_count.load();
     QElapsedTimer timer;timer.start();
-    return_to_assembly();
+    return_to_assembly(before_vertices,before_triangles,before_references);
     std::cout<<"Assembly return after unsaved Part hole active="<<active_edit<<" ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices!=before_vertices||view.mesh().triangles!=before_triangles,"Assembly retained the old Part after the Hole");
     std::set<std::string> changed_paths;
@@ -116,7 +128,7 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     if(!save_copy.isEmpty()){save("changed-source save");save("unchanged save");}
     enter_source();
     run("undo");flush();timer.restart();
-    return_to_assembly();
+    return_to_assembly(changed_vertices,changed_triangles,changed_references);
     std::cout<<"Assembly return after Part Hole Undo ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices==before_vertices&&view.mesh().triangles==before_triangles,
         "Part Hole Undo did not restore the Assembly geometry exactly");
@@ -125,7 +137,7 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     verify_assembly_reference_packets(live,view);
     if(!save_copy.isEmpty())save("restored-source save");
     enter_source();run("redo");flush();timer.restart();
-    return_to_assembly();
+    return_to_assembly(before_vertices,before_triangles,before_references);
     std::cout<<"Assembly return after Part Hole Redo ready ms="<<timer.nsecsElapsed()/1e6<<std::endl;
     check(view.mesh().vertices==changed_vertices&&view.mesh().triangles==changed_triangles&&
         view.mesh().triangle_references==changed_references&&view.mesh().original_references.vertices==changed_refs_vertices,
@@ -134,5 +146,6 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     verify_assembly_reference_packets(live,view);
     std::cout<<"Root and all nested exact references, supports, side identities and Undo/Redo passed\n";
 
-    std::cout<<"Unsaved Part Hole and Undo reflected in nested Assembly without regeneration passed\n";
+    std::cout<<(active_edit?"Active Part publication":"Standalone Part with explicit regeneration")
+        <<" and nested Assembly Undo/Redo passed\n";
 }

@@ -1,3 +1,4 @@
+#include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/cfd_study_storage.hpp>
 #include "scene_validation.hpp"
 #include <numbers>
@@ -53,6 +54,7 @@
 #include <optional>
 #include <numbers>
 #include <sstream>
+#include <string_view>
 #include <tuple>
 #include <thread>
 #include <stdexcept>
@@ -1357,8 +1359,18 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
         }
         return entry->second;
     };
-    using Identity=std::tuple<std::string,std::string,std::string>;
-    std::map<Identity,std::shared_ptr<const kernel::SurfaceGeometry>> transformed,contours;
+    // transform_records visits stable packet records in place. Only support
+    // pointers change, so the three identity strings outlive these lookups.
+    using Identity=std::tuple<std::string_view,std::string_view,std::string_view>;
+    struct IdentityHash {
+        std::size_t operator()(const Identity& key) const {
+            auto result=std::hash<std::string_view>{}(std::get<0>(key));
+            for(const auto value:{std::get<1>(key),std::get<2>(key)})
+                result^=std::hash<std::string_view>{}(value)+0x9e3779b9+(result<<6)+(result>>2);
+            return result;
+        }
+    };
+    std::unordered_map<Identity,std::shared_ptr<const kernel::SurfaceGeometry>,IdentityHash> transformed,contours;
     std::map<std::string,kernel::ExactSurfaceTransformCache> exact_surfaces;
     const auto face=[&](kernel::FaceReference& reference) {
         if(reference.exact_surface) {
@@ -1412,27 +1424,30 @@ void copy_surface_frames(kernel::ViewerMesh& mesh,const std::vector<OccurrenceSn
     // only its three transformed supports, leaving all per-tag metadata intact.
     // Source pointers participate in the key: equal topology labels alone do
     // not prove that the supporting geometry is unchanged.
-    std::optional<kernel::FaceReference> previous_source,previous_result;
+    const kernel::FaceReference* previous_result=nullptr;
+    std::shared_ptr<const kernel::SurfaceGeometry> previous_surface,previous_contour;
+    std::shared_ptr<const kernel::ExactSurfaceGeometry> previous_exact;
     const auto repeated_face=[&](kernel::FaceReference& reference) {
-        if(previous_source && reference.owner_id==previous_source->owner_id &&
-                reference.semantic_key==previous_source->semantic_key &&
-                reference.instance_path==previous_source->instance_path &&
-                reference.surface==previous_source->surface &&
-                reference.contour_surface==previous_source->contour_surface &&
-                reference.exact_surface==previous_source->exact_surface) {
+        if(previous_result && reference.surface==previous_surface &&
+                reference.contour_surface==previous_contour && reference.exact_surface==previous_exact &&
+                reference.owner_id==previous_result->owner_id &&
+                reference.semantic_key==previous_result->semantic_key &&
+                reference.instance_path==previous_result->instance_path) {
             reference.surface=previous_result->surface;
             reference.contour_surface=previous_result->contour_surface;
             reference.exact_surface=previous_result->exact_surface;
             return;
         }
-        previous_source=reference;
+        previous_surface=reference.surface;
+        previous_contour=reference.contour_surface;
+        previous_exact=reference.exact_surface;
         face(reference);
-        previous_result=reference;
+        previous_result=&reference;
     };
     mesh.triangle_references.transform_records(repeated_face);
     if(adjacent_faces)for(auto& edge:mesh.edges)edge.edge_treatment_side_references.transform_records(repeated_face);
     // Display and original packets may have distinct material-side metadata.
-    transformed.clear();contours.clear();previous_source.reset();previous_result.reset();
+    transformed.clear();contours.clear();previous_result=nullptr;
     mesh.original_references.triangle_references.transform_records(repeated_face);
     if(adjacent_faces)for(auto& edge:mesh.original_references.edges)edge.edge_treatment_side_references.transform_records(repeated_face);
 }
@@ -2853,6 +2868,17 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     const bool parallel_edges=incremental&&std::getenv("ZIMA_SERIAL_ASSEMBLY_PACKET_COPY")==nullptr&&
         (std::getenv("ZIMA_FORCE_ASSEMBLY_PACKET_COPY_THREADS")||
             (scene.edges.capacity()+scene.original_references.edges.capacity()>=65536&&std::thread::hardware_concurrency()>=3));
+    // In a material assembly without placement dimensions the datum prefix
+    // can be prepared from the immutable leaves before flattening. Copy both
+    // edge streams straight into their final positions while appending the
+    // other fields. Mates and cuts keep their separate input scene.
+    const auto displays_dimension=[](const auto& row) {
+        return row.mate_type!=MateKind::AxisCoincident&&
+            (row.mate_type==MateKind::PlaneAngle||!(std::abs(row.offset)<=visible_placement_dimension_epsilon));
+    };
+    const bool direct=parallel_edges&&cuts.empty()&&std::ranges::none_of(components,[&](const auto& part) {
+        return std::ranges::any_of(part.placement_references,displays_dimension);
+    });
     decltype(scene_cache_->occurrences) previous,next;
     if(incremental){std::lock_guard lock(scene_cache_->mutex);previous=scene_cache_->occurrences;}
     std::vector<std::shared_ptr<const kernel::ViewerMesh>> packets;
@@ -2943,7 +2969,10 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             built_packets+=changed.size();built_triangles+=triangle_count;
         }
         for(const auto& [key,frame]:prepared->frames)scene.annotation_frames[key]=frame;
-        for(const auto& packet:prepared->packets){append_prepared_mesh(scene,*packet,!parallel_edges);packets.push_back(packet);}
+        for(const auto& packet:prepared->packets) {
+            if(!direct)append_prepared_mesh(scene,*packet,!parallel_edges);
+            packets.push_back(packet);
+        }
         if (component.source_kind == ComponentSourceKind::Part) {
             // A Part's built-in Origin is defined by its persisted document
             // identity and occurrence placement, just like this Assembly's
@@ -2956,11 +2985,44 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 prepared->origin=std::move(packet);
             }
             for(const auto& [key,frame]:prepared->origin->annotation_frames)scene.annotation_frames[key]=frame;
-            append_prepared_mesh(scene,*prepared->origin,!parallel_edges);packets.push_back(prepared->origin);
+            if(!direct)append_prepared_mesh(scene,*prepared->origin,!parallel_edges);
+            packets.push_back(prepared->origin);
         }
         next.emplace(component.occurrence_id,std::move(prepared));
     }
-    if(parallel_edges) {
+    const auto build_datums=[&](double size) {
+        // A mate can reference the owning Assembly's datums, not just components.
+        auto datums = origin_viewer_mesh(size);
+        append_viewer_mesh(datums, construction_viewer_mesh());
+        for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
+            for(auto& edge:spot_wires(*weld.spots,weld.id)) {
+                edge.reference.owner_id="assembly-weld:"+weld.id;
+                datums.edges.push_back(std::move(edge));
+            }
+        }
+        for(const auto& weld:welds)if(!weld.suppressed&&weld.solid) {
+            auto deposit=weld.solid->get().mesh;
+            for(auto& edge:deposit.edges) {
+                edge.reference={"assembly-weld:"+weld.id,{},{}};
+                edge.display_owner_id=weld.id;
+            }
+            // Presentation tag only. An empty semantic key cannot become a
+            // persistent face reference to an unowned fragment of the deposit.
+            deposit.triangle_references.assign(deposit.triangles.size()/3,
+                kernel::FaceReference{"assembly-weld:"+weld.id,{},{}});
+            append_viewer_mesh(datums,std::move(deposit));
+        }
+        return datums;
+    };
+    if(direct) {
+        const auto size=document::detail::viewer_bounds_diagonal([&](auto sample,const auto& include) {
+            for(const auto& packet:packets)sample(*packet,include);
+        });
+        auto prefix=std::make_shared<const kernel::ViewerMesh>(build_datums(size));
+        for(const auto& [key,frame]:prefix->annotation_frames)scene.annotation_frames[key]=frame;
+        packets.insert(packets.begin(),std::move(prefix));
+    }
+    const auto copy_edges=[&] {
         // Both immutable input streams keep their original packet/edge order.
         // Resize before launching workers. Each worker writes disjoint element
         // ranges and never resizes a vector or changes topology/placement/frames.
@@ -3002,32 +3064,18 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
         for(auto& task:pending)task.get();
         if(profile)std::fprintf(stderr,"Native IO Assembly parallel edge copy=%.3f ms display=%zu reference=%zu\n",
             milliseconds(copy_started),scene.edges.size(),scene.original_references.edges.size());
-    }
+    };
+    if(direct) {
+        auto pending=std::async(std::launch::async,copy_edges);
+        for(const auto& packet:packets)append_prepared_mesh(scene,*packet,false);
+        pending.get();
+    } else if(parallel_edges)copy_edges();
     if(incremental){std::lock_guard lock(scene_cache_->mutex);scene_cache_->occurrences=std::move(next);}
     const auto component_dimension_count=scene.dimensions.size();
     const auto components_ms=milliseconds(components_started);
     const auto datums_started=now();
-    // A mate can reference the owning Assembly's datums, not just components.
-    auto datums = origin_viewer_mesh(zima::document::viewer_mesh_bounds_diagonal(scene));
-    append_viewer_mesh(datums, construction_viewer_mesh());
-    for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
-        for(auto& edge:spot_wires(*weld.spots,weld.id)) {
-            edge.reference.owner_id="assembly-weld:"+weld.id;
-            datums.edges.push_back(std::move(edge));
-        }
-    }
-    for(const auto& weld:welds)if(!weld.suppressed&&weld.solid) {
-        auto deposit=weld.solid->get().mesh;
-        for(auto& edge:deposit.edges) {
-            edge.reference={"assembly-weld:"+weld.id,{},{}};
-            edge.display_owner_id=weld.id;
-        }
-        // Presentation tag only. An empty semantic key cannot become a
-        // persistent face reference to an unowned fragment of the deposit.
-        deposit.triangle_references.assign(deposit.triangles.size()/3,
-            kernel::FaceReference{"assembly-weld:"+weld.id,{},{}});
-        append_viewer_mesh(datums,std::move(deposit));
-    }
+    kernel::ViewerMesh datums;
+    if(!direct)datums=build_datums(zima::document::viewer_mesh_bounds_diagonal(scene));
     const auto find_plane = [&](const MateReference& reference)
         -> std::optional<ResolvedPlane> {
         // The occurrence is fixed for this witness, even when its face is
@@ -3073,9 +3121,7 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             const auto& row = component.placement_references[index];
             // Ordinary Assembly manipulation is an explicitly bounded driving
             // dimension. A free coaxial joint belongs to mechanism control.
-            if(row.mate_type==MateKind::AxisCoincident)continue;
-            if (std::abs(row.offset) <= visible_placement_dimension_epsilon &&
-                row.mate_type != MateKind::PlaneAngle) continue;
+            if(!displays_dimension(row))continue;
             zima::kernel::ViewerDimension dimension;
             dimension.reference = {document_id,
                 "placement-reference:" + component.occurrence_id + ":" +
@@ -3192,7 +3238,7 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     // Keep ordered immutable leaves for a parent Assembly. Only native
     // composed snapshots certify these packets as their current geometry.
     std::vector<std::shared_ptr<const kernel::ViewerMesh>> composition;
-    composition.push_back(std::make_shared<const kernel::ViewerMesh>(datums));
+    if(!direct)composition.push_back(std::make_shared<const kernel::ViewerMesh>(datums));
     composition.insert(composition.end(),packets.begin(),packets.end());
     if(scene.dimensions.size()>component_dimension_count) {
         auto dimensions=std::make_shared<kernel::ViewerMesh>();
@@ -3202,7 +3248,8 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     zima::kernel::ViewerMesh result = std::move(datums);
     // The intermediate scene is complete and no longer read. Transfer its
     // owned vectors instead of copying every occurrence packet twice.
-    append_viewer_mesh(result, std::move(scene));
+    if(direct)result=std::move(scene);
+    else append_viewer_mesh(result,std::move(scene));
     zima::document::PartDocument frame_source;frame_source.constructions=constructions;frame_source.sketches=sketches;frame_source.history=sketch_containers;
     for(const auto& cut:cuts)frame_source.history.push_back(cut.definition);
     const auto datums_ms=milliseconds(datums_started);
@@ -3300,10 +3347,11 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
     std::map<SourceKey,PendingPart> pending_parts;
     const auto prefetch_parts=[&](const AssemblyDocument& owner,
             const std::filesystem::path& owner_path,std::size_t first) {
-        for(auto i=first;i<owner.components.size()&&pending_parts.size()<read_count;++i) {
+        auto i=first;
+        for(;i<owner.components.size()&&pending_parts.size()<read_count;++i) {
             const auto& component=owner.components[i];
             // Do not read ahead across a subassembly's depth-first dependency
-            // traversal. Each batch contains at most read_count unique Parts.
+            // traversal. Keep at most read_count unique Parts in flight.
             if(component.source_kind!=ComponentSourceKind::Part)break;
             if(component.derived_copy)continue;
             const auto file=source_file(component,owner_path);
@@ -3321,10 +3369,14 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
             pending_parts.emplace(key,PendingPart{std::move(source),
                 std::async(read_count>1?std::launch::async:std::launch::deferred,read_part,key)});
         }
+        return i;
     };
     const auto hydrate=[&](const auto& self,AssemblyDocument& owner,const std::filesystem::path& owner_path)->void {
         if(visiting.size()>=256 || !visiting.insert(owner.document_id).second)
             throw std::runtime_error("Cyclic Assembly source dependency");
+        // Refill a freed slot before waiting for the next Part. The cursor
+        // stays local to this owner and never rescans repeated occurrences.
+        std::size_t next_read{};
         for(std::size_t component_index=0;component_index<owner.components.size();++component_index) {
             auto& component=owner.components[component_index];
             const auto file=source_file(component,owner_path);
@@ -3336,8 +3388,8 @@ void AssemblyDocument::hydrate_sources(const std::filesystem::path& path, const 
                 continue;
             }
             const auto key=std::pair{file,component.source_document_id};
-            if(component.source_kind==ComponentSourceKind::Part&&!sources.contains(key)&&!pending_parts.contains(key))
-                prefetch_parts(owner,owner_path,component_index);
+            if(component.source_kind==ComponentSourceKind::Part&&pending_parts.size()<read_count)
+                next_read=prefetch_parts(owner,owner_path,std::max(component_index,next_read));
             if(!sources.contains(key)) {
                 const auto pending=pending_parts.find(key);
                 auto source=pending!=pending_parts.end()?std::move(pending->second.occurrence):component;

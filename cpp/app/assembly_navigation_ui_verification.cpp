@@ -1114,15 +1114,16 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 feature.feature.type=document::FeatureType::Modeling;
                 feature.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
                 feature.feature.sides[0].length=depth;
-                feature.combine_mode=document::CombineMode::Subtract;
+                const bool add=qEnvironmentVariableIsSet("ZIMA_VERIFY_ADDITIVE_PROFILE");
+                feature.combine_mode=add?document::CombineMode::Add:document::CombineMode::Subtract;
                 feature.placement=placement;profile.owner_container_id=feature.id;
                 const auto source_id=window.workspace_.active_document_id();
                 window.pending_profile_feature_=feature;window.property_owned_sketch_draft_=profile;
                 window.show_primitive_properties(feature.feature_kind);
                 flush();render_frame();
                 auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
-                check(dialog&&dialog->isVisible()&&dialog->pending_value().combine_mode==document::CombineMode::Subtract,
-                    "Changed profile fixture did not open new subtractive Extrusion Properties");
+                check(dialog&&dialog->isVisible()&&dialog->pending_value().combine_mode==feature.combine_mode,
+                    "Changed profile fixture opened the wrong Extrusion Properties");
                 const auto verify_owned_return=[&](const char* phase) {
                     if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_SKETCH_RETURN"))return;
                     const auto documents=window.execute_console_command("documents").data;
@@ -1196,14 +1197,15 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 const auto clicked=timer.nsecsElapsed();flush();
                 const auto flushed=timer.nsecsElapsed();render_frame();
                 const auto presented=timer.nsecsElapsed();
-                std::cout<<"Assembly changed subtractive Extrusion OK ready ms="<<presented/1e6
+                std::cout<<(qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_ACTIVE_PART")?"Assembly":"Part")
+                    <<" changed "<<(add?"additive":"subtractive")<<" Extrusion OK ready ms="<<presented/1e6
                     <<" click_ms="<<clicked/1e6<<" events_ms="<<(flushed-clicked)/1e6
                     <<" presented_frame_ms="<<(presented-flushed)/1e6<<std::endl;
                 check(!window.properties_dialog_,"Changed Extrusion OK did not commit and close");
                 const auto* part=window.workspace_.open_part(source_id);
                 const auto* committed=part?part->session.document().find_container(feature.id):nullptr;
-                check(committed&&committed->combine_mode==document::CombineMode::Subtract,
-                    "Changed Extrusion OK lost its subtractive definition");
+                check(committed&&committed->combine_mode==feature.combine_mode,
+                    "Changed Extrusion OK lost its combination mode");
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_SKETCH_RETURN")) {
                     const auto documents=window.execute_console_command("documents").data;
                     window.show_primitive_properties(feature.feature_kind,feature.id);flush();render_frame();

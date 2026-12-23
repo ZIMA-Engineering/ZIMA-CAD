@@ -1,6 +1,7 @@
 #include <zima/kernel/transition_edge_display.hpp>
 #include <zima/kernel/state_display.hpp>
 #include <zima/viewer/picking.hpp>
+#include <zima/viewer/face_triangle_index.hpp>
 #include <zima/viewer/sweep_axis_route.hpp>
 #include <zima/viewer/infinite_line.hpp>
 #include <zima/viewer/shading.hpp>
@@ -30,6 +31,38 @@ void require(bool condition, const char* message) {
 #include "visible_reference_picking.inc"
 #include "reference_face_packet_contract.inc"
 #include "assembly_shading_contract.inc"
+
+static void verify_face_membership() {
+    using namespace zima;
+    viewer::FaceTriangleIndex index;
+    kernel::FaceReferenceArray faces;
+    const auto append=[&](const char* path,const char* key) {
+        faces.push_back(kernel::FaceReference{"owner",key,path});
+    };
+    const auto check=[&](std::size_t reused) {
+        index.update(faces);
+        require(index.reused_triangles()==reused,"Wrong reused triangle count");
+        const auto& input=std::as_const(faces);
+        for(const auto path:{"","left","right"})for(const auto key:{"plane","cut","round"}) {
+            const auto group=index.lookup({"owner",key,path});
+            std::size_t slot{};
+            for(std::size_t i=0;i<input.size();++i)
+                if(input[i].instance_path==path&&input[i].semantic_key==key)
+                    require(slot<group.size()&&group[slot++]==i,"Wrong occurrence or triangle offset");
+            require(slot==group.size(),"Stale or duplicate face membership");
+        }
+    };
+    append("left","plane");append("right","plane");append("right","plane");
+    append("right","round");append("right","plane");append("","plane");append("right","plane");
+    faces.compact();check(0);check(7);
+    auto saved=index;
+    faces.clear();append("left","cut");append("left","cut");
+    append("right","plane");append("right","plane");append("right","round");append("right","plane");
+    append("","plane");append("right","plane");check(6);
+    faces[2].semantic_key="cut";check(4);
+    require(saved.lookup({"owner","plane","right"})[0]==1,"Editing changed a parked face index");
+    faces.clear();check(0);
+}
 
 static void verify_infinite_reference_viewport() {
     // A planar face projects to an infinite Sketch support. Its original seed
@@ -646,6 +679,7 @@ int main() {
     try {
         verify_reference_face_packet();
         verify_assembly_shading();
+        verify_face_membership();
         {
             using namespace zima;using namespace viewer;
             const auto split=[](const std::string& owner,const std::string& key,int fragment) {

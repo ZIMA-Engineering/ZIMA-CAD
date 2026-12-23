@@ -1,3 +1,4 @@
+#include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/cfd_study_storage.hpp>
 #include <zima/document/placement_drag.hpp>
 #include <zima/document/mech_gear.hpp>
@@ -6805,43 +6806,9 @@ zima::kernel::ViewerReferenceGeometry PartDocument::sketch_placement_reference_g
 }
 
 double viewer_mesh_bounds_diagonal(const zima::kernel::ViewerMesh& mesh) {
-    bool has_bounds = false;
-    zima::kernel::Vec3 min_point{};
-    zima::kernel::Vec3 max_point{};
-    const auto include = [&](const zima::kernel::Vec3& point) {
-        if (!has_bounds) {
-            min_point = max_point = point;
-            has_bounds = true;
-            return;
-        }
-        min_point.x = std::min(min_point.x, point.x);
-        min_point.y = std::min(min_point.y, point.y);
-        min_point.z = std::min(min_point.z, point.z);
-        max_point.x = std::max(max_point.x, point.x);
-        max_point.y = std::max(max_point.y, point.y);
-        max_point.z = std::max(max_point.z, point.z);
-    };
-    for (const auto& vertex : mesh.vertices) include(vertex);
-    for (const auto& edge : mesh.edges) {
-        if (edge.reference.semantic_key.starts_with("origin:")) continue;
-        for (const auto& point : edge.points) include(point);
-    }
-    for (const auto& point : mesh.points) {
-        if (point.reference.semantic_key.starts_with("origin:")) continue;
-        include(point.position);
-    }
-    for (const auto& axis : mesh.axes) {
-        if (axis.reference.semantic_key.starts_with("origin:")) continue;
-        include(axis.point);
-        include({axis.point.x + axis.direction.x * axis.display_length,
-                 axis.point.y + axis.direction.y * axis.display_length,
-                 axis.point.z + axis.direction.z * axis.display_length});
-    }
-    if (!has_bounds) return 0.0;
-    return std::sqrt(
-        (max_point.x - min_point.x) * (max_point.x - min_point.x) +
-        (max_point.y - min_point.y) * (max_point.y - min_point.y) +
-        (max_point.z - min_point.z) * (max_point.z - min_point.z));
+    return detail::viewer_bounds_diagonal([&](auto sample,const auto& include) {
+        sample(mesh,include);
+    });
 }
 
 zima::kernel::ViewerMesh PartDocument::construction_viewer_mesh(

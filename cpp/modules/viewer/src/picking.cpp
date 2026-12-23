@@ -30,6 +30,16 @@ namespace {
 
 using Vec3 = zima::kernel::Vec3;
 
+using FaceIdentity = std::tuple<std::string_view,std::string_view,std::string_view>;
+struct IdentityHash {std::size_t operator()(const FaceIdentity& value) const {
+    std::size_t seed{};
+    const auto combine = [&](std::string_view field) {
+        seed ^= std::hash<std::string_view>{}(field) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+    };
+    combine(std::get<0>(value)); combine(std::get<1>(value)); combine(std::get<2>(value));
+    return seed;
+}};
+
 Vec3 subtract(const Vec3& left, const Vec3& right) {
     return {left.x - right.x, left.y - right.y, left.z - right.z};
 }
@@ -399,9 +409,12 @@ PickingIndex::PickingIndex(const kernel::ViewerMesh& mesh,
             data->point_bounds[i/Impl::point_block].add(mesh.points[i].position);
     }
     auto triangles=std::make_shared<Impl::Tree>(),edges=std::make_shared<Impl::Tree>();
-    std::set<std::tuple<std::string,std::string,std::string>> identities;
+    // Borrow from the immutable input only during this scan. First-seen
+    // order and the full owned face metadata stay in the published index.
+    std::unordered_set<FaceIdentity,IdentityHash> identities;
     const kernel::FaceReference* previous_face{};
     for(const auto& face:mesh.triangle_references) {
+        if(previous_face==&face)continue;
         if(kernel::figure::display_only(face.semantic_key))continue;
         if(!previous_face||previous_face->owner_id!=face.owner_id||previous_face->semantic_key!=face.semantic_key||
                 previous_face->instance_path!=face.instance_path)
@@ -1068,7 +1081,6 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
 }
 
 struct PickingMetadata::Impl {
-    using FaceIdentity = std::tuple<std::string_view,std::string_view,std::string_view>;
     template<class Reference> static FaceIdentity identity(const Reference& ref) { return {ref.owner_id,ref.semantic_key,ref.instance_path}; }
     using StateOccurrence=std::pair<std::string,std::string>;
     // The string views below refer only to these immutable owned vectors, never
@@ -1086,14 +1098,6 @@ struct PickingMetadata::Impl {
         const auto current=current_state_owners.find(state_source(ref));
         return current!=current_state_owners.end()&&!current->second.contains(ref.owner_id);
     }
-    struct IdentityHash {std::size_t operator()(const FaceIdentity& value) const {
-        std::size_t seed{};
-        const auto combine = [&](std::string_view field) {
-            seed ^= std::hash<std::string_view>{}(field) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-        };
-        combine(std::get<0>(value)); combine(std::get<1>(value)); combine(std::get<2>(value));
-        return seed;
-    }};
     std::unordered_set<FaceIdentity,IdentityHash> persisted_identities;
     std::vector<kernel::VertexReference> display_point_references;
     std::vector<kernel::EdgeReference> display_edge_references;
