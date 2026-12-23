@@ -163,7 +163,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
            interchange::external_step::application(QFileInfo(path).suffix()).isEmpty()&&
            format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
            format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
-            static_cast<void>(open_document_path(path));
+            static_cast<void>(open_document_path(path,true));
             return;
         }
         if(properties_dialog_){properties_dialog_->raise();return;}

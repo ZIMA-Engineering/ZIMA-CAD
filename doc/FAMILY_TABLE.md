@@ -12,6 +12,13 @@ separate release and remaining-work boundaries.
 
 ## Workflow
 
+Opening a Part from Files, the Open command or the system file association
+offers the original first, followed by existing variants and their values.
+Cancel leaves the previous document active. Choosing a variant opens its tab
+and keeps its original available as the source in memory. An already visible
+original stays visible. To see both, open the same file and choose its original.
+Assembly dependency loads use the stored occurrence choices without prompting.
+
 Open **Tools > Family Table** in a Part or Assembly. The internal properties
 window requests 2280 px width (three times its former width) and stays inside the
 main window. Horizontal scrolling accommodates additional columns.

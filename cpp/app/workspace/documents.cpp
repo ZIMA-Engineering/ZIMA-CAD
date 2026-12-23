@@ -344,7 +344,18 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     if(workspace_.open_part(id)||workspace_.open_assembly(id))
         workspace::visit_document_sketches(workspace_,id,[&](const auto& sketch){sketch_views.push_back(sketch.id);return true;});
     const bool closing_view=id==workspace_.displayed_document_id()&&viewer_->isVisible()&&viewer_->updatesEnabled();
+    const auto owner=workspace::family_owner(workspace_,id);
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
+    if(family_open_sources_.contains(owner)&&!std::ranges::any_of(workspace_.documents(),[&](const auto& state){
+        const auto* part=std::get_if<workspace::PartState>(&state);
+        return part&&part->session.document().family.parent_id==owner;
+    })) {
+        family_open_sources_.erase(owner);
+        if(auto* source=workspace_.open_part(owner)) {
+            if(workspace::close_document(workspace_,owner,false,release)!=workspace::CloseDocumentResult::Closed)
+                source->background_import_source=false;
+        }
+    }
     closed=true;
     // A selected mechanism belongs to the closed runtime instance, while
     // this mode cache is keyed only by the persistent document id.
@@ -403,11 +414,11 @@ void AssemblyWorkspaceWindow::open_document() {
             tr("Dokumenty ZIMA-CAD (*.prtz *.asmz *.drwz *.frmz *.tblz *.symz *.toolz *.dxf)"))+QStringLiteral(";;")+tr("DXF (*.dxf)")+QStringLiteral(";;DWG (*.dwg);;glTF (*.glb);;")+tr("PDF (*.pdf)"),
         application_settings_.translations);
     if (path.isEmpty()) return;
-    static_cast<void>(open_document_path(path));
+    static_cast<void>(open_document_path(path,true));
 }
 
-bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
-    if(section_dialog_)return false;
+bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose_family) {
+    if(section_dialog_||(choose_family&&properties_dialog_))return false;
     if(path.endsWith(".dxf",Qt::CaseInsensitive)||path.endsWith(".dwg",Qt::CaseInsensitive))return open_dxf_tab(path);
     if(path.endsWith(".pdf",Qt::CaseInsensitive)||path.endsWith(".glb",Qt::CaseInsensitive))return open_model_preview(path);
     if(path.endsWith(".matz",Qt::CaseInsensitive)){manage_materials(path);return true;}
@@ -420,10 +431,37 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
         QString::fromStdString(zima::document::path_to_utf8(opened_path.filename()))));
     try {
         workspace_.reserve_file(opened_path);
-        std::string id;
+        std::string id,member;
+        const auto choose=[&](const document::PartDocument* definition) {
+            if(!choose_family||!definition||!path.endsWith(".prtz",Qt::CaseInsensitive)||
+               definition->family_table.empty())return true;
+            const auto table=document::parse_family_table(definition->family_table);
+            if(table.instances.empty())return true;
+            const auto title=application_settings_.text("dialog.family_table.open","Open variant");
+            finish_status_operation(title,true);
+            FamilyInstanceDialog picker(QString::fromStdString(definition->name),table,{},false,
+                [&](const std::string& row_id){
+                    if(row_id.empty())return;
+                    const auto row=std::ranges::find(table.instances,row_id,&document::FamilyInstance::id);
+                    if(row!=table.instances.end())member=row->name;
+                },this,&application_settings_);
+            QScopedValueRollback guard(properties_dialog_,static_cast<QDialog*>(&picker));
+            if(picker.exec()!=QDialog::Accepted) {
+                synchronize_instance_files();
+                state_->setText(tr("Připraveno."));
+                return false;
+            }
+            begin_status_operation(title);
+            return true;
+        };
+        bool inserted=false;
         if (const auto already_open = workspace_.document_id_for_path(opened_path)) {
             update_status_operation(tr("Aktivuji již otevřený dokument…"));
             id = *already_open;
+            if(choose_family&&workspace_.open_part(id)) {
+                id=workspace::family_owner(workspace_,id);
+                if(!choose(&workspace_.open_part(id)->session.document()))return true;
+            }
         } else if(path.endsWith(".symz",Qt::CaseInsensitive)) {
             id=workspace::open_symbol_document(workspace_,opened_path);
         } else if (path.endsWith(".frmz",Qt::CaseInsensitive) || path.endsWith(".tblz",Qt::CaseInsensitive)) {
@@ -452,16 +490,35 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path) {
                 case workspace::NativeDocumentType::Drawing:
                     update_status_operation(tr("Vkládám výkres do pracovního prostoru…"));break;
             }
+            if(!choose(loaded.part_definition()))return true;
             id=workspace::insert_native_document(workspace_,std::move(loaded));
+            inserted=true;
             if(const auto* opened=workspace_.open_assembly(id))
                 missing_on_open=std::ranges::any_of(opened->session.document().components,
                     [](const auto& c){return c.source_missing&&!c.suppressed&&!c.derived_copy;});
             if(qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
                 "Native open document insertion: %.3f ms\n",load_timer.nsecsElapsed()/1e6);
         }
+        if(!member.empty()) {
+            const auto generic=id;
+            try {
+                id=workspace::open_family_instance(workspace_,kernel_,generic,member);
+                if(inserted) {
+                    // Only the derived evaluation cache changed on this fresh load.
+                    auto* source=workspace_.open_part(generic);
+                    source->session.mark_saved();
+                    source->background_import_source=true;
+                    family_open_sources_.insert(generic);
+                }
+            } catch(...) {
+                if(inserted)static_cast<void>(workspace::close_document(workspace_,generic,true));
+                throw;
+            }
+        }
         workspace_.activate(id);
         workspace_.display_top_level(id);
     } catch (const std::exception& error) {
+        synchronize_instance_files();
         finish_status_operation(tr("Otevření dokumentu selhalo"), false);
         report_operation_error(tr("Otevření dokumentu selhalo"), path.endsWith(".symz",Qt::CaseInsensitive)
             ? tr("Symbol nelze načíst. Zkontrolujte jeho definici.") : QString::fromUtf8(error.what()));
@@ -647,7 +704,10 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
                 }
             } else {
                 const auto& model = document.session.document();
-                if(model.document_id==workspace_.displayed_document_id())document.background_import_source=false;
+                if(model.document_id==workspace_.displayed_document_id()) {
+                    document.background_import_source=false;
+                    family_open_sources_.erase(model.document_id);
+                }
                 if(document.background_import_source)return;
                 const QString label = model_label(document);
                 const int index = tabs_->addTab(

@@ -584,8 +584,9 @@ void RelationsDialog::insert_dimension(const QString& identifier,const QString& 
 }
 
 FamilyInstanceDialog::FamilyInstanceDialog(QString generic_name,const zima::document::FamilyTable& model,
-    const std::string& selected_row,bool replacing,std::function<void(const std::string&)> accepted,QWidget* parent)
-    : PropertiesSubWindow(replacing?tr("Replace — vybrat variantu"):tr("Vložit — vybrat variantu"),parent),accepted_(std::move(accepted)) {
+    const std::string& selected_row,bool replacing,std::function<void(const std::string&)> accepted,QWidget* parent,
+    const ApplicationSettings* opening)
+    : PropertiesSubWindow(opening?opening->text("dialog.family_table.open","Open variant"):replacing?tr("Replace — vybrat variantu"):tr("Vložit — vybrat variantu"),parent),accepted_(std::move(accepted)) {
     setObjectName("componentFamilyDialog");setProperty("expandBottomTable",true);
     setMinimumSize(430,280);set_initial_size(QSize(560,360));
     auto* heading=new QLabel(tr("Vyberte výchozí model nebo variantu Family Table."),this);
@@ -610,6 +611,26 @@ FamilyInstanceDialog::FamilyInstanceDialog(QString generic_name,const zima::docu
         table_->item(index,0)->setData(Qt::UserRole,QString::fromStdString(row.id));
         table_->setItem(index,1,new QTableWidgetItem(tr("Varianta")));
         if(row.id==selected_row)selected=index;
+    }
+    if(opening) {
+        table_->setShowGrid(true);
+        table_->setStyleSheet("QTableWidget#componentFamilyTable { gridline-color: #536271; }");
+        table_->setColumnCount(2+static_cast<int>(model.columns.size()));
+        table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
+        set_initial_size(QSize(std::clamp(480+int(model.columns.size())*125,620,1140),440));
+        for(int column=2;column<table_->columnCount();++column) {
+            const auto& key=model.columns[column-2];
+            table_->setHorizontalHeaderItem(column,new QTableWidgetItem(QString::fromStdString(key)));
+            table_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::ResizeToContents);
+        }
+        for(int index=1;index<table_->rowCount();++index) {
+            const auto& row=model.instances[index-1];
+            table_->item(index,0)->setText(QString::fromStdString(row.display_name(opening->language.toStdString())));
+            for(int column=2;column<table_->columnCount();++column) {
+                const auto it=row.values.find(model.columns[column-2]);
+                if(it!=row.values.end())table_->setItem(index,column,new QTableWidgetItem(QString::fromStdString(it->second)));
+            }
+        }
     }
     table_->selectRow(selected);content_layout()->addWidget(table_,1);
     connect(table_,&QTableWidget::cellDoubleClicked,this,[this]{buttons()->button(QDialogButtonBox::Ok)->click();});

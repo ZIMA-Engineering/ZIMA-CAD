@@ -164,7 +164,8 @@ class FamilyInstanceDialog final : public zima::ui::PropertiesSubWindow {
 public:
     FamilyInstanceDialog(QString generic_name, const zima::document::FamilyTable&,
         const std::string& selected_row, bool replacing,
-        std::function<void(const std::string&)> accepted, QWidget* parent);
+        std::function<void(const std::string&)> accepted, QWidget* parent,
+        const ApplicationSettings* opening = nullptr);
 protected:
     bool submit() override;
 private:

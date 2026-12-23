@@ -509,6 +509,40 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     const auto stored_table=window.execute_console_command(QString::fromStdString(commands::Json{{"command","document.family.get"},{"arguments",{{"document",part.document_id}}}}.dump()));
     if(!verify(stored_table.ok,"Cannot read GUI-created Family Table"))return 1;
     auto drawing_source_table=document::parse_family_table(stored_table.data.at("table").dump());
+    {
+        const auto copy=directory/"open-family-selection.prtz";
+        std::filesystem::copy_file(path,copy,std::filesystem::copy_options::overwrite_existing);
+        app::AssemblyWorkspaceWindow picked;
+        picked.setAttribute(Qt::WA_DontShowOnScreen);
+        picked.resize(1280,800);picked.show();flush();
+        auto* tabs=picked.findChild<QTabBar*>("documentTabs");
+        auto choose=[&](int row) {
+            bool valid=false;
+            QTimer tick;tick.setInterval(20);
+            QObject::connect(&tick,&QTimer::timeout,&picked,[&]{
+                auto* dialog=picked.findChild<QDialog*>("componentFamilyDialog");
+                if(!dialog||!dialog->isVisible())return;
+                tick.stop();
+                auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
+                valid=grid&&grid->rowCount()>1&&grid->columnCount()>2&&grid->item(1,2)
+                    &&grid->item(1,0)->data(Qt::UserRole).toString().toStdString()==drawing_source_table.instances[0].id;
+                if(row<0||!valid){dialog->reject();return;}
+                grid->selectRow(row);
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            tick.start();
+            return picked.open_document_path(QString::fromStdString(document::path_to_utf8(copy)),true)&&valid;
+        };
+        if(!verify(tabs&&choose(-1)&&tabs->count()==0&&picked.execute_console_command("documents").data.empty(),
+                "Cancelling the Part chooser opened a model"))return 1;
+        if(!verify(choose(1)&&tabs->count()==1&&tabs->tabData(0).toString().toStdString()==member_id,
+                "The chosen member was not the only visible tab"))return 1;
+        tabs->tabCloseRequested(0);flush();
+        if(!verify(tabs->count()==0&&picked.execute_console_command("documents").data.empty(),
+                "Closing the last member retained its hidden source"))return 1;
+        if(!verify(choose(1)&&choose(0)&&tabs->count()==2&&tabs->tabData(tabs->currentIndex()).toString().toStdString()==part.document_id,
+                "The original could not be opened alongside its member"))return 1;
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FAMILY_LABELS_ONLY")) {
         const auto persisted=document::parse_family_table(document::PartDocument::load(path).family_table);
         if(!verify(persisted==drawing_source_table&&persisted.instances.front().labels.at("en")=="Long block"&&
@@ -17208,6 +17242,7 @@ int main(int argc, char* argv[]) {
         return 2;
     }
     try {
+    bool initial_launch=true;
     for (;;) {
     zima::app::AssemblyWorkspaceWindow window(startup_directory, restart_settings_directory);
     QString part_capture_path;
@@ -17238,7 +17273,7 @@ int main(int argc, char* argv[]) {
     application.processEvents();
     if (startup.documents.isEmpty()) window.open_file_manager();
     for (const auto& document : startup.documents) {
-        if (!window.open_document_path(document)) return 1;
+        if (!window.open_document_path(document,initial_launch&&part_capture_path.isEmpty()&&drawing_capture_path.isEmpty())) return 1;
     }
     zima::app::install_instance_verification(window, startup_directory);
     UpdateService::get()->acknowledgeStartup();
@@ -17256,6 +17291,7 @@ int main(int argc, char* argv[]) {
     if (!window.restart_state()) return result;
     startup_directory = window.restart_state()->working_directory;
     restart_settings_directory = window.restart_state()->settings_directory;
+    initial_launch=false;
     startup.documents = window.restart_state()->documents;
     // Destruction releases this window's document/directory reservations.
     // Recreate every widget with the saved language, then reopen only saved

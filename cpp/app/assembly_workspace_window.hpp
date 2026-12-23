@@ -114,7 +114,7 @@ public:
     struct RestartState { QString working_directory; QString settings_directory; QStringList documents; };
     [[nodiscard]] const std::optional<RestartState>& restart_state() const { return restart_state_; }
     [[nodiscard]] zima::commands::Result execute_console_command(const QString& text);
-    [[nodiscard]] bool open_document_path(const QString& path);
+    [[nodiscard]] bool open_document_path(const QString& path, bool choose_family = false);
     FileManagerTab* open_file_manager(const QString& initial_path={});
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
@@ -1618,6 +1618,7 @@ private:
     calculate_part_with_resolved_references(
         zima::document::PartDocument& document,
         const std::vector<zima::kernel::BodyResult>* previous = nullptr) const;
+    std::set<std::string> family_open_sources_;
     void refresh_tabs();
     void schedule_background_physical_analysis();
     void run_background_physical_analysis();

@@ -31,6 +31,11 @@ struct NativeTemplateSettings {
 class PreparedNativeDocument {
 public:
     [[nodiscard]] NativeDocumentType type() const;
+    // Inspect the loaded table before publication without reading the file twice.
+    [[nodiscard]] const document::PartDocument* part_definition() const {
+        const auto* part=std::get_if<Part>(&document_);
+        return part?&part->document:nullptr;
+    }
     [[nodiscard]] const std::string& id() const;
     [[nodiscard]] bool is_drawing_for(const std::string& source_document_id) const;
     void set_drawing_source(const std::string& source_document_id,
