@@ -16,6 +16,17 @@ void bore(Model& m,Dim diameter) {
     drive(m,s.create_circle_diameter_dimension(id),diameter);
 }
 
+void hexagon(Model& m,const Dim& width) {
+    auto& s=m.sketch();
+    // Start at the left vertex as in the original stock profiles. S measures across flats.
+    const double radius=width.v/std::sqrt(3.);
+    const auto hex=s.add_regular_polygon(0,0,-radius,0,6);
+    const auto center=s.circles.back().center_point_id;
+    s.set_point_fixed(center,true);
+    static_cast<void>(s.add_segment_constraint(hex.segment_ids[1],sketcher::ConstraintKind::Horizontal));
+    drive(m,s.create_circle_radius_dimension(hex.support_circle_id),Dim(radius,width.expr+" / sqrt(3)"));
+}
+
 void stock(Model& m,std::string prefix,const std::vector<Dim>& dims) {
     m.program<<"stock = \""<<prefix<<"\"";
     for(std::size_t i=0;i<dims.size();++i)m.program<<(i?" & \"x\" & ":" & ")<<dims[i].expr;
@@ -58,8 +69,7 @@ void build(const fs::path& out,const Json& def,const Json& rows,const Names& nam
                 bore(m,d);
                 if(kind=="tube")bore(m,d-2*a[1]);
             } else if(kind=="hex") {
-                const auto x=d*(1/std::sqrt(3.)),y=d*.5;
-                polygon(m,{{-x,0},{-.5*x,-y},{.5*x,-y},{x,0},{.5*x,y},{-.5*x,y}});
+                hexagon(m,d);
             } else {
                 const auto y=.5*(kind=="square"?d:a[1]);
                 ring(m,-.5*d,.5*d,-y,y);
@@ -168,7 +178,22 @@ void catalogue(const fs::path& root,bool verify,const std::string& filter) {
             double volume=0,length=1000;
             if(kind=="round")volume=pi*d*d*250;
             else if(kind=="square")volume=d*d*1000;
-            else if(kind=="hex")volume=std::sqrt(3.)*.5*d*d*1000;
+            else if(kind=="hex") {
+                const auto& s=session.document().sketches.back();
+                const auto count=[&](sketcher::ConstraintKind type) {
+                    return std::count_if(s.constraints.begin(),s.constraints.end(),
+                        [type](const auto& c){return !c.suppressed&&c.kind==type;});
+                };
+                require(s.segments.size()==6&&s.circles.size()==1&&s.circles.front().construction&&
+                        count(sketcher::ConstraintKind::PointOnCircle)==6&&
+                        count(sketcher::ConstraintKind::EqualLength)==5&&
+                        count(sketcher::ConstraintKind::Horizontal)==1,"Missing regular hexagon constraints");
+                const double r=d/std::sqrt(3.);
+                require(std::abs(box[1]+r)<1e-5&&std::abs(box[4]-r)<1e-5&&
+                        std::abs(box[2]+d*.5)<1e-5&&std::abs(box[5]-d*.5)<1e-5,
+                        "Incorrect hexagon orientation or width across flats");
+                volume=std::sqrt(3.)*.5*d*d*length;
+            }
             else if(kind=="flat")volume=d*n(2)*1000;
             else if(kind=="tube")volume=pi*n(2)*(d-n(2))*1000;
             else if(kind=="sheet"){length=n(3);volume=d*n(2)*length;}
