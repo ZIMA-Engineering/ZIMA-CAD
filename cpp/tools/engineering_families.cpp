@@ -4,7 +4,9 @@
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/calculated_body_shape.hpp>
 #include <BRepTools.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <TopoDS.hxx>
 #include <BRep_Builder.hxx>

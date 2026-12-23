@@ -132,18 +132,40 @@ void circle(Model& m,Dim pitch,Dim q,bool end=false) {
     drive(m,s.create_circle_radius_dimension(id),q);
 }
 
-void ball(Model& m,Dim p,Dim q) {
+// The race has the ball's minor radius and a larger meridian radius
+// of curvature at contact. Its two poles touch without a radial gap.
+void raceways(Model& m,Dim p,Dim q,bool thrust) {
+    auto& s=m.sketch();
+    const auto major=q*std::sqrt(1.025);
+    const auto id=thrust?s.add_ellipse(0,p.v,0,p.v+major.v,-q.v,p.v)
+                        :s.add_ellipse(0,p.v,major.v,p.v,0,p.v+q.v);
+    const auto center=s.ellipses.front().center_point_id;
+    coordinate(m,center,"sketch_axis:y",0);
+    coordinate(m,center,"sketch_axis:x",p);
+    drive(m,s.create_ellipse_radius_dimension(id,true),major);
+    drive(m,s.create_ellipse_radius_dimension(id,false),q);
+    auto angle=s.create_ellipse_rotation_dimension(id);
+    angle.locked=true;
+    s.apply_dimension(angle);
+}
+
+void roller_axis(Model& m,Point a,Point b);
+
+void ball(Model& m,Dim p,Dim q,bool thrust) {
     m.add("Ball",Plane::XY,0);
     auto& s=m.sketch();
-    const auto seg=s.add_segment(0,p.v-q.v,0,p.v+q.v);
-    const auto arc=s.add_arc(0,p.v,0,p.v-q.v,0,p.v+q.v,false,1e-8,false);
+    const double x=thrust?0:q.v,y=thrust?q.v:0;
+    const auto seg=s.add_segment(-x,p.v-y,x,p.v+y);
+    const auto arc=s.add_arc(0,p.v,-x,p.v-y,x,p.v+y,false,1e-8,false);
     const auto center=s.arcs.front().center_point_id;
     coordinate(m,center,"sketch_axis:y",0);
-    static_cast<void>(s.add_segment_constraint(seg,sketcher::ConstraintKind::Vertical));
+    static_cast<void>(s.add_segment_constraint(seg,thrust?sketcher::ConstraintKind::Vertical:
+                                                         sketcher::ConstraintKind::Horizontal));
     static_cast<void>(s.add_midpoint_constraint(center,seg));
     drive(m,s.create_arc_radius_dimension(arc),q);
     coordinate(m,center,"sketch_axis:x",p);
-    revolve(m,0,-6,0,-2,360);
+    if(thrust)revolve(m,0,-6,0,-2,360);
+    else roller_axis(m,{-6,p},{6,p});
 }
 
 void pattern(Model& m,int count) {
@@ -178,9 +200,10 @@ void roller_axis(Model& m,Point a,Point b) {
     f.sides[0].angle_degrees=360;
 }
 
+constexpr double barrel_angle=.185;
 void barrel(Model& m,Dim p,Dim h,int sign) {
     // The outer arc shares its center with the spherical raceway.
-    constexpr double beta=.185,half=.105;
+    constexpr double beta=barrel_angle,half=.105;
     auto& s=m.sketch();
     const auto radius=p+h*.24, offset=radius*std::cos(half)-p;
     const auto a=beta*sign-half,b=beta*sign+half;
@@ -211,6 +234,8 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
     const auto dims=inputs(m,rows,series);
     const auto r=dims[0]*.5,R=dims[1]*.5,w=dims[2],h=R-r,p=(r+R)*.5,b=w*.5;
     const auto type=series.example;
+    // Keep tangent solids independent of ring Booleans and their topology.
+    const auto rolling=[&]{static_cast<void>(m.part.body_history.create_body("Rolling elements"));};
     if(type=="NU205"||type=="K25×30×17") {
         const bool needle=type!="NU205";
         m.add(needle?"Cage rims":"Rings",Plane::XY,0);
@@ -222,12 +247,13 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
             polygon(m,{{-b,lip},{-x,lip},{-x,race},{x,race},{x,lip},{b,lip},{b,R},{-b,R}});
         }
         m.axis(0,360);
+        if(!needle)rolling();
         auto& f=m.add("Roller",Plane::YZ,0);
         const auto half=w*(needle?.42:.335);
         f.feature.symmetric=true;
         f.feature.sides[0].length=half.v;
         m.drive("side0_length",half.expr);
-        circle(m,p,h*(needle?.5:.24),true);
+        circle(m,p,h*(needle?.5:.255),true);
     } else if(type=="30205") {
         m.add("Cup and cone",Plane::XY,0);
         const auto l=b-dims[3],u=dims[4]-b;
@@ -237,19 +263,23 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
         polygon(m,{{l,r},{b,r},{b,p},{shoulder,p},{shoulder,inner(shoulder)},{l,inner(l)}});
         polygon(m,{{-b,outer(-b)},{u,outer(u)},{u,R},{-b,R}});
         m.axis(0,360);
+        rolling();
         m.add("Tapered roller",Plane::XY,0);
         const auto a=w*.235;
-        auto axis=[&](Dim x){return p+x*.17;};
-        polygon(m,{{-a,axis(-a)},{a,axis(a)},{a,axis(a)+h*.21+a*.04},{-a,axis(-a)+h*.21-a*.04}});
+        // The bisector is equidistant from both races along their normals.
+        const double i=std::hypot(1.,.13),o=std::hypot(1.,.21);
+        auto axis=[&](Dim x){return (inner(x)*o+outer(x)*i)*(1./(i+o));};
+        polygon(m,{{-a,axis(-a)},{a,axis(a)},{a,outer(a)},{-a,outer(-a)}});
         roller_axis(m,{-b,axis(-b)},{b,axis(b)});
     } else if(type=="22206") {
         m.add("Inner ring",Plane::XY,0);
-        const auto y=p-h*.28;
-        polygon(m,{{-b,r},{b,r},{b,y-b*.19},{0,y},{-b,y-b*.19}});
+        const auto y=(p-h*.24)*(1./std::cos(barrel_angle));
+        const auto end=y-b*std::tan(barrel_angle);
+        polygon(m,{{-b,r},{b,r},{b,end},{0,y},{-b,end}});
         m.axis(0,360);
         m.add("Outer ring",Plane::XY,0);
         auto& s=m.sketch();
-        const auto radius=p+h*.27;
+        const auto radius=p+h*.24;
         const double edge=std::sqrt(radius.v*radius.v-b.v*b.v);
         const auto arc=s.add_arc(0,0,b.v,edge,-b.v,edge);
         static_cast<void>(s.add_segment(-b.v,edge,-b.v,R.v));
@@ -265,6 +295,7 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
         coordinate(m,right.first_point_id,"sketch_axis:y",b);
         coordinate(m,right.first_point_id,"sketch_axis:x",R);
         m.axis(0,360);
+        rolling();
         m.add("Left barrel",Plane::XY,0);
         barrel(m,p,h,-1);
         pattern(m,series.count);
@@ -283,10 +314,14 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
         }
         m.axis(0,360);
         m.add("Raceways",Plane::XY,0).combine_mode=document::CombineMode::Subtract;
-        circle(m,p,q*1.025);
+        raceways(m,p,q,axial);
         m.axis(0,360);
         if(!series.closure.empty()) {
             const bool shield=series.closure=="2Z";
+            if(!shield) {
+                const auto seals=m.part.body_history.create_body("Seals");
+                m.part.appearance.bodies[seals].color="#191B1E";
+            }
             m.add(shield?"Shields":"Seals",Plane::XY,0);
             const auto low=p-q*(shield?.34:.44),high=p+q*.44;
             for(int sign:{-1,1}) {
@@ -296,21 +331,91 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
             }
             m.axis(0,360);
         }
-        ball(m,p,q);
+        rolling();
+        ball(m,p,q,axial);
     }
     pattern(m,series.count);
     m.save(out);
 }
 
-void verify_mount(const kernel::BodyResult& packet,const Series& series,const Json& row) {
+// Probe the analytic race contacts on the regenerated solids, including every
+// patterned copy. The needle set runs directly on the shaft and housing.
+void verify_contacts(const TopoDS_Shape& shape,const Part& part,const Series& series,
+                     double r,double R,double w) {
+    constexpr double tol=2.e-6;
+    const auto p=(R+r)*.5,h=R-r;
+    const bool needle=series.folder=="03-NEEDLE";
+    const bool thrust=series.example=="51105";
+    if(series.folder=="01-BALL") {
+        bool found=false,sealed=false;
+        for(const auto& f:part.history) {
+            if(f.name=="Seals") {
+                sealed=true;
+                const auto* body=part.body_history.owner(f.id);
+                require(body&&part.appearance.bodies.at(body->scope.id).color=="#191B1E","Wrong seal color");
+            }
+            if(f.name!="Ball")continue;
+            for(const auto& s:part.sketches)if(s.owner_container_id==f.id)
+                for(const auto& line:s.segments)if(line.id==f.feature.axis_segment_id) {
+                    const auto *a=s.find_point(line.first_point_id),*b=s.find_point(line.second_point_id);
+                    found=a&&b&&(thrust?(std::abs(a->x)<tol&&std::abs(b->x)<tol):
+                                        (std::abs(a->y-p)<tol&&std::abs(b->y-p)<tol));
+                }
+        }
+        require(found,"Wrong ball revolution axis");
+        require(sealed==(series.closure=="2RS"),"Wrong bearing seal type");
+    }
+    struct Contact { gp_Pnt point; int races{},elements{}; };
+    std::vector<Contact> contacts;
+    for(int i=0;i<series.count;++i) {
+        const double a=2*std::acos(-1.)*i/series.count;
+        auto add=[&](double x,double y){contacts.push_back({gp_Pnt(x,y*std::cos(a),y*std::sin(a))});};
+        for(int side:{-1,1}) {
+            if(needle)add(0,side<0?r:R);
+            else if(thrust)add(side*.28*w,p);
+            else if(series.example=="22206") {
+                const auto radius=p+side*.24*h;
+                for(int row:{-1,1})add(row*radius*std::sin(barrel_angle),radius*std::cos(barrel_angle));
+            } else {
+                const auto q=h*(series.example=="NU205"?.255:series.example=="30205"?.25:.29);
+                add(0,p+side*q);
+            }
+        }
+    }
+    for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next()) {
+        const auto& solid=it.Current();
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(solid,box,false,false);
+        box.Enlarge(tol);
+        // A circumferential race spans the shaft axis in both transverse directions.
+        const bool ring=box.CornerMin().Y()<0&&box.CornerMax().Y()>0
+                     &&box.CornerMin().Z()<0&&box.CornerMax().Z()>0;
+        BRepClass3d_SolidClassifier classifier(solid);
+        for(auto& c:contacts)if(!box.IsOut(c.point)) {
+            classifier.Perform(c.point,tol);
+            require(classifier.State()!=TopAbs_IN,"Rolling element interference at a contact point");
+            if(classifier.State()==TopAbs_ON)++(ring?c.races:c.elements);
+        }
+    }
+    for(const auto& c:contacts)require(c.races==(needle?0:1)&&c.elements==1,
+        series.example+" missing contact at "+std::to_string(c.point.X())+","+std::to_string(c.point.Y())+
+        ","+std::to_string(c.point.Z())+" on "+std::to_string(c.races)+" races and "+
+        std::to_string(c.elements)+" rolling elements");
+}
+
+std::array<double,6> verify_mount(const kernel::BodyResult& packet,const Series& series,const Json& row,
+                                  const Part& part) {
     const auto size=[&](int i){return std::stod(row.at(i).get<std::string>());};
     const auto same=[](double a,double b){return std::abs(a-b)<1.e-5;};
     const bool needle=series.folder=="03-NEEDLE";
     const bool taper=series.folder=="04-TAPERED";
-    TopoDS_Shape shape;
-    BRep_Builder builder;
-    std::istringstream input(packet.body_outputs.begin()->second.get().kernel_shape.get());
-    BRepTools::Read(shape,input,builder);
+    const auto shape=kernel::read_calculated_body_shape(packet);
+    require(!shape.IsNull()&&BRepCheck_Analyzer(shape).IsValid(),"Invalid bearing shape");
+    int count=0;
+    for(TopExp_Explorer it(shape,TopAbs_SOLID);it.More();it.Next())++count;
+    require(count==2+series.count*(series.example=="22206"?2:1)+(series.closure.empty()?0:2),
+            "Wrong bearing solid count");
+    verify_contacts(shape,part,series,size(1)*.5,size(2)*.5,size(3));
     bool inner=false,outer=false;
     for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()) {
         const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
@@ -334,6 +439,11 @@ void verify_mount(const kernel::BodyResult& packet,const Series& series,const Js
         }
     }
     require(inner&&outer,"Wrong bearing race diameters");
+    Bnd_Box bounds;
+    BRepBndLib::AddOptimal(shape,bounds,false,false);
+    std::array<double,6> box;
+    bounds.Get(box[0],box[1],box[2],box[3],box[4],box[5]);
+    return box;
 }
 
 void catalogue(const fs::path& root,bool verify,const std::string& type) {
@@ -359,8 +469,7 @@ void catalogue(const fs::path& root,bool verify,const std::string& type) {
                 const auto& session=live.open_part(code)->session;
                 const auto& bodies=session.calculated_boundaries();
                 const auto v=check_mass(session.document(),bodies);
-                const auto box=solid(bodies.back(),2+series.count*(series.example=="22206"?2:1)+(series.closure.empty()?0:2));
-                verify_mount(bodies.back(),series,row);
+                const auto box=verify_mount(bodies.back(),series,row,session.document());
                 ++checked;
                 const auto stock=session.document().user_parameters.at("stock");
                 if(row.at(0)==series.example) {

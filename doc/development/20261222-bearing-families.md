@@ -9,11 +9,44 @@ use simplified raceways and rolling elements. The needle cage uses two rim bands
 Mass is based on the geometry and the template steel density, including the
 schematic seals. Do not use it to predict supplier weights, contact loads or life.
 
+## Rolling contact update after Windows build 2026122301
+
+For the open, 2Z and 2RS radial families each ball revolves about its own line
+parallel to the bearing axis. Thrust balls retain radial axes. The elliptical
+groove section has semiaxes q and q √1.025 for a ball of radius q. Its two
+contact poles are q from the center and have meridian curvature radius
+1.025 q. Cylindrical rollers span the race gap. A tapered roller revolves
+about the bisector of the two race generators. The two barrel rows use the
+same outer sphere as the race and a tangent inner cone on each side.
+
+Separate native Bodies keep the rolling elements independent of the rings at
+tangency. Only the rubber seal Body in the 2RS family is black. The needle set
+has no rings and runs on the specified shaft and housing diameters. These are
+nominal reference models without operating clearance, strain or motion.
+
+The seven revised Parts retain their document, first Body, history, Sketch,
+Family and surviving curve identities. The replacement groove ellipse has a
+new identity. References to the former circular groove may require reselection.
+The authoring command creates new documents and must run in an empty staging
+directory. Do not copy freshly generated identities over published Parts.
+
+The Windows verifier probes both contacts for every rolling element on each
+regenerated solid at a tolerance of 0.000002 mm. This covers 3,990 race contacts
+and 192 needle envelope points across 216 members. On the seven revised default
+sizes, an independent OCCT distance and common-volume check used one element
+per row against each ring and closure. The maximum measured race separation
+was below 0.000001 mm and no positive overlap was found. These checks cover
+the simplified geometry only.
+
+## Dimensional sources
+
 The 60, 62 and 63 series selection uses the envelope plan in ISO 15, with dimensions
 cross-checked in [NSK C](https://www.nsk.com/content/dam/nsk/common/catalogs/ctrgPdf/bearings/e1103c_partc.pdf).
 [SKF 6270 EN](https://www.skf.com/binaries/pub12/Images/SKF%20Explorer%20deep%20groove%20ball%20bearings%20with%20RSL%20and%20RSH%20seals_6270%20EN_tcm_12-179206.pdf)
 provides the series and closure ranges. 2RS denotes the generic double seal.
 The general tables deliberately do not identify a particular seal product.
+
+## Linch pin
 
 The linch pin uses one round wire turn in two installed positions. A pitch and
 radial law project the seat displacement onto the helix frame. The two blind
