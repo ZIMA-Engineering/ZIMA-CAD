@@ -279,7 +279,7 @@ private:
     QPointer<QWidget> active_browser_;
     std::map<QString,browser::Tab*> browser_tabs_;
     unsigned browser_tab_sequence_{};
-    browser::Tab* open_browser(const QUrl& url=QUrl{},bool engineering_sheet=false);
+    browser::Tab* open_browser(const QUrl& url=QUrl{});
     void ensure_browser_runtime();
     void select_browser(const QString& id);
     bool close_browser(int index);

@@ -426,9 +426,6 @@ void AssemblyWorkspaceWindow::create_actions() {
     application_actions_[0]->setChecked(true);
 
     applications->addSeparator();
-    auto* calculations=applications->addAction(resource_icon("mech"),tr("Engineering calculations"));
-    calculations->setObjectName("engineeringCalculationsAction");
-    connect(calculations,&QAction::triggered,this,[this]{open_browser({},true);});
     // Keep old editors reachable for saved studies and regression fixtures.
     auto* flow = new QAction(resource_icon("cfd"),tr("CFD – Venturi tube…"),this);
     flow->setObjectName("venturiFlowAction");

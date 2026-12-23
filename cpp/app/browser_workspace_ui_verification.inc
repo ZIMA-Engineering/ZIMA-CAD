@@ -48,35 +48,72 @@ int verify_browser_workspace(QApplication& application) {
         {
             zima::app::AssemblyWorkspaceWindow worksheet(directory.path(),directory.path());
             worksheet.resize(1366,850);worksheet.show();flush();
-            auto* action=worksheet.findChild<QAction*>("engineeringCalculationsAction");
-            check(action&&action->isEnabled(),"No engineering worksheet action");
-            action->trigger();flush();
-            auto* view=worksheet.findChild<QWebEngineView*>("browserView");
-            check(view,"No local engineering worksheet tab");
-            auto state=std::make_shared<QString>();
-            QElapsedTimer loading;loading.start();
-            while(loading.elapsed()<15000&&*state!="passed") {
-                if(*state!="pending") {
-                    *state="pending";
-                    view->page()->runJavaScript(QStringLiteral(R"JS((()=>{
-                        const el=k=>document.getElementById(k);
-                        if (!el('answer')?.hasAttribute('data-result')) return document.readyState;
-                        if (!el('answer').textContent.includes('60 mm')) return "initial";
-                        el('unknown').value='m'; el('unknown').dispatchEvent(new Event('change'));
-                        el('va').value='75'; el('va').dispatchEvent(new Event('input'));
-                        if (!/^m = 2[.,]5 mm$/.test(el('answer').textContent)) return "inverse";
-                        el('add').click();
-                        el('type').value='shaft'; el('type').dispatchEvent(new Event('change'));
-                        if (!el('answer').textContent.includes('MPa')) return "shaft";
-                        el('remove').click();
-                        return el('va').value==='75' ? "passed" : "case state";
-                    })())JS"),[state](const QVariant& v){*state=v.toString();});
+            check(!worksheet.findChild<QAction*>("engineeringCalculationsAction"),
+                  "Engineering calculations must stay in the engineering tables");
+            auto* open=worksheet.findChild<QAction*>("newFileManagerTabAction");
+            check(open,"File Manager action missing");
+            open->trigger();flush();
+            auto* stack=worksheet.findChild<QStackedWidget*>("fileManagerStack");
+            auto* manager=stack?dynamic_cast<zima::app::FileManagerTab*>(stack->currentWidget()):nullptr;
+            check(manager,"File Manager tab missing");
+            const auto config=zima::app::ApplicationSettings::load(directory.path());
+            const auto root=QFileInfo(config.base_config_path).dir().absoluteFilePath(
+                "lib/02-ENGINEERING-TABLES/51-CALCULATIONS");
+            check(QFileInfo(root).isDir(),"Engineering tables missing");
+            manager->navigate(root,false);flush();
+            auto* tabs=manager->findChild<QTabWidget*>("fileManagerViews");
+            check(tabs,"File Manager Overview missing");tabs->setCurrentIndex(0);flush();
+            auto* view=manager->findChild<QWebEngineView*>("fileManagerOverviewWeb");
+            check(view&&view->isVisible(),"Engineering calculations index missing");
+            const auto wait_for=[&](const QString& js) {
+                auto state=std::make_shared<QString>();
+                QElapsedTimer loading;loading.start();
+                while(loading.elapsed()<15000&&*state!="passed") {
+                    if(*state!="pending") {
+                        *state="pending";
+                        view->page()->runJavaScript(js,[state](const QVariant& v){*state=v.toString();});
+                    }
+                    flush();QThread::msleep(25);
                 }
-                flush();QThread::msleep(25);
+                if(*state!="passed")std::cerr<<"Worksheet state "<<state->toStdString()<<std::endl;
+                return *state=="passed";
+            };
+            check(wait_for(QStringLiteral(R"JS((()=>{
+                const link=document.querySelector('a[data-case="gears"]');
+                if(!link)return "index";
+                link.click(); return "passed";
+            })())JS")),"Engineering tables do not link to spur gears");
+            check(wait_for(QStringLiteral(R"JS((()=>{
+                const el=k=>document.getElementById(k);
+                if (!el('answer')?.hasAttribute('data-result')) return document.readyState;
+                if (document.querySelector('select') || !el('answer').textContent.includes('60 mm')) return "initial";
+                document.querySelector('input[name=unknown][value=m]').click();
+                el('va').value='75'; el('va').dispatchEvent(new Event('input'));
+                if (!/^m = 2[.,]5 mm$/.test(el('answer').textContent)) return "inverse";
+                document.querySelector('input[name=unit-a][value=cm]').click();
+                if (!/^7[.,]5$/.test(el('va').value)) return "units";
+                if (el('add')||el('remove')) return "multi-case controls";
+                return /^m = 2[.,]5 mm$/.test(el('answer').textContent) ? "passed" : "unit conversion";
+            })())JS"))&&view->url().isLocalFile()&&manager->current_directory().endsWith("/02-SPUR-GEARS"),
+                  "Engineering calculation did not run in File Manager");
+            for(const auto* path:{"02-DRIVES/01-ROTARY-DRIVE","03-KEYS-KEYWAYS/01-PARALLEL-KEY",
+                    "03-KEYS-KEYWAYS/02-KEY-SHEAR","04-STRENGTH/01-AXIAL-TENSION",
+                    "04-STRENGTH/02-SHAFT-TORSION","04-STRENGTH/03-TENSILE-STRENGTH"}) {
+                const auto target=QDir(root).filePath(path);
+                check(QFileInfo(target).isDir(),"Calculation folder missing");
+                manager->navigate(target);flush();
+                check(wait_for(QStringLiteral(R"JS((()=>{
+                    if(!location.pathname.includes('/%1/'))return "loading";
+                    return !document.querySelector('select') && document.querySelector('#answer[data-result]') &&
+                        document.querySelector('#diagram > *') ? "passed" : "result";
+                })())JS").arg(path)),"Missing engineering result in Overview");
             }
-            if(*state!="passed")std::cerr<<"Worksheet state "<<state->toStdString()<<std::endl;
-            check(*state=="passed"&&view->url().isLocalFile()&&view->url().path().contains("/02-WORKSHEET/"),
-                "Engineering calculation did not run");
+            manager->navigate(QDir(root).filePath("02-DRIVES/02-SPUR-GEARS"));flush();
+            check(wait_for(QStringLiteral(R"JS((()=>{
+                const result=document.querySelector('#answer[data-result]');
+                return result?.textContent.includes('60 mm') && document.getElementById('vm')?.value==='2'
+                    ? "passed" : "retained state";
+            })())JS")),"Reopened calculation should start with defaults");
         }
         {
             zima::app::AssemblyWorkspaceWindow empty(directory.path(),directory.path());empty.resize(1366,768);empty.show();flush();
