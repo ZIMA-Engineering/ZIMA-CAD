@@ -111,7 +111,7 @@ void AssemblyWorkspaceWindow::insert_component_from_file(bool skeleton_only) {
 void AssemblyWorkspaceWindow::choose_component_variant(const std::string& requested,const std::string&) {
     if(properties_dialog_){properties_dialog_->raise();return;}
     const auto* part=workspace_.open_part(requested);
-    if(part&&!part->path.empty())insert_component_path(part->path,requested);
+    if(part)insert_component_path(part->path,requested);
     else insert_component(requested);
 }
 
@@ -121,7 +121,7 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
     const auto source=QString::fromStdU16String(path.u16string());
     const auto working=QString::fromStdU16String(working_directory_.u16string());
     const QFileInfo file(source);
-    const bool locked=workspace_.part_write_error&&!workspace_.part_write_error(path).empty();
+    const bool locked=!path.empty()&&workspace_.part_write_error&&!workspace_.part_write_error(path).empty();
     const auto place=[this,assembly,occurrence,path,requested,working](const QString& target,bool copy) {
         const auto current=[&] {
             return workspace_.active_document_id()==assembly&&workspace_.active_occurrence_path()==occurrence&&
@@ -131,6 +131,21 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
         try {
             const auto selected=target.isEmpty()?path:std::filesystem::path(target.toStdU16String());
             std::string row;
+            const auto choose=[&](const document::PartDocument& part) {
+                if(!current())return false;
+                if(part.family_table.empty())return true;
+                const auto table=document::parse_family_table(part.family_table);
+                if(table.instances.empty())return true;
+                FamilyInstanceDialog picker(QString::fromStdString(part.name),table,row,false,
+                    [&](const std::string& selected_row){row=selected_row;},this,&application_settings_);
+                picker.set_internal_title(tr("Vložit — vybrat variantu"));
+                {
+                    QScopedValueRollback guard(properties_dialog_,static_cast<QDialog*>(&picker));
+                    if(picker.exec()!=QDialog::Accepted)return false;
+                }
+                return current();
+            };
+            std::string id;
             if(copy) {
                 if(!file_manager_can_write(application_settings_,working,working)||
                     QFileInfo(target).absoluteDir()!=QDir(working))
@@ -142,13 +157,25 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
                 auto pending=workspace_;
                 const auto input=open_component_source_file(pending,path);
                 const auto generic=workspace::family_owner(pending,input);
+                // Ask before creating a working file. The copy keeps the Family row IDs.
+                const auto* source_part=pending.open_part(generic);
+                if(!source_part||!choose(source_part->session.document()))return;
                 ui::run_background_task([pending=std::move(pending),generic,selected] {
                     workspace::copy_component_part(pending,generic,selected);
                     return true;
                 });
                 if(!current()){synchronize_instance_files();return;}
+                id=open_component_source_file(workspace_,selected);
+            } else if(target.isEmpty()&&!requested.empty()) {
+                id=workspace::family_owner(workspace_,requested);
+                if(const auto* member=workspace_.open_part(requested))
+                    row=member->session.document().family.row_id;
+                const auto* generic=workspace_.open_part(id);
+                if(!generic||!choose(generic->session.document()))return;
+            } else {
+                id=open_component_source_file(workspace_,selected,{},choose);
             }
-            auto id=target.isEmpty()&&!requested.empty()?requested:open_component_source_file(workspace_,selected);
+            if(id.empty()||!current())return;
             if(!row.empty()) {
                 const auto table=workspace::family_table(workspace_,id);
                 const auto member=std::ranges::find(table.instances,row,&document::FamilyInstance::id);

@@ -206,18 +206,27 @@ use the source variant's name rather than an occurrence alias, and refresh
 after variant selection, Undo/Redo and reopening nested Assemblies. The source
 name is disposable runtime metadata hydrated from the native family document.
 
-Inserting a Part or Assembly opens component Properties directly. The first row
-shows the relative source path and an Open icon for selecting another native
-file. The second row shows that file's icon, filename and a variant dropdown. Its first entry is the
-native/generic model; the remaining entries use stable Family Table identities.
-An empty Family Table leaves only the disabled native entry. This applies both
-to open models and insertion from a native file. The former separate chooser
-and Tree Replace action are removed.
+When opening or inserting a Part with variants, choose the native model or a
+Family row. Filter by name, type and any displayed Family column. All active
+filters must match. The name filter also searches the original row name when
+a translated label is displayed. Decimal commas and points match in parameter
+columns. The dialog keeps a visible selection and disables OK for an empty
+result. Cancelling here leaves the Assembly unchanged and creates no copy.
 
-Selecting a row only changes the pending choice. OK calculates an unopened
-variant and publishes the source and placement together. Cancel leaves the
-Assembly unchanged, including cancelling a new insertion. Middle-button
-double-click over View confirms Properties; a short middle click does not.
+For an external Part, choose the source or working copy first. The row picked
+from that source is preselected in component Properties. Parts without variants
+and subassemblies go directly to Properties. The first row shows the relative
+source path and an Open icon for selecting another native file. The second row
+shows the icon, filename and variant dropdown. The native model comes first,
+followed by variants with stable Family IDs. An empty table leaves only the
+disabled native entry.
+
+Confirming the initial picker prepares the variant for placement and creates
+the requested working copy, if any. In Properties, changing the dropdown only
+changes the pending choice. OK confirms the placement. Cancel leaves the
+Assembly unchanged and retains any working copy already created. A middle-button
+double-click over the View confirms Properties. A short middle click has no
+effect on confirmation.
 
 Use **Properties** in an immediate component's context menu to switch between its
 generic model and family variants, or browse to an unrelated Part or Assembly.

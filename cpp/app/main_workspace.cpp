@@ -526,6 +526,19 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
                 auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
                 valid=grid&&grid->rowCount()>1&&grid->columnCount()>2&&grid->item(1,2)
                     &&grid->item(1,0)->data(Qt::UserRole).toString().toStdString()==drawing_source_table.instances[0].id;
+                auto* name_filter=dialog->findChild<QLineEdit*>("familyColumnFilter_0");
+                auto* type_filter=dialog->findChild<QLineEdit*>("familyColumnFilter_1");
+                auto* value_filter=dialog->findChild<QLineEdit*>("familyColumnFilter_2");
+                auto* ok=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                if(!valid||!name_filter||!type_filter||!value_filter){valid=false;dialog->reject();return;}
+                name_filter->setText("  FAMILY-base-v01 ");
+                type_filter->setText(grid->item(1,1)->text());
+                value_filter->setText(grid->item(1,2)->text());
+                valid=grid->isRowHidden(0)&&!grid->isRowHidden(1)&&grid->currentRow()==1&&ok->isEnabled();
+                value_filter->setText("no match");
+                valid=valid&&!ok->isEnabled()&&grid->currentRow()==-1;
+                value_filter->clear();type_filter->clear();name_filter->clear();
+                valid=valid&&ok->isEnabled()&&!grid->isRowHidden(0)&&grid->currentRow()==1;
                 if(row<0||!valid){dialog->reject();return;}
                 grid->selectRow(row);
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
@@ -726,18 +739,36 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
             if(dynamic_cast<app::ComponentPropertiesDialog*>(value)&&value->isVisible())return value;
         throw std::runtime_error("Component Properties did not open");
     };
-    const auto choose=[&](const std::string& source_name) {
+    const auto choose=[&](const std::string& source_name,int pick=0) -> QDialog* {
         QAction* source=nullptr;for(auto* candidate:window.findChildren<QAction*>("insertSourceAction"))
             if(candidate->text().startsWith(QString::fromStdString(source_name)+" —")){source=candidate;break;}
-        if(!source)throw std::runtime_error("Family insertion source is missing from the actual menu");source->trigger();flush();
-        if(window.findChild<QDialog*>("componentFamilyDialog"))throw std::runtime_error("Insertion opened the obsolete variant chooser");
-        return active_properties();
+        if(!source)throw std::runtime_error("Family insertion source is missing from the actual menu");
+        bool offered=false;
+        QTimer pick_timer;
+        QObject::connect(&pick_timer,&QTimer::timeout,&window,[&]{
+            auto* dialog=window.findChild<QDialog*>("componentFamilyDialog");
+            if(!dialog||!dialog->isVisible())return;
+            pick_timer.stop();
+            auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
+            auto* filter=dialog->findChild<QLineEdit*>("familyColumnFilter_2");
+            offered=grid&&filter&&grid->rowCount()==3&&grid->currentRow()==0;
+            if(!offered||pick<0){dialog->reject();return;}
+            if(pick==1)filter->setText("20");
+            offered=grid->currentRow()==pick;
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        pick_timer.start(20);source->trigger();pick_timer.stop();flush();
+        if(offered!=(source_name==part.name))throw std::runtime_error("Unexpected Part variant picker state");
+        return pick<0?nullptr:active_properties();
     };
+    choose(part.name,-1);
+    if(!verify(rows().empty(),"Cancel in variant picker staged a component"))return 1;
     auto* chooser=choose(part.name);auto* choices=chooser->findChild<QComboBox*>("componentVariant");
     if(!verify(chooser->windowFlags().testFlag(Qt::SubWindow)&&choices&&choices->count()==3&&choices->currentIndex()==0&&choices->itemData(0).toString().isEmpty(),"Properties omitted/defaulted away from native model"))return 1;
     chooser->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     if(!verify(rows().empty(),"Cancel inserted a family component"))return 1;
-    chooser=choose(part.name);choices=chooser->findChild<QComboBox*>("componentVariant");choices->setCurrentIndex(1);
+    chooser=choose(part.name,1);choices=chooser->findChild<QComboBox*>("componentVariant");
+    if(!verify(choices->currentIndex()==1,"Filtered variant was lost before placement"))return 1;
     window.grab().save(QString::fromStdString((directory/"family-component-properties.png").string()));
     mouse(view,QEvent::MouseButtonPress,view->rect().center(),Qt::MiddleButton);mouse(view,QEvent::MouseButtonRelease,view->rect().center(),Qt::MiddleButton);
     if(!verify(chooser->isVisible(),"Short MMB committed component properties"))return 1;

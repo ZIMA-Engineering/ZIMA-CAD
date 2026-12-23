@@ -2,6 +2,7 @@
 #include "k_factor_calibration.hpp"
 #include "bending_tools_editor.hpp"
 #include "document_tools_dialogs.hpp"
+#include "column_filter_header.hpp"
 #include "material_axes.hpp"
 #include <QTabWidget>
 #include <QGridLayout>
@@ -591,53 +592,81 @@ FamilyInstanceDialog::FamilyInstanceDialog(QString generic_name,const zima::docu
     setMinimumSize(430,280);set_initial_size(QSize(560,360));
     auto* heading=new QLabel(tr("Vyberte výchozí model nebo variantu Family Table."),this);
     heading->setWordWrap(true);content_layout()->addWidget(heading);
-    table_=new QTableWidget(static_cast<int>(model.instances.size()+1),2,this);
+    QStringList headers{tr("Název"),tr("Typ")};
+    if(opening) {
+        for(const auto& key:model.columns)headers<<QString::fromStdString(key);
+        set_initial_size(QSize(std::clamp(480+int(model.columns.size())*125,620,1140),440));
+    }
+    table_=new QTableWidget(static_cast<int>(model.instances.size()+1),static_cast<int>(headers.size()),this);
     table_->setObjectName("componentFamilyTable");
-    table_->setHorizontalHeaderLabels({tr("Název"),tr("Typ")});
+    auto* header=new ColumnFilterHeader(table_);
+    table_->setHorizontalHeader(header);
+    table_->setHorizontalHeaderLabels(headers);
+    table_->setShowGrid(true);
+    table_->setStyleSheet("QTableWidget#componentFamilyTable { gridline-color: #536271; }");
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table_->setSelectionMode(QAbstractItemView::SingleSelection);table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->verticalHeader()->hide();table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
+    table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table_->verticalHeader()->hide();
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     table_->verticalHeader()->setDefaultSectionSize(std::max(28,table_->fontMetrics().height()+10));
     table_->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
-    table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
     table_->setItem(0,0,new QTableWidgetItem(std::move(generic_name)));
-    table_->item(0,0)->setData(Qt::UserRole,QString{});
     table_->setItem(0,1,new QTableWidgetItem(tr("Výchozí (nativní)")));
     int selected=0;
-    for(std::size_t i=0;i<model.instances.size();++i) {
-        const auto& row=model.instances[i];const auto index=static_cast<int>(i+1);
-        table_->setItem(index,0,new QTableWidgetItem(QString::fromStdString(row.name)));
-        table_->item(index,0)->setData(Qt::UserRole,QString::fromStdString(row.id));
+    for(int index=1;index<table_->rowCount();++index) {
+        const auto& row=model.instances[index-1];
+        const auto name=opening?row.display_name(opening->language.toStdString()):row.name;
+        auto* item=new QTableWidgetItem(QString::fromStdString(name));
+        item->setData(Qt::UserRole,QString::fromStdString(row.id));
+        item->setData(Qt::UserRole+1,QString::fromStdString(row.name));
+        table_->setItem(index,0,item);
         table_->setItem(index,1,new QTableWidgetItem(tr("Varianta")));
         if(row.id==selected_row)selected=index;
-    }
-    if(opening) {
-        table_->setShowGrid(true);
-        table_->setStyleSheet("QTableWidget#componentFamilyTable { gridline-color: #536271; }");
-        table_->setColumnCount(2+static_cast<int>(model.columns.size()));
-        table_->horizontalHeader()->setSectionResizeMode(0,QHeaderView::ResizeToContents);
-        set_initial_size(QSize(std::clamp(480+int(model.columns.size())*125,620,1140),440));
         for(int column=2;column<table_->columnCount();++column) {
-            const auto& key=model.columns[column-2];
-            table_->setHorizontalHeaderItem(column,new QTableWidgetItem(QString::fromStdString(key)));
-            table_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::ResizeToContents);
-        }
-        for(int index=1;index<table_->rowCount();++index) {
-            const auto& row=model.instances[index-1];
-            table_->item(index,0)->setText(QString::fromStdString(row.display_name(opening->language.toStdString())));
-            for(int column=2;column<table_->columnCount();++column) {
-                const auto it=row.values.find(model.columns[column-2]);
-                if(it!=row.values.end())table_->setItem(index,column,new QTableWidgetItem(QString::fromStdString(it->second)));
-            }
+            const auto it=row.values.find(model.columns[column-2]);
+            if(it!=row.values.end())table_->setItem(index,column,new QTableWidgetItem(QString::fromStdString(it->second)));
         }
     }
+    header->setMinimumSectionSize(std::max(90,header->fontMetrics().horizontalAdvance(tr("Filtrovat…"))+32));
+    table_->resizeColumnsToContents();
+    if(!opening)header->setSectionResizeMode(0,QHeaderView::Stretch);
+    header->configure(headers,QStringLiteral("familyColumnFilter_"));
+    header->filters_changed=[this,header] {
+        const int current=table_->currentRow();
+        int first=-1;
+        for(int row=0;row<table_->rowCount();++row) {
+            bool visible=true;
+            for(int col=0;col<table_->columnCount()&&visible;++col) {
+                auto query=header->filter(col);
+                if(query.isEmpty())continue;
+                const auto* cell=table_->item(row,col);
+                auto value=cell?cell->text():QString{};
+                if(col>=2) {
+                    query.replace(',', '.');
+                    value.replace(',', '.');
+                }
+                visible=value.contains(query,Qt::CaseInsensitive)||
+                    (col==0&&cell&&cell->data(Qt::UserRole+1).toString().contains(query,Qt::CaseInsensitive));
+            }
+            table_->setRowHidden(row,!visible);
+            if(visible&&first<0)first=row;
+        }
+        buttons()->button(QDialogButtonBox::Ok)->setEnabled(first>=0);
+        if(first<0) {
+            table_->clearSelection();
+            table_->setCurrentCell(-1,-1);
+        } else if(current<0||table_->isRowHidden(current)) {
+            table_->selectRow(first);
+        }
+    };
     table_->selectRow(selected);content_layout()->addWidget(table_,1);
     connect(table_,&QTableWidget::cellDoubleClicked,this,[this]{buttons()->button(QDialogButtonBox::Ok)->click();});
 }
 bool FamilyInstanceDialog::submit() {
-    if(table_->currentRow()<0)return false;
-    accepted_(table_->item(table_->currentRow(),0)->data(Qt::UserRole).toString().toStdString());return true;
+    const auto row=table_->currentRow();
+    if(row<0||table_->isRowHidden(row))return false;
+    accepted_(table_->item(row,0)->data(Qt::UserRole).toString().toStdString());return true;
 }
 
 FamilyTableDialog::FamilyTableDialog(

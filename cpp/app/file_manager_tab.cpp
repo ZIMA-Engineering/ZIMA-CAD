@@ -1,4 +1,5 @@
 #include "file_manager_tab.hpp"
+#include "column_filter_header.hpp"
 #include "../common/part_library_roots.hpp"
 #include "storage_transfer.hpp"
 #include "tree_branch_guides.hpp"
@@ -168,36 +169,6 @@ QString localized_index_file(const QString& directory, QString language) {
     }
     return {};
 }
-
-class ColumnFilterHeader final : public QHeaderView {
-public:
-    explicit ColumnFilterHeader(QWidget* parent):QHeaderView(Qt::Horizontal,parent){
-        setDefaultAlignment(Qt::AlignTop|Qt::AlignHCenter);
-        connect(this,&QHeaderView::sectionResized,this,[this]{layout_fields();});
-        connect(this,&QHeaderView::sectionMoved,this,[this]{layout_fields();});
-        connect(this,&QHeaderView::geometriesChanged,this,[this]{layout_fields();});
-        if(auto* view=qobject_cast<QAbstractItemView*>(parent))
-            connect(view->horizontalScrollBar(),&QScrollBar::valueChanged,this,[this]{layout_fields();});
-    }
-    std::function<void()> filters_changed;
-    void configure(const QStringList& headers){
-        if(headers_==headers)return;headers_=headers;
-        for(auto* edit:fields_)delete edit;fields_.clear();filters_.clear();fields_.resize(headers.size());filters_.resize(headers.size());
-        for(int column=0;column<headers.size();++column){
-            if(column==file_preview_column)continue;
-            auto* edit=new QLineEdit(this);edit->setObjectName(QStringLiteral("fileManagerColumnFilter_%1").arg(column));edit->setPlaceholderText(tr("Filtrovat…"));edit->setClearButtonEnabled(true);fields_[column]=edit;
-            connect(edit,&QLineEdit::textChanged,this,[this,column](const QString& text){filters_[column]=text;if(filters_changed)filters_changed();});
-        }
-        updateGeometry();layout_fields();
-    }
-    [[nodiscard]] QString filter(int column)const{return column>=0&&column<filters_.size()?filters_.at(column):QString{};}
-    QSize sizeHint()const override{auto size=QHeaderView::sizeHint();size.setHeight(size.height()+28);return size;}
-protected:
-    void showEvent(QShowEvent* event)override{QHeaderView::showEvent(event);layout_fields();}
-private:
-    QStringList headers_;QVector<QLineEdit*> fields_;QVector<QString> filters_;
-    void layout_fields(){const int top=QHeaderView::sizeHint().height();for(int column=0;column<fields_.size();++column)if(auto* edit=fields_[column]){edit->setGeometry(sectionViewportPosition(column)+2,top, std::max(12,sectionSize(column)-4),std::max(22,height()-top-2));edit->setVisible(!isSectionHidden(column));}}
-};
 
 class FileManagerOverviewPage final : public QWebEnginePage {
 public:
@@ -3259,7 +3230,7 @@ void FileManagerTab::refresh_files(){
         if(units.size()==1&&!units.constBegin()->isEmpty()&&*units.constBegin()!="1")return QStringLiteral(" [%1]").arg(*units.constBegin());
         return QString{};
     };
-    for(const auto& parameter:parameters){const auto key=QStringLiteral("Parameters/%1/Label").arg(parameter);QString label=translated_value(metadata,key,settings_.language);if(label.isEmpty())label=inherited_value(key+QLatin1Char('/')+settings_.language);if(label.isEmpty())label=inherited_value(key);if(label.isEmpty())for(auto it=native_parameters.cbegin();it!=native_parameters.cend();++it){const auto labels=it->labels.value(parameter);label=labels.value(settings_.language,labels.value(QString{}));if(!label.isEmpty())break;}headers<<((label.isEmpty()?parameter:label)+parameter_unit_suffix(parameter));}files_->setColumnCount(headers.size());files_->setHeaderLabels(headers);static_cast<ColumnFilterHeader*>(files_->header())->configure(headers);
+    for(const auto& parameter:parameters){const auto key=QStringLiteral("Parameters/%1/Label").arg(parameter);QString label=translated_value(metadata,key,settings_.language);if(label.isEmpty())label=inherited_value(key+QLatin1Char('/')+settings_.language);if(label.isEmpty())label=inherited_value(key);if(label.isEmpty())for(auto it=native_parameters.cbegin();it!=native_parameters.cend();++it){const auto labels=it->labels.value(parameter);label=labels.value(settings_.language,labels.value(QString{}));if(!label.isEmpty())break;}headers<<((label.isEmpty()?parameter:label)+parameter_unit_suffix(parameter));}files_->setColumnCount(headers.size());files_->setHeaderLabels(headers);static_cast<ColumnFilterHeader*>(files_->header())->configure(headers,QStringLiteral("fileManagerColumnFilter_"),file_preview_column);
     for(int p=0;p<parameters.size();++p)files_->headerItem()->setData(file_parameter_first_column+p,Qt::UserRole,parameters[p]);
     files_->header()->setSectionResizeMode(QHeaderView::Interactive);
     const bool editable=purpose_==Purpose::Browse&&file_manager_can_write(settings_,working_directory_,current_directory_,true);

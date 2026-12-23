@@ -16,6 +16,12 @@ void verify_component_browser_workspace(QApplication& application) {
     check(QDir().mkpath(storage),"Cannot create library folder");
     auto external=part;external.document_id=document::PartDocument::create_default().document_id;
     const auto input=storage+"/bar.prtz";
+    document::FamilyTable family;
+    family.columns={"Length"};
+    family.bindings["Length"]={"dimension",feature.id,"parameter:length_forward"};
+    family.instances={{"Short",{{"Length","15"}},document::PartDocument::create_default().document_id},
+                      {"Long",{{"Length","40.5"}},document::PartDocument::create_default().document_id}};
+    external.family_table=document::serialize_family_table(family);
     external.save(std::filesystem::u8path(input.toStdString()),kernel.evaluate_history(external.kernel_operations()));
     QSettings cfg(directory.filePath("config.ini"),QSettings::IniFormat);
     cfg.setValue("FileManager/Sources",QStringLiteral(R"([{"id":"customer","name":"Customer","path":"%1","enabled":true,"readOnly":false,"partLibrary":true}])").arg(storage));cfg.sync();
@@ -129,7 +135,7 @@ void verify_component_browser_workspace(QApplication& application) {
     check(bytes()==original,"Component browser changed its read-only source Part");
     source=input;const auto protected_data=bytes();
     command("new assembly picker-library");command("save");
-    const auto insert=[&](const char* choice){
+    const auto insert=[&](const char* choice,bool cancel_variant=false){
         open_picker()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         auto* options=window.findChild<QDialog*>("componentOriginDialog");
         check(options&&options->isVisible(),"Missing origin options");
@@ -137,19 +143,41 @@ void verify_component_browser_workspace(QApplication& application) {
         auto* button=options->findChild<QRadioButton*>(choice);
         check(button&&button->isEnabled(),"Missing origin option");
         button->click();
-        options->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        bool picked=false;
+        QTimer pick_timer;
+        QObject::connect(&pick_timer,&QTimer::timeout,&window,[&]{
+            auto* dialog=window.findChild<QDialog*>("componentFamilyDialog");
+            if(!dialog||!dialog->isVisible())return;
+            pick_timer.stop();
+            auto* filter=dialog->findChild<QLineEdit*>("familyColumnFilter_2");
+            auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
+            if(filter)filter->setText("40,5");
+            picked=filter&&grid&&grid->currentRow()==2&&grid->isRowHidden(1);
+            if(!picked||cancel_variant)dialog->reject();
+            else dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        pick_timer.start(20);
+        options->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        pick_timer.stop();flush();
+        check(picked,"Missing filtered Family choice for library insertion");
+        if(cancel_variant)return;
+        auto* variants=placement()->findChild<QComboBox*>("componentVariant");
+        check(variants&&variants->currentIndex()==2,"Placement lost the library variant");
         placement()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         command("save");
     };
     insert(nullptr);
+    insert("componentOriginCopy",true);
+    insert("componentOriginLink",true);
     check(count("picker-library")==0&&!QFileInfo::exists(directory.filePath("bar.prtz")),"Cancel copied a Part");
     insert("componentOriginLink");insert("componentOriginLink");
     insert("componentOriginCopy");insert("componentOriginReuse");insert("componentOriginCopy");
     const auto loaded=assembly::AssemblyDocument::load(std::filesystem::u8path(directory.filePath("picker-library.asmz").toStdString()),{},false);
     const auto& parts=loaded.components;
-    check(parts.size()==5&&parts[0].source_document_id==external.document_id&&parts[1].source_document_id==external.document_id&&
-          parts[2].source_document_id!=external.document_id&&parts[2].source_document_id==parts[3].source_document_id&&
-          parts[4].source_document_id!=external.document_id&&parts[4].source_document_id!=parts[2].source_document_id&&
+    const auto member=external.document_id+":family:"+family.instances.back().id;
+    check(parts.size()==5&&parts[0].source_document_id==member&&parts[1].source_document_id==member&&
+          parts[2].source_document_id!=member&&parts[2].source_document_id==parts[3].source_document_id&&
+          parts[4].source_document_id!=member&&parts[4].source_document_id!=parts[2].source_document_id&&
           QFileInfo::exists(directory.filePath("bar-2.prtz"))&&bytes()==protected_data,"Part links/copies lost identity");
     std::cout<<"Component browser workspace: internal chooser, Cancel, root/nested target tabs, insertion, Undo/Redo and native Save passed\n";
 }
