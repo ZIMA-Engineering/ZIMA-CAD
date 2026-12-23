@@ -230,10 +230,34 @@ void check_changed_source(kernel::OcctKernel& kernel,const std::filesystem::path
     require(std::abs(first.volume-24)<1e-8&&std::abs(second.volume-60)<1e-8,
         "A later import reused stale geometry for the same filename");
 }
+void check_independent_bodies(const std::filesystem::path& path) {
+    // Both runs consume the same frozen bytes, persistent owners and placements.
+    const auto flag="ZIMA_CPP_TEST_FORCE_SERIAL_STEP_BODIES";
+    const auto original=qgetenv(flag);
+    qunsetenv(flag);
+    auto imported=interchange::import_step_part(document::PartDocument::create_default(),{},path);
+    const auto operations=imported.document.kernel_operations();
+    require(operations.size()>=8&&operations.size()==imported.calculated.size(),
+        "Expected an independent STEP Body per occurrence");
+    qputenv(flag,"1");
+    kernel::OcctKernel serial;
+    const auto reference=serial.evaluate_history_incremental(operations,{});
+    if(original.isNull())qunsetenv(flag);else qputenv(flag,original);
+    require(reference.size()==imported.calculated.size(),"STEP Body count changed");
+    for(std::size_t i=0;i<reference.size();++i)
+        require(document::serialize_body_result(reference[i])==
+                document::serialize_body_result(imported.calculated[i]),
+            "STEP Body scheduling changed geometry, order, references or properties");
+}
 }
 int main(int argc,char** argv) {
     try {
         kernel::OcctKernel kernel;
+        if(argc==3&&std::string_view(argv[1])=="--compare-independent-bodies") {
+            check_independent_bodies(std::filesystem::absolute(std::filesystem::u8path(argv[2])));
+            std::cout<<"Serial and scheduled STEP Body packets match"<<std::endl;
+            return 0;
+        }
         if(argc==4&&(std::string_view(argv[1])=="--raw-step-cut-performance"||
                 std::string_view(argv[1])=="--raw-step-zima-cut-performance")) {
             const bool product=std::string_view(argv[1])=="--raw-step-zima-cut-performance";
@@ -741,6 +765,16 @@ int main(int argc,char** argv) {
         kernel::StepProduct b;b.definition_id="part-b";b.name="Deska";b.body=zima::test::profile_body(kernel,{8,5,3});b.translation={15,-35,5};
         kernel::StepProduct root;root.definition_id="root";root.name="STEP sestava";root.children={sub,sub2,b};
         const auto source=directory/"assembly.step";kernel.export_step(root,source.string());
+        {
+            auto other=root;
+            other.translation={95,37,48};
+            other.rotation_degrees={10,45,75};
+            kernel::StepProduct pair;
+            pair.definition_id="paired-root";pair.name="Pair";pair.children={root,other};
+            const auto path=directory/"paired.step";
+            kernel.export_step(pair,path.string());
+            check_independent_bodies(path);
+        }
         check_shared_source(kernel,source);
         check_changed_source(kernel,directory);
         const auto nodes=interchange::inspect_step_parts(source);

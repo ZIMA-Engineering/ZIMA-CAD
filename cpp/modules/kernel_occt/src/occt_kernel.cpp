@@ -11952,6 +11952,55 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
     for(const auto& branch:branches)if(!branch.scope.base_source_id.empty())
         requested_shell_bodies.insert(branch.scope.base_source_id);
     profile("graph preparation");
+    // Cold multi-product STEP imports contain independent, frozen B-Reps.
+    // Only the local, unplaced calculation may overlap. Consume the results
+    // in document order so placement, failures, cache eviction and physical
+    // reductions retain their ordinary serial semantics.
+    const auto import_width=std::min(4u,std::thread::hardware_concurrency()/6);
+    const bool parallel_import=import_width>=2&&branches.size()>=8&&
+        branches.size()==operations.size()&&!recover_errors&&previous_boundaries.empty()&&
+        live_cache_->boundaries.empty()&&!output_policy.final_boundary_first&&
+        !output_policy.terminal_references_only&&output_policy.input_boundary_consumers.empty()&&
+        output_policy.reference_output_owners.empty()&&output_policy.retained_output_owners.empty()&&
+        output_policy.retained_operand_owners.empty()&&
+        !std::getenv("ZIMA_CPP_TEST_FORCE_SERIAL_STEP_BODIES")&&
+        std::ranges::all_of(branches,[](const auto& branch) {
+            return branch.operations.size()==1&&branch.scope.source_id.empty()&&
+                authored_copy_sources(branch.scope).empty();
+        })&&
+        std::ranges::all_of(operations,[](const auto& operation) {
+            const auto* step=std::get_if<StepRequest>(&operation.primitive);
+            return step&&step->frozen_brep&&!step->frozen_brep->empty()&&
+                !step->component_path.empty()&&!figure::visual(*step)&&
+                step->live_cache_fingerprint.empty()&&!step->allow_invalid_geometry&&
+                operation.body.combination==BodyCombination::Separate&&
+                !operation.body.linked_body&&operation.body.base_source_id.empty()&&
+                operation.operation==BooleanOperation::Add&&!operation.suppressed&&
+                !operation.feature_copy&&!operation.solid_state_placements&&
+                operation.solid_state_face_transfers.empty()&&
+                operation.sheet_operation==SheetOperation::None&&operation.input_error.empty();
+        });
+    struct ImportedBranch {
+        std::vector<BodyResult> rows;
+        std::unique_ptr<LiveCache> cache;
+    };
+    std::deque<std::future<ImportedBranch>> imports;
+    std::size_t next_import{};
+    const auto prepare_imports=[&] {
+        while(next_import<branches.size()&&imports.size()<import_width) {
+            const auto& input=branches[next_import++].operations;
+            imports.push_back(std::async(std::launch::async|std::launch::deferred,
+                [&input,demand=aggregate_property_demand,eager=eager_face_measurements] {
+                    AggregatePropertyScope properties(demand);
+                    FaceMeasurementScope measurements(eager);
+                    OcctKernel worker;
+                    HistoryContext empty_context;
+                    auto rows=worker.evaluate_flat_history(input,{},empty_context);
+                    return ImportedBranch{std::move(rows),std::move(worker.live_cache_)};
+                }));
+        }
+    };
+    if(parallel_import)prepare_imports();
     for (const auto& branch : branches) {
         const auto cached = previous.body_boundaries.find(branch.scope.id);
         const auto placement=primitive_transform(branch.scope.translation,branch.scope.rotation_degrees);
@@ -12096,7 +12145,26 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         }
         ImmutableVector<BodyResult> local;
         const auto copy_sources=authored_copy_sources(branch.scope);
-        if(reuse_import_history) local=cached->second;
+        if(parallel_import) {
+            auto ready=imports.front().get();
+            imports.pop_front();
+            prepare_imports();
+            // Transfer the exact live operands together with their proof.
+            for(const auto& key:ready.cache->insertion_order) {
+                const auto inserted=live_cache_->boundaries.insert_or_assign(
+                    key,std::move(ready.cache->boundaries.at(key))).second;
+                if(!inserted)continue;
+                live_cache_->insertion_order.push_back(key);
+                if(live_cache_->insertion_order.size()>kLiveShapeCacheLimit) {
+                    live_cache_->boundaries.erase(live_cache_->insertion_order.front());
+                    live_cache_->insertion_order.pop_front();
+                }
+            }
+            for(auto& row:ready.rows)
+                if(row.calculation_provenance==ready.cache->provenance)
+                    row.calculation_provenance=live_cache_->provenance;
+            local=std::move(ready.rows);
+        } else if(reuse_import_history) local=cached->second;
         else if(branch.scope.linked_body) local={*branch.scope.linked_body};
         else if(copy_sources.empty()&&branch.scope.source_id.empty())
             local=recover_errors ? evaluate_flat_history_recovering(branch.operations,cached_local,context)
