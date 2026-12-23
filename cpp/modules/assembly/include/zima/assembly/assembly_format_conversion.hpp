@@ -32,6 +32,7 @@ struct AssemblyFormatConversion {
         if(outer_version=="53")return 67;
         if(outer_version=="54")return 68;
         if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="63")return 77; // Signed weld caps and straight flare joints.
         if(outer_version=="62")return 76; // Named CFD definitions, no result caches.
         if(outer_version=="61")return 75; // Gear teeth as a component placement reference.
         if(outer_version=="60")return 74; // Member materials and joint masses.
@@ -43,7 +44,7 @@ struct AssemblyFormatConversion {
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>76)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>77)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {

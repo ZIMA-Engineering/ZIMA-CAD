@@ -117,6 +117,15 @@ int verify_symbol_ui(QApplication& application,zima::app::AssemblyWorkspaceWindo
                 app::symbol_field_name(weld_definition,"Spot series")==settings.qt_translations.value("Count (pitch), e.g. 3 (30)"),"Spot labels are untranslated");
             variant->setCurrentIndex(variant->findData("FILLET/arrow_side"));
             check(!around->isHidden()&&weld_options->pending_placement().weld_all_around,"Returning to fillet lost the all-around option");
+            auto* contour=weld_options->findChild<QComboBox*>("symbolWeldContour");
+            check(contour&&contour->count()==4&&contour->itemText(3)==settings.qt_translations.value("Concave weld face"),
+                  "Missing localized weld contour");
+            contour->setCurrentIndex(3);
+            check(weld_options->pending_placement().symbol.variant=="FILLET/concave/arrow_side","Missing concave symbol");
+            variant->setCurrentIndex(variant->findData("FLARE-V/both_sides"));
+            check(weld_options->pending_placement().symbol.variant=="FLARE-V/concave/both_sides","Flare contour lost on side change");
+            variant->setCurrentIndex(variant->findData("SPOT/interface"));
+            check(contour->isHidden()&&weld_options->pending_placement().symbol.variant=="SPOT/interface","Spot inherited a contour");
             weld_options->reject();flush();
             auto* layout_dialog=new app::SymbolDialog(weld,{},[](auto){},&window);
             layout_dialog->enable_weld_layout([](const auto&,bool){});

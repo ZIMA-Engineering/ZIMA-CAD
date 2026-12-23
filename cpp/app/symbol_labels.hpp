@@ -32,6 +32,7 @@ inline QString symbol_variant_name(const symbols::Definition& d,const std::strin
     if(const auto separator=key.find('/');separator!=std::string::npos) {
         const auto kind=key.substr(0,separator),side=key.substr(separator+1);
         const std::map<std::string,QString> labels{
+            {"FLARE-BEVEL",QObject::tr("Flare bevel weld")},{"FLARE-V",QObject::tr("Flare V weld")},
             {"FILLET",QObject::tr("Koutový svar")},{"SQUARE-BUTT",QObject::tr("Tupý I svar")},
             {"V-BUTT",QObject::tr("Tupý V svar")},{"BEVEL-BUTT",QObject::tr("Tupý půl-V svar")},
             {"STRAIGHTNESS",QObject::tr("Přímost")},{"FLATNESS",QObject::tr("Rovinnost")},

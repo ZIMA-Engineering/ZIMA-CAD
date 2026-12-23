@@ -53,6 +53,9 @@ STOCK_ARTWORK={
  '16-HOLLOW-SECTIONS':'<rect x="9" y="10" width="27" height="27" rx="4"/><rect x="15" y="16" width="15" height="15" rx="2"/><rect x="29" y="42" width="25" height="12" rx="3"/>',
  '16-HOLLOW-SECTIONS/01-SHS':'<rect x="10" y="10" width="44" height="44" rx="8"/><rect x="18" y="18" width="28" height="28" rx="3"/>',
  '16-HOLLOW-SECTIONS/02-RHS':'<rect x="10" y="16" width="44" height="32" rx="7"/><rect x="18" y="24" width="28" height="16" rx="2"/>',
+ '17-RAILS':'<path d="M19 14q0-4 4-4h18q4 0 4 4v7l-6 3q-3 1-3 5v8q0 4 5 6l12 5v6H11v-6l12-5q5-2 5-6v-8q0-4-3-5l-6-3z"/>',
+ '17-RAILS/01-RAILWAY':'<path d="M22 13q0-4 10-4t10 4v7l-4 2q-3 1-3 6v11q0 4 4 6l12 5v5H13v-5l12-5q4-2 4-6V28q0-5-3-6l-4-2z"/>',
+ '17-RAILS/02-CRANE':'<path d="M16 19q0-3 3-3h26q3 0 3 3v9h-5q-5 0-5 5t6 6l11 3v6H9v-6l11-3q6-1 6-6t-5-5h-5z"/>',
  '99-WEIGHTS':'<circle cx="32" cy="15" r="6"/><path d="M20 23h24l9 30H11zM24 39h16"/>',
 }
 
@@ -68,7 +71,12 @@ def main():
     stock_root=ROOT/'15-SEMI-FINISHED'
     stock_directories={p.parent.relative_to(stock_root).as_posix()
         for p in stock_root.rglob('0000-index') if p.parent!=stock_root}
-    assert stock_directories==set(STOCK_ARTWORK),'Every stock category needs explicit artwork'
+    # Manufacturing routes share their parent's section and use regular folders.
+    routes={f'{stock}/{route}' for stock in ('03-ROUND','05-SQUARE','06-FLAT','07-HEXAGON')
+            for route in ('01-HOT','02-DRAWN')}
+    routes.update({'01-SHEETS/01-HOT','01-SHEETS/02-COLD','08-TUBES/01-STRUCTURAL',
+                   '08-TUBES/02-SEAMLESS','08-TUBES/03-WELDED'})
+    assert stock_directories==set(STOCK_ARTWORK)|routes,'Every stock section needs explicit artwork'
     illustrations={**ARTWORK,**{'15-SEMI-FINISHED/'+name:body for name,body in STOCK_ARTWORK.items()}}
     for name,body in illustrations.items():
         index=ROOT/name/'0000-index'

@@ -25,10 +25,24 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
         const auto calculations=kernel::body_calculation_count.load();
         const auto select=[&](const QString& id){for(int i=0;i<window.tabs_->count();++i)if(window.tabs_->tabData(i).toString()==id){click(window.tabs_,window.tabs_->tabRect(i).center());return;}throw std::runtime_error("Expected tab missing");};
         const auto close=[&](const QString& id){for(int i=0;i<window.tabs_->count();++i)if(window.tabs_->tabData(i).toString()==id){auto* slot=window.tabs_->tabButton(i,QTabBar::RightSide);auto* button=slot?slot->findChild<QPushButton*>():nullptr;check(button,"Tab close button missing");click(button,button->rect().center());return;}throw std::runtime_error("Tab to close missing");};
+        const auto tab_order=[&] {
+            QStringList result;
+            for(int i=0;i<window.tabs_->count();++i)result.push_back(window.tabs_->tabData(i).toString());
+            return result;
+        };
+        auto expected=tab_order();
+        const auto check_appended=[&] {
+            const auto key=window.tabs_->tabData(window.tabs_->currentIndex()).toString();
+            check(!key.isEmpty()&&!expected.contains(key),"New tab was not activated");
+            expected.push_back(key);
+            check(tab_order()==expected,"Opening a tab changed the order of earlier tabs");
+        };
         window.application_settings_.file_manager.default_view="files";auto* manager=window.open_file_manager(folder);flush();auto* files=manager->findChild<QTreeWidget*>("fileManagerFiles");check(files,"File Manager table missing");
+        check_appended();
         QTreeWidgetItem* entry{};for(int row=0;row<files->topLevelItemCount();++row){auto* item=files->topLevelItem(row);for(int col=0;col<files->columnCount();++col)if(item->text(col)=="drawing.pdf")entry=item;}
         check(entry,"PDF missing from File Manager");files->scrollToItem(entry);flush();auto rect=files->visualItemRect(entry);click(files->viewport(),QPoint(100,rect.center().y()),true);
         check(window.preview_tabs_.size()==1&&dynamic_cast<PdfPreviewTab*>(window.active_preview_.data()),"Double-click did not open internal PDF tab");
+        check_appended();
         check(guidance->isHidden(),"PDF opened with guidance");
         guidance->set_message("Required feedback",true);
         guidance->set_notice("Update available");flush();
@@ -37,6 +51,7 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
         check(guidance->parentWidget()->isHidden(),"Empty PDF feedback header still consumes space");
         const auto id="preview:"+QFileInfo(pdf).canonicalFilePath();check(window.open_document_path(pdf)&&window.preview_tabs_.size()==1,"Reopen duplicated PDF tab");
         check(window.open_document_path(second)&&window.preview_tabs_.size()==2,"Second PDF tab failed");flush();
+        check_appended();
         check(guidance->isHidden(),"Guidance returned on second PDF");
         select(id);check(window.active_preview_==window.preview_tabs_.at(id),"PDF tab selection failed");
         // QtPdf renders asynchronously. Registry/page-count success alone
@@ -59,6 +74,18 @@ int verify_pdf_preview_ui(QApplication& application,AssemblyWorkspaceWindow& win
         close(id);select("preview:"+QFileInfo(second).canonicalFilePath());close("preview:"+QFileInfo(second).canonicalFilePath());check(window.preview_tabs_.empty(),"PDF close leaked preview tabs");
         select(QString::fromStdString(context));check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,"PDF lifecycle recalculated or moved CAD geometry");
         check(guidance->isVisible(),"CAD guidance not restored after closing PDF");
+        expected.removeLast();expected.removeLast();
+        check(tab_order()==expected,"Closing previews reordered surviving tabs");
+        const auto open_another=[&](const auto& model,const char* name) {
+            const auto file=directory/name;model.save(file);
+            check(window.open_document_path(QString::fromStdString(document::path_to_utf8(file))),"Cannot open tab fixture");
+            flush();check_appended();
+        };
+        open_another(document::PartDocument::create_default(),"tabs.prtz");
+        open_another(assembly::AssemblyDocument::create_default(),"tabs.asmz");
+        open_another(drawing::DrawingDocument::create_default(),"tabs.drwz");
+        check(window.open_document_path(QString::fromStdString(document::path_to_utf8(native))),"Cannot reopen native tab");
+        flush();check(tab_order()==expected&&window.workspace_.displayed_document_id()==context,"Reopening moved or duplicated a tab");
         std::cout<<"PDF guidance isolation, File Manager double-click, distinct/reused tabs, closing, CAD ownership and unchanged camera/calculation count passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

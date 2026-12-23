@@ -6893,12 +6893,28 @@ std::vector<Vec3> sampled_inward_face_directions(const TopoDS_Edge& edge,
     return result;
 }
 
+// Constructing a restricted adaptor finds the UV bounds of every trim on
+// the face. Keep that work local to one immutable packet, especially for
+// faces with many holes. A collision can only evict an entry. Callers hold
+// both adjacent surfaces while comparing them, even if they share a slot.
+class EdgeSupportSurfaces {
+    std::array<std::shared_ptr<const BRepAdaptor_Surface>,256> slots_;
+public:
+    std::shared_ptr<const BRepAdaptor_Surface> get(const TopoDS_Face& face) {
+        auto& slot=slots_[TopTools_ShapeMapHasher{}(face)%slots_.size()];
+        if(!slot||!slot->Face().IsEqual(face))
+            slot=std::make_shared<const BRepAdaptor_Surface>(face,true);
+        return slot;
+    }
+};
+
 // FORM's idealized shell already has an exact edge p-curve on each face.
 // Use those UV coordinates and the owning wire's orientation instead of
 // globally projecting each sample and two probe points onto a spline again.
 // Unavailable/degenerate p-curves retain the established resolver below.
 std::vector<Vec3> form_inward_face_directions(const TopoDS_Edge& edge,
-        const TopoDS_Face& face,const std::vector<double>& parameters,bool normalize_components=false,
+        const TopoDS_Face& face,const std::vector<double>& parameters,EdgeSupportSurfaces& supports,
+        bool normalize_components=false,
         const char** rejection=nullptr) {
     // Profile the existing rejection branches without changing their tests,
     // tolerances, equations or the sampled resolver used after rejection.
@@ -6917,13 +6933,13 @@ std::vector<Vec3> form_inward_face_directions(const TopoDS_Edge& edge,
         orientation=value;
     }
     if(!orientation)return reject("missing_owner_edge");
-    BRepAdaptor_Curve curve(edge);BRepAdaptor_Surface surface(face);
+    BRepAdaptor_Curve curve(edge);const auto surface=supports.get(face);
     const auto tolerance=std::max({BRep_Tool::Tolerance(edge),BRep_Tool::Tolerance(face),1e-7});
     std::vector<Vec3> result;result.reserve(parameters.size());
     for(const auto parameter:parameters) {
         if(parameter<first-tolerance||parameter>last+tolerance)return reject("parameter_outside_range");
         const auto p=uv->Value(parameter);gp_Pnt point,actual;gp_Vec du,dv,tangent;
-        surface.D1(p.X(),p.Y(),point,du,dv);curve.D1(parameter,actual,tangent);
+        surface->D1(p.X(),p.Y(),point,du,dv);curve.D1(parameter,actual,tangent);
         if(point.Distance(actual)>tolerance)return reject("point_mismatch");
         if(tangent.SquareMagnitude()<1e-18)return reject("degenerate_tangent");
         auto normal=du.Crossed(dv);if(normal.SquareMagnitude()<1e-18)return reject("degenerate_normal");
@@ -7713,6 +7729,7 @@ BodyResult make_result(
         }
     }
     profile("face packets");
+    EdgeSupportSurfaces edge_supports;
     if(profile_calc)std::fprintf(stderr,"Kernel face measurements: %.6f s\n",face_measurement_seconds);
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> sampled_edges;
     EdgeGuidePacketSignatures guide_edge_signatures,guide_face_signatures;
@@ -7786,12 +7803,12 @@ BodyResult make_result(
                 BRep_Tool::IsClosed(edge, adjacent_faces.front())&&
                 reference.semantic_key.find("generated:sharp-closure:")==std::string::npos;
             if (!viewer_edge.parameter_seam && adjacent_faces.size() == 2) {
-                const BRepAdaptor_Surface first(adjacent_faces[0], true);
-                const BRepAdaptor_Surface second(adjacent_faces[1], true);
-                if (first.GetType() == GeomAbs_Cylinder &&
-                    second.GetType() == GeomAbs_Cylinder) {
-                    const auto first_cylinder=first.Cylinder();
-                    const auto second_cylinder=second.Cylinder();
+                const auto first=edge_supports.get(adjacent_faces[0]);
+                const auto second=edge_supports.get(adjacent_faces[1]);
+                if (first->GetType() == GeomAbs_Cylinder &&
+                    second->GetType() == GeomAbs_Cylinder) {
+                    const auto first_cylinder=first->Cylinder();
+                    const auto second_cylinder=second->Cylinder();
                     const bool same_cylinder=
                         std::abs(first_cylinder.Radius()-
                             second_cylinder.Radius())<=1.0e-6&&
@@ -7840,8 +7857,8 @@ BodyResult make_result(
                     // Smooth seams between different surface kinds (strip to
                     // torus or sphere node piece) mark where the parts meet.
                     const auto torus_seam =
-                        BRepAdaptor_Surface(pair[0], true).GetType() !=
-                        BRepAdaptor_Surface(pair[1], true).GetType();
+                        edge_supports.get(pair[0])->GetType() !=
+                        edge_supports.get(pair[1])->GetType();
                     if (!pair[0].IsSame(pair[1]) &&
                         (torus_seam ||
                          BRepLib::ContinuityOfFaces(edge, pair[0], pair[1],
@@ -7953,7 +7970,7 @@ BodyResult make_result(
                 const bool native_face=!form_side&&!step_side;
                 const char* guide_rejection="empty_samples";
                 auto directions=(form_side||step_side||native_face)?form_inward_face_directions(
-                    edge,face,sample_parameters,native_face,profile_calc?&guide_rejection:nullptr):std::vector<Vec3>{};
+                    edge,face,sample_parameters,edge_supports,native_face,profile_calc?&guide_rejection:nullptr):std::vector<Vec3>{};
                 if(native_face&&!directions.empty()&&std::getenv("ZIMA_CPP_VERIFY_NATIVE_FACE_GUIDES")) {
                     const auto baseline=sampled_inward_face_directions(edge,face,sample_parameters,classifier_for(face));
                     bool same=baseline.size()==directions.size();double deviation{};

@@ -292,24 +292,88 @@ void append_resistance_spot(symbols::Definition& family) {
     family.validate();
 }
 
+// Direction of the bisector and half-angle define a genuine native arc.
+void weld_arc(sketcher::Sketch& s,const std::string& id,double x,double y,
+              double radius,double middle,double half) {
+    const double a=middle-half,b=middle+half;
+    s.points.push_back({id+":center",x,y,true});
+    s.points.push_back({id+":start",x+radius*std::cos(a),y+radius*std::sin(a),true});
+    s.points.push_back({id+":end",x+radius*std::cos(b),y+radius*std::sin(b),true});
+    s.arcs.push_back({id,id+":center",id+":start",id+":end",radius,a,b,false});
+}
+void append_weld_profiles(symbols::Definition& family) {
+    if(family.id!="ze:welding:iso2553:family"||!family.reference_line_layout||
+       family.reference_line_layout->columns.size()!=3||family.variants.contains("FLARE-V/arrow_side"))
+        throw std::invalid_argument("Expected the original welding family");
+    const double pi=std::acos(-1.);
+    for(const std::string kind:{"FILLET","SQUARE-BUTT","V-BUTT","BEVEL-BUTT","FLARE-BEVEL","FLARE-V"}) {
+        const bool flare=kind.starts_with("FLARE");
+        for(const std::string contour:{"","flat","convex","concave"}) {
+            if(contour.empty()&&!flare)continue;
+            const auto group=kind+"/"+(contour.empty()?"":contour+"/");
+            const auto source=flare?"SQUARE-BUTT/":kind+"/";
+            for(const std::string side:{"arrow_side","other_side","both_sides"})
+                family.variants[group+side]=family.variants.at(source+side);
+            for(bool other:{false,true}) {
+                const std::string side=other?"other_side":"arrow_side";
+                const double y=other?family.reference_line_layout->other_side_y:0.,sign=other?-1.:1.;
+                const auto old=family.variants.at(source+side).sketches.at(1);
+                const auto id="ze:welding:iso2553:"+kind+":"+contour+":"+side+":glyph";
+                auto glyph=sketch(id);
+                if(flare) {
+                    const double x=kind=="FLARE-V"?3.:0.;
+                    if(x>0)weld_arc(glyph,"left",x-4,y,4,sign*pi/6,pi/6);
+                    else line(glyph,"flat",0,y,0,y+sign*4);
+                    weld_arc(glyph,"right",x+4,y,4,pi-sign*pi/6,pi/6);
+                } else {
+                    const auto it=std::ranges::find(family.sketches,old,&sketcher::Sketch::id);
+                    if(it==family.sketches.end())throw std::invalid_argument("Missing factory weld glyph");
+                    glyph=*it;
+                    glyph.name=glyph.id=id;
+                }
+                if(!contour.empty()) {
+                    // The supplemental mark follows the face of the basic symbol.
+                    const bool fillet=kind=="FILLET";
+                    const double x=fillet?2.85:kind=="FLARE-V"?3.:kind=="V-BUTT"?2.:kind=="BEVEL-BUTT"?1.5:1.;
+                    const double h=fillet?2.85:5.15;
+                    const double normal=sign*(fillet?pi/4:pi/2);
+                    const double length=fillet?2.15:1.55;
+                    const double dx=length*std::sin(normal),dy=-length*std::cos(normal);
+                    if(contour=="flat")line(glyph,"cap",x-dx,y+sign*h-dy,x+dx,y+sign*h+dy);
+                    else {
+                        const double angle=normal+(contour=="convex"?0:pi);
+                        const double r=length*1.6;
+                        weld_arc(glyph,"cap",x-r*std::cos(angle),y+sign*h-r*std::sin(angle),r,angle,std::asin(length/r));
+                    }
+                }
+                for(const auto& item:glyph.segments)family.pens[id][item.id]="yellow";
+                for(const auto& item:glyph.arcs)family.pens[id][item.id]="yellow";
+                family.reference_line_layout->columns[1].push_back(id);
+                for(const auto& key:{group+side,group+"both_sides"})
+                    std::ranges::replace(family.variants.at(key).sketches,old,id);
+                family.sketches.push_back(std::move(glyph));
+            }
+        }
+    }
+    family.validate();
+}
+
 // Extend the issued library in place, retaining every existing Body, Sketch,
 // Family binding and document ID. Run on a staged factory copy.
-void extend_welding_library(const std::filesystem::path& file) {
+void extend_welding_library(const std::filesystem::path& file,bool profiles=false) {
     auto part=document::PartDocument::load(file);
     auto definition=symbols::native_definition(part,false);
     const auto previous=definition.sketches.size();
-    append_resistance_spot(definition);
+    const auto existing=definition.variants;
+    if(profiles)append_weld_profiles(definition);
+    else append_resistance_spot(definition);
     auto table=document::parse_family_table(part.family_table);
     auto bodies=part.body_history;
     if(bodies.bodies().size()!=1||bodies.bodies().front().cursor!=bodies.bodies().front().entries.size())
         throw std::invalid_argument("Expected one complete factory welding Body");
     bodies.activate(bodies.bodies().front().scope.id);
-    document::FamilyInstance spot;
-    spot.id="SPOT/interface";spot.name=spot.id;
-    for(const auto& column:table.columns) {
+    for(const auto& column:table.columns)
         if(table.bindings.at(column).kind!="feature")throw std::invalid_argument("Unexpected welding Family column");
-        spot.values[column]="no";
-    }
     for(std::size_t i=previous;i<definition.sketches.size();++i) {
         auto item=definition.sketches[i];
         auto container=document::PartDocument::create_sketch_container();
@@ -319,20 +383,25 @@ void extend_welding_library(const std::filesystem::path& file) {
         table.columns.push_back(item.id);
         table.bindings[item.id]={"feature",container.id,{}};
         for(auto& row:table.instances)row.values[item.id]="no";
-        spot.values[item.id]="yes";
         part.history.push_back(std::move(container));
         part.sketches.push_back(std::move(item));
     }
-    table.instances.push_back(std::move(spot));
+    for(const auto& [id,variant]:definition.variants)if(!existing.contains(id)) {
+        document::FamilyInstance row;
+        row.name=row.id=id;
+        for(const auto& column:table.columns)
+            row.values[column]=std::ranges::find(variant.sketches,column)!=variant.sketches.end()?"yes":"no";
+        table.instances.push_back(std::move(row));
+    }
     part.set_body_history(std::move(bodies));
     part.family_table=document::serialize_family_table(table);
     part.symbol_editor_definition=definition.serialized();
     part.validate_body_ownership();
     if(symbols::native_definition(part).serialized()!=definition.serialized())
-        throw std::runtime_error("Spot weld changed existing welding definitions");
+        throw std::runtime_error("Weld family changed existing definitions");
     part.save(file);
     if(symbols::Definition::load(file).serialized()!=definition.serialized())
-        throw std::runtime_error("Spot weld family did not survive native roundtrip");
+        throw std::runtime_error("Weld family did not survive native roundtrip");
 }
 
 symbols::Definition datum_feature() {
@@ -347,6 +416,10 @@ symbols::Definition datum_feature() {
 int main(int argc,char** argv) {
     QGuiApplication app(argc,argv);
     try {
+        if(argc==3&&std::string(argv[1])=="--add-weld-profiles") {
+            extend_welding_library(std::filesystem::u8path(argv[2]),true);
+            return 0;
+        }
         if(argc==3&&std::string(argv[1])=="--add-resistance-spot") {
             extend_welding_library(std::filesystem::u8path(argv[2]));
             return 0;
@@ -539,8 +612,10 @@ int main(int argc,char** argv) {
         for(const auto* kind:{"FILLET","SQUARE-BUTT","V-BUTT","BEVEL-BUTT"})welds.push_back(welding(kind));
         definitions.push_back({root/"geometric-tolerances/ZE-GEOMETRIC-TOLERANCES-ISO1101.symz",combined_family(tolerances,"ze:geometric-tolerance:family","ZE-GEOMETRIC-TOLERANCES-ISO1101")});
         definitions.push_back({root/"geometric-tolerances/ZE-DATUM-FEATURE.symz",datum_feature()});
-        definitions.push_back({root/"welding/ZE-WELDING-ISO2553.symz",combined_family(welds,"ze:welding:iso2553:family","ZE-WELDING-ISO2553")});
-        append_resistance_spot(definitions.back().second);
+        auto family=combined_family(welds,"ze:welding:iso2553:family","ZE-WELDING-ISO2553");
+        append_resistance_spot(family);
+        append_weld_profiles(family);
+        definitions.push_back({root/"welding/ZE-WELDING-ISO2553.symz",std::move(family)});
         int variants=0;for(const auto& entry:definitions)variants+=int(entry.second.variants.size());
         QImage image(1400,200+variants*290,QImage::Format_ARGB32_Premultiplied);image.fill(Qt::white);QPainter painter(&image);painter.setRenderHint(QPainter::Antialiasing);
         int row=0;

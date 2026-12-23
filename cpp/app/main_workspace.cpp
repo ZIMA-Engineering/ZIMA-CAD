@@ -493,6 +493,7 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     auto* open_row=table->verticalHeader()->findChild<QToolButton*>("tableRowOpen1");
     if(!verify(open_row&&open_row->isVisible()&&table->cellWidget(1,0),"Family row lacks its separate Open and first-cell delete actions"))return 1;
     open_row->click();flush();
+    if(!verify(!action->isEnabled(),"Family Table remained enabled after opening a Part row"))return 1;
     const auto documents=window.execute_console_command("documents");
     if(!verify(documents.ok&&documents.data.dump().find("family-base-V01.prtz")!=std::string::npos&&!window.findChild<QDialog*>("familyTableDialog"),"Family instance did not open in a new tab"))return 1;
     const auto result_path=directory/std::filesystem::u8path("family-ui-result-"+part.document_id+".prtz");
@@ -550,11 +551,18 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
                 "Cancelling the Part chooser opened a model"))return 1;
         if(!verify(choose(1)&&tabs->count()==1&&tabs->tabData(0).toString().toStdString()==member_id,
                 "The chosen member was not the only visible tab"))return 1;
+        auto* family_action=picked.findChild<QAction*>("familyTableAction");
+        if(!verify(family_action&&!family_action->isEnabled(),"File-open member exposes Family Table"))return 1;
+        family_action->trigger();flush();
+        if(!verify(!picked.findChild<QDialog*>("familyTableDialog"),"Member opened its source Family Table"))return 1;
         tabs->tabCloseRequested(0);flush();
         if(!verify(tabs->count()==0&&picked.execute_console_command("documents").data.empty(),
                 "Closing the last member retained its hidden source"))return 1;
         if(!verify(choose(1)&&choose(0)&&tabs->count()==2&&tabs->tabData(tabs->currentIndex()).toString().toStdString()==part.document_id,
                 "The original could not be opened alongside its member"))return 1;
+        if(!verify(tabs->currentIndex()==1&&family_action->isEnabled(),"Original did not append with Family Table enabled"))return 1;
+        tabs->setCurrentIndex(0);flush();
+        if(!verify(!family_action->isEnabled(),"Returning to member exposed Family Table"))return 1;
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FAMILY_LABELS_ONLY")) {
         const auto persisted=document::parse_family_table(document::PartDocument::load(path).family_table);

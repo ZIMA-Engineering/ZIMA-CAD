@@ -1,6 +1,7 @@
 #include <zima/drawing/measurement_dimension.hpp>
 #include "../drawing_annotation_layout.hpp"
 #include "workspace_internal.hpp"
+#include "family_table_access.hpp"
 #include "../document_numeric_display.hpp"
 #include "../body_properties_display.hpp"
 #include "../symbol_family_dialog.hpp"
@@ -893,6 +894,7 @@ void AssemblyWorkspaceWindow::create_unbend_family_variant(const std::string& un
 
 void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string document_id,
         std::optional<document::FamilyTable> draft) {
+    if(is_part_family_member(workspace_,document_id))return;
     if (properties_dialog_ != nullptr) { properties_dialog_->raise(); return; }
     if(workspace::is_symbol_document(workspace_,document_id)) {
         auto* dialog=new SymbolFamilyDialog(workspace::edited_symbol_definition(workspace_,document_id),

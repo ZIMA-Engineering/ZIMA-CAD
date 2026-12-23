@@ -22,6 +22,7 @@
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Pln.hxx>
+#include <gp_Cylinder.hxx>
 #include <gp_Circ.hxx>
 #include <numbers>
 #include <cmath>
@@ -51,6 +52,8 @@ struct Support {
     gp_Vec normal;
     gp_Pnt origin;
     gp_Trsf transform;
+    double radius{};
+    gp_Vec direction;
 };
 Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
     const auto* part=doc.find_occurrence(ref.occurrence);
@@ -74,6 +77,16 @@ Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
     }
     if(face.IsNull())reject(missing);
     BRepAdaptor_Surface surface(face);
+    if(surface.GetType()==GeomAbs_Cylinder) {
+        const auto cylinder=surface.Cylinder();
+        const auto radial=gp_Vec(cylinder.Location(),surface.Value(0.,0.));
+        gp_Pnt p;gp_Vec du,dv;
+        surface.D1(0.,0.,p,du,dv);
+        const auto sign=face.Orientation()==TopAbs_REVERSED?-1.:1.;
+        if(du.Crossed(dv).Dot(radial)*sign<=0)reject(bad_fit);
+        return {native.shape.Moved(loc),face,{},cylinder.Location(),placement(part->placement),
+                cylinder.Radius(),gp_Vec(cylinder.Axis().Direction())};
+    }
     if(surface.GetType()!=GeomAbs_Plane)reject(missing);
     gp_Pnt origin;gp_Vec du,dv;
     surface.D1(0.,0.,origin,du,dv);
@@ -102,7 +115,78 @@ std::vector<Line> lines(const TopoDS_Shape& s) {
     }
     return out;
 }
+// The root is a pair of finite generators, not the intersection of two
+// untrimmed surfaces. Project along the plane normal (or the line of
+// centres) and use only the common, uninterrupted axial interval.
+WeldRoute flare_route(const Support& a,const Support& b,const WeldDefinition& d) {
+    if(!b.radius||(a.radius>0)!=(d.kind==WeldDefinition::Kind::FlareV))
+        reject("Select the specified flat or rounded faces in order.");
+    auto t=b.direction;
+    if(a.radius?a.direction.Crossed(t).Magnitude()>1e-10:std::abs(a.normal.Dot(t))>1e-10)
+        reject("The rounded faces must have a common straight weld direction.");
+    // Fix the seam direction to the first component's local frame.
+    const auto local=t.Transformed(a.transform.Inverted());
+    int major=1;
+    for(int k=2;k<=3;++k)if(std::abs(local.Coord(k))>std::abs(local.Coord(major))+1e-10)major=k;
+    if(local.Coord(major)<0)t.Reverse();
+    const auto delta=gp_Vec(a.origin,b.origin);
+    const auto normal=delta-t*delta.Dot(t);
+    if(normal.Magnitude()<=tol)reject(bad_route);
+    const auto u=a.radius?normal.Normalized():a.normal;
+    const auto distance=normal.Dot(u);
+    if(distance<a.radius+b.radius-tol)reject(bad_fit);
+    auto v=t.Crossed(u).Normalized();
+    const auto base=b.origin.Translated(-u*(distance-a.radius));
+    const auto bounds=[&](const Support& s) {
+        gp_Trsf local_frame;
+        local_frame.SetTransformation(gp_Ax3(base,gp_Dir(t),gp_Dir(u)));
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(s.face.Moved(TopLoc_Location(local_frame)),box,false,false);
+        return box;
+    };
+    const auto left=bounds(a),right=bounds(b);
+    const auto lo=std::max(left.CornerMin().Z(),right.CornerMin().Z());
+    const auto hi=std::min(left.CornerMax().Z(),right.CornerMax().Z());
+    const auto bottom=std::max(left.CornerMin().Y(),right.CornerMin().Y());
+    const auto top=std::min(left.CornerMax().Y(),right.CornerMax().Y());
+    if(hi-lo<=tol||top-bottom<=tol)reject(bad_route);
+    // A cut end can stop short of the tangent. Find the first real hit
+    // of its normal ray on the near branch of the round, without extending
+    // the end face past its rim. 'depth' stores this radial offset.
+    if(top<=tol)v.Reverse();
+    const double y=std::max(bottom,-top)>tol?std::max(bottom,-top):0.;
+    const auto sag=[&](double radius) {
+        if(!radius)return 0.;
+        if(y>=radius-tol)reject(bad_fit);
+        return y*y/(radius+std::sqrt(radius*radius-y*y));
+    };
+    const auto root=base.Translated(v*y-u*sag(a.radius));
+    const double gap=std::max(0.,distance-a.radius-b.radius)+sag(a.radius)+sag(b.radius);
+    const auto range=[&](const Support& s,gp_Pnt p) {
+        const auto line=BRepBuilderAPI_MakeEdge(p.Translated(t*(lo-1)),p.Translated(t*(hi+1))).Edge();
+        std::vector<std::pair<double,double>> intervals;
+        for(const auto& l:lines(common(line,s.face))) {
+            const double x=gp_Vec(p,l.a).Dot(t),z=gp_Vec(p,l.b).Dot(t);
+            intervals.emplace_back(std::min(x,z),std::max(x,z));
+        }
+        if(intervals.empty())reject(bad_route);
+        std::sort(intervals.begin(),intervals.end());
+        auto [start,end]=intervals.front();
+        for(const auto& [x,z]:intervals) {
+            if(x>end+tol)reject(bad_route);
+            end=std::max(end,z);
+        }
+        return std::pair{start,end};
+    };
+    const auto ra=range(a,root),rb=range(b,root.Translated(u*gap));
+    const double start=std::max(ra.first,rb.first),end=std::min(ra.second,rb.second);
+    if(end-start<=tol)reject(bad_route);
+    return {vec(root.Translated(t*start).XYZ()),vec(t.XYZ()),vec(u.XYZ()),vec(v.XYZ()),
+            end-start,gap,y,{a.radius,b.radius}};
+}
 WeldRoute route(const Support& a,const Support& b,const WeldDefinition& d) {
+    if(d.is_flare())return flare_route(a,b,d);
+    if(a.radius||b.radius)reject(missing);
     auto u=a.normal,v=b.normal;
     if(d.is_spot()) {
         constexpr auto touch="Select opposite planar sheet faces in contact.";
@@ -176,6 +260,7 @@ WeldRoute route(const Support& a,const Support& b,const WeldDefinition& d) {
 struct Section {
     std::vector<gp_Pnt> profile;
     gp_Pnt crown;
+    std::array<std::optional<gp_Pnt>,2> sides;
     gp_Vec along;
 };
 std::vector<Section> sections(const WeldDefinition& d,const WeldRoute& r) {
@@ -185,23 +270,58 @@ std::vector<Section> sections(const WeldDefinition& d,const WeldRoute& r) {
         reject("Enter a positive length. For separate welds the pitch must exceed the length.");
     if(!d.full&&count>0&&(offset<-tol||offset+d.run_length()>r.span+tol))
         reject("The weld run and offset exceed the available length.");
-    if(count==0||count>1000||length<=tol||offset<-tol||d.crown<0||d.size<=tol)
+    if(count==0||count>1000||length<=tol||offset<-tol||d.size<=tol)
         reject("Check weld size, offset, length, pitch and count.");
     auto root=point(r.start);
     auto t=axis(r.tangent),u=axis(r.first),v=axis(r.second);
     if(d.reverse){root.Translate(t*r.span);t.Reverse();}
     const bool fillet=d.kind==WeldDefinition::Kind::Fillet;
-    if(!fillet&&d.opposite){root.Translate(v*r.depth);v.Reverse();}
-    const double leg=fillet?2*d.size/(u+v).Magnitude():0.;
+    if(d.is_flare()&&d.opposite) {
+        if(r.depth>tol)reject(bad_fit);
+        v.Reverse();
+    }
+    if(d.kind==WeldDefinition::Kind::Butt&&d.opposite){root.Translate(v*r.depth);v.Reverse();}
+    // With an inward arc the throat is measured to its midpoint.
+    // Reinforcement does not increase the specified throat.
+    const double chord_height=d.size-std::min(0.,d.crown);
+    const double leg=fillet?2*chord_height/(u+v).Magnitude():0.;
     const double width=fillet?leg*(u-v).Magnitude():r.gap;
-    if((!fillet&&d.size>r.depth+tol)||d.crown>width/2||width<=tol)reject(bad_fit);
+    if(!d.is_flare()&&(std::abs(d.crown)>width/2||width<=tol))reject(bad_fit);
+    if(d.kind==WeldDefinition::Kind::Butt&&(d.size>r.depth+tol||d.size+d.crown<=tol))reject(bad_fit);
+    if(fillet&&d.crown<0) {
+        // The circular arc must stay inside the two legs up to each toe.
+        const double half=width/2,h=-d.crown;
+        if(2*h*half*half>chord_height*(half*half-h*h))reject(bad_fit);
+    }
     std::vector<Section> result;
     for(unsigned i=0;i<count;++i) {
         const auto p=root.Translated(t*(offset+i*d.pitch));
         Section s;s.along=t*length;
-        if(fillet) {
+        if(d.is_flare()) {
+            const auto side=[&](unsigned index) {
+                const double radius=r.radii[index];
+                const auto foot=index?p.Translated(u*r.gap):p;
+                if(!radius)return foot.Translated(v*d.size);
+                const double y=r.depth+d.size;
+                if(y>radius+tol)reject(bad_fit);
+                const auto height=[&](double z){return std::sqrt(std::max(0.,radius*radius-z*z));};
+                const auto outward=index?u:-u;
+                const auto centre=foot.Translated(outward*height(r.depth)-v*r.depth);
+                const auto toe=centre.Translated(v*std::min(radius,y)-outward*height(y));
+                const auto bisector=(gp_Vec(centre,foot)+gp_Vec(centre,toe)).Normalized();
+                s.sides[index]=centre.Translated(bisector*radius);
+                return toe;
+            };
+            const auto first=side(0),last=side(1);
+            s.profile={first,p};
+            if(r.gap>tol)s.profile.push_back(p.Translated(u*r.gap));
+            s.profile.push_back(last);
+            const auto chord=gp_Vec(first,last);
+            if(chord.Magnitude()<=tol||std::abs(d.crown)>chord.Magnitude()/2||d.size+d.crown<=tol)reject(bad_fit);
+            s.crown=first.Translated(chord*.5+v*d.crown);
+        } else if(fillet) {
             s.profile={p.Translated(u*leg),p,p.Translated(v*leg)};
-            s.crown=p.Translated((u+v).Normalized()*(d.size+d.crown));
+            s.crown=p.Translated((u+v).Normalized()*(chord_height+d.crown));
         } else {
             const auto across=u*r.gap;
             s.profile={p,p.Translated(v*d.size),p.Translated(across+v*d.size),p.Translated(across)};
@@ -215,7 +335,9 @@ TopoDS_Shape prism(const Section& s,const Support& a,const Support& b,bool crown
     const auto& p=s.profile;
     BRepBuilderAPI_MakeWire wire;
     for(std::size_t i=1;i<p.size();++i) {
-        const auto edge=BRepBuilderAPI_MakeEdge(p[i-1],p[i]).Edge();
+        const auto middle=i==1?s.sides[0]:i==p.size()-1?s.sides[1]:std::nullopt;
+        const auto edge=middle?BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p[i-1],*middle,p[i]).Value()).Edge():
+            BRepBuilderAPI_MakeEdge(p[i-1],p[i]).Edge();
         wire.Add(edge);
         if(i==1||i==p.size()-1) {
             const auto strip=BRepPrimAPI_MakePrism(edge,s.along).Shape();
@@ -332,7 +454,7 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
         return;
     }
     TopoDS_Compound deposit;BRep_Builder builder;builder.MakeCompound(deposit);
-    for(const auto& section:sections(d,frame))builder.Add(deposit,prism(section,a,b,d.crown>0));
+    for(const auto& section:sections(d,frame))builder.Add(deposit,prism(section,a,b,d.crown!=0));
     check_interference(deposit,a.body);check_interference(deposit,b.body);
     for(const auto& other:doc.welds)if(!other.suppressed&&other.id!=w.id&&other.solid)
         check_interference(deposit,kernel::read_calculated_body_shape(other.solid->get()));
@@ -365,7 +487,8 @@ void regenerate_welds(assembly::AssemblyDocument& doc) {
 
 std::vector<assembly::WeldContacts> weld_contacts(const assembly::Weld& weld) {
     std::vector<assembly::WeldContacts> result;
-    if(weld.suppressed||!weld.solid||!weld.route)return result;
+    // The FEM strip contract is planar. A chord cannot represent a curved bond.
+    if(weld.suppressed||!weld.solid||!weld.route||weld.definition.is_flare())return result;
     // Exactly the two ruled strips checked against the supporting faces by
     // prism(). The cap, root and reinforcement never become bonded patches.
     for(const auto& section:sections(weld.definition,*weld.route)) {
@@ -392,19 +515,22 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
             const auto& p=s.profile;
             for(const auto& q:p)add(q,q.Translated(s.along));
             for(const auto offset:{gp_Vec(0,0,0),s.along}) {
-                for(std::size_t i=1;i<p.size();++i)add(p[i-1].Translated(offset),p[i].Translated(offset));
-                if(w.definition.crown==0)add(p.back().Translated(offset),p.front().Translated(offset));
-                else {
-                    const auto arc=GC_MakeArcOfCircle(p.back(),s.crown,p.front()).Value();
-                    auto prev=p.back().Translated(offset);
+                const auto draw=[&](gp_Pnt a,gp_Pnt b,const std::optional<gp_Pnt>& mid) {
+                    if(!mid){add(a.Translated(offset),b.Translated(offset));return;}
+                    const auto arc=GC_MakeArcOfCircle(a,*mid,b).Value();
+                    auto prev=a.Translated(offset);
                     for(int i=1;i<=24;++i) {
                         auto next=arc->Value(arc->FirstParameter()+(arc->LastParameter()-arc->FirstParameter())*i/24.).Translated(offset);
                         add(prev,next);prev=next;
                     }
-                }
+                };
+                for(std::size_t i=1;i<p.size();++i)
+                    draw(p[i-1],p[i],i==1?s.sides[0]:i==p.size()-1?s.sides[1]:std::nullopt);
+                draw(p.back(),p.front(),w.definition.crown==0?std::nullopt:std::optional{s.crown});
             }
         }
-    } catch(const std::exception&){edges.clear();}
+    } catch(const Standard_Failure&){edges.clear();}
+    catch(const std::exception&){edges.clear();}
     return edges;
 }
 }

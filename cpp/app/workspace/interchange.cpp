@@ -7,6 +7,9 @@
 #include "../figures/part_figure.hpp"
 #include <QScopeGuard>
 #include "tab_import.hpp"
+#include "status_operation_progress_bar.hpp"
+#include <zima/ui/operation_elapsed.hpp>
+#include <QElapsedTimer>
 #include <zima/workspace/import_job.hpp>
 #include <QHBoxLayout>
 #include <zima/kernel/step_source_document.hpp>
@@ -219,9 +222,18 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         panel->setAutoFillBackground(true);
         panel->setFrameShape(QFrame::StyledPanel);
         auto* line=new QHBoxLayout(panel);
-        auto* message=new QLabel(tr("Importuji %1…").arg(name),panel);
-        message->setTextFormat(Qt::PlainText);
-        line->addWidget(message);
+        // The worker has no percentage callback. Keep its timer and busy
+        // indicator independent of foreground operations in other tabs.
+        QElapsedTimer elapsed;
+        elapsed.start();
+        const auto message=tr("Importuji %1…").arg(name);
+        auto* progress=new StatusOperationProgressBar(panel);
+        progress->setObjectName("tabImportProgressBar");
+        progress->setRange(0,0);
+        progress->setToolTip(message);
+        progress->setTextVisible(true);
+        progress->setMinimumHeight(operation_progress_->height());
+        line->addWidget(progress,1);
         if(cancellable){
             auto* cancel=new QPushButton(tr("Zrušit"),panel);
             cancel->setObjectName("stepImportCancel");
@@ -234,11 +246,18 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             });
         }
         const auto visible=[this,tab]{return tabs_->tabData(tabs_->currentIndex()).toString()==tab;};
-        const auto position=[this,panel,visible]{
+        const auto position=[this,panel,visible,progress,elapsed,message]{
             if(!visible()){panel->hide();return;}
-            panel->adjustSize();panel->move(std::max(0,(viewer_->width()-panel->width())/2),12);
-            panel->show();panel->raise();
+            const int width=std::min(620,std::max(1,viewer_->width()-24));
+            panel->resize(width,panel->sizeHint().height());
+            panel->move(std::max(0,(viewer_->width()-panel->width())/2),12);
+            panel->show();
+            const auto text=ui::operation_elapsed_text(message,elapsed.elapsed());
+            progress->setFormat(progress->fontMetrics().elidedText(text,Qt::ElideMiddle,
+                std::max(1,progress->width()-20)));
+            panel->raise();
         };
+        connect(tabs_,&QTabBar::currentChanged,panel,position);
         auto task=std::make_shared<std::future<void>>(tab_import::submit(std::move(job.calculate),stop->get_token()));
         connect(poll,&QObject::destroyed,[stop,task]{
             stop->request_stop();

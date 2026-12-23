@@ -468,7 +468,7 @@ int main(int argc,char** argv) {
             }
             check(symbols::Definition::from_serialized(d.serialized()).serialized()==d.serialized(),"Weld layout persistence changed");
         }
-        check(weld_count==13,"Expected twelve side-specific welds and one interface spot");
+        check(weld_count==73,"Expected six welds, three sides, four contours and one interface spot");
 
         workspace::Workspace live;auto carrier=workspace::template_part_from_sketch(title,"Symbols");const auto id=carrier.document_id;
         live.add_part(std::move(carrier),{},directory/"undo.tblz");auto* state=live.open_part(id);const auto original=state->session.document().sketches.front();

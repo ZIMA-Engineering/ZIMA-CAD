@@ -687,6 +687,9 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
     refresh_render_tabs();
     tabs_phase("files and render");
     const int previous_index=tabs_->currentIndex();
+    QStringList previous_order;
+    for(int index=0;index<tabs_->count();++index)
+        previous_order.push_back(tabs_->tabData(index).toString());
     tabs_->blockSignals(true);
     while (tabs_->count() > 0) tabs_->removeTab(0);
     int displayed_index = -1;
@@ -753,6 +756,19 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         const int index=tabs_->addTab(resource_icon("template-image"),label);tabs_->setTabData(index,id);
         if(active_render_page_==page){displayed_index=index;displayed_label=label;}
     }
+    // Documents and utility pages live in separate collections. Keep surviving
+    // tabs in their visual order and leave newly visible pages at the right.
+    if(displayed_index>=0)tabs_->setCurrentIndex(displayed_index);
+    int next=0;
+    for(const auto& id:previous_order) {
+        for(int index=next;index<tabs_->count();++index) {
+            if(tabs_->tabData(index).toString()!=id)continue;
+            if(index!=next)tabs_->moveTab(index,next);
+            ++next;
+            break;
+        }
+    }
+    if(displayed_index>=0)displayed_index=tabs_->currentIndex();
     tabs_phase("labels");
     for (int index = 0; index < tabs_->count(); ++index) {
         const auto key=tabs_->tabData(index).toString();

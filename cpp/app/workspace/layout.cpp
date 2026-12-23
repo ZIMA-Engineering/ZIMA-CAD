@@ -12,6 +12,8 @@
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
 #include "workspace_internal.hpp"
+#include "family_table_access.hpp"
+#include "status_operation_progress_bar.hpp"
 #include "../wire_fem_workspace.hpp"
 #include "../figures/part_figure.hpp"
 #include <zima/document/figure_source.hpp>
@@ -91,24 +93,6 @@ protected:
             const int inset=std::max(0,(tab.height()-close->height())/2);
             slot->move(tab.right()+1-inset-slot->width()+2,tab.top()+inset);
         }
-    }
-};
-
-class StatusOperationProgressBar final : public QProgressBar {
-public:
-    using QProgressBar::QProgressBar;
-
-protected:
-    void paintEvent(QPaintEvent*) override {
-        QStyleOptionProgressBar option;
-        initStyleOption(&option);
-        // Native styles commonly suppress text for an indeterminate 0..0
-        // progress bar. The status contract always shows the current phase.
-        if(minimum()==0&&maximum()==0)option.text = format();
-        option.textVisible = true;
-        QPainter painter(this);
-        style()->drawControl(
-            QStyle::CE_ProgressBar, &option, &painter, this);
     }
 };
 
@@ -3341,6 +3325,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 parameters->setObjectName("treeDocumentParametersAction");
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
                 family->setObjectName("treeFamilyTableAction");
+                family->setEnabled(!is_part_family_member(workspace_,workspace_.displayed_document_id()));
                 const auto selected=exec_tree_menu(menu,item,position);
                 if (selected==parameters) edit_parameters_for_document(workspace_.displayed_document_id());
                 else if (selected==family) edit_family_table_for_document(workspace_.displayed_document_id());
@@ -3376,6 +3361,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                    workspace_.open_assembly(workspace_.displayed_document_id())) {
                     family=menu.addAction(resource_icon("family-table"),family_table_action_->text());
                     family->setObjectName("treeFamilyTableAction");
+                    family->setEnabled(!is_part_family_member(workspace_,workspace_.displayed_document_id()));
                 }
                 const auto* selected=exec_tree_menu(menu,item,position);
                 if (selected == parameters)
@@ -3749,7 +3735,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                     transform_import->setObjectName("transformImportedToOriginAction");
                     transform_import->setToolTip(tr("Keep the geometry in place and reset its placement relative to the Body origin."));
                 }
-                auto* flat_variant=container->feature_kind==document::FeatureKind::Unbend
+                auto* flat_variant=container->feature_kind==document::FeatureKind::Unbend&&
+                    !is_part_family_member(workspace_,workspace_.active_document_id())
                     ? menu.addAction(resource_icon("family-table"),tr("Vytvořit rozvinutou variantu…")) : nullptr;
                 if(flat_variant)flat_variant->setObjectName("createUnbendFamilyVariantAction");
                 const zima::document::HistoryContainer*

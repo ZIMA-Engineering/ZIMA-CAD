@@ -46,9 +46,32 @@ public:
         editor_layout_->addStretch();
         form->addRow(tr("Symbol"),new QLabel(QString::fromStdString(definition_.name),this));
         variant_=new QComboBox(this);variant_->setObjectName("symbolVariant");
-        for(const auto& [key,row]:definition_.variants)variant_->addItem(variant_label(key),QString::fromStdString(key));
-        variant_->setCurrentIndex(variant_->findData(QString::fromStdString(value_.variant.empty()?definition_.default_variant:value_.variant)));
+        auto initial=value_.variant.empty()?definition_.default_variant:value_.variant;
+        // Only the extended factory family has independent contour variants.
+        // Old embedded or user-authored definitions keep their original rows.
+        if(definition_.id=="ze:welding:iso2553:family"&&definition_.variants.contains("FILLET/flat/arrow_side")) {
+            contour_=new QComboBox(this);
+            contour_->setObjectName("symbolWeldContour");
+            contour_->addItem(tr("Unspecified"),QString{});
+            contour_->addItem(tr("Flat weld face"),"flat");
+            contour_->addItem(tr("Convex weld face"),"convex");
+            contour_->addItem(tr("Concave weld face"),"concave");
+            const auto part=initial.find('/'),last=initial.rfind('/');
+            if(part!=last) {
+                contour_->setCurrentIndex(contour_->findData(QString::fromStdString(initial.substr(part+1,last-part-1))));
+                initial.erase(part,last-part);
+            }
+        }
+        for(const auto& [key,row]:definition_.variants) {
+            if(contour_&&key.find('/')!=key.rfind('/'))continue;
+            variant_->addItem(variant_label(key),QString::fromStdString(key));
+        }
+        variant_->setCurrentIndex(variant_->findData(QString::fromStdString(initial)));
         form->addRow(tr("Varianta"),variant_);
+        if(contour_) {
+            form->addRow(tr("Weld face contour"),contour_);
+            connect(contour_,&QComboBox::currentIndexChanged,this,[this]{update_preview();});
+        }
         if(definition_.id.starts_with("ze:geometric-tolerance:")) {
             datum_hint_=new QLabel(tr("Tolerance tvaru nepoužívají základny. Pro ostatní typy zadejte základny níže v pořadí priority."),this);
             datum_hint_->setWordWrap(true);datum_hint_->setObjectName("symbolDatumHint");form->addRow(datum_hint_);
@@ -218,7 +241,8 @@ private:
     std::function<void(const assembly::WeldSketchRow&,bool)> layout_action_;
     bool seam_variant(const std::string& variant) const {
         return seam_lines_&&(variant.starts_with("FILLET/")||variant.starts_with("SQUARE-BUTT/")||
-            variant.starts_with("V-BUTT/")||variant.starts_with("BEVEL-BUTT/"));
+            variant.starts_with("V-BUTT/")||variant.starts_with("BEVEL-BUTT/")||
+            variant.starts_with("FLARE-BEVEL/")||variant.starts_with("FLARE-V/"));
     }
     bool use_seam_layout(const std::string& variant) const {
         return seam_variant(variant)&&seam_lines_->isChecked();
@@ -268,16 +292,29 @@ private:
         return QString::fromStdString(key);
     }
     Instance pending() const {
-        auto value=value_;value.variant=variant_->currentData().toString().toStdString();value.use_cad_variant=automatic_->isChecked();
+        auto value=value_;value.variant=selected_variant();value.use_cad_variant=automatic_->isChecked();
         // An inserted symbol owns its definition. Add the optional blank row
         // only when that choice is committed, preserving unchanged OK/Cancel.
         if(empty_variant_added_&&value.variant=="empty")value.definition=definition_.serialized();
         value.x=values_[0]->value();value.y=values_[1]->value();value.angle_degrees=values_[2]->value();value.scale=values_[3]->value();
         value.text_values.clear();for(const auto& [key,input]:fields_)if(overrides_.contains(key))value.text_values[key]=input->currentText().toStdString();return value;
     }
+    QComboBox* contour_{};
+    std::string selected_variant() const {
+        auto key=variant_->currentData().toString().toStdString();
+        if(contour_&&contour_->currentIndex()>0&&!symbols::is_interface_spot(definition_,key)) {
+            const auto offset=key.find('/');
+            if(offset!=std::string::npos) {
+                const auto full=key.substr(0,offset)+"/"+contour_->currentData().toString().toStdString()+key.substr(offset);
+                if(definition_.variants.contains(full))return full;
+            }
+        }
+        return key;
+    }
     void update_preview(){
         if(definition_.id=="ze:welding:iso2553:family")show_submission_error({});
-        const auto key_variant=variant_->currentData().toString().toStdString();
+        const auto key_variant=selected_variant();
+        if(contour_)presentation_form_->setRowVisible(contour_,!symbols::is_interface_spot(definition_,key_variant));
         const auto& row=definition_.variants.at(key_variant);
         const bool segments=use_seam_layout(key_variant);
         if(datum_hint_)datum_hint_->setVisible(!definition_.fields.contains("Primary datum")||std::ranges::find(row.sketches,definition_.fields.at("Primary datum").sketch_id)==row.sketches.end());

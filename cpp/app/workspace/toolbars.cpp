@@ -2,6 +2,7 @@
 #include "../wire_fem_workspace.hpp"
 #include "../imported_face_editor.hpp"
 #include "workspace_internal.hpp"
+#include "family_table_access.hpp"
 #include "../tree_expansion_state.hpp"
 #include "../motion_program_dialog.hpp"
 #include "../sketch_confirmation_controls.hpp"
@@ -90,7 +91,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
          workspace_.open_assembly(workspace_.active_document_id()) != nullptr);
     material_action_->setEnabled(writable&&workspace_.open_part(workspace_.active_document_id()) != nullptr);
     relations_action_->setEnabled(writable&&has_editable_model);
-    family_table_action_->setEnabled(has_editable_model);
+    family_table_action_->setEnabled(has_editable_model&&!is_part_family_member(workspace_,workspace_.active_document_id()));
     file_settings_action_->setEnabled(writable&&has_editable_model);
     standard_views_menu_->menuAction()->setEnabled(has_document);
     for (auto* action : {wire_action_, hidden_edges_action_, no_hidden_edges_action_,
@@ -458,7 +459,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if(confirmation_part&&workspace_.part_read_only(workspace_.active_document_id())) {
         tools_toolbar_->addWidget(new QLabel(application_settings_.text("Read only","Read only"),tools_toolbar_));
         tools_toolbar_->addAction(selection_action_);
-        if(!confirmation_part->session.document().family_table.empty())tools_toolbar_->addAction(family_table_action_);
+        if(!is_part_family_member(workspace_,workspace_.active_document_id())&&
+           !confirmation_part->session.document().family_table.empty())tools_toolbar_->addAction(family_table_action_);
         for(auto* action:{save_action_,save_as_action_,regenerate_document_action_,import_action_,parameters_action_,
                          material_action_,relations_action_,file_settings_action_,undo_action_,redo_action_})
             if(action)action->setEnabled(false);

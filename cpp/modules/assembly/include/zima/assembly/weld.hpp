@@ -14,13 +14,13 @@ struct WeldFace {
 };
 
 struct WeldDefinition {
-    enum class Kind { Fillet, Butt, Spot };
+    enum class Kind { Fillet, Butt, Spot, FlareBevel, FlareV };
     Kind kind{Kind::Fillet};
     std::array<WeldFace,2> faces;
     std::string material;
     double density_kg_m3{};
     double size{4}; // Effective throat for fillet, butt depth or spot diameter.
-    double crown{}; // Sagitta of the exposed circular arc. Zero is flat.
+    double crown{}; // Signed face sagitta. Negative is concave, zero is flat.
     bool reverse{};
     bool opposite{}; // Start a butt fill from the other rim.
     bool full{true};
@@ -35,6 +35,7 @@ struct WeldDefinition {
         return full?0.:(centred?(span-run_length())/2.:offset);
     }
     [[nodiscard]] bool is_spot()const{return kind==Kind::Spot;}
+    [[nodiscard]] bool is_flare() const { return kind==Kind::FlareBevel||kind==Kind::FlareV; }
     bool operator==(const WeldDefinition&) const = default;
 };
 
@@ -43,6 +44,9 @@ struct WeldDefinition {
 struct WeldRoute {
     kernel::Vec3 start,tangent,first,second;
     double span{},gap{},depth{};
+    // For flare welds the frame starts on support 1 at the root. The
+    // first axis points across the gap, the second towards the exposed face.
+    std::array<double,2> radii{}; // A plane has zero radius.
 };
 // Two planar contact rectangles for each straight deposit segment.
 // The vectors span the full length and contact width from the same corner.
