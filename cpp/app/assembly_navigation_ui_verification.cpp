@@ -15,6 +15,8 @@
 #include "assembly_curve_reference.hpp"
 #include "assembly_scene_reference.hpp"
 #include "component_properties_dialog.hpp"
+#include "derived_copy_dialog.hpp"
+#include "authored_feature_wire.hpp"
 #include "mechanism_motion_controller.hpp"
 #include "tree_reference_state.hpp"
 #include "boundary_surface_dialog.hpp"
@@ -23,6 +25,7 @@
 #include "surface_trim_dialog.hpp"
 #include "surface_thicken_dialog.hpp"
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/derived_copy_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -1631,6 +1634,9 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 if(!only.isEmpty()&&only!=QLatin1String(command))continue;
                 auto* action=window.findChild<QAction*>(command);check(action,"Command inventory action missing");
                 const auto context=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_REFERENCE_CONTEXT");
+                const bool verify_copy=context=="part" && qEnvironmentVariableIsSet("ZIMA_VERIFY_NESTED_COPY") &&
+                    (std::string_view(command)=="mirrorAction"||std::string_view(command)=="patternAction");
+                const auto input_publication=view->base_mesh_revision();
                 const bool body_command_in_assembly=std::string_view(command)=="bodyScaleAction"&&context!="part"&&context!="standalone";
                 if(all_commands&&(!action->isEnabled()||body_command_in_assembly)) {
                     ++disabled_commands;std::cout<<"Assembly command unavailable-in-context "<<command<<std::endl;continue;
@@ -1659,6 +1665,50 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 for(auto* candidate:window.findChildren<QDialog*>())
                     if(candidate->isVisible()&&candidate->findChild<QDialogButtonBox*>())dialog=candidate;
                 check(dialog,"Assembly command did not show its properties");
+                if(verify_copy) {
+                    check(view->base_mesh_revision()==input_publication && window.primitive_origin_preview_mesh_,
+                        "Creating a copy republished the nested Part or lost its draft");
+                    const auto& local=window.primitive_origin_preview_mesh_->axes;
+                    const auto& shown=view->transient_context_mesh().axes;
+                    const auto path=assembly::InstancePath::decode(window.workspace_.active_occurrence_path());
+                    check(!path.occurrence_ids.empty()&&!local.empty()&&shown.size()==local.size(),
+                        "Nested copy has no occurrence Origin");
+                    const auto world=[&](auto point){return window.workspace_.occurrence_point_to_scene(
+                        window.workspace_.displayed_document_id(),path,point);};
+                    const auto endpoint=[](const auto& axis){return kernel::Vec3{axis.point.x+axis.direction.x,
+                        axis.point.y+axis.direction.y,axis.point.z+axis.direction.z};};
+                    const auto same=[](auto a,auto b){return std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<=1.e-9;};
+                    for(std::size_t n=0;n<local.size();++n) {
+                        auto expected=local[n].reference;expected.instance_path=path.encoded();
+                        check(shown[n].reference==expected && same(shown[n].point,world(local[n].point)) &&
+                            same(endpoint(shown[n]),world(endpoint(local[n]))),"Nested copy Origin moved or changed identity");
+                    }
+                    // Use the fixture's default XY mirror or forward X pattern.
+                    // Check the drawn wire independently in world coordinates.
+                    auto* editor=dynamic_cast<DerivedCopyDialog*>(dialog);
+                    const auto id=window.workspace_.active_document_id();
+                    const auto* part=window.workspace_.open_part(id);
+                    const auto choices=workspace::derived_copy_sources(window.workspace_,id,{});
+                    check(editor&&part&&!choices.items.empty()&&!choices.body_id.empty(),"Missing nested copy source");
+                    const auto& source=choices.items.front();
+                    const auto& doc=part->session.document();
+                    kernel::ViewerReferenceGeometry refs;
+                    refs.edges=authored_feature_wire(part->session,source.id);
+                    auto wire=doc.construction_reference_geometry_for(choices.body_id,refs).edges;
+                    std::erase_if(wire,[](const auto& edge){return edge.parameter_seam||kernel::smooth_transition_junction(edge);});
+                    check(!wire.empty()&&!wire.front().points.empty(),"Nested copy source has no wire");
+                    kernel::ViewerMesh expected;
+                    expected.edges.push_back(wire.front());
+                    for(auto& p:expected.edges.front().points) {
+                        if(editor->derived_copy.pattern)p.x+=editor->derived_copy.pattern->linear.front().spacing;
+                        else p.z=-p.z;
+                    }
+                    expected=doc.place_body_mesh(std::move(expected),choices.body_id);
+                    editor->set_source(source.id,QString::fromStdString(source.name));flush();render_frame();
+                    const auto& preview=view->transient_edges();
+                    check(!preview.empty()&&std::ranges::equal(preview.front().points,expected.edges.front().points,
+                        [&](auto actual,auto p){return same(actual,world(p));}),"Nested copy wire has the wrong occurrence transform");
+                }
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SURFACE_PROFILE_TARGETS")) {
                     auto* primitive=dynamic_cast<PrimitivePropertiesDialog*>(dialog);
                     const bool wrapping=primitive&&primitive->pending_value().feature.type==document::FeatureType::Wrapping;
@@ -2097,6 +2147,8 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 auto* cancel=dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel);
                 check(cancel&&cancel->isEnabled(),"Assembly command has no enabled Cancel");
                 measure("cancel",[&]{cancel->click();});
+                if(verify_copy)check(view->base_mesh_revision()==input_publication && view->transient_context_mesh().axes.empty(),
+                    "Cancel republished the nested copy input or left a draft Origin");
                 check(window.execute_console_command("documents").data==before,"Cancel changed native document state");
                 check(view->camera_state()==camera&&view->mesh().triangles.size()==triangles,
                     "Cancel changed Assembly camera or material display");

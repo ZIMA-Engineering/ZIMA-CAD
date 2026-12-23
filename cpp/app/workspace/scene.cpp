@@ -550,7 +550,18 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     const bool section_draft=section_dialog_&&section_document_id_==workspace_.active_document_id();
     if(!resume_tree&&!private_sketch&&!section_draft&&!standalone_part&&!cached_document_navigation_&&!workspace_.open_drawing(workspace_.displayed_document_id())) {
         viewer_->setProperty("sourceRefreshCount",viewer_->property("sourceRefreshCount").toULongLong()+1);
+        // Loading a component for editing can publish fresh dependency metadata
+        // without changing a single occurrence or material packet. Keep only
+        // the list of paths in that case. Styles still follow data_generation.
+        // refresh_source_geometry never adds or removes workspace documents.
+        const auto* displayed=workspace_.open_assembly(workspace_.displayed_document_id());
+        const bool current_paths=displayed&&appearance_preview_paths_&&
+            appearance_preview_paths_->source==displayed->runtime_identity&&
+            appearance_preview_paths_->generation==displayed->session.data_generation();
+        const auto geometry=current_paths?displayed->session.source_geometry_generation():0;
         workspace_.refresh_source_geometry();
+        if(current_paths&&geometry==displayed->session.source_geometry_generation())
+            appearance_preview_paths_->generation=displayed->session.data_generation();
     }
     phase("source geometry refresh");
     if(measure_action_)measure_action_->setEnabled(workspace_.open_part(workspace_.displayed_document_id())||workspace_.open_assembly(workspace_.displayed_document_id()));

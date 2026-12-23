@@ -18,6 +18,7 @@
 #include "authored_feature_wire.hpp"
 #include "reference_display.hpp"
 #include "retire_reference_geometry.hpp"
+#include "assembly_activation_scene.hpp"
 #include "assembly_scene_reference.hpp"
 
 namespace zima::app {
@@ -124,9 +125,13 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         ? assembly->session.data_generation()==input_generation&&assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
-    // A nested Part needs the occurrence transform and instance path supplied
-    // by the Part override below. Its local Origin cannot be overlaid as-is.
-    if(id.empty() && complete_input && (assembly || workspace_.active_occurrence_path().empty()) &&
+    // A new feature at the end of the active Body can use the same material
+    // as activation. Whole-Body copies and rollback still need their own input.
+    const bool nested_body_input=id.empty() && part && !edit->sources.body_id.empty() &&
+        !workspace_.active_occurrence_path().empty() && visible_occurrence_origin_paths_.empty() &&
+        !section_dialog_ && !active_cam_body() && !active_render_body() && !active_fem_body() &&
+        activation_uses_published_material(workspace_,assembly::InstancePath::decode(workspace_.active_occurrence_path()));
+    if(id.empty() && complete_input && (assembly || workspace_.active_occurrence_path().empty() || nested_body_input) &&
             active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
             construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_) {
@@ -318,7 +323,8 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         // ordinary feature inspection, including all mechanics children.
         viewer_->set_geometry_editing_presentation(!source_input);
         if(!source_input&&has_copy_source_offers(viewer_->mesh())){dialog->changed();return;}
-        if(source_input&&!has_copy_source_offers(viewer_->mesh())) {
+        if(source_input && std::ranges::any_of(sources,[](const auto& entry){return entry.second.whole_body;}) &&
+                !has_copy_source_offers(viewer_->mesh())) {
             auto mesh=viewer_->mesh();
             for(const auto& [id,source]:sources)if(source.whole_body) {
                 const auto& source_mesh=source.geometry();
@@ -587,7 +593,10 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
                 !assembly_cut_rollback_ && !part_rollback_;
         };
         const bool pattern_overlay=current_pattern_input();
-        const bool overlay=(retain_creation_scene && retain_creation_scene()) || pattern_overlay;
+        const bool nested_part=!prefix.empty() && workspace_.open_part(document_id);
+        const bool draft_origin_only=!nested_part || (visible_occurrence_origin_paths_.empty() &&
+            std::ranges::all_of(visible_local_origin_ids_,[&](const auto& owner){return owner==dialog->pending.container_origin.id;}));
+        const bool overlay=(draft_origin_only && retain_creation_scene && retain_creation_scene()) || pattern_overlay;
         primitive_origin_preview_in_overlay_=overlay;
         if(!overlay)viewer_->set_transient_context_mesh({});
         if(!overlay&&!prefix.empty()&&workspace_.open_part(document_id))refresh_scene(nested_scene);
@@ -624,7 +633,23 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         }
         const bool retained=overlay && ((retain_creation_scene&&retain_creation_scene()) ||
             (*retained_pattern_input&&(*retained_pattern_input)()));
-        if(retained)viewer_->set_transient_context_mesh(origin);
+        if(nested_part&&overlay&&!retained) {
+            // A source refresh can invalidate the occurrence during publication.
+            primitive_origin_preview_in_overlay_=false;
+            viewer_->set_transient_context_mesh({});
+            refresh_scene(nested_scene);
+        }
+        if(retained) {
+            // refresh_scene installs the occurrence transform for transient
+            // Part and Assembly geometry. Supply the identity separately.
+            if(!prefix.empty()) {
+                for(auto& axis:origin.axes)axis.reference.instance_path=prefix;
+                for(auto& point:origin.points)point.reference.instance_path=prefix;
+                for(auto& edge:origin.edges)edge.reference.instance_path=prefix;
+                for(auto& face:origin.triangle_references)face.instance_path=prefix;
+            }
+            viewer_->set_transient_context_mesh(origin);
+        }
         if(prefix.empty()&&workspace_.open_part(document_id)&&std::ranges::none_of(viewer_->mesh().original_references.axes,[&](const auto& axis) {
             return axis.reference.owner_id==dialog->pending.container_origin.id;
         })) {
@@ -635,14 +660,18 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         // source into an overlay must not expose surface parameter seams or
         // smooth transition joints that set_mesh deliberately hides.
         std::erase_if(edges,[](const auto& edge){return edge.parameter_seam||kernel::smooth_transition_junction(edge);});
-        for(auto& edge:edges){edge.overlay=true;if(!prefix.empty())for(auto& p:edge.points)p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(prefix),p);}
+        // Transient wires receive the same transform as the Origin. Only a
+        // nested Assembly using a full preview needs explicit wire placement.
+        // Command snap points below always require world coordinates.
+        const bool place_wire=!prefix.empty()&&!nested_part&&!retained;
+        for(auto& edge:edges){edge.overlay=true;if(place_wire)for(auto& p:edge.points)p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(prefix),p);}
         if(pattern_preview->ready) {
             pattern_preview->fixed_edges=edges;
             for(auto& copy:pattern_preview->copies) {
                 std::erase_if(copy.edges,[](const auto& edge){return edge.parameter_seam||kernel::smooth_transition_junction(edge);});
                 for(auto& edge:copy.edges) {
                     edge.overlay=true;
-                    if(!prefix.empty())for(auto& point:edge.points)
+                    if(place_wire)for(auto& point:edge.points)
                         point=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),assembly::InstancePath::decode(prefix),point);
                 }
                 copy.point.reference.instance_path=prefix;
