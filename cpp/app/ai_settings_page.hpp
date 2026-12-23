@@ -20,7 +20,7 @@ private:
     QComboBox* access_;
     QComboBox* microphone_;
     QLineEdit *speech_executable_, *speech_model_;
-    QCheckBox* show_pointer_;
+    QCheckBox *show_pointer_, *show_modelling_;
     bool devices_loaded_ = false;
     AiProvider* provider_;
     QComboBox* choice_;

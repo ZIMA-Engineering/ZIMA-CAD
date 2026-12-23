@@ -192,6 +192,23 @@ executed command becomes the baseline for subsequent commands in the same reques
 Switching tabs or active occurrences starts a fresh provider conversation on the
 next request, even when the documents share a directory.
 
+## Background modelling
+
+**Show AI modelling steps in the active document** is on by default. Turn it
+off to run a write-enabled request in a separate native CLI process while
+you work in the desktop. The process starts with a snapshot of the editable
+Part, including unsaved edits, under a new document identity in
+`AI-<uuid>/Result.prtz` in the working directory. Starting without a document
+gives it an empty workspace. Assemblies, Drawings and protected Parts are
+unsupported starting documents. There is no automatic switch back to desktop
+editing if the worker fails. Read-only requests still inspect the desktop.
+
+Ask the assistant to **save** before finishing. Use **Open saved result**
+to inspect the separate document. Changes are never merged into the original.
+Stop terminates the job and discards unsaved work. The snapshot and previously
+saved files may remain on disk. A request using Review asks for approval
+for each background CAD command. Use `cad_context` to verify its target.
+
 ## Account, settings and data
 
 Opening CAD or Settings does not start Codex or sign in. Connect, sign-in and

@@ -332,6 +332,8 @@ int verify_updates_ui(QApplication& app, AssemblyWorkspaceWindow& window, const 
                 console.findChild<QPushButton*>("consoleAiPoint")->text()==localized.qt_translations.value("Point in 3D") &&
                 console.findChild<QPushButton*>("consoleAiMicrophone")->text()==localized.qt_translations.value("Dictate") &&
                 console.findChild<QPushButton*>("commandConsoleRun")->text()==localized.qt_translations.value("Send") &&
+                page.findChild<QCheckBox*>("aiShowModelling")->text()==localized.qt_translations.value("Show AI modelling steps in the active document") &&
+                page.findChild<QCheckBox*>("aiShowModelling")->toolTip()==localized.qt_translations.value("When off, AI edits run in a separate process. Open the saved result separately.") &&
                 page.findChild<QCheckBox*>("aiShowPointer")->text()==localized.qt_translations.value("Show a numbered marker when pointing in 3D") &&
                 page.findChild<QComboBox*>("aiMicrophone")->itemText(0)==localized.qt_translations.value("Default microphone"),
                 "AI conversation and voice controls did not use the selected language");

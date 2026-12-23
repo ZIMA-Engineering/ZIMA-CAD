@@ -93,6 +93,11 @@ AiSettingsPage::AiSettingsPage(const QString& path, QWidget* parent, AiProvider*
     show_pointer_->setObjectName("aiShowPointer");
     show_pointer_->setChecked(preferences.showPointer);
     form->addRow(show_pointer_);
+    show_modelling_=new QCheckBox(tr("Show AI modelling steps in the active document"),this);
+    show_modelling_->setObjectName("aiShowModelling");
+    show_modelling_->setChecked(preferences.showModelling);
+    show_modelling_->setToolTip(tr("When off, AI edits run in a separate process. Open the saved result separately."));
+    form->addRow(show_modelling_);
     layout->addLayout(form);
     auto* privacy = new QLabel(tr("Dictation uses the interface language. The local program receives the audio. Review the text before sending."), this);
     privacy->setWordWrap(true);
@@ -174,7 +179,7 @@ CadAi::Preferences AiSettingsPage::values() const {
         microphone_->currentData().toString(), speech_executable_->text().trimmed(),
         speech_model_->text().trimmed(), show_pointer_->isChecked(),
         static_cast<CadAi::Access>(access_->currentData().toInt()),
-        choice_->currentData().toString(), server_->text().trimmed()};
+        choice_->currentData().toString(), server_->text().trimmed(), show_modelling_->isChecked()};
 }
 void AiSettingsPage::refresh() {
     connect_->setEnabled(!provider_->busy());

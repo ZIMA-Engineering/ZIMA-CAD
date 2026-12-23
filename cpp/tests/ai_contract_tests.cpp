@@ -521,11 +521,17 @@ void verifyHostAndConsole(const QString& directory) {
     working=base;
     run("activate "+QString::fromStdString(part));
     mode=Access::Review;
+    bool showModelling=true;QString openedResult;
     FakeCadAi provider;int settingsShown=0;
     app::CommandConsole::AiOptions ai{snapshot,[&]{++settingsShown;},[&]{
-        CadAi::Preferences value;value.access=mode;return value;
+        CadAi::Preferences value;value.access=mode;value.showModelling=showModelling;return value;
     },&provider};
     ai.restricted_execute=restricted;
+    ai.config_path=QDir::current().absoluteFilePath("config/config.ini");
+    ai.copy_part=[&](const QString& id,const QString& path){
+        static_cast<void>(live.save_copy(id.toStdString(),std::filesystem::path(path.toStdU16String())));
+    };
+    ai.open_result=[&](const QString& path){openedResult=path;return true;};
     ai.working_directory=[&]{return QString::fromStdU16String(working.u16string());};
     QWidget view;view.show();
     ai.view=&view;
@@ -576,6 +582,26 @@ void verifyHostAndConsole(const QString& directory) {
         peer.closeWriteChannel();
         waitFor([&]{return peer.state()==QProcess::NotRunning;});
         check(peer.exitCode()==0,"Live process failed");
+        showModelling=false;mode=Access::WorkingDirectory;
+        peer.start(liveCli,{"--config",ai.config_path,"--working-directory",ai.working_directory(),
+                            "--mcp","--mcp-live","--mcp-write"});
+        check(peer.waitForStarted(),"Background bridge could not start");
+        rpc("initialize",{{"protocolVersion","2025-11-25"},{"capabilities",QJsonObject{}},
+                           {"clientInfo",QJsonObject{{"name","test"},{"version","1"}}}});
+        rpc("notifications/initialized",{},true);
+        const auto privateContext=tool("cad_context");
+        if(!privateContext["background"].toBool())std::cerr<<QJsonDocument(privateContext).toJson().constData();
+        check(privateContext["background"].toBool()&&privateContext["cad"].toObject()["active_document"]!=QString::fromStdString(part),
+            "External MCP did not receive an independent copy");
+        const auto beforeWorker=mutations;
+        check(tool("cad_command",box)["ok"].toBool()&&mutations==beforeWorker,"External worker changed the desktop");
+        check(tool("cad_command",request("save",{}))["ok"].toBool(),"External background save failed");
+        showModelling=true;
+        check(tool("cad_command",box)["code"]=="context_changed"&&mutations==beforeWorker,
+              "External job switched to live geometry after preference change");
+        peer.closeWriteChannel();
+        waitFor([&]{return peer.state()==QProcess::NotRunning;});
+        mode=Access::Review;
         qunsetenv("ZIMA_CAD_MCP_LIVE");qunsetenv("ZIMA_CAD_MCP_LIVE_TOKEN");
         std::cout<<"MCP desktop handshake, access and document guards passed\n";
     }
@@ -678,7 +704,47 @@ void verifyHostAndConsole(const QString& directory) {
     enter("Read only");
     emit provider.toolRequested("blocked","cad_command",box);
     check(!allow->isVisible() && provider.result["code"]=="access_denied" && mutations==autoBefore+1,"Read-only console allowed an edit");
-    provider.done();enter("/exit");
+    provider.done();
+    if(!liveCli.isEmpty()) {
+        auto* resultButton=console.findChild<QPushButton*>("consoleAiOpenResult");
+        auto* stop=console.findChild<QPushButton*>("consoleAiStop");
+        mode=Access::WorkingDirectory;showModelling=false;
+        const auto initial=live.open_part(part)->session.revision();
+        enter("Work separately");
+        waitFor([&]{return provider.running||!stop->isVisible();});
+        if(!provider.running)std::cerr<<transcript->toPlainText().right(500).toStdString();
+        check(provider.running&&provider.context["background"].toBool(),"No private AI session");
+        const auto resultId=provider.context["activeDocument"].toObject()["id"].toString();
+        check(!resultId.isEmpty()&&resultId!=QString::fromStdString(part),"Worker copied the original identity");
+        run("activate "+QString::fromStdString(inside));
+        auto invoke=[&](QJsonObject args){
+            provider.result={};emit provider.toolRequested("private","cad_command",args);
+            waitFor([&]{return !provider.result.isEmpty();});return provider.result;
+        };
+        check(invoke(box)["ok"].toBool(),"Worker edit failed after a tab switch");
+        check(invoke(request("save_as",{{"path",ai.working_directory()+"/escape.prtz"}}))["code"]=="access_denied",
+              "Worker could escape its destination");
+        check(invoke(request("save",{}))["ok"].toBool(),"Worker failed to save its result");
+        provider.done();
+        waitFor([&]{return resultButton->isVisible();});
+        resultButton->click();
+        check(live.active_document_id()==inside&&live.open_part(part)->session.revision()==initial&&
+            QFileInfo(openedResult).isFile()&&document::PartDocument::load(std::filesystem::path(openedResult.toStdU16String())).document_id==resultId.toStdString(),
+            "Opening the result changed the parent or lost the independent native document");
+        run("activate "+QString::fromStdString(part));
+        mode=Access::Review;
+        enter("Review workspace");
+        check(allow->isVisible()&&!provider.running,"The worker started before approval");
+        allow->click();waitFor([&]{return provider.running;});
+        provider.result={};emit provider.toolRequested("review","cad_command",box);
+        check(allow->isVisible()&&provider.result.isEmpty(),"Worker edit bypassed approval");
+        stop->click();QCoreApplication::processEvents();
+        check(!provider.running&&!resultButton->isVisible()&&live.open_part(part)->session.revision()==initial,
+            "Stopping worker affected the source or published unfinished work");
+        showModelling=true;
+        std::cout<<"Separate MCP and console workers, project boundary, save, review, stop and tab switch passed\n";
+    }
+    enter("/exit");
     provider.available=false;
     enter("ai");
     auto* connectButton=console.findChild<QPushButton*>("consoleAiConnect");
@@ -699,6 +765,8 @@ void verifyHostAndConsole(const QString& directory) {
     pageUi.findChild<QLineEdit*>("aiSpeechExecutable")->setText("native-speech");
     pageUi.findChild<QLineEdit*>("aiSpeechModel")->setText("model.bin");
     pageUi.findChild<QCheckBox*>("aiShowPointer")->setChecked(false);
+    check(pageUi.values().showModelling,"Default AI modelling mode changed");
+    pageUi.findChild<QCheckBox*>("aiShowModelling")->setChecked(false);
     auto* choice=pageUi.findChild<QComboBox*>("aiProvider");
     check(choice&&choice->currentData()=="codex"&&choice->count()==5,"Settings hid AI identity");
     auto* secret=pageUi.findChild<QLineEdit*>("aiApiKey");
@@ -717,7 +785,7 @@ void verifyHostAndConsole(const QString& directory) {
     check(pageUi.values().model=="saved-model","Switching back lost the Codex model");
     check(CadAi::preferences(config).executable=="saved-executable","Editing Settings saved before OK");
     check(CadAi::savePreferences(pageUi.values(),config,&error),"Preferences commit failed");
-    check(CadAi::preferences(config)==pageUi.values() && !CadAi::preferences(config).showPointer,"Speech and pointer settings did not round-trip");
+    check(CadAi::preferences(config)==pageUi.values() && !CadAi::preferences(config).showModelling && !CadAi::preferences(config).showPointer,"Speech and pointer settings did not round-trip");
     check(QSettings(config,QSettings::IniFormat).value("Unrelated/Value")=="preserve","AI settings damaged unrelated configuration");
     settings.setValue("AI/Access","invalid");settings.sync();
     check(CadAi::preferences(config).access==Access::Review,"Unknown access setting granted automatic writes");

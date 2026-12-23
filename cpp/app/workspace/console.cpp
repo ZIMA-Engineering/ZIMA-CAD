@@ -250,6 +250,14 @@ void AssemblyWorkspaceWindow::create_command_console() {
             {"protectedDirectories",QJsonArray::fromStringList(protectedPaths)}};
     };
     ai.preferences=[]{return CadAi::preferences();};
+    ai.config_path=application_settings_.base_config_path;
+    ai.copy_part=[this](const QString& id,const QString& path) {
+        const auto source=id.toStdString();
+        if(!workspace_.open_part(source)||workspace_.part_read_only(source))
+            throw std::invalid_argument("access_denied");
+        static_cast<void>(workspace_.save_copy(source,std::filesystem::path(path.toStdU16String())));
+    };
+    ai.open_result=[this](const QString& path){return open_document_path(path,true);};
     ai.working_directory=[this]{return QString::fromStdString(document::path_to_utf8(working_directory_));};
     ai.restricted_execute=[this](const QString& text,const CadAi::CommandSession::WriteCheck& check) {
         return command_host_->with_write_check(check,[&]{return execute_console_command(text);});

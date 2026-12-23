@@ -12,6 +12,7 @@ struct Preferences {
     Access access = Access::Review;
     QString provider = QStringLiteral("codex");
     QString baseUrl;
+    bool showModelling = true;
     bool operator==(const Preferences&) const = default;
 };
 QString providerName(const QString& id);

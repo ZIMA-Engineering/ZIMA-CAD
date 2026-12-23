@@ -1,5 +1,6 @@
 #include "command_console.hpp"
 #include <liveconnection.hpp>
+#include <backgroundjob.hpp>
 #include <QFileInfo>
 #include "aiprovider.h"
 #include "dictation.h"
@@ -132,15 +133,34 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
                 return *permit&&access()==CadAi::Access::WorkingDirectory?
                     CadAi::Access::WorkingDirectory:CadAi::Access::ReadOnly;
             },ai_options_.restricted_execute);
-            new CadAi::Live::Server(this,[this,session,permit](const QString& name,const QJsonObject& args,
-                                                            bool write,const QString& path,bool first){
+            // Bind the target once per connection. Never send a worker command
+            // to a live tab after Stop, a preference change or a process failure.
+            auto isolated=std::make_shared<std::optional<bool>>();
+            new CadAi::Live::Server(this,[this,session,permit,isolated,access](const QString& name,const QJsonObject& args,
+                                    bool write,const QString& path,bool first,CadAi::Live::Server::Complete done){
                 if(ai_pending_||local_executing_||QApplication::activeModalWidget()||QApplication::activePopupWidget())
-                    return CadAi::Live::failure("live_busy");
+                    return done(CadAi::Live::failure("live_busy"));
                 QScopedValueRollback guard(local_executing_,true);
                 *permit=write&&!path.isEmpty()&&ai_options_.working_directory&&
                     QFileInfo(path).isDir()&&QFileInfo(path)==QFileInfo(ai_options_.working_directory());
+                const bool requested=write&&ai_options_.preferences&&!ai_options_.preferences().showModelling;
+                if(!isolated->has_value()){
+                    *isolated=requested;
+                    if(requested&&*permit&&access()==CadAi::Access::WorkingDirectory)
+                        external_background_=start_background(ai_options_.snapshot(),access());
+                }
+                if(requested!=**isolated)return done(CadAi::Live::failure("context_changed"));
+                if(**isolated){
+                    if(!*permit||!external_background_||!background_current())
+                        return done(CadAi::Live::failure("background_unavailable"));
+                    return background_->call(name,args,std::move(done));
+                }
                 if(first||name=="cad_context")session->begin(points_,point_context_);
-                return session->call(name,args);
+                done(session->call(name,args));
+            },[this,isolated,session]{
+                isolated->reset();
+                session->cancel();
+                if(external_background_){external_background_=false;stop_background(true);refresh_ai();}
             });
         }
         permissions_=new QLabel(this);
@@ -202,6 +222,12 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
             }
         });
         stop_=new QPushButton(resource_icon("media-stop"),tr("Stop"),this);stop_->setObjectName("consoleAiStop");ai_row->addWidget(stop_);
+        open_result_=new QPushButton(tr("Open saved result"),this);
+        open_result_->setObjectName("consoleAiOpenResult");
+        open_result_->hide();ai_row->addWidget(open_result_);
+        connect(open_result_,&QPushButton::clicked,this,[this]{
+            if(!result_path_.isEmpty()&&ai_options_.open_result)ai_options_.open_result(result_path_);
+        });
         layout->addLayout(ai_row);
         review_=new QWidget(this);review_->setObjectName("consoleAiReview");
         auto* review_layout=new QVBoxLayout(review_);review_layout->setContentsMargins(0,0,0,0);
@@ -216,11 +242,15 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
         connect(allow,&QPushButton::clicked,this,[this]{decide(true);});
         connect(deny,&QPushButton::clicked,this,[this]{decide(false);});
         connect(settings,&QPushButton::clicked,this,[this]{if(ai_options_.show_settings)ai_options_.show_settings();});
-        connect(stop_,&QPushButton::clicked,this,[this]{if(!local_executing_){finish_ai();provider_->cancel();}});
+        connect(stop_,&QPushButton::clicked,this,[this]{
+            if(local_executing_)return;
+            if(external_background_){external_background_=false;stop_background(false);refresh_ai();return;}
+            finish_ai();provider_->cancel();
+        });
         connect(provider_,&AiProvider::changed,this,&CommandConsole::refresh_ai);
         connect(provider_,&AiProvider::toolRequested,this,&CommandConsole::receive_tool);
         connect(provider_,&AiProvider::messageUpdated,this,&CommandConsole::update_ai_message);
-        connect(provider_,&AiProvider::answer,this,[this]{if(ai_pending_)finish_ai();});
+        connect(provider_,&AiProvider::answer,this,[this]{if(ai_pending_){stop_background(true);finish_ai();}});
         connect(provider_,&AiProvider::failed,this,[this](const QString& text){if(ai_pending_||ai_mode_)output_->appendPlainText(text);finish_ai();});
         connect(provider_,&AiProvider::cancelled,this,[this]{finish_ai();});
     }
@@ -245,7 +275,7 @@ CommandConsole::CommandConsole(Execute execute,AiOptions ai,QWidget* parent)
     connect(clear,&QPushButton::clicked,this,[this]{ai_messages_.clear();output_->clear();});
     refresh_ai();
 }
-CommandConsole::~CommandConsole(){if(ai_pending_){provider_->disconnect(this);provider_->cancel();}}
+CommandConsole::~CommandConsole(){if(background_)background_->stop();if(ai_pending_){provider_->disconnect(this);provider_->cancel();}}
 void CommandConsole::focus_input() {
     if (ai_mode_) ai_input_->setFocus(Qt::ShortcutFocusReason);
     else input_->setFocus(Qt::ShortcutFocusReason);
@@ -329,8 +359,8 @@ void CommandConsole::refresh_ai() {
     run_->setText(ai_mode_ ? tr("Send") : tr("Spustit"));
     refresh_controls();
     connect_->setVisible(ai_mode_ && !provider_->connected() && !provider_->busy());
-    stop_->setVisible(ai_pending_ || (ai_mode_ && provider_->busy()));
-    stop_->setEnabled(provider_->busy() && !local_executing_);
+    stop_->setVisible(ai_pending_ || external_background_ || (ai_mode_ && provider_->busy()));
+    stop_->setEnabled((ai_pending_||external_background_||provider_->busy()) && !local_executing_);
     const auto name=provider_->displayName();
     if (ai_mode_ && ai_options_.set_title) ai_options_.set_title(name);
     ai_status_->setText(ai_mode_ ? (ai_pending_ ? tr("AI · %1 · %2 · %3").arg(name,target_,provider_->status())
@@ -340,14 +370,15 @@ void CommandConsole::refresh_ai() {
 }
 void CommandConsole::refresh_controls() {
     if (!run_ || !voice_) return;
-    run_->setEnabled(!ai_pending_ && !local_executing_ && (!ai_mode_ || (!provider_->busy() && !voice_->busy())));
+    run_->setEnabled(!ai_pending_ && !external_background_ && !local_executing_ && (!ai_mode_ || (!provider_->busy() && !voice_->busy())));
     const bool recording = voice_->recording();
     const auto caption = recording ? tr("Stop recording · %1 s").arg(voice_->elapsed()/1000)
         : voice_->busy() ? tr("Transcribing…") : tr("Dictate");
     if (microphone_->text() != caption) microphone_->setText(caption);
     microphone_->setEnabled(recording || !voice_->busy());
     discard_->setVisible(voice_->busy());
-    point_->setEnabled(ai_options_.view && ai_options_.point_at && points_.size()<16 && !ai_pending_);
+    point_->setEnabled(ai_options_.view && ai_options_.point_at && points_.size()<16 && !ai_pending_
+        && (!ai_options_.preferences||ai_options_.preferences().showModelling||ai_options_.preferences().access==CadAi::Access::ReadOnly));
     point_->setText(point_->isChecked() ? tr("Click in 3D · Esc") : tr("Point in 3D"));
     clear_points_->setVisible(!points_.isEmpty());
     clear_points_->setText(tr("Clear picks (%1)").arg(points_.size()));
@@ -430,9 +461,102 @@ void CommandConsole::point_at(const QPoint& pos) {
     point_->setChecked(false);
     focus_input();
 }
+bool CommandConsole::start_background(const QJsonObject& snapshot,CadAi::Access access) {
+    if(background_)return false;
+    auto* job=new CadAi::BackgroundJob(this,access);
+    if(!job->prepare(snapshot,ai_options_.config_path,ai_options_.copy_part)){
+        job->deleteLater();
+        output_->appendPlainText(tr("Cannot start background modelling. Use an editable Part or an empty workspace and a writable project folder."));
+        return false;
+    }
+    background_=job;
+    open_result_->hide();
+    result_path_.clear();
+    output_->appendPlainText(tr("Background modelling in %1").arg(QDir::toNativeSeparators(job->directory)));
+    refresh_ai();
+    return true;
+}
+bool CommandConsole::background_current() const {
+    if(!background_||!ai_options_.preferences||!ai_options_.working_directory)return false;
+    const auto settings=ai_options_.preferences();
+    return !settings.showModelling&&settings.access==background_->access&&
+        QFileInfo(ai_options_.working_directory())==QFileInfo(background_->root);
+}
+void CommandConsole::stop_background(bool completed) {
+    if(!background_)return;
+    auto* job=background_.data();
+    background_.clear();
+    const auto saved=completed?job->saved:QString{};
+    job->retire([this,saved]{
+        if(!saved.isEmpty()&&!background_) {
+            result_path_=saved;
+            output_->appendPlainText(tr("Saved result in %1").arg(QDir::toNativeSeparators(saved)));
+            open_result_->setToolTip(QDir::toNativeSeparators(saved));
+            open_result_->show();
+        }
+    });
+}
+void CommandConsole::begin_background_request() {
+    starting_background_=false;
+    review_->hide();
+    const auto now=ai_options_.snapshot();
+    if(!ai_options_.preferences||ai_options_.preferences().showModelling||
+       CadAi::pointingContext(pending_context_)!=CadAi::pointingContext(now)){
+        output_->appendPlainText(tr("The CAD context changed. Point again before sending."));
+        finish_ai();return;
+    }
+    if(!start_background(now,ai_options_.preferences().access)){finish_ai();return;}
+    auto* job=background_.data();
+    job->call("cad_context",{},[this,job](auto result){
+        if(!ai_pending_||background_!=job)return;
+        if(!result.success||!background_current()) {
+            output_->appendPlainText(tr("Background modelling stopped. Check the working directory and CLI installation."));
+            finish_ai();return;
+        }
+        auto context=CadAi::publicContext(result.data);
+        context["language"]=pending_context_["language"];
+        context["cadAccess"]=result.data["cadAccess"];
+        context["background"]=true;
+        context["instructions"]=result.data["instructions"];
+        target_=context["activeDocument"].toObject()["name"].toString(tr("No active document"));
+        auto prompt=std::exchange(pending_prompt_,{});
+        pending_context_={};
+        static_cast<AiInput*>(ai_input_)->history.remember(prompt);
+        if(ai_input_->toPlainText().trimmed()==prompt)ai_input_->clear();
+        output_->appendPlainText(tr("> %1 [%2]: %3").arg(provider_->displayName(),target_,prompt));
+        provider_->ask(prompt,context,ai_options_.preferences().model);
+    });
+}
+void CommandConsole::background_tool(const QString& id,const QString& name,const QJsonObject& args) {
+    if(!background_current()){
+        provider_->toolResult(id,CadAi::Live::failure("context_changed").data,false);return;
+    }
+    auto* job=background_.data();
+    job->call(name,args,[this,id,job,args](auto result){
+        if(ai_pending_&&background_==job){
+            result.automatic=job->access==CadAi::Access::WorkingDirectory&&args.contains("command");
+            complete_tool(id,args,result);
+        }
+    });
+}
 void CommandConsole::submit_ai(const QString& text) {
-    if(provider_->busy())return;
+    if(provider_->busy()||external_background_)return;
     if(!provider_->ready()) {if(ai_options_.show_settings)ai_options_.show_settings();return;}
+    const auto preferences=ai_options_.preferences?ai_options_.preferences():CadAi::Preferences{};
+    if(!preferences.showModelling&&preferences.access!=CadAi::Access::ReadOnly){
+        if(!points_.isEmpty()){output_->appendPlainText(tr("Clear 3D picks before starting a background job."));return;}
+        pending_prompt_=text;
+        pending_context_=ai_options_.snapshot();
+        ai_pending_=true;
+        if(preferences.access==CadAi::Access::Review) {
+            starting_background_=true;
+            call_id_="prepare";
+            review_text_->setPlainText(tr("Create a separate AI workspace in %1 and copy the active Part if present?")
+                                       .arg(pending_context_["currentDirectory"].toString()));
+            review_->show();
+        }else begin_background_request();
+        refresh_ai();return;
+    }
     const auto context=ai_session_->begin(points_, point_context_);
     if (context.isEmpty()) {
         clear_points();
@@ -452,6 +576,8 @@ void CommandConsole::submit_ai(const QString& text) {
 }
 void CommandConsole::finish_ai() {
     ai_pending_=false;call_id_.clear();
+    pending_prompt_.clear();pending_context_={};pending_command_={};starting_background_=false;
+    if(!external_background_)stop_background(false);
     ai_messages_.clear();
     if(ai_session_)ai_session_->cancel();
     if(review_)review_->hide();
@@ -485,11 +611,24 @@ void CommandConsole::receive_tool(const QString& id,const QString& name,const QJ
     if(local_executing_) {
         provider_->toolResult(id,{{"ok",false},{"code","busy"},{"message","Wait for the current CAD command."}},false);return;
     }
+    if(background_){
+        if(!call_id_.isEmpty()){provider_->toolResult(id,CadAi::Live::failure("approval_pending").data,false);return;}
+        if(name=="cad_command"&&background_->access==CadAi::Access::Review) {
+            call_id_=id;pending_command_=arguments;
+            review_text_->setPlainText(tr("Review command for %1").arg(background_->directory)+"\n"+
+                QString::fromUtf8(QJsonDocument(arguments).toJson(QJsonDocument::Indented)));
+            review_->show();refresh_ai();return;
+        }
+        return background_tool(id,name,arguments);
+    }
     CadAi::CommandSession::Reply result;
     {
         const QScopedValueRollback running(local_executing_,true);
         result=ai_session_->call(name,arguments);
     }
+    complete_tool(id,arguments,result);
+}
+void CommandConsole::complete_tool(const QString& id,const QJsonObject& arguments,const CadAi::CommandSession::Reply& result) {
     if(!ai_pending_)return;
     if(result.approval) {
         call_id_=id;
@@ -515,6 +654,17 @@ void CommandConsole::receive_tool(const QString& id,const QString& name,const QJ
 void CommandConsole::decide(bool allow) {
     if(!ai_pending_ || local_executing_ || call_id_.isEmpty())return;
     const auto id=std::exchange(call_id_,{});review_->hide();
+    if(starting_background_){
+        if(!allow||!ai_options_.preferences||ai_options_.preferences().access!=CadAi::Access::Review)finish_ai();
+        else begin_background_request();
+        return;
+    }
+    if(background_){
+        const auto args=std::exchange(pending_command_,{});
+        if(allow)background_tool(id,"cad_command",args);
+        else provider_->toolResult(id,CadAi::Live::failure("denied").data,false);
+        return;
+    }
     CadAi::CommandSession::Reply result;
     {
         const QScopedValueRollback running(local_executing_,true);refresh_ai();

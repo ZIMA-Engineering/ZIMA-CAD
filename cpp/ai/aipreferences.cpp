@@ -65,7 +65,8 @@ CadAi::Preferences CadAi::preferences(const QString& path) {
         settings.value(deviceKey("SpeechExecutable")).toString(),
         settings.value(deviceKey("SpeechModel")).toString(),
         settings.value("AI/ShowPointer", true).toBool(), access,
-        settings.value("AI/Provider","codex").toString(), settings.value("AI/Server").toString()};
+        settings.value("AI/Provider","codex").toString(), settings.value("AI/Server").toString(),
+        settings.value("AI/ShowModelling",true).toBool()};
 }
 bool CadAi::savePreferences(const Preferences& value, const QString& path, QString* error) {
     if (path.isEmpty()) { if (error) *error = QObject::tr("AI preferences are unavailable."); return false; }
@@ -85,6 +86,7 @@ bool CadAi::savePreferences(const Preferences& value, const QString& path, QStri
     settings.setValue(deviceKey("SpeechExecutable"), value.speechExecutable);
     settings.setValue(deviceKey("SpeechModel"), value.speechModel);
     settings.setValue("AI/ShowPointer", value.showPointer);
+    settings.setValue("AI/ShowModelling", value.showModelling);
     settings.setValue("AI/Access", accessKey(value.access));
     settings.sync();
     if (settings.status() == QSettings::NoError) return true;

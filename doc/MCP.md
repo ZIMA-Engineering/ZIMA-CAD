@@ -185,5 +185,13 @@ after changing tabs. If a connection drops during a command, inspect the
 document before deciding whether to repeat it. Stop the desktop and clear
 the environment settings to disable the listener.
 
+For a write-enabled live connection, the AI setting **Show AI modelling steps
+in the active document** selects the desktop or a separate CLI process at the
+first tool call. With the option off, use `cad_context` to discover the private
+directory and document IDs. Save the result explicitly before disconnecting.
+The desktop can open the saved file separately after disconnect. Read-only
+clients still inspect the desktop. Standalone MCP keeps its own workspace.
+See [background modelling](AI_CONSOLE.md#background-modelling).
+
 See the [shared CAD command guide](CAD_COMMAND_LINE.md) and
 [Windows verification](verification/20261213-mcp-drawings-guides.md).

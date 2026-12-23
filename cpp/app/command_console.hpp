@@ -8,7 +8,7 @@
 #include <QTextCursor>
 #include <QHash>
 #include <QPointer>
-namespace CadAi { class Dictation; }
+namespace CadAi { class Dictation; class BackgroundJob; }
 class QPlainTextEdit;
 class QLineEdit;
 class QPushButton;
@@ -28,6 +28,9 @@ public:
         std::function<void(const QString&)> set_title;
         CadAi::CommandSession::RestrictedExecute restricted_execute;
         std::function<QString()> working_directory;
+        std::function<void(const QString&,const QString&)> copy_part;
+        std::function<bool(const QString&)> open_result;
+        QString config_path;
     };
     explicit CommandConsole(Execute execute, QWidget* parent = nullptr);
     CommandConsole(Execute execute, AiOptions ai, QWidget* parent = nullptr);
@@ -67,6 +70,17 @@ private:
     std::unique_ptr<CadAi::CommandSession> ai_session_;
     bool ai_mode_ = false, ai_pending_ = false, local_executing_ = false;
     QString call_id_, target_;
+    QPointer<CadAi::BackgroundJob> background_;
+    QPushButton* open_result_{};
+    QString result_path_, pending_prompt_;
+    QJsonObject pending_context_, pending_command_;
+    void begin_background_request();
+    bool starting_background_ = false, external_background_ = false;
+    bool start_background(const QJsonObject& snapshot, CadAi::Access access);
+    void stop_background(bool completed);
+    bool background_current() const;
+    void background_tool(const QString& id, const QString& name, const QJsonObject& args);
+    void complete_tool(const QString& id,const QJsonObject& arguments,const CadAi::CommandSession::Reply& result);
     struct AiMessageRange { QTextCursor start,end; };
     QHash<QString,AiMessageRange> ai_messages_;
     void update_ai_message(const QString& id,const QString& text,bool completed);

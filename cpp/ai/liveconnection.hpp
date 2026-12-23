@@ -64,22 +64,26 @@ public:
 
 class Server final:public QLocalServer {
 public:
-    using Execute=std::function<CommandSession::Reply(const QString&,const QJsonObject&,bool,const QString&,bool)>;
-    Server(QObject* parent,Execute execute):QLocalServer(parent){
+    using Complete=std::function<void(CommandSession::Reply)>;
+    using Execute=std::function<void(const QString&,const QJsonObject&,bool,const QString&,bool,Complete)>;
+    Server(QObject* parent,Execute execute,std::function<void()> closed):QLocalServer(parent){
         const auto key=token();
         if(key.isEmpty())return;
         setSocketOptions(QLocalServer::UserAccessOption);
         setMaxPendingConnections(1);
-        connect(this,&QLocalServer::newConnection,this,[this,key,execute]{
+        connect(this,&QLocalServer::newConnection,this,[this,key,execute,closed]{
             auto* client=nextPendingConnection();
             if(!client)return;
             connect(client,&QLocalSocket::disconnected,client,&QObject::deleteLater);
             if(peer_&&peer_->state()!=QLocalSocket::UnconnectedState){client->abort();return;}
             peer_=client;
+            connect(client,&QLocalSocket::disconnected,this,[this,client,closed]{
+                if(peer_==client){peer_.clear();busy_=false;closed();}
+            });
             client->setReadBufferSize(65537);
             const auto nonce=QUuid::createUuid().toString(QUuid::WithoutBraces).toLatin1();
             client->write(encode({{"nonce",QString::fromLatin1(nonce)},{"proof",QString::fromLatin1(proof("server:"+nonce,key))}}));
-            connect(client,&QLocalSocket::readyRead,client,[this,client,key,nonce,execute,ready=false,first=true,
+            connect(client,&QLocalSocket::readyRead,client,[this,client,key,nonce,execute,ready=false,
                     writable=false,directory=QString{}]() mutable {
                 while(client->canReadLine()){
                     auto line=client->readLine();
@@ -92,15 +96,20 @@ public:
                         ready=true;client->write(encode({{"connected",true}}));continue;
                     }
                     const auto name=msg["tool"].toString();
-                    auto result=failure("live_busy");
-                    if(!busy_&&(name=="cad_command"||name=="cad_context"||name=="cad_help")&&msg["arguments"].isObject()){
-                        QScopedValueRollback guard(busy_,true);
-                        try{
-                            result=execute(name,msg["arguments"].toObject(),writable,directory,first);
-                            if(result.success)first=false;
-                        }catch(...){result=failure("live_execution_failed");}
+                    if(busy_||!(name=="cad_command"||name=="cad_context"||name=="cad_help")||!msg["arguments"].isObject()){
+                        client->write(encode({{"data",failure("live_busy").data},{"success",false}}));
+                        continue;
                     }
-                    client->write(encode({{"data",result.data},{"success",result.success}}));
+                    busy_=true;
+                    const bool first=!client->property("started").toBool();
+                    auto complete=[server=QPointer<Server>(this),socket=QPointer<QLocalSocket>(client)](CommandSession::Reply result){
+                        if(!server||!socket||server->peer_!=socket)return;
+                        server->busy_=false;
+                        if(result.success)socket->setProperty("started",true);
+                        socket->write(encode({{"data",result.data},{"success",result.success}}));
+                    };
+                    try{execute(name,msg["arguments"].toObject(),writable,directory,first,complete);}
+                    catch(...){complete(failure("live_execution_failed"));}
                 }
                 if(client->bytesAvailable()>65536)client->abort();
             });
