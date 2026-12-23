@@ -68,12 +68,9 @@ Startup and ordinary browsing make no requests for catalogue updates.
 
 ## User follow-ups, 2026-11-24
 
-- PDM: add a dedicated PDM directory/section in the CAD file browser as an entry
-  point to a separate server service and browser UI. Initial scope is native
-  document storage, versions/revisions, dependency references, permissions and
-  edit reservations. The service may run on an internal or hosted web server.
-  Approval workflows can follow later. This is a backlog item, not an implemented
-  server or a decision about deployment technology.
+- [PDM design](development/20261223-pdm.md) covers the optional File Manager
+  tab, work allocation, review and publication. Server implementation,
+  deployment, reservation policy and any browser client are still pending.
 - Separate modeling ownership: Parts own multibody geometry and CAM; Assemblies
   own component placement and constraints. A new machining Part takes Bodies
   from source Parts. See the agreed direction and existing-data gates in
