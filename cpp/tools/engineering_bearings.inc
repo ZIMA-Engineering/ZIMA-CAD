@@ -57,7 +57,10 @@ std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series,bool bear
     const auto example=std::find_if(rows.begin(),rows.end(),[&](const auto& r){return r.at(0)==series.example;});
     require(example!=rows.end(),"Missing bearing size");
     std::vector<Dim> dimensions;
-    for(std::size_t i=1;i<example->size();++i) {
+    // The final column on ring families drives the fillet directly, outside the guide Sketch.
+    const bool rounded=bearing&&series.folder!="03-NEEDLE";
+    const auto end=example->size()-(rounded?1:0);
+    for(std::size_t i=1;i<end;++i) {
         const double n=std::stod(example->at(i).get<std::string>());
         const auto d=[&]{
             if(bearing&&i<=2) {
@@ -78,7 +81,9 @@ std::vector<Dim> inputs(Model& m,const Json& rows,const Series& series,bool bear
         m.table.bindings[key]={"dimension",s.id,"dimension:"+d.id};
     }
     for(const auto& item:rows) {
+        require(item.size()==example->size(),"Inconsistent bearing row");
         auto& row=m.table.instances.emplace_back();
+        if(rounded)row.values["R"]=item.back().get<std::string>();
         row.name=item.at(0).get<std::string>();
         for(std::size_t i=0;i<dimensions.size();++i)
             row.values[dimensions[i].expr]=item.at(i+1).get<std::string>();
@@ -227,6 +232,61 @@ void barrel(Model& m,Dim p,Dim h,int sign) {
     roller_axis(m,{x1*2-u1,y1*2-v1},{u1*2-x1,v1*2-y1});
 }
 
+void add_mount_rounds(Part& part,document::FamilyTable& table,const Series& series) {
+    if(series.folder=="03-NEEDLE")return;
+    const auto suffix=series.closure.empty()?std::string{}:"-"+series.closure;
+    const auto example=std::find_if(table.instances.begin(),table.instances.end(),
+        [&](const auto& row){return row.name==series.example+suffix;});
+    require(example!=table.instances.end()&&!table.bindings.contains("R"),"Expected unrounded bearing family");
+    const double bore=std::stod(example->values.at(table.columns.at(0)))*.5;
+    const double outside=std::stod(example->values.at(table.columns.at(1)))*.5;
+
+    // Select the actual four mounting circles on the ring Body. Its completed
+    // output preserves semantic references even for shields in the same Body.
+    workspace::Workspace live;
+    live.add_part(part);
+    calculate(live,part.document_id);
+    const auto& base=part.body_history.bodies().front();
+    const auto& session=live.open_part(part.document_id)->session;
+    const auto* body=workspace::calculated_operation_output(session,base.entries.back().id);
+    require(body&&!body->kernel_shape.empty(),"Missing bearing rings");
+    BRep_Builder builder;
+    BRepTools_ShapeSet archive(builder);
+    std::istringstream input(body->kernel_shape.get());
+    archive.Read(input);
+    std::vector<kernel::EdgeReference> picks;
+    constexpr double tol=1.e-6;
+    for(const auto& item:body->kernel_edges) {
+        TopoDS_Shape shape;
+        std::istringstream locator(item.locator);
+        archive.Read(shape,locator);
+        const BRepAdaptor_Curve curve(TopoDS::Edge(shape));
+        if(curve.GetType()!=GeomAbs_Circle)continue;
+        const auto c=curve.Circle();
+        if(std::hypot(c.Location().Y(),c.Location().Z())>tol||
+           std::abs(std::abs(c.Axis().Direction().X())-1)>tol)continue;
+        if(std::abs(c.Radius()-bore)<tol||std::abs(c.Radius()-outside)<tol)
+            picks.push_back(item.reference);
+    }
+    require(picks.size()==4,"Expected four mounting edges for "+series.stem);
+    auto f=Part::create_fillet_container({picks.front()});
+    for(std::size_t i=1;i<picks.size();++i) {
+        f.edge_treatment.routes.push_back({picks[i]});
+        f.edge_treatment.route_end_faces.emplace_back();
+    }
+    f.name="Ring edge rounds";
+    f.edge_treatment.calculation_method=document::EdgeTreatmentParameters::CalculationMethod::Zima;
+    f.edge_treatment.primary_size=std::stod(example->values.at("R"));
+    const auto active=part.body_history.active_body_id();
+    part.body_history.activate(base.scope.id);
+    part.insert_history_entry(document::PartHistoryKind::Feature,f.id);
+    part.history.push_back(f);
+    part.body_history.activate(active);
+    part.synchronize_dimension_identifiers();
+    table.columns.push_back("R");
+    table.bindings["R"]={"dimension",f.id,"parameter:primary"};
+}
+
 void build(const fs::path& out,const Json& rows,const Series& series) {
     auto names=series.names;
     if(!series.closure.empty())for(auto& [key,v]:names)v+=" "+series.closure;
@@ -335,6 +395,8 @@ void build(const fs::path& out,const Json& rows,const Series& series) {
         ball(m,p,q,axial);
     }
     pattern(m,series.count);
+    m.part.relations=m.program.str();
+    add_mount_rounds(m.part,m.table,series);
     m.save(out);
 }
 
@@ -416,9 +478,28 @@ std::array<double,6> verify_mount(const kernel::BodyResult& packet,const Series&
     require(count==2+series.count*(series.example=="22206"?2:1)+(series.closure.empty()?0:2),
             "Wrong bearing solid count");
     verify_contacts(shape,part,series,size(1)*.5,size(2)*.5,size(3));
+    const auto round=needle?0.:std::stod(row.back().get<std::string>());
+    const double b=.5*size(3);
+    const bool axial=series.example=="51105";
+    const auto gap=.28*.65*size(3);
+    const std::array<double,4> endX{
+        taper?b-size(4):-b,axial?-gap:b,axial?gap:-b,taper?size(5)-b:b
+    };
+    std::array<bool,4> corners{};
     bool inner=false,outer=false;
     for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()) {
         const BRepAdaptor_Surface surface(TopoDS::Face(it.Current()));
+        if(!needle&&surface.GetType()==GeomAbs_Torus) {
+            const auto t=surface.Torus();
+            const auto c=t.Location();
+            if(!same(std::abs(t.Axis().Direction().X()),1)||!same(std::hypot(c.Y(),c.Z()),0)||
+               !same(t.MinorRadius(),round))continue;
+            for(int i=0;i<4;++i) {
+                const double major=i<2?.5*size(1)+round:.5*size(2)-round;
+                if(same(t.MajorRadius(),major)&&same(c.X(),endX[i]+(i%2?-round:round)))
+                    corners[i]=true;
+            }
+        }
         if(surface.GetType()!=GeomAbs_Cylinder)continue;
         const auto cylinder=surface.Cylinder();
         if(!same(std::abs(cylinder.Axis().Direction().X()),1))continue;
@@ -429,16 +510,18 @@ std::array<double,6> verify_mount(const kernel::BodyResult& packet,const Series&
         } else if(same(offset,0)) {
             const bool bore=same(radius*2,size(1)),outside=same(radius*2,size(2));
             if(!bore&&!outside)continue;
-            if(taper) {
-                Bnd_Box bounds;
-                BRepBndLib::AddOptimal(it.Current(),bounds,false,false);
-                require(same(bounds.CornerMax().X()-bounds.CornerMin().X(),size(bore?4:5)),"Wrong cone or cup width");
-            }
+            const auto first=bore?0:2;
+            Bnd_Box bounds;
+            BRepBndLib::AddOptimal(it.Current(),bounds,false,false);
+            require(same(bounds.CornerMin().X(),endX[first]+round)&&
+                    same(bounds.CornerMax().X(),endX[first+1]-round),"Wrong bearing seat length");
             inner|=bore;
             outer|=outside;
         }
     }
     require(inner&&outer,"Wrong bearing race diameters");
+    require(needle||std::all_of(corners.begin(),corners.end(),[](bool found){return found;}),
+            row[0].get<std::string>()+" missing mounting corner");
     Bnd_Box bounds;
     BRepBndLib::AddOptimal(shape,bounds,false,false);
     std::array<double,6> box;
@@ -454,7 +537,11 @@ void catalogue(const fs::path& root,bool verify,const std::string& type) {
         if(!type.empty()&&type!=series.folder&&type!=series.example+series.closure)continue;
         for(const auto& page:data.at("pages")) {
             if(page.at("path")!="09-BEARINGS/02-ROLLING/"+series.folder)continue;
-            const auto& rows=series.example=="51105"?page.at("sections").at(0).at("rows"):page.at("rows");
+            const auto& block=series.example=="51105"?page.at("sections").at(0):page;
+            const auto& rows=block.at("rows");
+            if(series.folder!="03-NEEDLE")
+                require(block.at("headers").back()=="br_mm_R"&&rows.front().size()==block.at("headers").size(),
+                        "Missing mounting radius for "+series.stem);
             const auto out=root/series.folder/(series.stem+"-generated.prtz");
             if(!verify)build(out,rows,series);
             auto part=Part::load(out);

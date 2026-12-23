@@ -7575,6 +7575,33 @@
       "DIN 536-1",
       "DIN 536-1",
       "DIN 536-1"
+    ],
+    "br_mm_R": [
+      "R [mm]",
+      "R [mm]",
+      "R [mm]",
+      "R [mm]",
+      "R [mm]",
+      "R [mm]",
+      "R [mm]"
+    ],
+    "br_rounds": [
+      "Pro zaoblení montážních hran kroužků používá model R = rₛ min. Skutečný tvar hrany se může lišit. Pro zaoblení osazení hřídele nebo tělesa ověř rₐ max u výrobce.",
+      "The model rounds the ring mounting edges with R = rₛ min. The actual edge profile may vary. Check the manufacturer’s rₐ max for shaft and housing shoulder fillets.",
+      "Das Modell rundet die Einbaukanten der Lagerringe mit R = rₛ min. Das tatsächliche Kantenprofil kann abweichen. Für die Schulterradien an Welle und Gehäuse gilt rₐ max laut Hersteller.",
+      "Le modèle arrondit les arêtes de montage des bagues avec R = rₛ min. Le profil réel peut varier. Pour les congés des épaulements de l’arbre et du logement, vérifier la valeur rₐ max du fabricant.",
+      "В модели монтажные кромки колец скруглены радиусом R = rₛ min. Фактический профиль может отличаться. Для галтелей заплечиков вала и корпуса уточните rₐ max у производителя.",
+      "W modelu krawędzie montażowe pierścieni mają zaokrąglenie R = rₛ min. Rzeczywisty profil może się różnić. Dla promieni zaokrągleń odsadzeń wału i oprawy sprawdź rₐ max w katalogu producenta.",
+      "Nel modello gli spigoli di montaggio degli anelli sono raccordati con R = rₛ min. Il profilo reale può variare. Per i raccordi degli spallamenti dell’albero e dell’alloggiamento, verificare il valore rₐ max del produttore."
+    ],
+    "updated_20261223": [
+      "Kontrola zpracování 23. 12. 2026",
+      "Presentation checked 23 Dec 2026",
+      "Darstellung geprüft am 23.12.2026",
+      "Présentation vérifiée le 23 décembre 2026",
+      "Оформление проверено 23.12.2026",
+      "Prezentację sprawdzono 23 grudnia 2026",
+      "Presentazione verificata il 23 dicembre 2026"
     ]
   },
   "sources": {
@@ -33419,416 +33446,485 @@
         "br_designation",
         "br_mm_d",
         "br_mm_D",
-        "br_mm_B"
+        "br_mm_B",
+        "br_mm_R"
       ],
       "rows": [
         [
           "6000",
           "10",
           "26",
-          "8"
+          "8",
+          "0.3"
         ],
         [
           "6200",
           "10",
           "30",
-          "9"
+          "9",
+          "0.6"
         ],
         [
           "6300",
           "10",
           "35",
-          "11"
+          "11",
+          "0.6"
         ],
         [
           "6001",
           "12",
           "28",
-          "8"
+          "8",
+          "0.3"
         ],
         [
           "6201",
           "12",
           "32",
-          "10"
+          "10",
+          "0.6"
         ],
         [
           "6301",
           "12",
           "37",
-          "12"
+          "12",
+          "1"
         ],
         [
           "6002",
           "15",
           "32",
-          "9"
+          "9",
+          "0.3"
         ],
         [
           "6202",
           "15",
           "35",
-          "11"
+          "11",
+          "0.6"
         ],
         [
           "6302",
           "15",
           "42",
-          "13"
+          "13",
+          "1"
         ],
         [
           "6003",
           "17",
           "35",
-          "10"
+          "10",
+          "0.3"
         ],
         [
           "6203",
           "17",
           "40",
-          "12"
+          "12",
+          "0.6"
         ],
         [
           "6303",
           "17",
           "47",
-          "14"
+          "14",
+          "1"
         ],
         [
           "6004",
           "20",
           "42",
-          "12"
+          "12",
+          "0.6"
         ],
         [
           "6204",
           "20",
           "47",
-          "14"
+          "14",
+          "1"
         ],
         [
           "6304",
           "20",
           "52",
-          "15"
+          "15",
+          "1.1"
         ],
         [
           "6005",
           "25",
           "47",
-          "12"
+          "12",
+          "0.6"
         ],
         [
           "6205",
           "25",
           "52",
-          "15"
+          "15",
+          "1"
         ],
         [
           "6305",
           "25",
           "62",
-          "17"
+          "17",
+          "1.1"
         ],
         [
           "6006",
           "30",
           "55",
-          "13"
+          "13",
+          "1"
         ],
         [
           "6206",
           "30",
           "62",
-          "16"
+          "16",
+          "1"
         ],
         [
           "6306",
           "30",
           "72",
-          "19"
+          "19",
+          "1.1"
         ],
         [
           "6007",
           "35",
           "62",
-          "14"
+          "14",
+          "1"
         ],
         [
           "6207",
           "35",
           "72",
-          "17"
+          "17",
+          "1.1"
         ],
         [
           "6307",
           "35",
           "80",
-          "21"
+          "21",
+          "1.5"
         ],
         [
           "6008",
           "40",
           "68",
-          "15"
+          "15",
+          "1"
         ],
         [
           "6208",
           "40",
           "80",
-          "18"
+          "18",
+          "1.1"
         ],
         [
           "6308",
           "40",
           "90",
-          "23"
+          "23",
+          "1.5"
         ],
         [
           "6009",
           "45",
           "75",
-          "16"
+          "16",
+          "1"
         ],
         [
           "6209",
           "45",
           "85",
-          "19"
+          "19",
+          "1.1"
         ],
         [
           "6309",
           "45",
           "100",
-          "25"
+          "25",
+          "1.5"
         ],
         [
           "6010",
           "50",
           "80",
-          "16"
+          "16",
+          "1"
         ],
         [
           "6210",
           "50",
           "90",
-          "20"
+          "20",
+          "1.1"
         ],
         [
           "6310",
           "50",
           "110",
-          "27"
+          "27",
+          "2"
         ],
         [
           "6011",
           "55",
           "90",
-          "18"
+          "18",
+          "1.1"
         ],
         [
           "6211",
           "55",
           "100",
-          "21"
+          "21",
+          "1.5"
         ],
         [
           "6311",
           "55",
           "120",
-          "29"
+          "29",
+          "2"
         ],
         [
           "6012",
           "60",
           "95",
-          "18"
+          "18",
+          "1.1"
         ],
         [
           "6212",
           "60",
           "110",
-          "22"
+          "22",
+          "1.5"
         ],
         [
           "6312",
           "60",
           "130",
-          "31"
+          "31",
+          "2.1"
         ],
         [
           "6013",
           "65",
           "100",
-          "18"
+          "18",
+          "1.1"
         ],
         [
           "6213",
           "65",
           "120",
-          "23"
+          "23",
+          "1.5"
         ],
         [
           "6313",
           "65",
           "140",
-          "33"
+          "33",
+          "2.1"
         ],
         [
           "6014",
           "70",
           "110",
-          "20"
+          "20",
+          "1.1"
         ],
         [
           "6214",
           "70",
           "125",
-          "24"
+          "24",
+          "1.5"
         ],
         [
           "6314",
           "70",
           "150",
-          "35"
+          "35",
+          "2.1"
         ],
         [
           "6015",
           "75",
           "115",
-          "20"
+          "20",
+          "1.1"
         ],
         [
           "6215",
           "75",
           "130",
-          "25"
+          "25",
+          "1.5"
         ],
         [
           "6315",
           "75",
           "160",
-          "37"
+          "37",
+          "2.1"
         ],
         [
           "6016",
           "80",
           "125",
-          "22"
+          "22",
+          "1.1"
         ],
         [
           "6216",
           "80",
           "140",
-          "26"
+          "26",
+          "2"
         ],
         [
           "6316",
           "80",
           "170",
-          "39"
+          "39",
+          "2.1"
         ],
         [
           "6017",
           "85",
           "130",
-          "22"
+          "22",
+          "1.1"
         ],
         [
           "6217",
           "85",
           "150",
-          "28"
+          "28",
+          "2"
         ],
         [
           "6317",
           "85",
           "180",
-          "41"
+          "41",
+          "3"
         ],
         [
           "6018",
           "90",
           "140",
-          "24"
+          "24",
+          "1.5"
         ],
         [
           "6218",
           "90",
           "160",
-          "30"
+          "30",
+          "2"
         ],
         [
           "6318",
           "90",
           "190",
-          "43"
+          "43",
+          "3"
         ],
         [
           "6019",
           "95",
           "145",
-          "24"
+          "24",
+          "1.5"
         ],
         [
           "6219",
           "95",
           "170",
-          "32"
+          "32",
+          "2.1"
         ],
         [
           "6319",
           "95",
           "200",
-          "45"
+          "45",
+          "3"
         ],
         [
           "6020",
           "100",
           "150",
-          "24"
+          "24",
+          "1.5"
         ],
         [
           "6220",
           "100",
           "180",
-          "34"
+          "34",
+          "2.1"
         ],
         [
           "6021",
           "105",
           "160",
-          "26"
+          "26",
+          "2"
         ],
         [
           "6221",
           "105",
           "190",
-          "36"
+          "36",
+          "2.1"
         ],
         [
           "6022",
           "110",
           "170",
-          "28"
+          "28",
+          "2"
         ],
         [
           "6024",
           "120",
           "180",
-          "28"
+          "28",
+          "2"
         ],
         [
           "6026",
           "130",
           "200",
-          "33"
+          "33",
+          "2"
         ]
       ],
       "notes": [
         "br_closures",
         "br_ballnote",
         "br_sample",
+        "br_rounds",
         "br_models"
       ],
       "sources": [
@@ -33844,32 +33940,36 @@
             "br_designation",
             "br_mm_d",
             "br_mm_D",
-            "br_mm_T"
+            "br_mm_T",
+            "br_mm_R"
           ],
           "rows": [
             [
               "51104",
               "20",
               "35",
-              "10"
+              "10",
+              "0.3"
             ],
             [
               "51105",
               "25",
               "42",
-              "11"
+              "11",
+              "0.6"
             ],
             [
               "51106",
               "30",
               "47",
-              "11"
+              "11",
+              "0.6"
             ]
           ]
         }
       ],
       "freeze_header": true,
-      "updated_label": "updated_20261222",
+      "updated_label": "updated_20261223",
       "figures": [
         {
           "path": "../../../../0000-index/diagrams/bearing.svg",
@@ -33900,30 +34000,35 @@
         "br_designation",
         "br_mm_d",
         "br_mm_D",
-        "br_mm_B"
+        "br_mm_B",
+        "br_mm_R"
       ],
       "rows": [
         [
           "NU204",
           "20",
           "47",
-          "14"
+          "14",
+          "1"
         ],
         [
           "NU205",
           "25",
           "52",
-          "15"
+          "15",
+          "1"
         ],
         [
           "NU206",
           "30",
           "62",
-          "16"
+          "16",
+          "1"
         ]
       ],
       "notes": [
         "br_sample",
+        "br_rounds",
         "br_models"
       ],
       "sources": [
@@ -33933,7 +34038,7 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222",
+      "updated_label": "updated_20261223",
       "figures": [
         {
           "path": "../../../../0000-index/diagrams/bearing-cylindrical.svg",
@@ -34043,7 +34148,8 @@
         "br_mm_D",
         "br_mm_T",
         "br_mm_B",
-        "br_mm_C"
+        "br_mm_C",
+        "br_mm_R"
       ],
       "rows": [
         [
@@ -34052,7 +34158,8 @@
           "47",
           "15.25",
           "14",
-          "12"
+          "12",
+          "1"
         ],
         [
           "30205",
@@ -34060,7 +34167,8 @@
           "52",
           "16.25",
           "15",
-          "13"
+          "13",
+          "1"
         ],
         [
           "30206",
@@ -34068,12 +34176,14 @@
           "62",
           "17.25",
           "16",
-          "14"
+          "14",
+          "1"
         ]
       ],
       "notes": [
         "br_tapnote",
         "br_sample",
+        "br_rounds",
         "br_models"
       ],
       "sources": [
@@ -34082,7 +34192,7 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222",
+      "updated_label": "updated_20261223",
       "figures": [
         {
           "path": "../../../../0000-index/diagrams/bearing-tapered.svg",
@@ -34103,30 +34213,35 @@
         "br_designation",
         "br_mm_d",
         "br_mm_D",
-        "br_mm_B"
+        "br_mm_B",
+        "br_mm_R"
       ],
       "rows": [
         [
           "22205",
           "25",
           "52",
-          "18"
+          "18",
+          "1"
         ],
         [
           "22206",
           "30",
           "62",
-          "20"
+          "20",
+          "1"
         ],
         [
           "22207",
           "35",
           "72",
-          "23"
+          "23",
+          "1.1"
         ]
       ],
       "notes": [
         "br_sample",
+        "br_rounds",
         "br_models"
       ],
       "sources": [
@@ -34135,7 +34250,7 @@
       ],
       "sections": [],
       "freeze_header": true,
-      "updated_label": "updated_20261222",
+      "updated_label": "updated_20261223",
       "figures": [
         {
           "path": "../../../../0000-index/diagrams/bearing-spherical.svg",

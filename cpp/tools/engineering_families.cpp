@@ -5,6 +5,9 @@
 #include <zima/document/material_library.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/workspace/operation_input.hpp>
+#include <BRepAdaptor_Curve.hxx>
+#include <BRepTools_ShapeSet.hxx>
 #include <BRepTools.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRepAdaptor_Surface.hxx>

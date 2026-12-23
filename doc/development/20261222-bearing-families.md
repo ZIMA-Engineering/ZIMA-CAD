@@ -15,6 +15,30 @@ use simplified raceways and rolling elements. The needle cage uses two rim bands
 Mass is based on the geometry and the template steel density, including the
 schematic seals. Do not use it to predict supplier weights, contact loads or life.
 
+## Ring mounting corners
+
+For the seven ring families, the final column in the rolling bearing data is
+`R` in millimetres. It drives one native Fillet on the two bore edges and the
+two outside diameter edges of the ring Body. The closure variants share the
+open bearing's mounting dimensions. The needle cage has no rings.
+
+The model uses a circular section with R equal to the catalogue minimum
+mounting chamfer dimension. A supplier's actual edge profile may differ.
+The maximum shaft or housing shoulder radius is a separate catalogue value.
+For example, [NSK 6306](https://www.nsk.com/engineering/products/bearings/ball-bearings/deep-groove-ball-bearings/single-row-deep-groove-ball-bearings/6306-apn.html)
+lists 1.1 mm for the minimum chamfer and 1 mm for the maximum shoulder radius.
+Other catalogue references include [6205](https://www.nsk.com/eu-en/engineering/products/bearings/ball-bearings/deep-groove-ball-bearings/single-row-deep-groove-ball-bearings/6205-apn.html),
+[51105](https://www.nsk.com/eu-en/engineering/products/bearings/ball-bearings/thrust-ball-bearings/single-direction-thrust-ball-bearings/51105-apn.html), [NU205](https://www.nsk.com/engineering/products/bearings/roller-bearings/cylindrical-roller-bearings/single-row-cylindrical-roller-bearings/nu205em-apn.html),
+[HR30205J](https://www.nsk.com/engineering/hr30205j-apn.html), [22206](https://www.nsk.com/engineering/products/bearings/roller-bearings/spherical-roller-bearings/22206ce4-apn.html)
+and [SKF 22205 E](https://www.skf.com/productcatalogue?designation=22205+E).
+
+On Windows, both the fresh generator and the installed library passed
+`verify-bearings` for all 216 members. The checks include the four toroidal
+corners per ring-equipped member, their axial positions, the remaining
+cylindrical seat lengths, the mounting envelope and the contact checks below.
+All eight published document IDs and 216 Family row IDs were retained.
+References to the sharp edges consumed by the new Fillet may need repair.
+
 ## Rolling contact update after Windows build 2026122301
 
 For the open, 2Z and 2RS radial families each ball revolves about its own line

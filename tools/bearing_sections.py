@@ -41,7 +41,16 @@ def ball(x, y, radius):
     return f'<circle class="roller" cx="{x:g}" cy="{y:g}" r="{radius:g}"/>'
 
 
-def radial(kind, w, r, R):
+def seat(start, end, radius, corner, outer):
+    """Two tangent quarter circles on the illustrated mounting diameter."""
+    sweep = 0 if outer else 1
+    edge = radius - corner if outer else radius + corner
+    arc = f'A{corner:g} {corner:g} 0 0 {sweep} '
+    return (f'M{start:g} {edge:g}{arc}{start+corner:g} {radius:g}'
+            f'H{end-corner:g}{arc}{end:g} {edge:g}')
+
+
+def radial(kind, w, r, R, corner):
     """Use local coordinates with positive radii pointing away from the axis."""
     mid, pitch, depth = w/2, (R+r)/2, R-r
     if kind == 'ball':
@@ -99,23 +108,22 @@ def radial(kind, w, r, R):
     else:
         raise ValueError(kind)
     outer_lip = pitch+lip
-    section = (profile(f'M0 {R-4}Q0 {R} 4 {R}H{w-4}Q{w} {R} {w} {R-4}'+outer, 'outer')
-               + profile(f'M0 {r+4}Q0 {r} 4 {r}H{w-4}Q{w} {r} {w} {r+4}'+inner, 'inner')
+    section = (profile(seat(0,w,R,corner,True)+outer, 'outer')
+               + profile(seat(0,w,r,corner,False)+inner, 'inner')
                + roll)
     return section, front + ring(R,outer_lip) + ring(inner_lip,r)
 
 
-def thrust(w,r,R):
+def thrust(w,r,R,corner):
     mid, pitch = w/2,(R+r)/2
     radius = w*.28
     lip = radius*.65
     span = sqrt(radius**2 - lip**2)
-    washer = profile(f'M3 {r}H{mid-lip}V{pitch-span}'
+    washer = profile(seat(0,mid-lip,r,corner,False) + f'V{pitch-span}'
                      f'A{radius} {radius} 0 0 0 {mid-lip} {pitch+span}'
-                     f'V{R-2}H3L0 {R-5}V{r+3}', 'inner')
-    other = profile(f'M{w-3} {r+2}H{mid+lip}V{pitch-span}'
-                    f'A{radius} {radius} 0 0 1 {mid+lip} {pitch+span}'
-                    f'V{R}H{w-3}L{w} {R-3}V{r+5}', 'outer')
+                     f'V{R-2}H3L0 {R-5}', 'inner')
+    other = profile(seat(mid+lip,w,R,corner,True) + f'V{r+5}L{w-3} {r+2}H{mid+lip}V{pitch-span}'
+                    f'A{radius} {radius} 0 0 1 {mid+lip} {pitch+span}', 'outer')
     return washer+other+ball(mid,pitch,radius),ring(R,R-2.5)+ring(R-2.5,r)
 
 
@@ -129,7 +137,7 @@ def needle(w,r,R):
     return section,front+ring(R-3,r+3)
 
 
-def tapered(w,r,R,B,C):
+def tapered(w,r,R,B,C,corner):
     # The race generators and roller axis meet on the shaft axis.
     left = w-B
     apex = -3.2*w
@@ -141,8 +149,8 @@ def tapered(w,r,R,B,C):
         return f'{axial+apex:g} {axial*k:g}'
     roll = profile(f'M{contact(end1,upper)}L{contact(end2,upper)}'
                    f'L{contact(end2,lower)}L{contact(end1,lower)}','roller')
-    outer = profile(f'M0 {R-3}L3 {R}H{C-3}L{C} {R-3}V{R-13}L0 {-apex*upper}', 'outer')
-    inner = profile(f'M{left} {r+3}L{left+3} {r}H{w-3}L{w} {r+3}V{r+32}'
+    outer = profile(seat(0,C,R,corner,True) + f'V{R-13}L0 {-apex*upper}', 'outer')
+    inner = profile(seat(left,w,r,corner,False) + f'V{r+32}'
                     f'L{w*.85} {r+32}L{contact(end2,lower)}L{contact(end1,lower)}'
                     f'L{left} {r+17}', 'inner')
     pitch=(R+r)/2
@@ -167,6 +175,7 @@ def drawing(kind):
     R=130
     scale=2*R/D
     r,w=d*scale/2,width*scale
+    corner=(.6 if kind=='thrust' else 1.)*scale
     assert 0 < r < R and w > 0
     x=463-w/2
     tapered_view=kind=='tapered'
@@ -176,17 +185,17 @@ def drawing(kind):
     extra=''
     if tapered_view:
         B,C=(v*scale for v in rings)
-        section,face=tapered(w,r,R,B,C)
+        section,face=tapered(w,r,R,B,C,corner)
         lower_x=x+w-B
         upper_x=x+C
         extra=longitudinal(x,x+C,top-OFFSET,top,top,'C')
         extra+=longitudinal(lower_x,x+w,y-r+OFFSET,y-r,y-r,'B')
     elif kind=='thrust':
-        section,face=thrust(w,r,R)
+        section,face=thrust(w,r,R,corner)
     elif kind=='needle':
         section,face=needle(w,r,R)
     else:
-        section,face=radial(kind,w,r,R)
+        section,face=radial(kind,w,r,R,corner)
     bore,od=('Fw','Ew') if kind=='needle' else ('d','D')
     axial={'needle':'Bc','thrust':'T','tapered':'T'}.get(kind,'B')
     left_start=top+(3 if kind=='needle' else 2 if kind=='thrust' else 0)
@@ -195,6 +204,14 @@ def drawing(kind):
     dims=(diameter(lower_x-OFFSET,y,r,lower_x,bore)
           + diameter(upper_x+OFFSET,y,R,upper_x,od)
           + longitudinal(x,x+w,width_line,left_start,right_start,axial)+extra)
+    if kind!='needle':
+        # Point at the outer seat arc at 45 degrees. The thrust OD is on the right washer.
+        side=1 if kind=='thrust' else -1
+        edge=x+w if side==1 else x
+        inset=corner*(1-1/sqrt(2))
+        dims+=(f'<path class="ext" marker-end="url(#arrow)" d="M{edge+side*24:g} {top-24:g}'
+               f'L{edge-side*inset:.10g} {top+inset:.10g}"/>'
+               f'<text x="{edge+side*34:g}" y="{top-24:g}">R</text>')
     parts=[f'<svg xmlns="http://www.w3.org/2000/svg" width="630" height="{height}" viewBox="0 0 630 {height}">',
            """<!-- Original engineering section. SPDX-License-Identifier: GPL-3.0-or-later -->
 <defs>

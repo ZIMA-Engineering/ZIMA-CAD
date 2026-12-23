@@ -126,8 +126,16 @@ class LogicalReferences(unittest.TestCase):
                 self.assertEqual(len(values)+1,len(page['headers']))
                 self.assertTrue(all(float(v)>0 for v in values),name)
                 self.assertLess(float(values[0]),float(values[1]),name)
-        self.assertEqual(pages[root+'/04-TAPERED']['headers'][3:],['br_mm_T','br_mm_B','br_mm_C'])
+        self.assertEqual(pages[root+'/04-TAPERED']['headers'][3:],['br_mm_T','br_mm_B','br_mm_C','br_mm_R'])
         self.assertEqual(pages[root+'/03-NEEDLE']['headers'][1:],['br_mm_Fw','br_mm_Ew','br_mm_Bc'])
+        for folder in sizes.keys()-{'03-NEEDLE'}:
+            page=pages[f'{root}/{folder}']
+            self.assertIn('br_rounds',page['notes'])
+            for block in [page]+page['sections']:
+                self.assertEqual(block['headers'][-1],'br_mm_R')
+                for name,d,D,width,*other,radius in block['rows']:
+                    self.assertGreater(float(radius),0,name)
+                    self.assertLess(float(radius)*2,min(float(width),(float(D)-float(d))/2),name)
         for page in pages.values():
             self.assertTrue(page['sources'])
             for key in page['sources']:
@@ -139,6 +147,38 @@ class LogicalReferences(unittest.TestCase):
                     hrefs=view.xpath('//ul[@class="topics"]//a/@href')
                     for folder in sizes:
                         self.assertIn(f'../{folder}/0000-index/index_{lang}.html',hrefs)
+
+    def test_published_bearing_index(self):
+        import configparser
+        def read(path):
+            ini=configparser.RawConfigParser()
+            ini.optionxform=str
+            with path.open(encoding='utf-8') as stream:
+                ini.read_file(stream)
+            return ini
+
+        data=generator.load_data(ROOT/'tools/data/remaining-tables.json')
+        checked=0
+        for page in data['pages']:
+            if not page['path'].startswith('09-BEARINGS/02-ROLLING/'):
+                continue
+            folder=ROOT/data['root']/page['path']
+            index=folder/'0000-index'
+            meta=read(index/'metadata.ini')
+            for lang in data['languages']:
+                self.assertEqual((index/f'index_{lang}.html').read_text(encoding='utf-8'),
+                                 generator.render(data,page,lang))
+            for part in folder.glob('*-generated.prtz'):
+                checked+=1
+                key=part.stem+'\\'
+                self.assertEqual(meta['Files'][key+'Path'],part.name)
+                thumbnail=meta['Files'][key+'Thumbnail']
+                self.assertEqual(thumbnail,'0000-index/thumbnails/'+part.name+'.png')
+                self.assertTrue((folder/thumbnail).read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
+                values=json.loads(read(part)['UserParameterValues']['Data'])
+                for field in ('stock','mass'):
+                    self.assertEqual(meta['Parts'][key+field],values[field][''],part.name)
+        self.assertEqual(checked,8)
 
     def test_bearing_sections(self):
         import xml.etree.ElementTree as ET
@@ -185,6 +225,19 @@ class LogicalReferences(unittest.TestCase):
                     self.assertAlmostEqual((b-y0+130*float(row[1])/float(row[2]))/mm,8,places=3)
                 else:
                     self.assertAlmostEqual((top-b)/mm,14 if symbol=='T' and example=='30205' else 8,places=3)
+            if example.startswith('K'):
+                self.assertNotIn('R',labels)
+            else:
+                self.assertEqual(labels.pop(),'R')
+                # Two mounting arcs per ring, repeated on both sides of the axis.
+                radius=260*float(row[block['headers'].index('br_mm_R')])/float(row[2])
+                arcs=re.findall(r'A([0-9.]+) ([0-9.]+) 0 0 [01] ',svg)
+                self.assertEqual(sum(abs(float(a)-radius)<1e-4 and a==b for a,b in arcs),8)
+                leader=drawing.find('.//{*}path[@marker-end="url(#arrow)"]')
+                _,_,tx,ty=map(float,re.findall(r'[0-9.]+',leader.attrib['d']))
+                side=1 if example=='51105' else -1
+                cx=x0+side*(half_width-radius)
+                self.assertAlmostEqual(math.hypot(tx-cx,ty-top-radius),radius,places=3)
             self.assertEqual(len(spans),len(labels))
             for symbol,length in zip(labels,spans):
                 value=float(row[block['headers'].index('br_mm_'+symbol)])
