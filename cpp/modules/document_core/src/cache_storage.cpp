@@ -473,11 +473,24 @@ private:
             // a second complete tree and later destroying the first one.
             encoded=std::move(source);
             if(encoded.is_array()) {
-                serialized_size=2;
-                for(std::size_t index=0;index<encoded.size();++index) {
-                    auto child=encode_node(std::move(encoded[index]),depth+1);
-                    encoded[index]=std::move(child.value);
-                    if(index)serialized_size=capped_size_add(serialized_size,1);
+                auto& items=encoded.get_ref<Json::array_t&>();
+                if(!items.empty()&&depth==maximum_depth)
+                    throw std::runtime_error("Cache nesting is too deep");
+                // Brackets, separators and one byte per item already cost
+                // 2*N+1 bytes. Once pooled, numeric leaves need no sizing
+                // or moves. Nested blocks still enter the pool in order.
+                serialized_size=items.size()>=minimum_block_size/2?minimum_block_size:2;
+                bool first=true;
+                for(auto& item:items) {
+                    if(!first)serialized_size=capped_size_add(serialized_size,1);
+                    first=false;
+                    if(item.is_number()) {
+                        if(serialized_size<minimum_block_size)
+                            serialized_size=capped_size_add(serialized_size,serialized_leaf_size(item));
+                        continue;
+                    }
+                    auto child=encode_node(std::move(item),depth+1);
+                    item=std::move(child.value);
                     serialized_size=capped_size_add(serialized_size,child.serialized_size);
                 }
             } else if(encoded.is_object()) {
@@ -666,7 +679,15 @@ private:
                 heights_[index]=inspect(values_.at(index),index,depth+1);
             height=1+heights_[index];
             reference_slots_.emplace_back(&source,index);
-        } else if(source.is_structured()) {
+        } else if(source.is_array()) {
+            // Scalars cannot contain references. Count their level even
+            // when skipping the recursive call, including at the depth limit.
+            auto& items=source.get_ref<Json::array_t&>();
+            if(!items.empty())height=1;
+            for(auto& child:items)
+                if(child.is_structured())
+                    height=std::max(height,1+inspect(child,limit,depth+1));
+        } else if(source.is_object()) {
             for(auto& child:source)
                 height=std::max(height,1+inspect(child,limit,depth+1));
         }

@@ -301,6 +301,14 @@ int main() {
             }
             numeric_thresholds.push_back(std::move(numbers));
         }
+        for(const auto count:{511,512,513,8192}) {
+            auto row=json::array();
+            row.get_ref<json::array_t&>().resize(count,0);
+            numeric_thresholds.push_back(row);
+            row[count-2]=json::array({std::string(1200,'z'),-0.0});
+            row[count-1]=std::numeric_limits<double>::max();
+            numeric_thresholds.push_back(std::move(row));
+        }
         const auto numeric_expected=copying_pack(numeric_thresholds).dump();
         const auto numeric_packed=zima::document::pack_cache_storage(numeric_thresholds);
         require(raw_storage(numeric_packed).dump()==numeric_expected,

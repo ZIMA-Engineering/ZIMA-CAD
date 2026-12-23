@@ -1120,7 +1120,15 @@ static nlohmann::json serialize_body_packet(const zima::kernel::BodyResult& resu
             histories[id] = std::move(rows);
         }
         for (const auto& [id, body] : result.body_inputs) inputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
-        for (const auto& [id, body] : result.body_outputs) outputs[id] = serialize_body_result(body,true,true,nullptr,true,cache_sources);
+        for (const auto& [id, body] : result.body_outputs) {
+            // Matching immutable snapshots use the same serialization options
+            // and deferred source table. Preserve both fields on disk.
+            const auto input=result.body_inputs.find(id);
+            if(input!=result.body_inputs.end()&&body.shares_with(input->second))
+                outputs[id]=inputs.at(id);
+            else
+                outputs[id]=serialize_body_result(body,true,true,nullptr,true,cache_sources);
+        }
         auto& body_histories=packet["body_histories"];
         body_histories["boundaries"]=std::move(histories);
         body_histories["inputs"]=std::move(inputs);

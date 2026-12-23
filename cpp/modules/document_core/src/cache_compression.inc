@@ -29,6 +29,13 @@ std::string cache_base64_encode(std::string_view bytes) {
 
 std::string cache_base64_decode(std::string_view text) {
     if(text.empty()||text.size()%4)invalid_compressed_cache();
+    static constexpr auto alphabet=[] {
+        std::array<bool,256> valid{};
+        for(unsigned char c:std::string_view(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"))
+            valid[c]=true;
+        return valid;
+    }();
     std::string result;
     result.reserve(text.size()/4*3);
     for(std::size_t at=0;at<text.size();) {
@@ -36,9 +43,7 @@ std::string cache_base64_decode(std::string_view text) {
         const auto part=text.substr(at,count);
         for(std::size_t i=0;i<count;++i) {
             const unsigned char c=part[i];
-            const bool alphabet=(c>='A'&&c<='Z')||(c>='a'&&c<='z')||
-                (c>='0'&&c<='9')||c=='+'||c=='/';
-            if(!alphabet && !(c=='='&&at+count==text.size()&&i>=count-2))
+            if(!alphabet[c] && !(c=='='&&at+count==text.size()&&i>=count-2))
                 invalid_compressed_cache();
         }
         const std::size_t padding=(part.back()=='=')+(part.size()>1&&part[part.size()-2]=='=');
