@@ -2199,6 +2199,11 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                 first_rail.points.size() < 2 || second_rail.points.size() < 2) {
                 continue;
             }
+            const auto nominal_a=first_section->first_tangent;
+            const auto nominal_b=first_section->second_tangent;
+            if(!fillet&&open&&input_mesh&&path.edges.size()==1)
+                support_chamfer_preview::clip_rim(*input_mesh,path.edges.front(),
+                    first_rail,second_rail,*first_section,*last_section);
             const auto edge_offset=result.edges.size();
             result.edges.push_back(std::move(first_rail));
             result.edges.push_back(std::move(second_rail));
@@ -2298,19 +2303,19 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                             parameters.primary_size, "primary");
                     }
                 } else {
-                    linear_dimension(first_section->first_tangent,
+                    linear_dimension(nominal_a,
                         parameters.primary_size, "primary");
                     using Mode =
                         zima::document::EdgeTreatmentParameters::ChamferMode;
                     if (parameters.chamfer_mode == Mode::TwoDistances) {
-                        linear_dimension(first_section->second_tangent,
+                        linear_dimension(nominal_b,
                             parameters.secondary_size, "secondary");
                     } else if (parameters.chamfer_mode == Mode::DistanceAngle) {
-                        const auto vertex = first_section->first_tangent;
+                        const auto vertex = nominal_a;
                         const auto first_ray = edge_preview_difference(
                             path.edges.front().points.front(), vertex);
                         const auto second_ray = edge_preview_difference(
-                            first_section->second_tangent, vertex);
+                            nominal_b, vertex);
                         const zima::kernel::Vec3 cross{
                             first_ray.y * second_ray.z - first_ray.z * second_ray.y,
                             first_ray.z * second_ray.x - first_ray.x * second_ray.z,

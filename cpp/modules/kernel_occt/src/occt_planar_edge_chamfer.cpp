@@ -20,6 +20,7 @@
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepPrimAPI_MakeHalfSpace.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRep_Tool.hxx>
@@ -1069,8 +1070,32 @@ std::optional<ContinuousRoute> find_continuous_route(
     // triangular section can be transported without changing material sides.
     if((end_mode!=OcctPlanarEdgeEndMode::Perpendicular&&
         end_mode!=OcctPlanarEdgeEndMode::AutomaticBodyEnvelope)||
-       selections.size()<2||faces.size()!=selections.size()||
+       selections.empty()||faces.size()!=selections.size()||
        materials.size()!=selections.size())return {};
+    // A single trimmed rim has real terminals. A closed circle still uses
+    // the established periodic sweep, including its seam handling.
+    if(selections.size()==1) {
+        const auto& edge=selections.front().edge;
+        const BRepAdaptor_Curve curve(edge);
+        if(curve.GetType()!=GeomAbs_Circle)return {};
+        TopoDS_Vertex first,last;
+        TopExp::Vertices(edge,first,last,false);
+        if(first.IsNull()||last.IsNull()||first.IsSame(last))return {};
+        const auto axis=curve.Circle().Axis();
+        for(const auto& face:faces.front()) {
+            const BRepAdaptor_Surface surface(face,true);
+            if(surface.GetType()==GeomAbs_Plane) {
+                if(!surface.Plane().Axis().IsParallel(axis,1.e-9))return {};
+            } else {
+                if(surface.GetType()!=GeomAbs_Cylinder&&surface.GetType()!=GeomAbs_Cone)return {};
+                const auto support=surface.GetType()==GeomAbs_Cylinder?
+                    surface.Cylinder().Axis():surface.Cone().Axis();
+                if(!axis.Direction().IsParallel(support.Direction(),1.e-9)||
+                   gp_Lin(axis).Distance(support.Location())>tolerance)return {};
+            }
+        }
+        return ContinuousRoute{{0},{edge},first,last,axis.Direction()};
+    }
     bool has_circle{};
     for(std::size_t index=0;index<selections.size();++index) {
         const BRepAdaptor_Curve curve(selections[index].edge);
@@ -1898,7 +1923,8 @@ Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
     const auto& second_face=selection_faces[anchor][1];
     const auto& material=materials[anchor];
     const BRepAdaptor_Curve curve(edge);
-    if(curve.GetType()!=GeomAbs_Line)
+    const bool arc=route.edges.size()==1&&curve.GetType()==GeomAbs_Circle;
+    if(!arc&&curve.GetType()!=GeomAbs_Line)
         throw std::invalid_argument(
             "ZIMA Chamfer route requires a straight terminal member");
     const auto first=curve.Value(curve.FirstParameter());
@@ -1906,8 +1932,8 @@ Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
     const gp_Vec axis(first,last);
     if(axis.Magnitude()<=tolerance)
         throw std::invalid_argument("ZIMA Chamfer edge is too short");
-    const gp_Dir tangent(axis);
-    const auto origin=BRep_Tool::Pnt(route.start_vertex);
+    const gp_Dir tangent(arc?curve.DN(curve.FirstParameter(),1):axis);
+    const auto origin=arc?first:BRep_Tool::Pnt(route.start_vertex);
     const auto first_direction=support_direction_at_point(
         edge,first_face,tangent,origin,tolerance);
     const auto second_direction=support_direction_at_point(
@@ -1935,6 +1961,10 @@ Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
         std::max(100.*tolerance,axis.Magnitude()*1.0e-5));
     const auto middle=curve.Value(
         (curve.FirstParameter()+curve.LastParameter())/2.);
+    const double sweep_angle=curve.LastParameter()-curve.FirstParameter();
+    // The wedge probe must travel with the section to the interior of
+    // the arc. At a terminal it can lie on the adjacent end face.
+    if(arc)bisector.Rotate(curve.Circle().Axis(),sweep_angle*.5);
     BRepClass3d_SolidClassifier wedge(material,
         middle.Translated(bisector*probe),tolerance);
     BRepClass3d_SolidClassifier opposite(material,
@@ -1960,6 +1990,22 @@ Tool make_swept_continuous_route_tool(const ContinuousRoute& route,
     if(!profile.IsDone())
         throw std::runtime_error(
             "ZIMA Chamfer could not construct its route profile");
+    if(arc) {
+        BRepBuilderAPI_MakeFace section(profile.Wire());
+        if(!section.IsDone())throw std::runtime_error(
+            "ZIMA Chamfer could not construct its route profile");
+        BRepPrimAPI_MakeRevol turn(section.Face(),curve.Circle().Axis(),sweep_angle,true);
+        turn.Build();
+        if(!turn.IsDone()||turn.Shape().IsNull()||!BRepCheck_Analyzer(turn.Shape()).IsValid())
+            throw std::runtime_error("ZIMA Chamfer could not sweep one valid route tool");
+        std::vector<TopoDS_Face> faces;
+        for(const auto& generated:turn.Generated(treatment_edge))
+            if(generated.ShapeType()==TopAbs_FACE)faces.push_back(TopoDS::Face(generated));
+        if(faces.empty())throw std::runtime_error("ZIMA Chamfer route sweep omitted its treatment face");
+        Tool tool{turn.Shape(),std::move(faces),adds,material,first_face,second_face};
+        return trim_continuous_route_tool(std::move(tool),route,selections,
+            selection_faces,distance,second_distance,tolerance,end_faces,end_mode,mode,secondary);
+    }
     BRepBuilderAPI_MakeWire spine;
     for(const auto& member:route.edges)spine.Add(member);
     if(!spine.IsDone())

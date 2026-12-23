@@ -617,9 +617,9 @@ int main() try {
         zima::kernel::OcctPlanarEdgeChamferMode::DistanceAngle,
         3.,angle,angled_distance,box_height);
 
-    {
+    for(const double sweep:{2.*std::numbers::pi,std::numbers::pi,1.5*std::numbers::pi}) {
         constexpr double radius=20.,height=30.;
-        const auto cylinder=BRepPrimAPI_MakeCylinder(radius,height).Shape();
+        const auto cylinder=BRepPrimAPI_MakeCylinder(radius,height,sweep).Shape();
         NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> circular_edge_faces;
         TopExp::MapShapesAndAncestors(cylinder,TopAbs_EDGE,TopAbs_FACE,
             circular_edge_faces);
@@ -666,13 +666,42 @@ int main() try {
                     !result.chamfer_faces.front().empty(),
                 "Circular A x B Chamfer did not produce one valid result");
             near(volume(result.Shape()),volume(cylinder)-
-                    std::numbers::pi*axial_distance*
+                    .5*sweep*axial_distance*
                         (radius*radial_distance-
                          radial_distance*radial_distance/3.),
                 "Circular A x B Chamfer volume is wrong");
         };
         verify_circular(top_face,2.,5.,2.,5.);
         verify_circular(wall_face,2.,5.,5.,2.);
+        if(sweep==std::numbers::pi) {
+            // The second chamfer crosses the far edge of the first 1 x 1 bevel.
+            // Only the material below the original end plane may be removed.
+            using namespace zima::kernel;
+            const auto first=occt_planar_edge_chamfer(cylinder,std::array{top_edge},1.,1.e-7);
+            TopoDS_Edge rim;
+            for(TopExp_Explorer it(first.Shape(),TopAbs_EDGE);it.More();it.Next()) {
+                const auto edge=TopoDS::Edge(it.Current());
+                const BRepAdaptor_Curve curve(edge);
+                if(curve.GetType()==GeomAbs_Circle&&
+                   std::abs(curve.Circle().Radius()-radius)<1.e-7&&
+                   std::abs(curve.Circle().Location().Z()-height+1.)<1.e-7)rim=edge;
+            }
+            require(!rim.IsNull(),"Missing cone/cylinder junction");
+            const double x=std::sqrt(2.);
+            const double end=3.*x/(2.+x);
+            const double cut=sweep*(x*(radius-x/3.)-
+                .5*(end-1.)*(x-1.)*(radius-(1.+end+x)/3.));
+            for(bool reversed:{false,true}) {
+                if(reversed)rim.Reverse();
+                const auto next=occt_planar_edge_chamfer(first.Shape(),std::array{rim},2.,1.e-7,
+                    {},{},OcctPlanarEdgeEndMode::AutomaticBodyEnvelope);
+                require(BRepCheck_Analyzer(next.Shape(),true,false,true).IsValid()&&
+                    next.chamfer_faces.size()==1&&next.chamfer_faces.front().size()==1&&
+                    BRepAdaptor_Surface(next.chamfer_faces.front().front()).GetType()==GeomAbs_Cone,
+                    "Partial chamfer lost its exact conical face");
+                near(volume(first.Shape())-volume(next.Shape()),cut,"Wrong partial chamfer extent");
+            }
+        }
     }
 
     const auto route_x=straight_edge_between(box,{0,0,0},{20,0,0});

@@ -1056,6 +1056,71 @@ double wire_boundary_deviation(const app::workspace_detail::EdgeTreatmentPreview
     }
     return worst;
 }
+void verify_trimmed_bevel(const kernel::OcctKernel& engine,const fs::path& directory) {
+    auto part=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;
+    static_cast<void>(graph.create_body("Half cylinder"));
+    part.set_body_history(graph);
+    auto sketch=sketcher::Sketch::create_default();
+    static_cast<void>(sketch.add_arc(0,0,0,-20,0,20));
+    static_cast<void>(sketch.add_segment(0,20,0,-20));
+    auto stock=document::PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=stock.id;
+    part.sketches.push_back(std::move(sketch));
+    stock.feature.sides[0].length=30.;
+    part.insert_history_entry(document::PartHistoryKind::Feature,stock.id);
+    part.history.push_back(stock);
+    workspace::Workspace live;
+    live.add_part(part,workspace::calculate_part_with_resolved_references(engine,part));
+    live.activate(part.document_id);
+    const auto bevel=[&](double z,double size,auto method) {
+        const auto* input=workspace::calculated_operation_input(live.open_part(part.document_id)->session);
+        require(input&&input->calculation_errors.empty(),"Missing half cylinder input");
+        const auto rim=std::ranges::find_if(input->mesh.edges,[&](const auto& edge) {
+            return edge.reference.valid()&&edge.points.size()>2&&
+                std::ranges::all_of(edge.points,[&](const auto& p) {
+                    return std::abs(p.z-z)<1.e-7&&std::abs(std::hypot(p.x,p.y)-20.)<1.e-7;
+                });
+        });
+        require(rim!=input->mesh.edges.end(),"Missing semicircular bevel edge");
+        auto feature=document::PartDocument::create_chamfer_container({rim->reference});
+        feature.edge_treatment.primary_size=size;
+        feature.edge_treatment.calculation_method=method;
+        static_cast<void>(workspace::commit_edge_treatment(live,engine,part.document_id,
+            feature,workspace::EdgeTreatmentEditMode::Create));
+        return feature.id;
+    };
+    using Method=document::EdgeTreatmentParameters::CalculationMethod;
+    const auto first=bevel(30.,1.,Method::Occt);
+    const auto second=bevel(29.,2.,Method::Zima);
+    auto& session=live.open_part(part.document_id)->session;
+    const auto feature=*session.document().find_container(second);
+    const auto output=*workspace::calculated_operation_output(session,second);
+    require(output.calculation_errors.empty(),"Second bevel did not cross the narrow land");
+    const auto check=[&](const document::DocumentSession& state) {
+        const auto* input=workspace::calculated_operation_input(state,second);
+        const auto* current=state.document().find_container(second);
+        require(input&&current&&*current==feature,"Trimmed bevel changed its selection");
+        const auto before=kernel::body_calculation_count.load();
+        const auto edges=document::current_treatment_selection_wire(current->edge_treatment,0,{},input->mesh);
+        const auto wire=app::workspace_detail::edge_treatment_preview_wire({edges},
+            current->edge_treatment,current->feature_kind,second,&input->mesh);
+        require(before==kernel::body_calculation_count.load()&&wire.edges.size()==4&&
+            wire.terminal_labels.size()==2&&wire.dimensions.size()==1&&
+            std::abs(wire.dimensions.front().value-2.)<1.e-9&&
+            wire_boundary_deviation(wire,output)<1.e-6,"Trimmed bevel lost its clipped preview or nominal size");
+    };
+    check(session);
+    require(session.undo()&&!session.document().find_container(second)&&
+        session.document().find_container(first)&&session.redo(),"Trimmed bevel Undo/Redo failed");
+    check(session);
+    const auto file=directory/"trimmed-bevel.prtz";
+    session.document().save(file,session.calculated_boundaries());
+    std::vector<kernel::BodyResult> boundaries;
+    const auto restored=document::PartDocument::load(file,&boundaries);
+    check(document::DocumentSession(restored,boundaries));
+}
+
 #include "conical_runout_fillet_tests.inc"
 void verify_node_wires(const kernel::OcctKernel& kernel,fs::path directory) {
     workspace::Workspace live;command_host::Options options;
@@ -1617,6 +1682,8 @@ int main(){try{kernel::OcctKernel kernel;
         verify_preview_recovery_script(kernel,fs::u8path(script));return 0;
     }
     const auto directory=fs::temp_directory_path()/("zima-edge-commands-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(directory),"Cannot create test directory");verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_conical_runout_fillet(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
+    require(fs::create_directory(directory),"Cannot create test directory");
+    verify_trimmed_bevel(kernel,directory);
+    verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_conical_runout_fillet(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
     std::cout<<"Edge treatment commands: radii, section distances, volumes, reference ownership, locks, rollback and native files passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

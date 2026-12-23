@@ -20,6 +20,51 @@ bool same(const Surface& a,const Surface& b,const Point& p) {
     return coincident&&edge_preview_dot(rolling_preview_normal_distance(a,p).first,
         rolling_preview_normal_distance(b,p).first)>1.-1.e-9;
 }
+// A second bevel can reach past a narrow conical land. Intersect the
+// authored section with the actual adjacent end plane once, then use the
+// same fraction around the coaxial rim. The nominal dimension stays intact.
+void clip_rim(const zima::kernel::ViewerMesh& mesh,const zima::kernel::ViewerEdge& rim,
+        zima::kernel::ViewerEdge& rail_a,zima::kernel::ViewerEdge& rail_b,
+        EdgeTreatmentSection& start,EdgeTreatmentSection& finish) {
+    const auto& refs=rim.edge_treatment_side_references;
+    if(refs.size()!=2||rim.points.size()<3||rail_a.points.size()!=rail_b.points.size())return;
+    auto cone=edge_preview_surface(mesh,refs[0]),wall=edge_preview_surface(mesh,refs[1]);
+    if(!cone||!wall)return;
+    const bool swapped=cone->kind!=Surface::Kind::Cone;
+    if(swapped)std::swap(cone,wall);
+    if(cone->kind!=Surface::Kind::Cone||wall->kind!=Surface::Kind::Cylinder||
+       std::abs(edge_preview_dot(cone->axis,wall->axis))<1.-1.e-10)return;
+    const auto offset=edge_preview_difference(wall->origin,cone->origin);
+    if(edge_preview_length(zima::kernel::dimension_cross(offset,cone->axis))>1.e-7)return;
+    const auto axial=[&](Point p){return edge_preview_dot(
+        edge_preview_difference(p,cone->origin),cone->axis);};
+    const double root=axial(rim.points.front());
+    const double limit=std::abs(root-cone->axial_min)<=1.e-7?cone->axial_max:cone->axial_min;
+    if(std::abs(root-limit)<=1.e-7)return;
+    const double a=axial(start.first_tangent),b=axial(start.second_tangent);
+    if((a-limit)*(b-limit)>=0.||std::abs(b-a)<=1.e-9)return;
+    for(const auto& boundary:mesh.edges) {
+        const auto& sides=boundary.edge_treatment_side_references;
+        if(sides.size()!=2)continue;
+        const auto& support=refs[swapped?1:0];
+        if(sides[0]!=support&&sides[1]!=support)continue;
+        const auto plane=edge_preview_surface(mesh,sides[sides[0]==support?1:0]);
+        if(!plane||plane->kind!=Surface::Kind::Plane||
+           std::abs(edge_preview_dot(cone->axis,plane->axis))<1.-1.e-10||
+           std::abs(axial(plane->origin)-limit)>1.e-7)continue;
+        const double t=(limit-a)/(b-a);
+        auto& clipped=(a-limit)*(root-limit)<0.?rail_a.points:rail_b.points;
+        for(std::size_t i=0;i<clipped.size();++i)
+            clipped[i]=edge_preview_offset(rail_a.points[i],
+                edge_preview_difference(rail_b.points[i],rail_a.points[i]),t);
+        start.first_tangent=rail_a.points.front();start.second_tangent=rail_b.points.front();
+        finish.first_tangent=rail_a.points.back();finish.second_tangent=rail_b.points.back();
+        start.wire.points={start.first_tangent,start.second_tangent};
+        finish.wire.points={finish.first_tangent,finish.second_tangent};
+        return;
+    }
+}
+
 struct Chart {
     std::shared_ptr<const Surface> surface;
     Point x,y;
