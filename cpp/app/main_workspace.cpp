@@ -17231,8 +17231,12 @@ int main(int argc, char* argv[]) {
     // the same live status progress as File > Open.  The old order loaded it
     // while the window was still hidden, so even a responsive worker had no
     // visible surface to paint into.
+    if (!qEnvironmentVariableIsEmpty("ZIMA_VERIFY_INSTANCE_DIRECTORY") &&
+        qEnvironmentVariableIsSet("ZIMA_VERIFY_HIDDEN_WINDOWS"))
+        window.setAttribute(Qt::WA_DontShowOnScreen);
     window.showMaximized();
     application.processEvents();
+    if (startup.documents.isEmpty()) window.open_file_manager();
     for (const auto& document : startup.documents) {
         if (!window.open_document_path(document)) return 1;
     }

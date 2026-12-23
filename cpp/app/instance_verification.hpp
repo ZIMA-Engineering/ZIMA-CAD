@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLineEdit>
 #include <QMenu>
 #include <QSaveFile>
 #include <QTabBar>
@@ -41,6 +42,9 @@ inline void install_instance_verification(AssemblyWorkspaceWindow& window,
                         manager->working_directory_requested(input["arguments"].toObject()["path"].toString());
                         success=true;break;
                     }
+            } else if(input["command"].toString()=="gui.files") {
+                window.findChild<QAction*>("newFileManagerTabAction")->trigger();
+                success=true;
             } else success=input["command"].toString()=="gui.open"
                 ? window.open_document_path(input["arguments"].toObject()["path"].toString())
                 : window.execute_console_command(QString::fromUtf8(QJsonDocument(input).toJson(QJsonDocument::Compact))).ok;
@@ -61,6 +65,8 @@ inline void install_instance_verification(AssemblyWorkspaceWindow& window,
             {"baseColor",window.palette().color(QPalette::Base).name()},
             {"request",window.property("instanceProbeRequest").toInt()},
             {"success",window.property("instanceProbeSuccess").toBool()}};
+        if (auto* address=window.findChild<QLineEdit*>("fileManagerCurrentPath"); address&&address->isVisible())
+            report["filesDirectory"]=QDir::fromNativeSeparators(address->text());
         QSaveFile file(prefix + ".json");
         if (file.open(QIODevice::WriteOnly)) {
             file.write(QJsonDocument(report).toJson());

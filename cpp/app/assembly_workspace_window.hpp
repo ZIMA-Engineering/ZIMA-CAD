@@ -115,6 +115,7 @@ public:
     [[nodiscard]] const std::optional<RestartState>& restart_state() const { return restart_state_; }
     [[nodiscard]] zima::commands::Result execute_console_command(const QString& text);
     [[nodiscard]] bool open_document_path(const QString& path);
+    FileManagerTab* open_file_manager(const QString& initial_path={});
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
@@ -286,7 +287,6 @@ private:
     QPointer<QWidget> active_file_manager_;
     std::map<QString,FileManagerTab*> file_manager_tabs_;
     unsigned file_manager_tab_sequence_{};
-    FileManagerTab* open_file_manager(const QString& initial_path={});
     void select_file_manager(const QString& id);
     bool close_file_manager(int index);
     void reload_file_managers();

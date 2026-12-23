@@ -143,7 +143,10 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         ui::OperationActivity::Presentation::Immediate);
     const auto id=QStringLiteral("files:%1").arg(++file_manager_tab_sequence_,8,10,QLatin1Char('0'));
     const QString working=QString::fromStdString(document::path_to_utf8(working_directory_));
-    auto* page=new FileManagerTab(application_settings_,working,initial_path,file_manager_stack_,
+    // The first Files tab belongs to this launch's project, even when a
+    // shell-opened document postponed its creation. Later tabs resume browsing.
+    const auto& folder=file_manager_tab_sequence_==1&&initial_path.isEmpty()?working:initial_path;
+    auto* page=new FileManagerTab(application_settings_,working,folder,file_manager_stack_,
         FileManagerTab::Purpose::Browse,[this](QWebEnginePage* web,QLineEdit* overview,QLineEdit* files){
             ensure_browser_runtime();
             auto* logins=browser_runtime_->credentials();

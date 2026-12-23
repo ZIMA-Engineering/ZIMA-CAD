@@ -54,6 +54,18 @@ struct Cleanup {
     }
 };
 
+// Keep real File Manager layout preferences out of these process fixtures.
+void prepare_home(const QString& folder,const QString& previous) {
+    QSettings config(folder+"/config.ini",QSettings::IniFormat);
+    config.setValue("Setup/Status","completed");
+    config.setValue("Browser/OpenOnStartup",false);
+    config.setValue("Paths/WorkingDirectory",folder);
+    config.sync();
+    QSettings layout(folder+"/file-manager-layout.ini",QSettings::IniFormat);
+    layout.setValue("Navigation/Last",QStringList{"working",previous,previous,""});
+    layout.sync();
+}
+
 void verify_remembered_directory(const QString& executable) {
     QTemporaryDir fixture;
     require(fixture.isValid(), "No remembered-directory fixture");
@@ -62,12 +74,16 @@ void verify_remembered_directory(const QString& executable) {
     const auto first=QDir(root).filePath("first");
     const auto last=QDir(root).filePath(QString::fromUtf8("poslední pracovní adresář"));
     require(QDir().mkpath(first)&&QDir().mkpath(last),"Cannot prepare working directories");
+    prepare_home(root,first);
+    prepare_home(first,root);
+    prepare_home(last,first);
     {QSettings config(last+"/config.ini",QSettings::IniFormat);config.setValue("Application/Theme","light");config.setValue("Setup/Status","completed");config.sync();}
     auto environment=QProcessEnvironment::systemEnvironment();
     environment.insert("ZIMA_VERIFY_INSTANCE_DIRECTORY",root);
     environment.insert("ZIMA_VERIFY_WORKSPACE_STATE_DIRECTORY",state);
     Cleanup cleanup{root};
     const auto launch=[&](QProcess& process,const QStringList& arguments) {
+        process.setWorkingDirectory(root);
         process.setProgram(executable);process.setProcessEnvironment(environment);process.setArguments(arguments);process.start();
         require(process.waitForStarted(),"Cannot launch remembered-directory GUI");
         const auto pid=process.processId();
@@ -80,6 +96,8 @@ void verify_remembered_directory(const QString& executable) {
     QProcess baseline;
     const auto baseline_pid=launch(baseline,{});
     const auto fallback=report(root,baseline_pid)["directory"].toString();
+    require(fallback==root&&report(root,baseline_pid)["filesDirectory"].toString()==root,
+            "Plain startup must show Home instead of the previous Files folder");
     close(baseline,baseline_pid);
     QProcess older,changed;
     const auto older_pid=launch(older,{"--working-directory",first});
@@ -91,15 +109,19 @@ void verify_remembered_directory(const QString& executable) {
     require(until([&]{return report(root,changed_pid)["request"].toInt()==1;}),"File Manager did not change directory");
     require(report(root,changed_pid)["success"].toBool()&&report(root,changed_pid)["directory"].toString()==last,"File Manager working directory differs");
     close(changed,changed_pid);close(older,older_pid);
+    prepare_home(last,first);
     QProcess reopened;
     const auto reopened_pid=launch(reopened,{});
     require(report(root,reopened_pid)["directory"].toString()==last,"A fresh process did not restore the last File Manager directory");
     require(report(root,reopened_pid)["baseColor"].toString()=="#ffffff","Restored project configuration was not loaded");
+    require(report(root,reopened_pid)["filesDirectory"].toString()==last,
+            "Files did not open at the remembered Unicode working directory");
     close(reopened,reopened_pid);
     require(QDir().rename(last,last+" moved"),"Cannot simulate a missing remembered directory");
     QProcess missing;
     const auto missing_pid=launch(missing,{});
     require(report(root,missing_pid)["directory"].toString()==fallback,"Missing remembered directory did not fall back to configured directory");
+    require(report(root,missing_pid)["filesDirectory"].toString()==fallback,"Files missed the fallback working directory");
     close(missing,missing_pid);
     QProcess explicit_directory;
     const auto explicit_pid=launch(explicit_directory,{"--working-directory",first});
@@ -157,6 +179,8 @@ int main(int argc, char** argv) {
         const auto fourth_dir = QDir(root).filePath("Project four");
         const auto spare_dir = QDir(root).filePath("Project five");
         require(QDir().mkpath(part_dir) && QDir().mkpath(assembly_dir) && QDir().mkpath(drawing_dir) && QDir().mkpath(fourth_dir) && QDir().mkpath(spare_dir), "No project folders");
+        prepare_home(fourth_dir,part_dir);
+        prepare_home(assembly_dir,part_dir);
         const auto part_path = QDir(part_dir).filePath("compare part.prtz");
         const auto sibling_part_path = QDir(part_dir).filePath("compare sibling.prtz");
         const auto assembly_path = QDir(assembly_dir).filePath("compare assembly.asmz");
@@ -266,8 +290,9 @@ int main(int argc, char** argv) {
         const auto fourth = report(root, fourth_pid);
         require(fourth.contains("newWindowAvailable") && !fourth["newWindowAvailable"].toBool(),
             "Empty instance still offers New Window");
-        require(fourth["documents"].toArray().isEmpty() && !numbers.contains(fourth["instance"].toInt()) &&
-            fourth["directory"].toString() == fourth_dir, "External launch inherited documents or lost selected project context");
+        require(fourth["documents"].toArray().size()==1 && !numbers.contains(fourth["instance"].toInt()) &&
+            fourth["directory"].toString()==fourth_dir && fourth["filesDirectory"].toString()==fourth_dir,
+            "Folder launch did not open exactly one Files tab at Home");
 
         command(root, first_pid, "close-document");
         require(until([&] { return report(root, first_pid)["documents"].toArray().isEmpty(); }),
@@ -277,6 +302,8 @@ int main(int argc, char** argv) {
                 QString("Instance %1").arg(a["instance"].toInt())) &&
             report(root, second_pid)["documents"] == b["documents"],
             "Closing a document changed another instance or lost its number");
+        require(execute(second_pid,"gui.files",{})&&report(root,second_pid)["filesDirectory"].toString()==assembly_dir,
+            "Files after a shell launch did not start in the document directory");
         require(execute(third_pid,"open",{{"path",part_path}}),"Closing a document did not release its file reservation");
         require(report(root,third_pid)["directory"].toString()==drawing_dir,
             "Opening another native document changed the running instance working directory");
