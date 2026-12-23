@@ -150,7 +150,17 @@ to `cad_batch` only if you want to keep the result.
   graph and original identities. It cannot certify downstream Drawings or
   Assembly clearances. Pagination limits the returned cases only.
 - `cad_components` distinguishes occurrences by `instance_path` and supports
-  coordinate conversion. `cad_catalog` searches the configured factory
+  coordinate conversion. After build 2026122301, standalone clients can pass
+  `{"collisions":true,"limit":12,"offset":0}` to check the active Assembly's
+  last calculated state. Regenerate explicitly first if required. The only other
+  options in this mode are `limit` (1–100) and `offset` (zero-based). Each call
+  checks the full Assembly and pages both `items` and `unavailable`. Check
+  `complete` before using `total` to conclude that an Assembly is clear.
+  Each overlap has `first` and `second` instance paths and `volume_mm3`.
+  Solid welds use `weld:<id>`, prefixed by the parent path and ` / ` when nested.
+  Failed pairs appear together in `unavailable`. Touching faces are excluded.
+  This query measures static interference only.
+- `cad_catalog` searches the configured factory
   library. Try `{"kind":"bearing","bore_mm":25,"outside_mm":52,"width_mm":15}`.
   Select an exact Family Table row before use.
 

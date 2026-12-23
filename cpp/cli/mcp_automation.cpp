@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <zima/workspace/reference_sources.hpp>
+#include <zima/workspace/assembly_collisions.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/material_library.hpp>
@@ -52,7 +53,7 @@ OriginalIds original_ids(const workspace::Workspace& w,const std::string& generi
 struct Definition { const char* name;const char* description; };
 constexpr Definition definitions[]={
     {"cad_catalog","Query bundled part, table, material, bearing or fastener records. All dimensions in mm. Search names and use returned paths for open."},
-    {"cad_components","Page occurrences by search or source. Pass instance_path for a native transform, point conversion and direct occurrence DOF."},
+    {"cad_components","Page occurrences by search or source. Pass instance_path for a native transform, point conversion and direct occurrence DOF. Set collisions=true to inspect overlaps in the last calculated Assembly."},
     {"cad_script","Bounded JSON program. Use set/value, repeat/index/do, if/then/else, call, assert, or a CAD command. Results use $id.field. Native topology and validation queries are allowed."},
     {"cad_batch","Run ordered in-memory CAD commands on one document. Use $id.field to reuse results. Atomic by default."},
     {"cad_checkpoint","Remember the current document state by name."},
@@ -219,7 +220,7 @@ QJsonArray McpAutomation::tools(bool modern){
                 for(auto key:{"bore_mm","outside_mm","width_mm","thread_mm","length_mm"})prop(key,"number");
             }else{
                 prop("source","string");prop("instance_path","string");prop("point","array");
-                prop("inverse","boolean");prop("recursive","boolean");
+                prop("inverse","boolean");prop("recursive","boolean");prop("collisions","boolean");
             }
         }
         if(name=="cad_dependencies"){
@@ -664,6 +665,28 @@ McpJson McpAutomation::components(const Json& q){
     auto* a=ws_.open_assembly(id);
     if(!a)return failure("assembly_required");
     auto& d=a->session.document();
+    if(q.value("collisions",false)){
+        for(const auto& [key,value]:q.items())
+            if(key!="collisions"&&key!="offset"&&key!="limit")return failure("invalid_collision_options");
+        const auto limit=q.value("limit",12),offset=q.value("offset",0);
+        if(limit<1||limit>100||offset<0)return failure("invalid_page");
+        const auto start=Clock::now();
+        const auto input=workspace::collision_input(d,workspace::CollisionPaths::InstanceIds);
+        const auto report=workspace::check_collisions(input,std::atomic_bool{false});
+        auto items=Json::array();
+        for(std::size_t i=offset;i<report.overlaps.size()&&items.size()<limit;++i){
+            const auto& pair=report.overlaps[i];
+            items.push_back({{"first",pair.first},{"second",pair.second},{"volume_mm3",pair.volume_mm3}});
+        }
+        auto unavailable=Json::array();
+        for(std::size_t i=offset;i<report.unavailable.size()&&unavailable.size()<limit;++i)
+            unavailable.push_back(report.unavailable[i]);
+        return {{"document",id},{"revision",a->session.revision()},{"total",report.overlaps.size()},
+            {"complete",report.unavailable.empty()},{"objects",report.objects},{"candidates",report.candidates},
+            {"unavailable_count",report.unavailable.size()},{"unavailable",unavailable},{"items",items},
+            {"more",offset+items.size()<report.overlaps.size()||offset+unavailable.size()<report.unavailable.size()},
+            {"elapsed_ms",std::chrono::duration<double,std::milli>(Clock::now()-start).count()}};
+    }
     if(q.contains("instance_path")){
         const auto path=assembly::InstancePath::decode(q.at("instance_path").get<std::string>());
         auto reply=invoke("component.get",{{"instance_path",path.encoded()}});

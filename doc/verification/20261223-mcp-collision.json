@@ -1,0 +1,31 @@
+{
+  "params": {
+    "name": "cad_components",
+    "arguments": {
+      "collisions": true
+    }
+  },
+  "result": {
+    "candidates": 1,
+    "complete": true,
+    "document": "01a2a0ad42937a12aeecc9ce2ae77c5c",
+    "elapsed_ms": 3.887,
+    "items": [
+      {
+        "first": "32:01a2a0ad42937a12aeecc9ce2ae77c5d",
+        "second": "32:01a2a0ad42937a12aeecc9ce2ae77c5f",
+        "volume_mm3": 392699.08169872407
+      }
+    ],
+    "more": false,
+    "objects": 2,
+    "ok": true,
+    "revision": 0,
+    "total": 1,
+    "unavailable": [],
+    "unavailable_count": 0
+  },
+  "round_trip_ms": 4.033,
+  "sent_bytes": 114,
+  "received_bytes": 457
+}

@@ -14,9 +14,14 @@
 #include <unordered_map>
 
 namespace zima::workspace {
-CollisionInput collision_input(const assembly::AssemblyDocument& doc) {
+CollisionInput collision_input(const assembly::AssemblyDocument& doc,CollisionPaths paths) {
     if(doc.history_cursor<doc.history_order.size())
-        return collision_input(doc.history_view_document());
+        return collision_input(doc.history_view_document(),paths);
+    const auto child_path=[&](const std::string& parent,std::size_t index,const assembly::OccurrenceSnapshot& row){
+        if(paths==CollisionPaths::InstanceIds)
+            return parent+assembly::InstancePath{}.child(row.occurrence_id).encoded();
+        return parent+(parent.empty()?"":" / ")+std::to_string(index+1)+". "+row.name;
+    };
     CollisionInput input;
     std::vector<assembly::ComponentPlacement> frames;
     const auto visit=[&](auto& self,const assembly::OccurrenceSnapshot& row,
@@ -34,7 +39,7 @@ CollisionInput collision_input(const assembly::AssemblyDocument& doc) {
                 const auto& child=row.children[i];
                 auto it=data.body_outputs.find(child.occurrence_id);
                 self(self,child,it==data.body_outputs.end()?nullptr:&it->second,
-                     path+" / "+std::to_string(i+1)+". "+child.name);
+                     child_path(path,i,child));
             }
             for(const auto& [key,body]:data.body_outputs)if(key.starts_with("weld:"))
                 input.members.push_back({path+" / "+key,body,frames});
@@ -50,7 +55,7 @@ CollisionInput collision_input(const assembly::AssemblyDocument& doc) {
     };
     const auto rows=doc.occurrence_snapshot();
     for(std::size_t i=0;i<rows.size();++i)
-        visit(visit,rows[i],&doc.components.at(i).calculated_source,std::to_string(i+1)+". "+rows[i].name);
+        visit(visit,rows[i],&doc.components.at(i).calculated_source,child_path({},i,rows[i]));
     for(const auto& weld:doc.welds)if(!weld.suppressed&&!weld.definition.is_spot()) {
         if(weld.solid)input.members.push_back({"weld:"+weld.id,*weld.solid,{}});
         else input.unavailable.push_back("weld:"+weld.id);

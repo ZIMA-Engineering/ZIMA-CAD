@@ -142,6 +142,8 @@ def assembly():
             f=c.cmd("feature.create",sketch=s)
             c.cmd("save")
             src=next(Path(d).rglob("*.prtz"))
+            assert c.call("cad_components",dict(collisions=True),True)["code"]=="assembly_required"
+            volume=c.call("cad_validate")["volume_mm3"]
             c.cmd("new",type="assembly",name="Assembly")
             c.cmd("component.insert",source=f['document'])
             c.cmd("component.insert",source=f['document'])
@@ -152,7 +154,17 @@ def assembly():
             b=c.call("cad_components",dict(instance_path=key,point=a['point'],inverse=True))
             assert all(abs(x-y)<1e-8 for x,y in zip(b["point"],[1,2,3]))
             assert len(a["local_to_scene"])==4
-            print("Distinct occurrences, transform and inverse roundtrip passed")
+            before=c.call("cad_components")
+            report=c.call("cad_components",dict(collisions=True))
+            assert report["complete"] and report["objects"]==2 and report["total"]==1,report
+            pair=report["items"][0]
+            assert {pair["first"],pair["second"]}=={row["instance_path"] for row in rows}
+            assert math.isclose(pair["volume_mm3"],volume,rel_tol=1e-8),pair
+            assert not report["more"] and not c.call("cad_components",dict(collisions=True,offset=1))["items"]
+            for options in [dict(limit=0),dict(offset=-1),dict(search="Sample"),dict(instance_path=key)]:
+                c.call("cad_components",dict(collisions=True,**options),True)
+            assert c.call("cad_components")==before
+            print("Distinct occurrences, transforms and read-only collision report passed")
         finally:
             c.close()
 

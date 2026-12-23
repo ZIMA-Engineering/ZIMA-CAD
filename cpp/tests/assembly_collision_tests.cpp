@@ -53,6 +53,11 @@ int main() try {
     result=run();
     check(result.objects==3&&result.overlaps.size()==1&&result.unavailable.empty()&&
           std::abs(result.overlaps.front().volume_mm3-500)<1.e-7,"Nested rotation or units");
+    const auto by_id=workspace::check_collisions(workspace::collision_input(doc,workspace::CollisionPaths::InstanceIds),stop);
+    const auto first=InstancePath{}.child(doc.components.front().occurrence_id).encoded();
+    const auto nested=InstancePath{}.child(doc.components.back().occurrence_id).child(child.components.front().occurrence_id).encoded();
+    const auto& pair=by_id.overlaps.at(0);
+    check((pair.first==first&&pair.second==nested)||(pair.first==nested&&pair.second==first),"Collision paths");
     doc.history_cursor=1;
     check(run().objects==1,"Rolled back components");
     doc.history_cursor=doc.history_order.size();

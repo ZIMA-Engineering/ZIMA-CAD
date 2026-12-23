@@ -19,6 +19,8 @@ struct CollisionReport {
     std::vector<std::string> unavailable;
     std::size_t objects{}, candidates{};
 };
-[[nodiscard]] CollisionInput collision_input(const assembly::AssemblyDocument&);
+enum class CollisionPaths { Labels, InstanceIds };
+[[nodiscard]] CollisionInput collision_input(const assembly::AssemblyDocument&,
+                                              CollisionPaths paths=CollisionPaths::Labels);
 [[nodiscard]] CollisionReport check_collisions(const CollisionInput&,const std::atomic_bool& stop);
 }

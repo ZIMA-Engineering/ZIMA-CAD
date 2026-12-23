@@ -33,6 +33,23 @@ languages, return to command availability, unchanged revision and zero body
 calculations. The generic Feature action stays in Insert alongside the direct
 reference commands. The independent panel button is removed.
 
+## Standalone MCP collision query
+
+The standalone `cad_components` collision option uses the same snapshot and
+intersection routine as the Assembly inspector. Only the path representation
+changes. Machine-readable paths preserve the full chain of occurrence IDs.
+The ordinary component list and point queries skip collision calculation.
+
+The native nested placement test checks both returned occurrence paths. The
+automation driver tests two instances of a single source, analytic overlap
+volume, paging, invalid combinations, a Part instead of an Assembly and
+unchanged Assembly revision. A separate read-only process reopened a saved
+Assembly containing two coincident cylinders of radius 50 mm and length 50 mm.
+It returned one overlap of 392699.08169872407 mm³, equal to 125000 π mm³.
+The [recorded call](../verification/20261223-mcp-collision.json) took 4.033 ms
+round trip with 114 request bytes and 457 response bytes on this host. This
+measurement excludes loading and does not predict large Assembly timings.
+
 ## Library inspection
 
 A Czech viewport pixel test reproduced the indistinct row and column boundaries.
