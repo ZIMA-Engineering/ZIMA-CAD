@@ -571,6 +571,23 @@ void Workspace::refresh_source_geometry() {
     // Keep cycle detection independent from completed-source reuse.
     std::map<NativeSourceKey,RefreshedAssembly> refreshed_assemblies;
     std::unordered_map<const PartState*,kernel::Appearance> refreshed_appearances;
+    // Repeated occurrences and Family variants may share a file, but never
+    // their identity or geometry. Recheck the file on every new refresh.
+    struct FileState {
+        bool regular{};
+        std::optional<std::filesystem::file_time_type> modified;
+    };
+    std::unordered_map<std::filesystem::path,FileState> files;
+    const auto file_state=[&](const std::filesystem::path& path)->FileState& {
+        auto [it,inserted]=files.try_emplace(path);
+        if(inserted)it->second.regular=!path.empty()&&std::filesystem::is_regular_file(path);
+        return it->second;
+    };
+    const auto modified_time=[&](const std::filesystem::path& path) {
+        auto& value=file_state(path).modified;
+        if(!value)value=std::filesystem::last_write_time(path);
+        return *value;
+    };
     const auto publish_source_refresh=[](assembly::AssemblySession& session,
             assembly::AssemblyDocument document) {
         const auto& before=session.document();
@@ -615,7 +632,7 @@ void Workspace::refresh_source_geometry() {
                     source_assembly ? &source_assembly->session.document().name : nullptr;
                 if (name && component.source_name != *name) { component.source_name = *name; changed = true; }
                 const bool missing=!component.derived_copy && !lookup_part(component.source_document_id) && !lookup_assembly(component.source_document_id) &&
-                    !lookup_part(parent_id) && !lookup_assembly(parent_id) && (file.empty() || !std::filesystem::is_regular_file(file));
+                    !lookup_part(parent_id) && !lookup_assembly(parent_id) && !file_state(file).regular;
                 if(component.source_missing!=missing){component.source_missing=missing;changed=true;}
                 continue;
             }
@@ -623,9 +640,9 @@ void Workspace::refresh_source_geometry() {
                 const auto* part=lookup_part(component.source_document_id);
                 const auto* parent=parent_id==component.source_document_id?part:lookup_part(parent_id);
                 if(part)native_part_cache_.erase(source_key);
-                if(!part && (parent || (!file.empty() && std::filesystem::is_regular_file(file)))) {
+                if(!part && (parent || file_state(file).regular)) {
                     const auto generation=parent?std::optional{parent->session.data_generation()}:std::nullopt;
-                    const auto modified=parent?std::filesystem::file_time_type{}:std::filesystem::last_write_time(file);
+                    const auto modified=parent?std::filesystem::file_time_type{}:modified_time(file);
                     auto cached=native_part_cache_.find(source_key);
                     if(cached==native_part_cache_.end()||cached->second.modified!=modified||cached->second.source_generation!=generation) {
                         auto reads=std::make_shared<zima::document::NativeReadCapture>();
@@ -712,13 +729,13 @@ void Workspace::refresh_source_geometry() {
                     ":generation:"+std::to_string(open->session.source_geometry_generation());
             } else {
                 const auto* parent=lookup_assembly(parent_id);
-                if(!parent&&(file.empty()||!std::filesystem::is_regular_file(file))) {
+                if(!parent&&!file_state(file).regular) {
                     zima::document::NativeReadCapture::observe(file);
                     if(!component.source_missing){component.source_missing=true;changed=true;}
                     continue;
                 }
                 const auto generation=parent?std::optional{parent->session.data_generation()}:std::nullopt;
-                const auto modified=parent?std::filesystem::file_time_type{}:std::filesystem::last_write_time(file);
+                const auto modified=parent?std::filesystem::file_time_type{}:modified_time(file);
                 auto cached=native_assembly_cache_.find(source_key);
                 if(cached==native_assembly_cache_.end()||cached->second.modified!=modified||cached->second.source_generation!=generation) {
                     auto reads=std::make_shared<zima::document::NativeReadCapture>();

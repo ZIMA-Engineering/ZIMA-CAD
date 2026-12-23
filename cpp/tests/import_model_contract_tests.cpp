@@ -13,6 +13,7 @@
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/iges_import.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/figure_mesh.hpp>
 #include <zima/assembly/physical_properties.hpp>
@@ -744,6 +745,17 @@ int main(int argc,char** argv) {
     const auto colored_iges=temp/"colored.iges";
     kernel.export_iges(std::vector<kernel::PlacedBody>{placed},
         document::path_to_utf8(colored_iges));
+    {
+        const auto path=document::path_to_utf8(colored_iges);
+        const auto ready=kernel.import_iges_model(path,"colored",0.125);
+        const auto calls=kernel::body_property_integration_count.load();
+        const auto frozen=kernel::freeze_iges_component(path,"colored",0.125);
+        require(kernel::body_property_integration_count.load()==calls,
+            "IGES capture integrated a discarded body");
+        require(frozen.brep&&*frozen.brep==ready.body.kernel_shape&&
+            frozen.topology==ready.body.imported_step_topology&&frozen.appearance==ready.appearance,
+            "IGES history input differs from the direct kernel archive, topology or colors");
+    }
     auto iges_colors=interchange::import_iges_part(
         document::PartDocument::create_default(),{},colored_iges);
     require(has_style(iges_colors.document,"#123456",true),

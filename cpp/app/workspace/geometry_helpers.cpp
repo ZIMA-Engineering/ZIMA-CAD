@@ -385,13 +385,15 @@ void remove_sketch_computation_points(zima::kernel::ViewerMesh& mesh) {
 QTreeWidgetItem* add_origin_tree_item(QTreeWidgetItem* parent,
     const std::string& document_id, bool assembly,
     const zima::assembly::InstancePath& instance_path) {
-    auto* origin = new QTreeWidgetItem(parent, {
+    // Populate this immutable branch off-model. Appending it once avoids
+    // a separate model notification for every axis, plane and data role.
+    const auto owner=QString::fromStdString(document_id + ":origin");
+    const auto path=QString::fromStdString(instance_path.encoded());
+    auto* origin = new QTreeWidgetItem(QStringList{
         assembly ? QObject::tr("Počátek sestavy") : QObject::tr("Počátek dílu")});
     origin->setIcon(0, resource_icon("origin-document"));
-    origin->setData(0, Qt::UserRole,
-        QString::fromStdString(document_id + ":origin"));
-    origin->setData(0, Qt::UserRole + 1,
-        QString::fromStdString(instance_path.encoded()));
+    origin->setData(0, Qt::UserRole, owner);
+    origin->setData(0, Qt::UserRole + 1, path);
     origin->setData(0, Qt::UserRole + 3, "document-origin");
     const std::array children{
         std::pair{QObject::tr("Point"), "point"},
@@ -406,14 +408,13 @@ QTreeWidgetItem* add_origin_tree_item(QTreeWidgetItem* parent,
         child->setIcon(0, resource_icon(
             key == std::string_view("point") ? "point" :
             std::string_view(key).starts_with("axis:") ? "axis" : "plane"));
-        child->setData(0, Qt::UserRole,
-            QString::fromStdString(document_id + ":origin"));
-        child->setData(0, Qt::UserRole + 1,
-            QString::fromStdString(instance_path.encoded()));
+        child->setData(0, Qt::UserRole, owner);
+        child->setData(0, Qt::UserRole + 1, path);
         child->setData(0, Qt::UserRole + 3, "origin-reference");
         child->setData(0, Qt::UserRole + 5,
             QString::fromStdString(std::string("origin:") + key));
     }
+    parent->addChild(origin);
     return origin;
 }
 

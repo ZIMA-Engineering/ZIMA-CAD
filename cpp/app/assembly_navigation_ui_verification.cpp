@@ -1110,12 +1110,15 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                 // the real new-Extrusion Properties OK and event-loop teardown.
                 auto profile=sketcher::Sketch::create_default();profile.plane_auto=false;
                 static_cast<void>(profile.add_circle(0,0,radius));
-                auto feature=document::PartDocument::create_extrusion_container(profile.id);
-                feature.extrusion.length_forward=depth;feature.combine_mode=document::CombineMode::Subtract;
+                auto feature=document::PartDocument::create_feature_container(profile.id);
+                feature.feature.type=document::FeatureType::Modeling;
+                feature.feature.sides[0].operation=document::FeatureSideOperation::Extrusion;
+                feature.feature.sides[0].length=depth;
+                feature.combine_mode=document::CombineMode::Subtract;
                 feature.placement=placement;profile.owner_container_id=feature.id;
                 const auto source_id=window.workspace_.active_document_id();
                 window.pending_profile_feature_=feature;window.property_owned_sketch_draft_=profile;
-                window.show_primitive_properties(document::FeatureKind::Extrusion);
+                window.show_primitive_properties(feature.feature_kind);
                 flush();render_frame();
                 auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
                 check(dialog&&dialog->isVisible()&&dialog->pending_value().combine_mode==document::CombineMode::Subtract,
@@ -1130,7 +1133,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                         const auto input_references=QCryptographicHash::hash(QByteArray::fromStdString(
                             document::serialize_viewer_reference_geometry(view->mesh().original_references).dump()),
                             QCryptographicHash::Sha256);
-                        auto* open=dialog->findChild<QPushButton*>("primitiveOwnSketchButton");
+                        auto* open=dialog->findChild<QPushButton*>("featureSketchButton");
                         check(open&&open->isEnabled(),"Owned Extrusion Sketch entry missing");
                         open->click();flush();render_frame();
                         QElapsedTimer settle;settle.start();
@@ -1203,7 +1206,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                     "Changed Extrusion OK lost its subtractive definition");
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_OWNED_SKETCH_RETURN")) {
                     const auto documents=window.execute_console_command("documents").data;
-                    window.show_primitive_properties(document::FeatureKind::Extrusion,feature.id);flush();render_frame();
+                    window.show_primitive_properties(feature.feature_kind,feature.id);flush();render_frame();
                     dialog=dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);
                     check(dialog&&dialog->isVisible(),"Committed Extrusion Properties did not reopen");
                     verify_owned_return("edit");
@@ -2053,6 +2056,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
                             std::string_view(command).starts_with("helical")?"helicalSketch0":
                             command_group=="sheet"?"sketchOpenButton":"primitiveOwnSketchButton";
                         auto* button=dialog->findChild<QPushButton*>(button_name);
+                        if(!button)button=dialog->findChild<QPushButton*>("featureSketchButton");
                         check(button&&button->isEnabled(),"Owned Sketch entry button is unavailable");
                         measure("owned-sketch-enter",[&]{button->click();});
                         const auto* sketch=window.active_sketch_for_test();

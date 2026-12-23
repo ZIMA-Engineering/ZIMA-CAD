@@ -3,6 +3,7 @@
 #include <zima/interchange/model_import.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/iges_import.hpp>
 #include <algorithm>
 #include <stdexcept>
 namespace zima::interchange {
@@ -52,12 +53,10 @@ StepImportedPart import_iges_part(document::PartDocument doc,
     auto container = document::PartDocument::create_imported_step_container(absolute, {}, document::path_to_utf8(source.stem()));
     container.imported_step.mesh_deflection=mesh_deflection;
     kernel::OcctKernel kernel;
-    auto imported = kernel.import_iges_model(document::path_to_utf8(absolute), container.id,
+    auto imported = kernel::freeze_iges_component(document::path_to_utf8(absolute), container.id,
         mesh_deflection.value_or(document::precision_value(doc.document_precision, "mesh_deflection", 0.1)));
-    container.imported_step.frozen_brep = std::make_shared<const std::string>(
-        std::move(imported.body.kernel_shape));
-    container.imported_step.topology =
-        std::move(imported.body.imported_step_topology);
+    container.imported_step.frozen_brep=std::move(imported.brep);
+    container.imported_step.topology=std::move(imported.topology);
     auto graph = doc.body_history;
     const auto body_id=document::create_origin_bound_body(graph, doc.document_id, document::path_to_utf8(source.stem()));
     graph.insert({document::PartHistoryKind::Feature, container.id});

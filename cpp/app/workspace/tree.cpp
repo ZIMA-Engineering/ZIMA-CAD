@@ -1430,6 +1430,15 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
     bool ancestor_suppressed) {
     const auto* owner=workspace_.open_assembly(owner_assembly_document_id);
     std::optional<AssemblyTreeReferenceIndex> references;
+    // Occurrence identity belongs to this immediate Assembly. A source
+    // document can occur many times with different placement diagnostics.
+    std::unordered_map<std::string_view,const assembly::PartOccurrence*> occurrences;
+    if(owner) {
+        const auto& components=owner->session.document().components;
+        occurrences.reserve(components.size());
+        for(const auto& occurrence:components)
+            occurrences.try_emplace(occurrence.occurrence_id,&occurrence);
+    }
     for (const auto& component : snapshots) {
         const bool suppressed = ancestor_suppressed ||
             component.manually_suppressed || component.dependency_suppressed;
@@ -1458,6 +1467,7 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             parent->insertChild(position,item);
         }
         const auto path = parent_path.child(component.occurrence_id);
+        const auto encoded_path=path.encoded();
         if(!component.derived_source_id.empty()) {
             item->setIcon(0,resource_tree_icon(component.pattern_group?"pattern":"mirror"));
             auto* origin=add_origin_tree_item(item,component.occurrence_id,false,parent_path);
@@ -1465,7 +1475,7 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             origin->setText(0,component.pattern_group?tr("Počátek Pole"):tr("Počátek Zrcadla"));
         }
         item->setData(0, Qt::UserRole, QString::fromStdString(component.occurrence_id));
-        item->setData(0, Qt::UserRole + 1, QString::fromStdString(path.encoded()));
+        item->setData(0, Qt::UserRole + 1, QString::fromStdString(encoded_path));
         item->setData(0, Qt::UserRole + 2,
                       QString::fromStdString(component.source_document_id));
         item->setData(0, Qt::UserRole + 3,
@@ -1473,7 +1483,8 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
                 ? "assembly-occurrence" : "part-occurrence");
         item->setData(0, Qt::UserRole + 4,
                       QString::fromStdString(owner_assembly_document_id));
-        if (owner) if (const auto* occurrence=owner->session.document().find_occurrence(component.occurrence_id)) {
+        if (const auto found=occurrences.find(component.occurrence_id);found!=occurrences.end()) {
+            const auto* occurrence=found->second;
             // An unreferenced occurrence has no reference lookup to perform.
             // Keep the empty status update so previous Tree diagnostics clear.
             if(!occurrence->placement_references.empty()&&!references)
@@ -1490,9 +1501,9 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             item->setData(0,reference_issue_role,issue);item->setToolTip(0,issue);
         }
         const bool active_occurrence =
-            path.encoded() == workspace_.active_occurrence_path() &&
+            encoded_path == workspace_.active_occurrence_path() &&
             component.source_document_id == workspace_.active_document_id();
-        if ((part_rollback_ && path.encoded() == part_rollback_->instance_path) ||
+        if ((part_rollback_ && encoded_path == part_rollback_->instance_path) ||
             (component.occurrence_id==primitive_parameter_owner_id_&&owner_assembly_document_id==workspace_.active_document_id()) || active_occurrence) {
             item->setBackground(0, QBrush(QColor("#4DD811"))); item->setForeground(0, QBrush(QColor("#102027")));
             QFont font = item->font(0);
@@ -1539,9 +1550,9 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             auto* origin=origin_parent->child(i);
             if(origin->data(0,Qt::UserRole+3)=="document-origin"&&
                 origin->data(0,Qt::UserRole).toString().toStdString()==component.source_document_id+":origin"&&
-                !(shown_occurrence_origin_paths_.contains(path.encoded())||visible_occurrence_origin_paths_.contains(path.encoded())||
-                  (component_placement_dialog_&&properties_dialog_instance_path_==path.encoded())||
-                  (workspace_.active_occurrence_path()==path.encoded()&&visible_local_origin_ids_.contains(component.source_document_id+":origin"))))
+                !(shown_occurrence_origin_paths_.contains(encoded_path)||visible_occurrence_origin_paths_.contains(encoded_path)||
+                  (component_placement_dialog_&&properties_dialog_instance_path_==encoded_path)||
+                  (workspace_.active_occurrence_path()==encoded_path&&visible_local_origin_ids_.contains(component.source_document_id+":origin"))))
                 shade_hidden_tree_geometry(origin);
         }
         if(!component.visible)shade_hidden_tree_geometry(item);

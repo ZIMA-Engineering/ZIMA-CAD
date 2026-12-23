@@ -1,6 +1,7 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
 #include <zima/kernel/surface_wrap.hpp>
 #include <zima/kernel/figure_mesh.hpp>
+#include <zima/kernel/iges_import.hpp>
 #include <zima/kernel/calculated_topology.hpp>
 #include <zima/kernel/occt_surface_data.hpp>
 #include <zima/kernel/worm_gear_geometry.hpp>
@@ -7374,15 +7375,16 @@ BodyResult make_result(
     InwardGuideProfile guide_profile;
     const bool profile_form=std::getenv("ZIMA_CPP_FORM_PROFILE")&&std::ranges::any_of(owned_faces,
         [](const auto& face){return face.reference.semantic_key.starts_with("form:");});
-    const bool imported_step=std::ranges::any_of(owned_faces,[](const auto& face){
-        return face.reference.semantic_key.starts_with("step:face:#");});
-    const bool profile_import=imported_step&&std::getenv("ZIMA_CPP_IMPORT_PROFILE");
+    const bool imported_exchange=std::ranges::any_of(owned_faces,[](const auto& face){
+        return face.reference.semantic_key.starts_with("step:face:#")||
+            face.reference.semantic_key.starts_with("iges:face:de:");});
+    const bool profile_import=imported_exchange&&std::getenv("ZIMA_CPP_IMPORT_PROFILE");
     auto profile_start=std::chrono::steady_clock::now();
     const auto profile=[&](const char* phase) {
         const auto now=std::chrono::steady_clock::now();
         if(profile_calc)std::fprintf(stderr,"Kernel result %s: %.6f s\n",phase,std::chrono::duration<double>(now-profile_start).count());
         if(profile_form)std::fprintf(stderr,"FORM result %s: %.6f s\n",phase,std::chrono::duration<double>(now-profile_start).count());
-        if(profile_import)std::fprintf(stderr,"STEP result %s: %.6f s\n",phase,std::chrono::duration<double>(now-profile_start).count());
+        if(profile_import&&!profile_calc)std::fprintf(stderr,"Exchange result %s: %.6f s\n",phase,std::chrono::duration<double>(now-profile_start).count());
         profile_start=now;
     };
     Bnd_Box mesh_bounds;
@@ -7433,10 +7435,10 @@ BodyResult make_result(
     result.solid_present=TopExp_Explorer(shape,TopAbs_SOLID).More();
     if(result.physical_properties_current)calculate_aggregate_properties(shape,result,
         std::ranges::any_of(owned_faces,[](const auto& face){return face.reference.surface_result;}),
-        // Imported STEP owns immutable faces too. Reuse the existing ordered
+        // Imported STEP and IGES own immutable faces. Reuse the existing ordered
         // parallel integrals instead of forcing its full tensor through the
         // serial OCCT face loop. Precision and requested properties are equal.
-        imported_step,parallel_corner_volume||imported_step,profile);
+        imported_exchange,parallel_corner_volume||imported_exchange,profile);
     const bool pending_face_measurements=!eager_face_measurements&&!owned_faces.empty();
     ExactSurfaceCaptureCache exact_surfaces;
     if (!dependency_edges_only&&(persist_kernel_shape||pending_face_measurements)) {
@@ -7719,14 +7721,18 @@ BodyResult make_result(
     // discard it with this packet, before any modeling operation can change it.
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> classification_faces;
     std::vector<std::unique_ptr<BRepClass_FaceExplorer>> classification_explorers;
-    const auto classifier_for=[&](const TopoDS_Face& face)->BRepClass_FaceExplorer& {
+    const auto classifier_for=[&](const TopoDS_Face& face,bool iges=false)->BRepClass_FaceExplorer& {
         const auto index=classification_faces.Add(face);
         if(static_cast<std::size_t>(index)>classification_explorers.size()) {
             auto explorer=std::make_unique<BRepClass_FaceExplorer>(face);
-            explorer->SetMaxTolerance(0.1);explorer->SetUseBndBox(false);
+            explorer->SetMaxTolerance(0.1);
             classification_explorers.push_back(std::move(explorer));
         }
-        return *classification_explorers[static_cast<std::size_t>(index-1)];
+        auto& explorer=*classification_explorers[static_cast<std::size_t>(index-1)];
+        // The OCCT classifier can exclude distant IGES trimming curves by
+        // their exact pcurve bounds before attempting a ray intersection.
+        explorer.SetUseBndBox(iges);
+        return explorer;
     };
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> hidden_edges;
     for (const auto& edge : hidden_display_edges) hidden_edges.Add(edge);
@@ -7734,6 +7740,9 @@ BodyResult make_result(
         const TopoDS_Edge edge = TopoDS::Edge(explorer.Current());
         if (sampled_edges.Contains(edge) || hidden_edges.Contains(edge)) continue;
         sampled_edges.Add(edge);
+        if(profile_import&&sampled_edges.Size()%2000==0)
+            std::fprintf(stderr,"Exchange edges=%d sampled=%zu classification=%.3f s\n",
+                int(sampled_edges.Size()),sampled_guide_count,guide_profile.classification);
         const EdgeReference reference = edge_references->reference_for(edge);
         const bool requested_edge=reference.valid()&&
             (reference_requested(reference)||reference_requested(edge_midpoint_reference(reference))||reference_requested(
@@ -7961,7 +7970,7 @@ BodyResult make_result(
                 }
                 if(directions.empty()) {
                     const auto calculate=[&]{return sampled_inward_face_directions(
-                        edge,TopoDS::Face(iterator.Value()),sample_parameters,classifier_for(TopoDS::Face(iterator.Value())),
+                        edge,face,sample_parameters,classifier_for(face,face_reference.semantic_key.starts_with("iges:face:de:")),
                         profile_calc?&guide_profile:nullptr);};
                     const auto signature_started=profile_calc?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
                     const std::string* edge_signature{};const std::string* face_signature{};
@@ -8694,7 +8703,8 @@ void OcctKernel::ensure_body_properties(BodyResult& body,std::vector<BodyPropert
         return std::pair{
             std::ranges::any_of(value.mesh.triangle_references,[](const auto& face){return face.surface_result;})||
                 std::ranges::any_of(value.kernel_faces,[](const auto& face){return face.reference.surface_result;}),
-            std::ranges::any_of(value.mesh.triangle_references,[](const auto& face){return face.semantic_key.starts_with("step:face:#");})};
+            std::ranges::any_of(value.mesh.triangle_references,[](const auto& face){
+                return face.semantic_key.starts_with("step:face:#")||face.semantic_key.starts_with("iges:face:de:");})};
     };
     const auto input_modes=modes(body);
     const auto publish=[&](const BodyResult& properties) {
@@ -10072,21 +10082,33 @@ BodyResult OcctKernel::import_iges(const std::string& path,
     return import_iges_model(path,owner_id,mesh_deflection).body;
 }
 
-ImportedModel OcctKernel::import_iges_model(const std::string& path,
-        const std::string& owner_id, double mesh_deflection) const {
+static ImportedModel read_iges_model(const std::string& path,
+        const std::string& owner_id, double mesh_deflection, bool prepare_body) {
     if (owner_id.empty() || !std::isfinite(mesh_deflection) || mesh_deflection <= 0)
         throw std::invalid_argument("Invalid IGES import parameters");
+    const bool profile=std::getenv("ZIMA_CPP_IMPORT_PROFILE")!=nullptr;
+    auto started=std::chrono::steady_clock::now();
+    const auto phase=[&](const char* name) {
+        if(!profile)return;
+        const auto now=std::chrono::steady_clock::now();
+        std::fprintf(stderr,"IGES %s: %.3f s\n",name,std::chrono::duration<double>(now-started).count());
+        started=now;
+    };
     Handle(TDocStd_Document) document;
     const auto application=XCAFApp_Application::GetApplication();
     application->NewDocument("BinXCAF",document);
     IGESCAFControl_Reader reader;
     try {
-    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone ||
-            !reader.Transfer(document))
+    if (reader.ReadFile(path.c_str()) != IFSelect_RetDone)
         throw std::runtime_error("OCCT IGES import failed");
+    phase("read");
+    if(!reader.Transfer(document))
+        throw std::runtime_error("OCCT IGES import failed");
+    phase("transfer");
     PrimitiveData data; data.shape = reader.OneShape();
     if (data.shape.IsNull() || !BRepCheck_Analyzer(data.shape).IsValid())
         throw std::runtime_error("IGES did not produce valid geometry");
+    phase("validation");
     const auto definition=XCAFDoc_DocumentTool::ShapeTool(
         document->Main())->FindShape(data.shape,true);
     const auto promote_closed=[](const TopoDS_Shape& input) {
@@ -10134,10 +10156,12 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
         else data.shape=promote_closed(data.shape).first;
     } else if(imported_solids.IsEmpty())
         data.shape=promote_closed(data.shape).first;
+    phase("shell promotion");
     const auto model = reader.IGESModel();
     const auto transfer = reader.WS()->TransferReader()->TransientProcess();
     // Identity is anchored in the source IGES directory entry, never in OCCT
     // traversal order. A split child is distinguished by its persisted locator.
+    std::map<int,std::vector<std::size_t>> faces_by_directory;
     const auto capture = [&](auto& owned, TopAbs_ShapeEnum kind,
             StepRequest::TopologyIdentity::Kind identity_kind, const char* role) {
         struct Candidate { TopoDS_Shape shape; int source{}; int specificity{}; std::string locator; };
@@ -10149,11 +10173,6 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
         // for this bridge because MakeSolid may reverse a face or edge while
         // closing the shell; the final owned shape retains that orientation.
         std::map<std::string,std::vector<int>> unoriented_actual;
-        for(int index=1;index<=actual.Size();++index) {
-            auto shape=actual.FindKey(index);
-            shape.Orientation(TopAbs_FORWARD);
-            unoriented_actual[step_shape_locator(shape)].push_back(index);
-        }
         const auto geometrically_same=[&](const TopoDS_Shape& left,
                 const TopoDS_Shape& right,const Bnd_Box& left_box,const Bnd_Box& right_box) {
             if(left_box.IsVoid()!=right_box.IsVoid())return false;
@@ -10255,6 +10274,18 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
             for (int j = 1; j <= children.Size(); ++j) {
                 auto runtime_index = actual.FindIndex(children.FindKey(j));
                 if(runtime_index==0) {
+                    // Only sewn or otherwise replaced shapes need the geometric bridge.
+                    if(unoriented_actual.empty()) {
+                        for(int index=1;index<=actual.Size();++index) {
+                            auto shape=actual.FindKey(index);
+                            if(shape.Orientation()==TopAbs_FORWARD)
+                                unoriented_actual[locator_for(index)].push_back(index);
+                            else {
+                                shape.Orientation(TopAbs_FORWARD);
+                                unoriented_actual[step_shape_locator(shape)].push_back(index);
+                            }
+                        }
+                    }
                     auto source_child=children.FindKey(j);
                     source_child.Orientation(TopAbs_FORWARD);
                     const auto matched=unoriented_actual.find(
@@ -10284,19 +10315,34 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
             if (counts[locator] != 1) continue;
             auto key = std::string("iges:") + role + ":de:" + std::to_string(candidate.source);
             if (candidate.specificity > 1) key += ":child:" + locator;
+            if(kind==TopAbs_FACE)
+                faces_by_directory[candidate.source].push_back(owned.size());
             owned.push_back({candidate.shape, {owner_id, key, {}}});
             data.imported_step_topology.push_back({identity_kind, key, locator});
         }
+        phase(role);
     };
     using Kind = StepRequest::TopologyIdentity::Kind;
     capture(data.faces, TopAbs_FACE, Kind::Face, "face");
     capture(data.edges, TopAbs_EDGE, Kind::Edge, "edge");
     capture(data.vertices, TopAbs_VERTEX, Kind::Vertex, "vertex");
-    auto result = make_result(data.shape, data.faces, data.edges, data.vertices,
-        false, true, !data.imported_step_topology.empty(), {}, mesh_deflection);
+    // The Part importer evaluates this exact archive in its final history
+    // context. Avoid generating and integrating a second, discarded body.
+    BodyResult result;
+    if(prepare_body)
+        result=make_result(data.shape, data.faces, data.edges, data.vertices,
+            false, true, !data.imported_step_topology.empty(), {}, mesh_deflection);
+    else {
+        // The legacy color locator includes the post-mesh bounding box.
+        // Keep this preparation identical even for the archive-only path.
+        BRepMesh_IncrementalMesh mesher(data.shape,mesh_deflection,false,0.5,true);
+    }
+    phase("result");
     persist_imported_topology(data, result);
+    phase("persist topology");
     auto appearance=imported_xcaf_appearance(document.get(),definition,data,
         owner_id);
+    phase("XCAF appearance");
     // Some IGES producers (including OCCT's own IGESCAF writer) attach an
     // overridden face color to the source directory entity, while the XCAF
     // document reconstructed by the reader exposes only the inherited body
@@ -10308,21 +10354,29 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
         Quantity_ColorRGBA color;
     };
     std::map<std::string,IgesFaceColor> iges_face_colors;
+    // A colored face can be reached through its own directory entry and
+    // several parents. Ignore orientation here only, after mesh preparation.
+    NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> styled_shapes;
+    std::vector<std::string> style_locators;
+    const auto style_locator=[&](TopoDS_Shape face)->const std::string& {
+        face.Orientation(TopAbs_FORWARD);
+        const auto index=static_cast<std::size_t>(styled_shapes.Add(face));
+        if(index>style_locators.size())style_locators.push_back(step_shape_locator(face));
+        return style_locators[index-1];
+    };
     for(int index=1;index<=model->NbEntities();++index) {
         const auto entity=Handle(IGESData_IGESEntity)::DownCast(
             model->Value(index));
         const auto color=iges_color(entity);
         if(!color)continue;
-        const auto source_key=std::string{"iges:face:de:"}+
-            std::to_string(2*model->Number(entity)-1);
-        for(const auto& face:data.faces) {
-            if(face.reference.semantic_key!=source_key&&
-                    !face.reference.semantic_key.starts_with(
-                        source_key+":child:"))continue;
-            auto actual=face.shape;
-            actual.Orientation(TopAbs_FORWARD);
-            iges_face_colors.insert_or_assign(step_shape_locator(actual),
-                IgesFaceColor{-1,*color});
+        // Use the winning directory pointer, including all split children.
+        // Preserve the model's iteration order and explicit override priority.
+        if(const auto match=faces_by_directory.find(2*model->Number(entity)-1);
+                match!=faces_by_directory.end()) {
+            for(const auto face_index:match->second) {
+                iges_face_colors.insert_or_assign(style_locator(data.faces[face_index].shape),
+                    IgesFaceColor{-1,*color});
+            }
         }
         const auto source=TransferBRep::ShapeResult(transfer,entity);
         if(source.IsNull())continue;
@@ -10331,9 +10385,7 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
         const auto specificity=static_cast<int>(faces.Size());
         if(specificity==0)continue;
         for(int face_index=1;face_index<=faces.Size();++face_index) {
-            auto face=faces.FindKey(face_index);
-            face.Orientation(TopAbs_FORWARD);
-            const auto locator=step_shape_locator(face);
+            const auto& locator=style_locator(faces.FindKey(face_index));
             const auto found=iges_face_colors.find(locator);
             if(found==iges_face_colors.end()||
                     specificity<found->second.specificity)
@@ -10348,9 +10400,7 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
     for(const auto& face:data.faces) {
         const auto key=owner_id+"::"+face.reference.semantic_key;
         if(styled_faces.contains(key))continue;
-        auto oriented=face.shape;
-        oriented.Orientation(TopAbs_FORWARD);
-        const auto found=iges_face_colors.find(step_shape_locator(oriented));
+        const auto found=iges_face_colors.find(style_locator(face.shape));
         if(found==iges_face_colors.end())continue;
         const auto color=exchange_color(found->second.color);
         if(color==appearance.body.color)continue;
@@ -10371,7 +10421,9 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
             std::to_string(suffix),{},SurfaceStyle{color},
             std::move(faces)});
     }
+    phase("directory colors");
     application->Close(document);
+    phase("close");
     return {std::move(result),std::move(appearance)};
     } catch(const Standard_Failure& failure) {
         application->Close(document);
@@ -10380,6 +10432,18 @@ ImportedModel OcctKernel::import_iges_model(const std::string& path,
         application->Close(document);
         throw;
     }
+}
+
+ImportedModel OcctKernel::import_iges_model(const std::string& path,
+        const std::string& owner_id,double mesh_deflection) const {
+    return read_iges_model(path,owner_id,mesh_deflection,true);
+}
+
+FrozenStepComponent freeze_iges_component(const std::string& path,
+        const std::string& owner_id,double mesh_deflection) {
+    auto imported=read_iges_model(path,owner_id,mesh_deflection,false);
+    return {std::make_shared<const std::string>(std::move(imported.body.kernel_shape)),
+        std::move(imported.body.imported_step_topology),std::move(imported.appearance),{}};
 }
 
 ImportedModel OcctKernel::import_stl_model(const std::string& path,
