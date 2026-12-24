@@ -54,6 +54,9 @@ struct FemAssemblyMeshDefinition {
     std::map<std::string,std::vector<std::size_t>> condition_bodies;
     std::vector<FemWeldInterface> weld_interfaces;
     std::vector<FemSpotInterface> spot_interfaces;
+    // Private material regions of an inserted Part or weldment. The last
+    // entry is empty only when a local addition owns the remaining solid.
+    std::vector<std::string> stock_regions;
 };
 struct FemAssemblyVolumeMesh {
     FemVolumeMesh mesh;

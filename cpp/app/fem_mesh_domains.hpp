@@ -5,6 +5,7 @@ namespace zima::app {
 struct FemMeshDomains {
     // Original connected solid-region ownership, before private meshing splits.
     // Different regions in the same authored Body remain mechanically separate.
+    std::optional<std::size_t> local_material;
     std::vector<std::size_t> element_regions;
     std::vector<std::size_t> region_bodies;
     std::vector<std::array<std::size_t,2>> bonded_bodies;

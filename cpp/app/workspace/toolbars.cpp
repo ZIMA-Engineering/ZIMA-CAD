@@ -681,7 +681,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
             curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
             thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})set_scope(action);
-        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
+        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertStockAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))set_scope(action);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))set_scope(action);
     }
@@ -930,8 +930,19 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             if(auto* feature=findChild<QAction*>("featurePrototypeAction"))command_insert_menu_->addAction(feature);
         add_group_separator();
         const auto* boundary_body=modeling_part?modeling_part->session.document().body_history.find(modeling_part->session.document().body_history.active_body_id()):nullptr;
+        QAction* stock=nullptr;
         QAction* block=nullptr;
         if(boundary_body) {
+            stock=findChild<QAction*>("insertStockAction");
+            if(!stock) {
+                stock=new QAction(resource_icon("insert-component"),tr("Insert into Body…"),this);
+                stock->setObjectName("insertStockAction");
+                connect(stock,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::ImportedStep);});
+            }
+            stock->setEnabled(!boundary_body->derived_copy&&!boundary_body->link&&!boundary_body->scale&&
+                !boundary_body->fem&&!boundary_body->suppressed&&!properties_dialog_&&
+                !workspace_.part_read_only(workspace_.active_document_id()));
+            if(command_insert_menu_)command_insert_menu_->addAction(stock);
             block=findChild<QAction*>("insertPartBlockAction");
             if(!block) {
                 block=new QAction(resource_icon("part-block"),tr("Insert block…"),this);
@@ -1037,6 +1048,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(pattern_action_);
         }
         add_symbol_group();
+        add_command(stock,false);
         add_command(block,false);
         return;
     }

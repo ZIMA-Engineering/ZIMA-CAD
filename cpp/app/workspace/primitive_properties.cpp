@@ -1,3 +1,5 @@
+#include <zima/workspace/inserted_stock.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/document/sheet_revolution_direction.hpp>
 #include <zima/workspace/part_block.hpp>
 #include <zima/document/centre_holes.hpp>
@@ -219,7 +221,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
     const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||
-        feature_kind==document::FeatureKind::Block||feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
+        feature_kind==document::FeatureKind::ImportedStep||feature_kind==document::FeatureKind::Block||feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
         (feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
             feature_kind==document::FeatureKind::MechVPulley||feature_kind==document::FeatureKind::MechKeyway||feature_kind==document::FeatureKind::MechGroove||
@@ -390,11 +392,23 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     }
     if (!edit_mode && (feature_kind == zima::document::FeatureKind::Fillet ||
                        feature_kind == zima::document::FeatureKind::Chamfer ||
-                       feature_kind == zima::document::FeatureKind::Shell ||
-                       feature_kind == zima::document::FeatureKind::ImportedStep)) return;
+                       feature_kind == zima::document::FeatureKind::Shell)) return;
+    std::shared_ptr<workspace::StockSelection> stock;
+    if(!edit_mode&&feature_kind==document::FeatureKind::ImportedStep) {
+        if(!part||part->session.document().body_history.active_body_id().empty())return;
+        const auto file=open_file(this,tr("Insert into Body…"),
+            QString::fromStdString(document::path_to_utf8(working_directory_)),
+            tr("ZIMA-CAD Part or Assembly (*.prtz *.asmz)"),application_settings_.translations);
+        if(file.isEmpty())return;
+        try {
+            stock=std::make_shared<workspace::StockSelection>(
+                workspace::stock_choices(workspace_,std::filesystem::u8path(file.toStdString())));
+        } catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+    }
     auto initial = (resuming_profile || pending_profile_edit)
         ? *pending_profile_feature_
         : edit_mode ? *edited
+        : stock ? document::PartDocument::create_imported_step_container(stock->file,{},document::path_to_utf8(stock->file.stem()))
         : feature_kind == zima::document::FeatureKind::MechKeyway
             ? zima::workspace::create_mech_keyway()
         : feature_kind == zima::document::FeatureKind::MechVPulley
@@ -581,7 +595,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     }
     if (!edit_mode && !resuming_profile) {
         if(assembly_cut)initial.combine_mode=zima::assembly::is_reference_curve_feature(initial)?document::CombineMode::Add:document::CombineMode::Subtract;
-        initial.name = tr(initial.name.c_str()).toStdString();
+        if(!stock)initial.name = tr(initial.name.c_str()).toStdString();
         for (auto* data : {&initial.hole.sketch_serialized, &initial.hole.chamfer_sketch_serialized,
                            &initial.hole.tip_sketch_serialized}) {
             if (data->empty()) continue;
@@ -763,7 +777,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             [retain_point_input_key]{return *retain_point_input_key;})
         :std::function<bool()>{};
     PrimitivePropertiesDialog::CommitCallback commit_profile =
-        [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot,block_source](
+        [this, owner_id, edit_mode, assembly_cut, container_id,dialog_slot,block_source,stock](
             zima::document::HistoryContainer committed,
             std::vector<std::string> target_occurrences) mutable {
             // The work-plane combo is the final authority at OK. Preview
@@ -804,6 +818,14 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     pending_profile_feature_->id == committed_cut_id) {
                     pending_profile_feature_.reset();
                 }
+                return;
+            }
+            if(stock) {
+                const auto* selected=(*dialog_slot)->findChild<QComboBox*>("stockSourceChoice");
+                try {
+                    static_cast<void>(workspace::insert_stock(workspace_,kernel_,owner_id,*stock,
+                        selected->currentData().toString().toStdString(),std::move(committed)));
+                } catch(const std::exception& e){throw std::runtime_error(tr(e.what()).toStdString());}
                 return;
             }
             if(committed.feature_kind==document::FeatureKind::Block) {
@@ -936,6 +958,18 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         initial, edit_mode, (allow_subtract||initial.extrusion.sheet_cut)&&!initial.revolution.sheet_metal,
         std::move(commit_profile),this,std::move(assembly_targets),std::move(selected_targets),assembly_cut);
     *dialog_slot=dialog;
+    if(stock||initial.imported_step.weldment)dialog->set_internal_title(tr("Insert into Body…"));
+    if(stock) {
+        auto* options=new QComboBox(dialog);
+        options->setObjectName("stockSourceChoice");
+        options->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        options->setMinimumContentsLength(25);
+        for(const auto& item:stock->choices)
+            options->addItem(QString::fromStdString(item.label),QString::fromStdString(item.id));
+        auto* row=new QFormLayout;
+        row->addRow(tr("Source Body or weldment"),options);
+        dialog->content_layout()->insertLayout(1,row);
+    }
     if(feature_kind==document::FeatureKind::Feature)
         bind_profile_sketch_input(dialog,workspace_,viewer_,state_,property_owned_sketch_draft_,owner_id,workspace_.active_occurrence_path());
     if(feature_kind==zima::document::FeatureKind::SheetForm) {
@@ -1819,7 +1853,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             spline_exact=new FeatureExactPreview(dialog,
                 [spline_draft,publish_spline](auto wire){publish_spline(workspace::pattern_mech_spline_preview_edges(*spline_draft,wire));},
                 [this,dialog](const QString& text){if(properties_dialog_==dialog)state_->setText(text);},spline_generation);
-        placement_preview = [this, dialog, owner_id, fit_new_basic_preview, edit_mode, imported_preview_edges,
+        placement_preview = [this, dialog, owner_id, fit_new_basic_preview, edit_mode, stock, imported_preview_edges,
                              defer_profile_scene_refresh,spline_draft,spline_exact,spline_generation,publish_spline,initial,retain_creation_scene](
                 const zima::document::HistoryContainer& preview)
                 -> zima::document::HistoryContainer {
@@ -2072,6 +2106,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 viewer_->set_transient_edges(std::move(edges));
             } else if (resolved_preview.feature_kind == zima::document::FeatureKind::ImportedStep || resolved_preview.feature_kind == document::FeatureKind::Block) {
                 auto edges = imported_preview_edges;
+                if(stock) {
+                    const auto* options=dialog->findChild<QComboBox*>("stockSourceChoice");
+                    if(options&&options->currentIndex()>=0)
+                        edges=stock->choices.at(options->currentIndex()).preview;
+                }
                 const auto frame = container_dimension_frame(placement);
                 for (auto& edge : edges)
                     for (auto& point : edge.points) point = frame.point(point);
@@ -2192,6 +2231,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             feature_kind != zima::document::FeatureKind::Revolution &&
             feature_kind != zima::document::FeatureKind::Feature) {
             dialog->set_preview_callback(placement_preview);
+            if(stock)connect(dialog->findChild<QComboBox*>("stockSourceChoice"),&QComboBox::currentIndexChanged,
+                             dialog,[dialog]{dialog->refresh_sketch_preview();});
         }
     }
     // An edited Part profile needs its rollback input before the first

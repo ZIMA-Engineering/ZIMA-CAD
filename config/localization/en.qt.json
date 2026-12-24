@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Only static FEM is available for inserted stock.",
+  "Insert into Body…": "Insert into Body…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "ZIMA-CAD Part or Assembly (*.prtz *.asmz)",
+  "Source Body or weldment": "Source Body or weldment",
+  "Invalid inserted stock definition.": "Invalid inserted stock definition.",
+  "Select an active Body.": "Select an active Body.",
   "Undercut D": "Undercut D",
   "Undercut F": "Undercut F",
   "Undercut G": "Undercut G",

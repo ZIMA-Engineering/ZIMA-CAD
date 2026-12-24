@@ -30,6 +30,20 @@ void FileRelocationEdits::document_name(const std::string& id, std::string& valu
     for (const auto& file : relocations_)
         if (file.document_id == id) { name(value, file); return; }
 }
+void FileRelocationEdits::source_path_utf8(const std::string& id, std::string& value, const fs::path& owner) {
+    auto path=fs::u8path(value);
+    if(path.is_relative()&&owner.is_absolute())path=owner.parent_path()/path;
+    for(const auto& file:relocations_) {
+        if(id!=file.document_id) {
+            if(path.lexically_normal()==file.from)
+                throw std::invalid_argument("Native reference path and document identity disagree.");
+            continue;
+        }
+        auto next=path_to_utf8(file.to);
+        if(value!=next)names_.emplace_back(&value,std::move(next));
+        return;
+    }
+}
 void FileRelocationEdits::source_filename(const std::string& id, std::string& value) {
     for (const auto& file : relocations_) if (file.document_id == id) {
         auto next = path_to_utf8(file.to.filename());

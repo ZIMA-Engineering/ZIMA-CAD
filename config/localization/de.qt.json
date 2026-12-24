@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Für eingefügte Rohteile ist nur die statische FEM-Analyse verfügbar.",
+  "Insert into Body…": "In Körper einfügen…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "ZIMA-CAD-Teil oder -Baugruppe (*.prtz *.asmz)",
+  "Source Body or weldment": "Quellkörper oder Schweißkonstruktion",
+  "Invalid inserted stock definition.": "Ungültige Definition des eingefügten Rohteils.",
+  "Select an active Body.": "Wählen Sie einen aktiven Körper.",
   "Undercut D": "Freistich D",
   "Undercut F": "Freistich F",
   "Undercut G": "Freistich G",

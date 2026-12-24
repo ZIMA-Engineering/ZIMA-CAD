@@ -480,6 +480,12 @@ struct DrillPointParameters {
     bool operator==(const DrillPointParameters&) const = default;
 };
 
+// An Assembly supplies a native frozen operand in the same history slot as
+// an import. Its revision-independent source and material regions travel
+// with the operand. Ordinary STEP imports have no Assembly dependency.
+struct WeldmentSource;
+bool same_weldment(const std::shared_ptr<const WeldmentSource>&,
+                   const std::shared_ptr<const WeldmentSource>&);
 struct ImportedStepParameters {
     std::string source_path;
     std::string component_path;
@@ -487,8 +493,9 @@ struct ImportedStepParameters {
     zima::kernel::ImmutableVector<zima::kernel::StepRequest::TopologyIdentity> topology;
     std::optional<double> mesh_deflection; // Import-local display mesh choice.
     bool allow_invalid_geometry{};
+    std::shared_ptr<const WeldmentSource> weldment;
     bool operator==(const ImportedStepParameters& other) const {
-        if (source_path != other.source_path ||
+        if (!same_weldment(weldment,other.weldment) || source_path != other.source_path ||
             component_path != other.component_path ||
             topology != other.topology || mesh_deflection != other.mesh_deflection ||
             allow_invalid_geometry != other.allow_invalid_geometry) return false;

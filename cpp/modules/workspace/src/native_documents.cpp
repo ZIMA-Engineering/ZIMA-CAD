@@ -1,3 +1,4 @@
+#include <zima/document/weldment_source.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -127,6 +128,8 @@ bool PreparedNativeDocument::rebase_native_files(std::span<const document::FileR
         if constexpr (std::is_same_v<T, Part>) {
             edits.document_name(value.document.document_id, value.document.name);
             value.document.body_history.prepare_link_file_rebase(edits,path_);
+            for(auto& feature:value.document.history)if(const auto& stock=feature.imported_step.weldment)
+                edits.source_path_utf8(stock->document_id,feature.imported_step.source_path,path_);
         }
         else if constexpr (std::is_same_v<T, assembly::AssemblyDocument>)
             assembly::collect_file_relocation_edits(value, edits, path_);

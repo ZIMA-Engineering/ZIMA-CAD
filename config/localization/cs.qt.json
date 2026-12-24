@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Pro vložený polotovar je dostupná jen statická analýza FEM.",
+  "Insert into Body…": "Vložit do tělesa…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "Díl nebo sestava ZIMA-CAD (*.prtz *.asmz)",
+  "Source Body or weldment": "Zdrojové těleso nebo svařenec",
+  "Invalid inserted stock definition.": "Neplatná definice vloženého polotovaru.",
+  "Select an active Body.": "Vyberte aktivní těleso.",
   "Undercut D": "Zápich D",
   "Undercut F": "Zápich F",
   "Undercut G": "Zápich G",

@@ -1,6 +1,7 @@
 #include <zima/workspace/document_dependencies.hpp>
 #include <zima/document/linked_sketch_visit.hpp>
 #include <zima/workspace/sketch_operations.hpp>
+#include <zima/document/weldment_source.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/drawing_operations.hpp>
 #include <zima/document/placement_reference_visit.hpp>
@@ -49,7 +50,12 @@ public:
             dependencies.push_back(body.link->document_id);
         }
         if(const auto* part=workspace.open_part(id))for(const auto& item:part->session.document().history)
-            if(item.block&&item.block->linked) {
+            if(const auto& stock=item.imported_step.weldment) {
+                auto path=std::filesystem::u8path(item.imported_step.source_path);
+                if(path.is_relative())path=part->path.parent_path()/path;
+                files_.try_emplace(stock->document_id,native_source_file(path));
+                dependencies.push_back(stock->document_id);
+            } else if(item.block&&item.block->linked) {
                 auto path=std::filesystem::u8path(item.block->source_path);
                 if(path.is_relative())path=part->path.parent_path()/path;
                 files_.try_emplace(item.block->source_document,SourceFile{path,assembly::ComponentSourceKind::Part});

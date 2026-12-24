@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Seule l’analyse statique par éléments finis est disponible pour le brut inséré.",
+  "Insert into Body…": "Insérer dans le corps…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "Pièce ou assemblage ZIMA-CAD (*.prtz *.asmz)",
+  "Source Body or weldment": "Corps source ou ensemble soudé",
+  "Invalid inserted stock definition.": "Définition incorrecte du brut inséré.",
+  "Select an active Body.": "Sélectionnez un corps actif.",
   "Undercut D": "Gorge de dégagement D",
   "Undercut F": "Gorge de dégagement F",
   "Undercut G": "Gorge de dégagement G",

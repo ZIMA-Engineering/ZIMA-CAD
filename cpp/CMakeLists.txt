@@ -309,6 +309,7 @@ set(ZIMA_SPLINE_CATALOG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/spline_catalog_data.
 file(WRITE "${ZIMA_SPLINE_CATALOG_SOURCE}" "#include <string_view>\nnamespace zima::document { std::string_view bundled_spline_catalog() { static const unsigned char bytes[]={${ZIMA_SPLINE_CATALOG_BYTES}}; return {reinterpret_cast<const char*>(bytes),sizeof(bytes)}; } }\n")
 
 add_library(zima_document_core
+    modules/document_core/src/stock_mass.cpp
     modules/document_core/src/figure_mass.cpp
     modules/document_core/src/versioned_file.cpp
     modules/document_core/src/sheet_transition.cpp
@@ -552,6 +553,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/template_operations.cpp modules/workspace/src/template_object_operations.cpp
     modules/workspace/src/body_scale_operations.cpp
     modules/workspace/src/body_link_operations.cpp
+    modules/workspace/src/inserted_stock.cpp
     modules/workspace/src/symbol_operations.cpp
     modules/workspace/src/opening_targets.cpp
     modules/workspace/src/shaft_thread_operations.cpp
@@ -2408,6 +2410,16 @@ if(ZIMA_BUILD_TESTS)
         add_test(NAME zima_cpp_fem_thermal_tests COMMAND zima_cpp_fem_thermal_tests)
     endif()
     add_executable(zima_cpp_body_scale_tests tests/body_scale_tests.cpp)
+    add_executable(zima_cpp_inserted_stock_tests tests/inserted_stock_tests.cpp)
+    target_link_libraries(zima_cpp_inserted_stock_tests PRIVATE zima_workspace TKBRep TKTopAlgo)
+    if(ZIMA_ENABLE_FEM_MESHER)
+        target_sources(zima_cpp_inserted_stock_tests PRIVATE app/fem_volume_mesh.cpp app/fem_mesh_domains.cpp app/fem_assembly_calculation.cpp app/fem_linear_statics.cpp)
+        target_include_directories(zima_cpp_inserted_stock_tests PRIVATE "${ZIMA_GMSH_INCLUDE_DIR}")
+        target_link_libraries(zima_cpp_inserted_stock_tests PRIVATE "${ZIMA_GMSH_LIBRARY}")
+        target_compile_definitions(zima_cpp_inserted_stock_tests PRIVATE ZIMA_ENABLE_FEM_MESHER=1)
+    endif()
+    add_test(NAME zima_cpp_inserted_stock_tests COMMAND zima_cpp_inserted_stock_tests "${CMAKE_CURRENT_SOURCE_DIR}/../examples/fem")
+
     add_executable(zima_cpp_body_link_tests tests/body_link_tests.cpp)
     target_link_libraries(zima_cpp_body_link_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_body_link_tests COMMAND zima_cpp_body_link_tests)

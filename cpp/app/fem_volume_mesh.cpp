@@ -9,6 +9,8 @@
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
 #include <sstream>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Iterator.hxx>
@@ -42,6 +44,55 @@ public:
 [[noreturn]] void invalid_mesh() {
     throw std::runtime_error("The FEM generator returned an invalid mesh.");
 }
+}
+
+// Carry the selected trimmed faces, edges and vertices through the private
+// partition. A coordinate match would attach loads to the wrong sheet.
+static void partition_stock(kernel::CalculatedBodyTopology& source,
+                            const std::vector<std::string>& regions) {
+    auto refs=source.referenced_shapes;
+    for(auto& row:refs)row.clear();
+    BRep_Builder builder;
+    TopoDS_Compound result;builder.MakeCompound(result);
+    NCollection_List<TopoDS_Shape> stock;
+    for(const auto& data:regions) {
+        TopoDS_Compound material;builder.MakeCompound(material);
+        TopoDS_Shape region;
+        if(!data.empty()) {
+            std::istringstream input(data);
+            BRepTools::Read(region,input,builder);if(region.IsNull())invalid_mesh();
+            stock.Append(region);
+        }
+        // Touching spot-welded sheets have coincident faces and deliberately
+        // independent topology. Process one original solid at a time.
+        for(TopExp_Explorer it(source.shape,TopAbs_SOLID);it.More();it.Next()) {
+            const auto collect=[&](auto& op,const auto& tools) {
+                NCollection_List<TopoDS_Shape> args;args.Append(it.Current());
+                op.SetArguments(args);op.SetTools(tools);op.SetNonDestructive(true);op.Build();
+                if(!op.IsDone()||op.HasErrors()||op.Shape().IsNull())invalid_mesh();
+                if(!TopExp_Explorer(op.Shape(),TopAbs_SOLID).More())return;
+                builder.Add(material,op.Shape());
+                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> mapped,original;
+                TopExp::MapShapes(op.Shape(),mapped);TopExp::MapShapes(it.Current(),original);
+                for(std::size_t i=0;i<refs.size();++i)for(const auto& item:source.referenced_shapes[i]) {
+                    if(!original.Contains(item))continue;
+                    if(mapped.Contains(item))refs[i].push_back(item);
+                    else for(const auto& child:op.Modified(item))
+                        if(child.ShapeType()==item.ShapeType()&&mapped.Contains(child))refs[i].push_back(child);
+                }
+            };
+            if(data.empty()) {
+                BRepAlgoAPI_Cut cut;collect(cut,stock);
+            } else {
+                NCollection_List<TopoDS_Shape> tools;tools.Append(region);
+                BRepAlgoAPI_Common common;collect(common,tools);
+            }
+        }
+        if(!TopExp_Explorer(material,TopAbs_SOLID).More())invalid_mesh();
+        builder.Add(result,material);
+    }
+    for(const auto& row:refs)if(row.empty())invalid_mesh();
+    source.shape=result;source.referenced_shapes=std::move(refs);
 }
 
 static FemVolumeMesh generate_mesh(
@@ -84,9 +135,13 @@ static FemVolumeMesh generate_mesh(
         std::vector<TopoDS_Shape> bodies;
         FemMeshDomains domains;
         if(assembly) {
-            if(source.kernel_shape!=kernel::kernel_body_compound||source.kernel_compound_bodies.empty())invalid_mesh();
+            const bool stock=!assembly->stock_regions.empty();
+            if(stock) {
+                partition_stock(native,assembly->stock_regions);
+                if(assembly->stock_regions.back().empty())domains.local_material=assembly->stock_regions.size()-1;
+            }else if(source.kernel_shape!=kernel::kernel_body_compound||source.kernel_compound_bodies.empty())invalid_mesh();
             for(TopoDS_Iterator child(native.shape);child.More();child.Next())bodies.push_back(child.Value());
-            if(bodies.size()!=source.kernel_compound_bodies.size())invalid_mesh();
+            if(bodies.size()!=(stock?assembly->stock_regions.size():source.kernel_compound_bodies.size()))invalid_mesh();
             domains.weld_interfaces=assembly->weld_interfaces;
             domains.bonded_bodies=assembly->bonded_bodies;domains.condition_bodies=assembly->condition_bodies;
         }
