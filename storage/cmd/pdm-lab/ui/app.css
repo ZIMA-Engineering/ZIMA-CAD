@@ -30,6 +30,22 @@ td strong{display:block;font-size:13px}td .title{max-width:245px;overflow:hidden
 aside .tile{width:54px;height:56px;margin:18px 0}aside .tile svg{width:35px;height:35px}aside h2{font-size:16px;margin:0 0 3px}
 section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}section .eyebrow{margin-bottom:10px}aside .row{justify-content:space-between;margin-top:9px;flex-wrap:wrap}aside small{display:block}aside p{margin:11px 0;white-space:pre-wrap}
 .empty{padding:42px 12px;text-align:center;color:var(--muted)}.empty svg{width:34px;height:34px;display:block;margin:0 auto 15px}
+.tile.rendered{display:block;background:#121c25;border:1px solid #435260;border-radius:5px;overflow:hidden}
+.tile.rendered img{display:block;width:100%;height:100%;object-fit:contain}
+td .tile[data-preview]{width:54px;height:42px;flex-shrink:0}
+aside .tile[data-preview]{width:100%;height:140px;margin:12px 0}
+aside .tile[data-preview]:not(.rendered){background:#15202b}
+.usage{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.usage .row{padding:5px 0 0 12px;flex-wrap:wrap}
+.usage svg{color:var(--cyan)}.usage .badge{margin-left:auto}
+.other-revisions{margin-top:12px;padding:10px 12px;border-left:3px solid var(--warn);color:#ffd08c;background:#3a3125;overflow-wrap:anywhere}
+#local{max-height:210px;overflow:auto;min-width:0}
+#local label{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;margin:0;padding:7px;cursor:pointer;overflow-wrap:anywhere}
+#local label:hover,#local label:has(:checked){background:#193746}
+#local input{width:16px}
+#needed:not(:empty){border-left:3px solid var(--warn);padding:10px 12px;background:#3a3125;overflow-wrap:anywhere;scroll-margin-bottom:78px}
+#needed p{color:#ffd08c}#needed strong{display:block;margin:4px 0}#include{margin-top:7px}
+#form>p{margin-top:8px;color:#bed1df}
 footer{padding:10px 16px;border-top:1px solid var(--line);background:#111921;overflow-wrap:anywhere;font-size:12px;color:#afbfcc}footer a{color:var(--cyan);text-decoration:none}
 dialog{background:var(--surface);color:var(--text);width:min(650px,95vw);max-height:92vh;overflow:auto;border:1px solid #4b5c6e;padding:22px;border-radius:10px;box-shadow:0 16px 70px #0007}
 dialog::backdrop{background:#061019aa}dialog h2{margin-bottom:16px}dialog label{font-size:13px;display:flex;flex:1;flex-direction:column;gap:5px;color:#c5d3df;margin:10px 0;min-width:0}
@@ -38,6 +54,23 @@ dialog input,dialog textarea,dialog select{width:100%;color:white}dialog textare
 #notice:not(:empty){position:fixed;bottom:40px;left:50%;transform:translateX(-50%);box-shadow:0 12px 24px #0005;z-index:10;max-width:min(95vw,680px)}#notice.error,.error:not(:empty){background:#502c31;border-color:#b65358}
 .login{margin:auto;padding:30px;background:var(--surface);border:1px solid var(--line);border-radius:10px}.login input{width:100%;margin:18px 0}
 .batch{padding:10px 13px;background:#293643;border:1px solid var(--line);border-radius:6px;margin:16px 0 6px}
+@media(min-width:996px) and (min-height:640px){
+ #app{height:100vh;min-height:0}
+ header,footer{flex:none}
+ .shell{grid-template-rows:minmax(0,1fr)}
+ nav,aside{overflow:auto}
+ main{min-height:0;display:flex;flex-direction:column;padding-bottom:0}
+ main>.bar,#actions{flex:none}
+ #rows{min-height:0;overflow:auto;flex:1}
+ #actions{margin-top:8px;border-top:1px solid var(--line)}
+ aside .tile[data-preview]{height:120px}
+ aside .actions,aside .row{gap:6px}
+ aside .row button{font-size:13px;padding:7px 9px}
+ aside section{margin-top:12px;padding-top:10px}
+}
+@media(min-width:996px) and (max-height:960px){
+ td{padding:8px}
+}
 @media(max-width:1220px){.shell{grid-template-columns:170px minmax(0,1fr) 245px}main{padding:18px 12px}.optional{display:none}header{gap:9px;padding:12px}}
 @media(max-width:995px){.shell{grid-template-columns:minmax(0,1fr) 245px}nav{grid-column:1/-1;display:flex;gap:4px;flex-wrap:wrap;padding:6px 12px;align-self:start;border-bottom:1px solid var(--line)}nav button{width:auto;padding:6px 9px}nav .eyebrow{display:none}.shell{grid-template-rows:auto 1fr}.tag{display:none}}
 @media(max-width:780px){.shell{display:block}aside{border-top:1px solid var(--line)}header select,#project{max-width:100%}header .grow{display:none}th,td{padding:11px 7px}.bar select{max-width:155px}.bar h1{width:100%}header{flex-wrap:wrap}.actions{align-items:flex-start}}

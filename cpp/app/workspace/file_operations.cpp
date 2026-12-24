@@ -11,6 +11,7 @@
 #include <zima/ui/operation_elapsed.hpp>
 #include "ordinary_selection.hpp"
 #include "../thumbnail_image.hpp"
+#include "../pdm_thumbnail.hpp"
 #include "../document_view_transition.hpp"
 #include "../branding_image.hpp"
 #include <zima/ui/operation_activity.hpp>
@@ -220,9 +221,10 @@ static bool write_model_thumbnail(const QString& path,const QImage& frame,
             return true;
         }
     }
-    const QImage image=compact_thumbnail_image(frame).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+    QImage image=compact_thumbnail_image(frame).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
     const QString thumbnail=document_thumbnail_path(path);const QFileInfo output(thumbnail);
     if(image.isNull()||!QDir().mkpath(output.absolutePath()))return false;
+    mark_pdm_thumbnail(image,path);
     QSaveFile file(thumbnail);
     if(!file.open(QIODevice::WriteOnly)||!image.save(&file,"PNG")||!file.commit())return false;
     QSettings metadata(QDir(document.absolutePath()).filePath("0000-index/metadata.ini"),QSettings::IniFormat);metadata.setAtomicSyncRequired(true);

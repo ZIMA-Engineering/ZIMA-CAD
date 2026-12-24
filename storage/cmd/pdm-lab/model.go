@@ -49,6 +49,7 @@ type Project struct {
 	Locks     map[string]string
 }
 type Version struct {
+	PreviewHash                                                                       string `json:",omitempty"`
 	Path, Title, Author, Date, Message, Comment, Batch, Status, Reason, Hash, Drawing string
 	N, Base, Bytes                                                                    int
 	Deps                                                                              map[string]int
@@ -68,6 +69,7 @@ type Server struct {
 	state Store
 }
 type Input struct {
+	Thumbnail                     []byte `json:",omitempty"`
 	Path, Title, Comment, Drawing string
 	Base                          int
 	Deps                          map[string]int
@@ -81,10 +83,12 @@ type Request struct {
 	Expected                       map[string]int
 }
 type Local struct {
-	Base  int
-	State string
+	Base      int
+	State     string
+	CanSubmit bool
 }
 type Result struct {
+	Required                  []string `json:",omitempty"`
 	Error, Detail, User, Root string
 	Team                      []Identity
 	Projects                  []*Project
@@ -93,14 +97,19 @@ type Result struct {
 	Files                     map[string]Local
 	Preview                   map[string]int
 }
-type problem struct{ code, detail string }
+type problem struct {
+	code, detail string
+	required     []string
+}
 
-func (p problem) Error() string             { return p.code + " " + p.detail }
-func fail(code string, detail ...any) error { return problem{code, fmt.Sprint(detail...)} }
+func (p problem) Error() string { return p.code + " " + p.detail }
+func fail(code string, detail ...any) error {
+	return problem{code: code, detail: fmt.Sprint(detail...)}
+}
 func report(e error) Result {
 	var p problem
 	if errors.As(e, &p) {
-		return Result{Error: p.code, Detail: p.detail}
+		return Result{Error: p.code, Detail: p.detail, Required: p.required}
 	}
 	return Result{Error: "storage"}
 }
@@ -376,6 +385,11 @@ func (s *Server) checkin(u string, p *Project, r *Request, at string) error {
 			}
 		}
 		v := &Version{Path: f.Path, Title: f.Title, Author: u, Date: at, Message: r.Message, Comment: f.Comment, Batch: r.ID, Status: "pending", Hash: sha(f.Data), N: r.Refs[f.Path], Base: f.Base, Bytes: len(f.Data), Drawing: f.Drawing, Deps: f.Deps}
+		if len(f.Thumbnail) > 0 {
+			if err := s.attachPreview(v, f.Thumbnail); err != nil {
+				return err
+			}
+		}
 		p.Files[f.Path] = append(p.Files[f.Path], v)
 	}
 	for k, n := range r.Refs {
@@ -407,6 +421,9 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 	p := s.state.Projects[r.Project]
 	if r.Op != "setup" && p == nil {
 		return Result{}, fail("project")
+	}
+	if r.Op == "thumbnail" {
+		return s.readPreview(p, user, r.Refs)
 	}
 	if r.Op == "get" {
 		if len(r.Refs) == 0 {
@@ -523,6 +540,23 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 			if holder := p.Locks[path]; holder != "" && p.accept(holder, path) != nil {
 				return Result{}, fail("locked", path)
 			}
+		}
+	case "attach":
+		// The lead can supply a missing preview of an existing snapshot
+		// without modifying the submitted file or advancing its revision.
+		if len(r.Items) == 0 {
+			return Result{}, fail("selection")
+		}
+		r.Refs = map[string]int{}
+		for _, item := range r.Items {
+			v := p.at(item.Path, item.Base)
+			if v == nil || r.Refs[item.Path] != 0 {
+				return Result{}, fail("selection")
+			}
+			if err = s.attachPreview(v, item.Thumbnail); err != nil {
+				return Result{}, err
+			}
+			r.Refs[item.Path] = item.Base
 		}
 	case "checkin":
 		if err = s.checkin(user, p, &r, at); err != nil {

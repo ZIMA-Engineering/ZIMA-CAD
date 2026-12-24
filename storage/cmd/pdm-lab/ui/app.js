@@ -31,7 +31,28 @@ const me=()=>person(model.User)
 const lead=()=>me().Role==='lead'
 const file=v=>v.Path.split('/')[1]
 const ext=v=>file(v).split('.').pop()
-const tile=v=>'<span class="tile '+esc(ext(v))+'">'+icon(ext(v)==='prtz'?'cube':ext(v)==='asmz'?'batches':'files')+'</span>'
+const tile=v=>'<span class="tile '+esc(ext(v))+'" '+(v.PreviewHash?'data-preview="'+esc(v.Path)+'" data-n="'+v.N+'"':'')+'>'+icon(ext(v)==='prtz'?'cube':ext(v)==='asmz'?'batches':'files')+'</span>'
+const previewCache=new Map()
+const thumbnails=new IntersectionObserver(entries=>{
+ for(const {isIntersecting,target} of entries){
+  if(!isIntersecting||!target.isConnected)continue
+  thumbnails.unobserve(target)
+  const path=target.dataset.preview,n=+target.dataset.n
+  const hash=project.Files[path]?.find(v=>v.N===n)?.PreviewHash
+  if(!hash)continue
+  if(!previewCache.has(hash)){
+   if(previewCache.size>=64)previewCache.delete(previewCache.keys().next().value)
+   previewCache.set(hash,rpc({Op:'thumbnail',Project:project.ID,Refs:{[path]:n}}).then(r=>r.Data[path]).catch(()=>null))
+  }
+  previewCache.get(hash).then(data=>{
+   if(!data||!target.isConnected)return
+   const img=new Image()
+   img.alt=''
+   img.onload=()=>{target.replaceChildren(img);target.classList.add('rendered')}
+   img.src='data:image/png;base64,'+data
+  })
+ }
+},{rootMargin:'100px'})
 const stamp=v=>new Date(v.Date).toLocaleString(languages[lang],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const badge=x=>x?'<span class="badge '+esc(x)+'">'+tr(x)+'</span>':'—'
 const field=(key,content)=>'<label>'+tr(key)+content+'</label>'
@@ -72,6 +93,7 @@ async function load(id=project?.ID||''){
   const tree=p=>p.Folders.some(f=>f.Mode==='tree')
   result.Projects.sort((a,b)=>Number(tree(b))-Number(tree(a))||a.ID.localeCompare(b.ID))
   if(result.Projects.length&&!result.Projects.some(p=>p.ID===id))return load(result.Projects[0].ID)
+  if(model?.User!==result.User||project?.ID!==id)previewCache.clear()
   model=result;project=model.Projects.find(p=>p.ID===id)
   reset();render();document.title='PDM · '+(project?.ID||tr('setup'))
  }catch(e){if(e.Error==='login')login();else notify(alertText(e),true)}
@@ -176,6 +198,8 @@ function actions(){
 }
 function details(){
  const v=focus,box=$('detail')
+ if(box.dataset.path!==v?.Path){box.scrollTop=0;box.dataset.path=v?.Path||''}
+ thumbnails.disconnect()
  if(!v){box.innerHTML='';return}
  const versions=(project.Files[v.Path]||[]).filter(x=>!author||x.Author===(author==='mine'?model.User:author))
  const row=(k,value)=>'<div class="row"><small>'+tr(k)+'</small><strong>'+value+'</strong></div>'
@@ -187,20 +211,53 @@ function details(){
  (v.Message?section('message','<p>'+esc(v.Message)+'</p><small>'+esc(v.Comment)+'</small>'):'')+
  (v.Reason?section('reason','<p class="danger">'+esc(v.Reason)+'</p>'):'')+
  (Object.keys(v.Deps||{}).length?section('deps',Object.entries(v.Deps).map(([k,n])=>'<p>'+esc(k)+' · r'+n+'</p>').join('')):'')+
+ (v.N?'<div class="row">'+btn('uses')+'</div>':'')+
  (versions.length?section('history',versions.slice().reverse().map(x=>'<button class="listbtn '+(x.N===v.N?'on':'')+'" data-rev="'+x.N+'"><span>r'+x.N+'</span><span>'+badge(x.Status)+'<small>'+esc(x.Author)+' · '+stamp(x)+'</small></span></button>').join('')+
  '<div class="row">'+(model.Root?btn('inspect'):'')+(model.Root&&project.Main[v.Path]===v.N?btn('sync'):'')+(!desktop?btn('download'):'')+'</div>'):'')
+ document.querySelectorAll('[data-preview]:not(.rendered)').forEach(el=>thumbnails.observe(el))
+}
+function usages(v){
+ // Follow the exact edges of approved and pending snapshots. A parent can pin an
+ // older revision of a subassembly after its replacement was published.
+ const parents=new Map(),edges=[],seen=new Set()
+ for(const list of Object.values(project.Files))for(const parent of list){
+  if(parent.Status==='returned')continue
+  for(const [path,n] of Object.entries(parent.Deps||{})){
+   if(!parents.has(path))parents.set(path,[])
+   parents.get(path).push({parent,n})
+  }
+ }
+ const queue=[{path:v.Path}]
+ const linked=new Set()
+ for(let i=0;i<queue.length;i++){
+  const {path,rev}=queue[i]
+  for(const {parent,n} of parents.get(path)||[]){
+   if(rev!==undefined&&n!==rev)continue
+   if(rev===undefined)linked.add(n)
+   const key=parent.Path+'#'+parent.N+'#'+path
+   if(seen.has(key))continue
+   seen.add(key)
+   edges.push('<div class="usage"><small>'+esc(path)+' · <b class="'+(rev===undefined&&n!==v.N?'pending':'')+'">r'+n+'</b></small><div class="row">'+icon(ext(parent)==='asmz'?'batches':'files')+
+    '<strong>'+esc(parent.Path)+' · r'+parent.N+'</strong>'+badge(parent.Status)+'</div></div>')
+   queue.push({path:parent.Path,rev:parent.N})
+  }
+ }
+ const other=linked.size&&!linked.has(v.N)?'<div class="other-revisions">'+tr('otherRevisions')+' '+[...linked].sort((a,b)=>a-b).map(n=>'r'+n).join(', ')+'</div>':''
+ modal('uses','<strong>'+esc(v.Path)+' · r'+v.N+'</strong>'+other+'<p>'+tr('usesHint')+'</p>'+
+  (edges.join('')||'<p class="empty">'+tr('empty')+'</p>'),null,null)
 }
 
 function modal(title,body,ok,run){
  const dlg=$('modal')
  dlg.innerHTML='<form id="form"><h2>'+tr(title)+'</h2>'+body+'<p class="error" id="error"></p><div class="actions">'+
- '<button type="button" id="cancel">'+tr('cancel')+'</button>'+(ok?'<button class="primary" type="submit">'+tr(ok)+'</button>':'')+'</div></form>'
+ '<button type="button" id="cancel">'+tr(ok?'cancel':'close')+'</button>'+(ok?'<button class="primary" type="submit">'+tr(ok)+'</button>':'')+'</div></form>'
  $('cancel').onclick=()=>dlg.close()
  $('form').onsubmit=async e=>{
   e.preventDefault();if(busy||!run)return
   busy=true;e.submitter.disabled=true
   try{
    const next=await run(new FormData(e.target))
+   if(next===false)return
    dlg.close()
    await load(next||project?.ID);notify(tr('saved'))
   }catch(x){notify(alertText(x),true)}finally{busy=false;e.submitter.disabled=false}
@@ -219,14 +276,17 @@ function decision(k,vs){
 }
 function fileDialog(){
  let pending=[],id=changeId()
- const available=Object.entries(model.Files||{}).filter(([,v])=>['new','changed'].includes(v.State))
+ const available=Object.entries(model.Files||{}).filter(([path,v])=>v.CanSubmit&&(['new','changed'].includes(v.State)||
+  (v.State==='current'&&Object.keys(project.Files[path]?.find(x=>x.N===v.Base)?.Deps||{}).length)))
  const renderItem=(name,i)=>'<fieldset><legend>'+esc(name)+'</legend>'+
   input('title',project.Files[name]?.at(-1)?.Title||'')+input('comment')+
   (name.endsWith('.drwz')?input('drawing','00','pattern="[0-9]{2}"'):'')+'</fieldset>'
  modal('checkin',field('folders','<select id="target">'+project.Folders.map(f=>opt(f.Name,f.Name,folder)).join('')+'</select>')+
  '<small id="rules"></small>'+field('choose','<input id="pick" type="file" multiple>')+
- (available.length?field('copy','<select id="local" multiple>'+available.map(([k])=>opt(k,k,'')).join('')+'</select>'):'')+
- '<div id="items"></div>'+field('message','<textarea name="message" required maxlength="1600"></textarea>'),'submit',async data=>{
+ (available.length?'<fieldset id="local"><legend>'+tr('copy')+'</legend>'+available.map(([k,v])=>
+  '<label><input type="checkbox" value="'+esc(k)+'"><span>'+esc(k)+'</span>'+badge(v.State)+'</label>').join('')+'</fieldset>':'')+
+ '<div id="items"></div>'+field('message','<textarea name="message" required maxlength="1600"></textarea>')+'<div id="needed" role="alert"></div>','submit',async data=>{
+  $('needed').replaceChildren()
   if(!pending.length)throw {Error:'selection'}
   const items=[]
   for(const [i,it] of pending.entries()){
@@ -249,19 +309,43 @@ function fileDialog(){
    }
    items.push(f)
   }
-  await rpc({Project:project.ID,Op:pending[0].file?'checkin':'submit',ID:id,Items:items,Message:data.get('message')})
+  try{
+   await rpc({Project:project.ID,Op:pending[0].file?'checkin':'submit',ID:id,Items:items,Message:data.get('message')})
+  }catch(e){
+   if(e.Error!=='dirtyDependency'||!e.Required?.length||pending[0].file)throw e
+   const options=[...document.querySelectorAll('#local input')]
+   const fields=e.Required.map(path=>options.find(x=>x.value===path))
+   const ready=fields.every(Boolean)
+   $('needed').innerHTML='<p>'+tr(ready?'missingGroup':'checkScope')+'</p>'+
+    e.Required.map(k=>'<strong>'+esc(k)+'</strong>').join('')+
+    (ready?'<button type="button" id="include">'+icon('newProject')+tr('include')+'</button>':'')
+   if(ready)$('include').onclick=()=>{
+    for(const field of fields)field.checked=true
+    update()
+    $('local').scrollIntoView({block:'center'})
+   }
+   $('needed').scrollIntoView({block:'center'})
+   return false
+  }
   clearFilters();tab='batches'
  })
  function update(){
+  $('needed').replaceChildren()
+  $('error').textContent=''
+  const drafts=new Map([...$('items').children].map(fs=>[fs.querySelector('legend').textContent,fs]))
   const target=$('target').value,f=project.Folders.find(f=>f.Name===target)
   const hint=f.Prefix+(f.Mode==='tree'?'-0000-0000':'0'.repeat(f.Width))
   $('rules').textContent=hint+' · '+f.Extensions.join(', ')+' · '+(f.Ranges||[]).map(r=>r.User+' '+r.From+'–'+r.To+(r.Closed?' ('+tr('closed')+')':'')).join(' / ')
   pending=[...$('pick').files].map(file=>({name:target+'/'+file.name,file}))
-  if(!pending.length&&$('local'))pending=[...$('local').selectedOptions].map(x=>({name:x.value}))
-  $('items').innerHTML=pending.map((x,i)=>renderItem(x.name,i)).join('')
+  if(!pending.length&&$('local'))pending=[...$('local').querySelectorAll('input:checked')].map(x=>({name:x.value}))
+  $('items').replaceChildren()
+  for(const [i,x] of pending.entries()){
+   if(drafts.has(x.name))$('items').append(drafts.get(x.name))
+   else $('items').insertAdjacentHTML('beforeend',renderItem(x.name,i))
+  }
  }
  $('target').onchange=update
- $('pick').onchange=()=>{if($('local'))$('local').selectedIndex=-1;update()}
+ $('pick').onchange=()=>{document.querySelectorAll('#local input').forEach(x=>x.checked=false);update()}
  if($('local'))$('local').onchange=()=>{$('pick').value='';update()}
  update()
 }
@@ -316,6 +400,7 @@ function settings(create){
 async function run(k,vs){
  if(k==='refresh')return load()
  if(k==='submit')return fileDialog()
+ if(k==='uses')return usages(vs[0])
  if(k==='setup'||k==='newProject')return settings(k==='newProject')
  if(k==='approve'||k==='return')return decision(k,vs)
  const r=await rpc({Project:project.ID,Op:k==='download'?'zip':k,ID:changeId(),Refs:refs(vs)})

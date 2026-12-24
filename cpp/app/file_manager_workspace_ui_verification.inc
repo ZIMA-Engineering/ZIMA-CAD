@@ -52,6 +52,34 @@ int verify_file_manager_workspace(QApplication& application) {
         check(dialog_seen&&dialog_contract,"File Open did not use the existing localized native-document chooser");
     };
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PDM_RENDER")){
+            const QDir folder(qEnvironmentVariable("ZIMA_VERIFY_PDM_RENDER"));
+            const auto paths=folder.entryInfoList({"*.prtz","*.asmz"},QDir::Files|QDir::NoSymLinks);
+            check(!paths.isEmpty(),"Missing PDM rendering fixtures");
+            for(const auto& item:paths){
+                const auto path=item.absoluteFilePath();
+                zima::app::AssemblyWorkspaceWindow window(folder.absolutePath());
+                window.resize(1152,890);window.show();flush();
+                check(window.open_document_path(path),"PDM fixture did not open");
+                flush();
+                auto* view=dynamic_cast<zima::viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
+                check(view,"Missing PDM model view");
+                for(const auto kind:{zima::viewer::ReferenceVisibility::Origins,zima::viewer::ReferenceVisibility::Planes,
+                    zima::viewer::ReferenceVisibility::Sketches,zima::viewer::ReferenceVisibility::Dimensions})
+                    view->set_reference_visibility(kind,false);
+                view->clear_selection();
+                view->set_display_mode(zima::viewer::DisplayMode::ShadedWithEdges);
+                view->fit_all();
+                for(auto* animation:view->findChildren<QVariantAnimation*>())animation->setCurrentTime(animation->duration());
+                flush();
+                auto preview=zima::app::compact_thumbnail_image(view->grabFramebuffer()).scaled(320,240,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+                check(!preview.isNull()&&zima::app::mark_pdm_thumbnail(preview,path),"Invalid PDM thumbnail or workspace");
+                const auto output=zima::app::document_thumbnail_path(path);
+                check(QDir().mkpath(QFileInfo(output).absolutePath())&&!QFileInfo::exists(output)&&preview.save(output,"PNG"),
+                      "Could not capture fresh PDM fixture thumbnail");
+            }
+            std::cout<<"PDM fixture captures "<<paths.size()<<'\n';return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PDM_LAB")){
             QTemporaryDir fixture;
             check(fixture.isValid(),"Missing PDM test workspace");

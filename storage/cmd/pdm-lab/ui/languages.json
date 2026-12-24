@@ -745,5 +745,77 @@
   "Выберите файлы",
   "Seleziona file",
   "Wybierz pliki"
+ ],
+ "missingGroup": [
+  "K této změně přidejte i související soubory. Před odevzdáním výběr zkontrolujte.",
+  "Include the related files with this change. Review the selection before submitting.",
+  "Fügen Sie die zugehörigen Dateien hinzu. Prüfen Sie die Auswahl vor der Abgabe.",
+  "Ajoutez les fichiers associés à cette modification. Vérifiez la sélection avant l’envoi.",
+  "Добавьте связанные файлы. Проверьте выбор перед отправкой.",
+  "Includi i file collegati alla modifica. Controlla la selezione prima della consegna.",
+  "Dodaj powiązane pliki. Przed wysłaniem sprawdź wybór."
+ ],
+ "checkScope": [
+  "Některé související soubory nelze přidat. Zkontrolujte pracovní kopii, rezervace a přidělená čísla.",
+  "Some related files cannot be added. Check the working copy, reservations and assigned numbers.",
+  "Einige Dateien können nicht hinzugefügt werden. Prüfen Sie Arbeitskopie, Reservierungen und Nummernbereiche.",
+  "Certains fichiers ne peuvent pas être ajoutés. Vérifiez la copie de travail, les réservations et les numéros attribués.",
+  "Часть файлов нельзя добавить. Проверьте рабочую копию, резервирование и выделенные номера.",
+  "Impossibile aggiungere alcuni file. Verifica la copia di lavoro, le prenotazioni e i numeri assegnati.",
+  "Nie można dodać niektórych plików. Sprawdź kopię roboczą, rezerwacje i przydzielone numery."
+ ],
+ "include": [
+  "Přidat do výběru",
+  "Add to selection",
+  "Zur Auswahl hinzufügen",
+  "Ajouter à la sélection",
+  "Добавить к выбору",
+  "Aggiungi alla selezione",
+  "Dodaj do wyboru"
+ ],
+ "dirtyDependency": [
+  "Do odevzdání přidejte také tento soubor ze své pracovní kopie",
+  "Include this file from your working copy in the submission",
+  "Nehmen Sie auch diese Datei aus Ihrer Arbeitskopie in die Abgabe auf",
+  "Ajoutez ce fichier de votre copie de travail à l’envoi",
+  "Добавьте в отправку этот файл из рабочей копии",
+  "Includi anche questo file della copia di lavoro nella consegna",
+  "Dodaj do zgłoszenia również ten plik z kopii roboczej"
+ ],
+ "close": [
+  "Zavřít",
+  "Close",
+  "Schließen",
+  "Fermer",
+  "Закрыть",
+  "Chiudi",
+  "Zamknij"
+ ],
+ "otherRevisions": [
+  "Vybraná revize se zatím nepoužívá. Odkazy vedou na",
+  "The selected revision is unused. References point to",
+  "Die gewählte Revision wird noch nicht verwendet. Verweise führen zu",
+  "La révision sélectionnée n’est pas utilisée. Les références pointent vers",
+  "Выбранная ревизия пока не используется. Ссылки указывают на",
+  "La revisione selezionata non è in uso. I riferimenti rimandano a",
+  "Wybrana rewizja nie jest używana. Odwołania wskazują na"
+ ],
+ "uses": [
+  "Kde se používá",
+  "Where used",
+  "Verwendungsnachweis",
+  "Cas d’emploi",
+  "Где используется",
+  "Dove è usato",
+  "Gdzie użyto"
+ ],
+ "usesHint": [
+  "Každý řádek ukazuje revizi souboru a pod ní sestavu nebo výkres, který na ni odkazuje. Přehled zahrnuje i starší schválené revize.",
+  "Each row shows a file revision above the assembly or drawing that references it. Earlier approved revisions are included.",
+  "Jede Zeile zeigt die Dateirevision und darunter die zugehörige Baugruppe oder Zeichnung. Ältere freigegebene Revisionen sind enthalten.",
+  "Chaque ligne indique la révision du fichier puis l’assemblage ou le plan qui la référence. Les anciennes révisions approuvées sont incluses.",
+  "В каждой строке под ревизией файла показана сборка или чертёж, где она используется. Включены и ранее утверждённые ревизии.",
+  "Ogni riga mostra la revisione del file e sotto l’assieme o il disegno che la utilizza. Sono incluse anche le revisioni precedenti approvate.",
+  "Każdy wiersz pokazuje rewizję pliku oraz poniżej złożenie lub rysunek, który się do niej odwołuje. Uwzględniono też starsze zatwierdzone rewizje."
  ]
 }

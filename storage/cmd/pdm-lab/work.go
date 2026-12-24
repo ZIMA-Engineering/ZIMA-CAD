@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,10 +20,72 @@ type worktree struct {
 }
 type remote func(string, Request) (Result, error)
 
+// An unsubmitted dependency must match the pinned working copy throughout
+// the chain. Including a grandchild also requires its intermediate parent.
+func workingDependencies(root *os.Root, p *Project, index map[string]base, items []Input) error {
+	selected := map[string]bool{}
+	for _, item := range items {
+		selected[item.Path] = true
+	}
+	checked := map[string]int{}
+	var verify func(string, int, []string) error
+	verify = func(path string, n int, parents []string) error {
+		if selected[path] {
+			if len(parents) > 0 {
+				return problem{code: "dirtyDependency", detail: parents[len(parents)-1], required: parents}
+			}
+			return nil
+		}
+		v := p.at(path, n)
+		if v == nil || index[path].N != n || index[path].Hash != v.Hash || p.Main[path] != n {
+			return fail("dependency", path)
+		}
+		if checked[path] == n {
+			return nil
+		}
+		b, err := root.ReadFile(path)
+		if err != nil {
+			return fail("dependency", path)
+		}
+		if sha(b) != v.Hash {
+			return problem{code: "dirtyDependency", detail: path, required: append(parents, path)}
+		}
+		checked[path] = n
+		for child, num := range v.Deps {
+			if err := verify(child, num, append(parents, path)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, item := range items {
+		for path, num := range item.Deps {
+			if err := verify(path, num, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func savedThumbnail(root *os.Root, path string, data []byte) []byte {
+	dir, name := filepath.Split(path)
+	f, err := root.Open(filepath.Join(dir, "0000-index", "thumbnails", name+".png"))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxPreviewBytes+1))
+	if err != nil || !previewMatches(b, sha(data)) {
+		return nil
+	}
+	return b
+}
+
 func (w *worktree) call(user string, r Request, send remote) (Result, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if r.Op != "sync" && r.Op != "inspect" && r.Op != "submit" && r.Op != "state" {
+	if r.Op != "sync" && r.Op != "inspect" && r.Op != "submit" && r.Op != "checkin" && r.Op != "state" {
 		return send(user, r)
 	}
 	state, e := send(user, Request{Op: "state"})
@@ -155,8 +218,20 @@ func (w *worktree) call(user string, r Request, send remote) (Result, error) {
 			for k := range refs {
 				f.Deps[k] = index[k].N
 			}
+			// A parent's bytes alone cannot identify its child geometry.
+			// Render those previews from the checked-out snapshot instead.
+			f.Thumbnail = nil
+			if len(refs) == 0 {
+				f.Thumbnail = savedThumbnail(root, f.Path, b)
+			}
 		}
 		r.Op = "checkin"
+	}
+	if r.Op == "checkin" {
+		// The file picker and the local checklist share the same guard.
+		if err := workingDependencies(root, p, index, r.Items); err != nil {
+			return Result{}, err
+		}
 	}
 	if r.Op != "state" {
 		return send(user, r)
@@ -208,7 +283,8 @@ func (w *worktree) call(user string, r Request, send remote) (Result, error) {
 					}
 				}
 			}
-			state.Files[path] = Local{prior.N, kind}
+			owner := p.Locks[path]
+			state.Files[path] = Local{Base: prior.N, State: kind, CanSubmit: role(user) != "reader" && (owner == "" || owner == user) && p.accept(user, path) == nil}
 		}
 	}
 	return state, nil

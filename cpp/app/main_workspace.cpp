@@ -18,6 +18,9 @@
 #include "../tests/midpoint_profile_study.hpp"
 #include "surface_wire_visibility.hpp"
 #include <QCryptographicHash>
+#include "pdm_thumbnail.hpp"
+#include "thumbnail_image.hpp"
+#include "directory_metadata.hpp"
 #include <QDirIterator>
 #include <QShortcut>
 #include <zima/sketcher/sketch_trim.hpp>
