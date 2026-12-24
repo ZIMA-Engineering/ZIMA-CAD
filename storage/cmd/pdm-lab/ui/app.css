@@ -14,6 +14,23 @@ svg{flex:none;display:inline-block;width:17px;height:17px;vertical-align:middle;
 .brand{font-size:17px;color:var(--text);font-weight:700;letter-spacing:.5px;display:flex;gap:8px;align-items:center}.brand svg{color:var(--cyan);width:26px;height:26px}
 .tag{color:var(--cyan);font-size:10px;font-weight:700;letter-spacing:1.4px;border:1px solid #2c6779;border-radius:4px;padding:4px 7px}
 header select{background:#17222d;border-color:#354353;max-width:245px}#project{font-weight:600;max-width:min(360px,40vw)}
+/* Keep the chooser inside the page. A separate WebEngine popup can leave
+   an oversized white surface around the options at Windows display scales. */
+@supports (appearance:base-select) and selector(::picker(select)){
+ select,select::picker(select){appearance:base-select}
+ select{align-items:center;gap:12px;white-space:nowrap;overflow:hidden}
+ select::picker-icon{color:var(--muted)}
+ select:open{border-color:var(--cyan)}
+ select:open::picker-icon{color:var(--cyan);rotate:180deg}
+ select::picker(select){
+  background:var(--surface);color:var(--text);border:1px solid #435264;
+  padding:4px;border-radius:8px;box-shadow:0 6px 18px #0005;
+  max-inline-size:calc(100vw - 16px);max-block-size:min(50vh,22rem);overflow:auto;
+ }
+ option{padding:7px 10px;gap:9px;border-radius:4px;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+ option:checked{background:#123846;color:var(--cyan)}
+ option:hover,option:focus-visible{background:#304352;outline:1px solid var(--cyan);outline-offset:-1px}
+}
 .shell{display:grid;grid-template-columns:194px minmax(0,1fr) 292px;flex:1;min-height:0}
 nav,aside{background:#1b232d;padding:22px 14px;min-width:0}nav{border-right:1px solid var(--line)}aside{border-left:1px solid var(--line);padding:22px 17px;overflow-wrap:anywhere}
 nav button,.listbtn{width:100%;justify-content:flex-start;background:none;border:1px solid transparent;text-align:left;padding:10px;overflow-wrap:anywhere;font-weight:500;gap:9px}

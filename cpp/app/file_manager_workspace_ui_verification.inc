@@ -98,7 +98,69 @@ int verify_file_manager_workspace(QApplication& application) {
             }
             check(panel->property("pdmReady").toBool(),"PDM page failed to load a project");
             timer.restart();while(timer.elapsed()<700){flush();QThread::msleep(10);}
-            check(manager.grab().save(qEnvironmentVariable("ZIMA_VERIFY_PDM_LAB")),"Missing PDM screenshot");
+            const auto screenshot=qEnvironmentVariable("ZIMA_VERIFY_PDM_LAB");
+            const auto closed=manager.grab().toImage();
+            check(closed.save(screenshot),"Missing PDM screenshot");
+            // A native select popup can leave a white window outside the list on Windows.
+            // Exercise the real WebEngine input path and check that all choices are in-page.
+            const auto script=[&](const QString& code){
+                QVariant result;
+                QEventLoop loop;
+                panel->page()->runJavaScript(code,[&](const QVariant& value){result=value;loop.quit();});
+                loop.exec();
+                return result;
+            };
+            const auto center=script(QStringLiteral(
+                "(()=>{const r=document.getElementById('profile').getBoundingClientRect();"
+                "return [r.x+r.width/2,r.y+r.height/2]})()")).toList();
+            auto* input=panel->focusProxy();
+            check(input&&center.size()==2,"PDM profile control missing");
+            const QPoint position(center[0].toInt(),center[1].toInt());
+            for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                QMouseEvent click(type,position,input->mapToGlobal(position),Qt::LeftButton,
+                                  type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(input,&click);
+            }
+            const auto wait_for=[&](const QString& condition){
+                timer.restart();
+                do{flush();if(script(condition).toBool())return true;QThread::msleep(10);}while(timer.elapsed()<3000);
+                return false;
+            };
+            check(wait_for(QStringLiteral(
+                "(()=>{const p=document.getElementById('profile');"
+                "if(!p.matches(':open') || p.options.length!==4)return false;"
+                "return [...p.options].every(o=>{const r=o.getBoundingClientRect();"
+                "return r.height>0 && r.width>0 && r.left>=0 && r.right<=innerWidth && "
+                "r.top>=0 && r.bottom<=innerHeight && document.elementFromPoint(r.x+8,r.y+8)===o})})()")),
+                "PDM profile choices not visible inside the page");
+            // WebEngine can acknowledge the click before the compositor publishes a frame.
+            const auto bounds=script(QStringLiteral(
+                "(()=>{const r=document.getElementById('profile').options[0].getBoundingClientRect();"
+                "return [r.x,r.y,r.width,r.height]})()")).toList();
+            check(bounds.size()==4,"Missing first PDM profile row");
+            const auto origin=panel->mapTo(&manager,QPoint{});
+            const auto scale=closed.devicePixelRatio();
+            const QRect first_row(qRound((origin.x()+bounds[0].toDouble())*scale),
+                                  qRound((origin.y()+bounds[1].toDouble())*scale),
+                                  qRound(bounds[2].toDouble()*scale),qRound(bounds[3].toDouble()*scale));
+            const auto before=closed.copy(first_row);
+            QImage opened;
+            timer.restart();
+            do{
+                QThread::msleep(30);flush();
+                opened=manager.grab().toImage();
+                if(opened.copy(first_row)!=before)break;
+            }while(timer.elapsed()<3000);
+            check(opened.copy(first_row)!=before,"PDM profile menu did not paint");
+            const QFileInfo target(screenshot);
+            check(opened.save(target.dir().filePath(target.completeBaseName()+"-profile.png")),
+                  "Missing open PDM profile screenshot");
+            for(auto type:{QEvent::KeyPress,QEvent::KeyRelease}){
+                QKeyEvent escape(type,Qt::Key_Escape,Qt::NoModifier);
+                QApplication::sendEvent(input,&escape);
+            }
+            check(wait_for(QStringLiteral("!document.querySelector('select:open') && document.getElementById('profile').value==='eva'")),
+                  "Escape did not dismiss the PDM profile list without changing identity");
             panel->page()->runJavaScript(QStringLiteral("document.querySelector('footer a.path').click()"));
             timer.restart();
             while(timer.elapsed()<5000&&tabs->currentWidget()==panel){flush();QThread::msleep(10);}
