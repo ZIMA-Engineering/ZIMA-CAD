@@ -52,6 +52,34 @@ int verify_file_manager_workspace(QApplication& application) {
         check(dialog_seen&&dialog_contract,"File Open did not use the existing localized native-document chooser");
     };
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PDM_LAB")){
+            QTemporaryDir fixture;
+            check(fixture.isValid(),"Missing PDM test workspace");
+            zima::app::ApplicationSettings settings;
+            settings.language="cs";
+            zima::app::FileManagerTab manager(settings,fixture.path());
+            manager.resize(1600,900);
+            manager.show();
+            auto* tabs=manager.findChild<QTabWidget*>("fileManagerViews");
+            auto* panel=manager.findChild<QWebEngineView*>("pdmLab");
+            check(tabs&&panel&&tabs->indexOf(panel)==2&&!panel->property("pdmStarted").toBool(),"Missing or eager PDM tab");
+            tabs->setCurrentWidget(panel);
+            QElapsedTimer timer;timer.start();
+            while(timer.elapsed()<20000&&!panel->property("pdmReady").toBool()) {
+                application.processEvents(QEventLoop::AllEvents,50);QThread::msleep(10);
+            }
+            check(panel->property("pdmReady").toBool(),"PDM page failed to load a project");
+            timer.restart();while(timer.elapsed()<700){flush();QThread::msleep(10);}
+            check(manager.grab().save(qEnvironmentVariable("ZIMA_VERIFY_PDM_LAB")),"Missing PDM screenshot");
+            panel->page()->runJavaScript(QStringLiteral("document.querySelector('footer a.path').click()"));
+            timer.restart();
+            while(timer.elapsed()<5000&&tabs->currentWidget()==panel){flush();QThread::msleep(10);}
+            const auto work=QFileInfo(QDir(qEnvironmentVariable("ZIMA_PDM_LAB_HOME")).filePath("work/eva")).canonicalFilePath();
+            check(!work.isEmpty()&&QFileInfo(manager.current_directory()).canonicalFilePath().startsWith(work+'/'),
+                  "PDM did not open the project working copy");
+            check(tabs->currentIndex()==1&&!panel->isVisible(),"Files did not recover after PDM");
+            std::cout<<"PDM project and Files tab passed\n";return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_BROWSER_ONLY")){verify_component_browser_workspace(application);return 0;}
         const QString performance_source=qEnvironmentVariable("ZIMA_FILE_MANAGER_PERFORMANCE_SOURCE");
         if(!performance_source.isEmpty()){

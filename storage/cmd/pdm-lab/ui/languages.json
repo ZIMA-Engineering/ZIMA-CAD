@@ -1,0 +1,749 @@
+{
+ "lab": [
+  "Zkušební provoz",
+  "Trial",
+  "Testbetrieb",
+  "Essai",
+  "Пробный режим",
+  "Prova",
+  "Test"
+ ],
+ "files": [
+  "Soubory",
+  "Files",
+  "Dateien",
+  "Fichiers",
+  "Файлы",
+  "File",
+  "Pliki"
+ ],
+ "batches": [
+  "Odevzdání",
+  "Check-ins",
+  "Einreichungen",
+  "Dépôts",
+  "Пакеты",
+  "Consegne",
+  "Zgłoszenia"
+ ],
+ "folders": [
+  "Složky",
+  "Folders",
+  "Ordner",
+  "Dossiers",
+  "Папки",
+  "Cartelle",
+  "Foldery"
+ ],
+ "project": [
+  "Projekt",
+  "Project",
+  "Projekt",
+  "Projet",
+  "Проект",
+  "Progetto",
+  "Projekt"
+ ],
+ "setup": [
+  "Nastavení projektu",
+  "Project settings",
+  "Projekteinstellungen",
+  "Paramètres du projet",
+  "Настройки проекта",
+  "Impostazioni progetto",
+  "Ustawienia projektu"
+ ],
+ "newProject": [
+  "Nový projekt",
+  "New project",
+  "Neues Projekt",
+  "Nouveau projet",
+  "Новый проект",
+  "Nuovo progetto",
+  "Nowy projekt"
+ ],
+ "newFolder": [
+  "Přidat složku",
+  "Add folder",
+  "Ordner hinzufügen",
+  "Ajouter un dossier",
+  "Добавить папку",
+  "Aggiungi cartella",
+  "Dodaj folder"
+ ],
+ "name": [
+  "Název souboru",
+  "Filename",
+  "Dateiname",
+  "Nom du fichier",
+  "Имя файла",
+  "Nome file",
+  "Nazwa pliku"
+ ],
+ "title": [
+  "Název",
+  "Title",
+  "Titel",
+  "Titre",
+  "Название",
+  "Titolo",
+  "Tytuł"
+ ],
+ "all": [
+  "Vše",
+  "All",
+  "Alle",
+  "Tout",
+  "Все",
+  "Tutti",
+  "Wszystkie"
+ ],
+ "authors": [
+  "Všichni autoři",
+  "All authors",
+  "Alle Autoren",
+  "Tous les auteurs",
+  "Все авторы",
+  "Tutti gli autori",
+  "Wszyscy autorzy"
+ ],
+ "mine": [
+  "Moje práce",
+  "My work",
+  "Meine Arbeit",
+  "Mon travail",
+  "Моя работа",
+  "Il mio lavoro",
+  "Moja praca"
+ ],
+ "author": [
+  "Konstruktér",
+  "Designer",
+  "Konstrukteur",
+  "Concepteur",
+  "Конструктор",
+  "Progettista",
+  "Konstruktor"
+ ],
+ "reader": [
+  "Čtenář",
+  "Reader",
+  "Leser",
+  "Lecteur",
+  "Читатель",
+  "Lettore",
+  "Czytelnik"
+ ],
+ "lead": [
+  "Vedoucí",
+  "Lead",
+  "Projektleiter",
+  "Responsable",
+  "Руководитель",
+  "Responsabile",
+  "Kierownik"
+ ],
+ "by": [
+  "Autor",
+  "Author",
+  "Autor",
+  "Auteur",
+  "Автор",
+  "Autore",
+  "Autor"
+ ],
+ "main": [
+  "Schváleno",
+  "Published",
+  "Freigegeben",
+  "Publié",
+  "Утверждено",
+  "Pubblicato",
+  "Zatwierdzono"
+ ],
+ "pending": [
+  "Ke schválení",
+  "In review",
+  "Zur Prüfung",
+  "En révision",
+  "На проверке",
+  "In revisione",
+  "Do zatwierdzenia"
+ ],
+ "returned": [
+  "Vráceno",
+  "Returned",
+  "Zurückgegeben",
+  "Renvoyé",
+  "Возвращено",
+  "Restituito",
+  "Zwrócono"
+ ],
+ "new": [
+  "Nový",
+  "New",
+  "Neu",
+  "Nouveau",
+  "Новый",
+  "Nuovo",
+  "Nowy"
+ ],
+ "current": [
+  "Aktuální",
+  "Current",
+  "Aktuell",
+  "À jour",
+  "Актуально",
+  "Aggiornato",
+  "Aktualny"
+ ],
+ "update": [
+  "Novější na serveru",
+  "Newer on server",
+  "Server neuer",
+  "Plus récent sur le serveur",
+  "На сервере новее",
+  "Più recente sul server",
+  "Nowszy na serwerze"
+ ],
+ "changed": [
+  "Upraveno",
+  "Edited",
+  "Bearbeitet",
+  "Modifié",
+  "Изменено",
+  "Modificato",
+  "Zmieniono"
+ ],
+ "conflict": [
+  "Konflikt verzí",
+  "Version conflict",
+  "Versionskonflikt",
+  "Conflit de versions",
+  "Конфликт версий",
+  "Conflitto di versioni",
+  "Konflikt wersji"
+ ],
+ "search": [
+  "Hledat soubor nebo název",
+  "Find a file or title",
+  "Datei oder Titel suchen",
+  "Rechercher un fichier ou un titre",
+  "Найти файл или название",
+  "Cerca file o titolo",
+  "Szukaj pliku lub tytułu"
+ ],
+ "refresh": [
+  "Obnovit",
+  "Refresh",
+  "Aktualisieren",
+  "Actualiser",
+  "Обновить",
+  "Aggiorna",
+  "Odśwież"
+ ],
+ "server": [
+  "Server",
+  "Server",
+  "Server",
+  "Serveur",
+  "Сервер",
+  "Server",
+  "Serwer"
+ ],
+ "copy": [
+  "Místní kopie",
+  "Local copy",
+  "Lokale Kopie",
+  "Copie locale",
+  "Локальная копия",
+  "Copia locale",
+  "Kopia lokalna"
+ ],
+ "detail": [
+  "Podrobnosti",
+  "Details",
+  "Details",
+  "Détails",
+  "Подробности",
+  "Dettagli",
+  "Szczegóły"
+ ],
+ "history": [
+  "Historie",
+  "History",
+  "Verlauf",
+  "Historique",
+  "История",
+  "Cronologia",
+  "Historia"
+ ],
+ "deps": [
+  "Závislosti",
+  "Dependencies",
+  "Abhängigkeiten",
+  "Dépendances",
+  "Зависимости",
+  "Dipendenze",
+  "Zależności"
+ ],
+ "revision": [
+  "Revize",
+  "Revision",
+  "Revision",
+  "Révision",
+  "Ревизия",
+  "Revisione",
+  "Rewizja"
+ ],
+ "drawing": [
+  "Verze výkresu (00–99)",
+  "Drawing version (00–99)",
+  "Zeichnungsversion (00–99)",
+  "Version du plan (00–99)",
+  "Версия чертежа (00–99)",
+  "Versione disegno (00–99)",
+  "Wersja rysunku (00–99)"
+ ],
+ "status": [
+  "Stav",
+  "Status",
+  "Status",
+  "État",
+  "Статус",
+  "Stato",
+  "Stan"
+ ],
+ "selection": [
+  "Vybráno",
+  "Selected",
+  "Ausgewählt",
+  "Sélection",
+  "Выбрано",
+  "Selezionati",
+  "Wybrano"
+ ],
+ "empty": [
+  "Žádné položky",
+  "No matching items",
+  "Keine Einträge",
+  "Aucun élément",
+  "Нет записей",
+  "Nessun elemento",
+  "Brak wyników"
+ ],
+ "submit": [
+  "Odevzdat",
+  "Check in",
+  "Einreichen",
+  "Déposer",
+  "Передать",
+  "Invia",
+  "Prześlij"
+ ],
+ "approve": [
+  "Schválit",
+  "Approve",
+  "Freigeben",
+  "Approuver",
+  "Утвердить",
+  "Approva",
+  "Zatwierdź"
+ ],
+ "return": [
+  "Vrátit k opravě",
+  "Return for changes",
+  "Zur Korrektur",
+  "Renvoyer pour correction",
+  "На доработку",
+  "Richiedi modifiche",
+  "Do poprawy"
+ ],
+ "reserve": [
+  "Rezervovat",
+  "Reserve",
+  "Reservieren",
+  "Réserver",
+  "Зарезервировать",
+  "Prenota",
+  "Zarezerwuj"
+ ],
+ "unlock": [
+  "Uvolnit",
+  "Release",
+  "Freigeben",
+  "Libérer",
+  "Освободить",
+  "Rilascia",
+  "Zwolnij"
+ ],
+ "sync": [
+  "Aktualizovat kopii",
+  "Update copy",
+  "Kopie aktualisieren",
+  "Mettre à jour la copie",
+  "Обновить копию",
+  "Aggiorna copia",
+  "Aktualizuj kopię"
+ ],
+ "inspect": [
+  "Kopie ke kontrole",
+  "Review copy",
+  "Prüfkopie",
+  "Copie de contrôle",
+  "Копия для проверки",
+  "Copia di verifica",
+  "Kopia do kontroli"
+ ],
+ "reason": [
+  "Důvod vrácení",
+  "Reason for return",
+  "Rückgabegrund",
+  "Motif du retour",
+  "Причина возврата",
+  "Motivo del reso",
+  "Powód zwrotu"
+ ],
+ "message": [
+  "Popis změny",
+  "Change summary",
+  "Änderungsbeschreibung",
+  "Résumé des modifications",
+  "Описание изменений",
+  "Descrizione modifica",
+  "Opis zmiany"
+ ],
+ "comment": [
+  "Poznámka",
+  "Comment",
+  "Kommentar",
+  "Commentaire",
+  "Комментарий",
+  "Commento",
+  "Komentarz"
+ ],
+ "cancel": [
+  "Zrušit",
+  "Cancel",
+  "Abbrechen",
+  "Annuler",
+  "Отмена",
+  "Annulla",
+  "Anuluj"
+ ],
+ "save": [
+  "Uložit",
+  "Save",
+  "Speichern",
+  "Enregistrer",
+  "Сохранить",
+  "Salva",
+  "Zapisz"
+ ],
+ "saved": [
+  "Hotovo",
+  "Done",
+  "Erledigt",
+  "Terminé",
+  "Готово",
+  "Fatto",
+  "Gotowe"
+ ],
+ "login": [
+  "Klíč testovacího prostředí",
+  "Trial access key",
+  "Testzugangsschlüssel",
+  "Clé de test",
+  "Ключ доступа",
+  "Chiave di prova",
+  "Klucz testowy"
+ ],
+ "enter": [
+  "Přihlásit",
+  "Sign in",
+  "Anmelden",
+  "Se connecter",
+  "Войти",
+  "Accedi",
+  "Zaloguj"
+ ],
+ "tree": [
+  "Hierarchické",
+  "Hierarchical",
+  "Hierarchisch",
+  "Hiérarchique",
+  "Иерархическая",
+  "Gerarchica",
+  "Hierarchiczna"
+ ],
+ "line": [
+  "Lineární",
+  "Linear",
+  "Linear",
+  "Linéaire",
+  "Линейная",
+  "Lineare",
+  "Liniowa"
+ ],
+ "docs": [
+  "Dokumentace",
+  "Documentation",
+  "Dokumentation",
+  "Documentation",
+  "Документация",
+  "Documentazione",
+  "Dokumentacja"
+ ],
+ "template": [
+  "Číslování",
+  "Numbering",
+  "Nummerierung",
+  "Numérotation",
+  "Нумерация",
+  "Numerazione",
+  "Numeracja"
+ ],
+ "prefix": [
+  "Předpona",
+  "Prefix",
+  "Präfix",
+  "Préfixe",
+  "Префикс",
+  "Prefisso",
+  "Przedrostek"
+ ],
+ "width": [
+  "Číslic",
+  "Digits",
+  "Stellen",
+  "Chiffres",
+  "Цифры",
+  "Cifre",
+  "Cyfry"
+ ],
+ "extension": [
+  "Povolené přípony",
+  "Allowed extensions",
+  "Erlaubte Endungen",
+  "Extensions autorisées",
+  "Разрешённые расширения",
+  "Estensioni consentite",
+  "Dozwolone rozszerzenia"
+ ],
+ "range": [
+  "Rozsah přidělených čísel",
+  "Assigned number range",
+  "Zugewiesener Bereich",
+  "Plage attribuée",
+  "Диапазон номеров",
+  "Intervallo assegnato",
+  "Przydzielony zakres"
+ ],
+ "from": [
+  "Od",
+  "From",
+  "Von",
+  "De",
+  "С",
+  "Da",
+  "Od"
+ ],
+ "to": [
+  "Do",
+  "To",
+  "Bis",
+  "À",
+  "По",
+  "A",
+  "Do"
+ ],
+ "closed": [
+  "Dokončeno",
+  "Completed",
+  "Abgeschlossen",
+  "Terminé",
+  "Завершено",
+  "Completato",
+  "Zakończono"
+ ],
+ "archive": [
+  "Náhled archivu",
+  "Archive preview",
+  "Archivvorschau",
+  "Aperçu de l’archive",
+  "Просмотр архива",
+  "Anteprima archivio",
+  "Podgląd archiwum"
+ ],
+ "preserve": [
+  "Jen náhled. Soubory zůstanou zachované.",
+  "Preview only. Files are retained.",
+  "Nur Vorschau. Dateien bleiben erhalten.",
+  "Aperçu seul. Les fichiers sont conservés.",
+  "Только просмотр. Файлы сохраняются.",
+  "Solo anteprima. I file restano salvati.",
+  "Tylko podgląd. Pliki zostaną zachowane."
+ ],
+ "checkin": [
+  "Nové odevzdání",
+  "New check-in",
+  "Neue Einreichung",
+  "Nouveau dépôt",
+  "Новая передача",
+  "Nuova consegna",
+  "Nowe zgłoszenie"
+ ],
+ "path": [
+  "Pracovní složka",
+  "Working folder",
+  "Arbeitsordner",
+  "Dossier de travail",
+  "Рабочая папка",
+  "Cartella di lavoro",
+  "Folder roboczy"
+ ],
+ "browse": [
+  "Otevřít v Souborech",
+  "Open in Files",
+  "In Dateien öffnen",
+  "Ouvrir dans Fichiers",
+  "Открыть в файлах",
+  "Apri in File",
+  "Otwórz w plikach"
+ ],
+ "dependency": [
+  "Chybí potřebná revize",
+  "Required revision missing",
+  "Erforderliche Revision fehlt",
+  "Révision requise absente",
+  "Нужна ревизия",
+  "Revisione richiesta mancante",
+  "Brak wymaganej rewizji"
+ ],
+ "cycle": [
+  "Cyklický odkaz",
+  "Circular reference",
+  "Zirkelbezug",
+  "Référence circulaire",
+  "Циклическая ссылка",
+  "Riferimento circolare",
+  "Odwołanie cykliczne"
+ ],
+ "invalid": [
+  "Zkontrolujte zadané údaje",
+  "Check the input",
+  "Eingabe prüfen",
+  "Vérifiez les données",
+  "Проверьте данные",
+  "Verifica i dati",
+  "Sprawdź dane"
+ ],
+ "locked": [
+  "Rezervováno",
+  "Reserved",
+  "Reserviert",
+  "Réservé",
+  "Зарезервировано",
+  "Prenotato",
+  "Zarezerwowano"
+ ],
+ "storage": [
+  "Chyba úložiště",
+  "Storage error",
+  "Speicherfehler",
+  "Erreur de stockage",
+  "Ошибка хранилища",
+  "Errore di archiviazione",
+  "Błąd magazynu"
+ ],
+ "offline": [
+  "Server je nedostupný",
+  "Server unavailable",
+  "Server nicht erreichbar",
+  "Serveur indisponible",
+  "Сервер недоступен",
+  "Server non disponibile",
+  "Serwer niedostępny"
+ ],
+ "denied": [
+  "Chybí oprávnění",
+  "Permission denied",
+  "Zugriff verweigert",
+  "Accès refusé",
+  "Нет доступа",
+  "Accesso negato",
+  "Brak uprawnień"
+ ],
+ "retry": [
+  "Změněný požadavek",
+  "Request changed",
+  "Geänderte Anfrage",
+  "Requête modifiée",
+  "Запрос изменён",
+  "Richiesta modificata",
+  "Zmienione żądanie"
+ ],
+ "overlap": [
+  "Číselné rozsahy se překrývají",
+  "Number ranges overlap",
+  "Nummernbereiche überlappen",
+  "Plages en conflit",
+  "Диапазоны пересекаются",
+  "Intervalli sovrapposti",
+  "Zakresy nakładają się"
+ ],
+ "snapshot": [
+  "Použijte kopii ke kontrole",
+  "Use a review copy",
+  "Prüfkopie verwenden",
+  "Utilisez une copie de contrôle",
+  "Используйте копию для проверки",
+  "Usa una copia di verifica",
+  "Użyj kopii do kontroli"
+ ],
+ "local": [
+  "Místní změny zachovány",
+  "Local edits preserved",
+  "Lokale Änderungen beibehalten",
+  "Modifications locales conservées",
+  "Локальные изменения сохранены",
+  "Modifiche locali conservate",
+  "Zachowano zmiany lokalne"
+ ],
+ "size": [
+  "Příliš velká data",
+  "Data too large",
+  "Daten zu groß",
+  "Données trop volumineuses",
+  "Слишком много данных",
+  "Dati troppo grandi",
+  "Za dużo danych"
+ ],
+ "download": [
+  "Stáhnout",
+  "Download",
+  "Herunterladen",
+  "Télécharger",
+  "Скачать",
+  "Scarica",
+  "Pobierz"
+ ],
+ "review": [
+  "Kontrola",
+  "Review",
+  "Prüfung",
+  "Contrôle",
+  "Проверка",
+  "Verifica",
+  "Kontrola"
+ ],
+ "choose": [
+  "Vyberte soubory",
+  "Select files",
+  "Dateien auswählen",
+  "Choisir les fichiers",
+  "Выберите файлы",
+  "Seleziona file",
+  "Wybierz pliki"
+ ]
+}
