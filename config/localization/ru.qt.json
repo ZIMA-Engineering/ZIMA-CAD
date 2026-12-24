@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Для вставленной заготовки доступен только статический расчёт МКЭ.",
+  "Insert into Body…": "Вставить в тело…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "Деталь или сборка ZIMA-CAD (*.prtz *.asmz)",
+  "Source Body or weldment": "Исходное тело или сварная конструкция",
+  "Invalid inserted stock definition.": "Недопустимое определение вставленной заготовки.",
+  "Select an active Body.": "Выберите активное тело.",
   "Undercut D": "Канавка D",
   "Undercut F": "Канавка F",
   "Undercut G": "Канавка G",

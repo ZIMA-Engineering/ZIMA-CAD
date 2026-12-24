@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Dla wstawionego półfabrykatu dostępna jest tylko statyczna analiza MES.",
+  "Insert into Body…": "Wstaw do bryły…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "Część lub złożenie ZIMA-CAD (*.prtz *.asmz)",
+  "Source Body or weldment": "Bryła źródłowa lub konstrukcja spawana",
+  "Invalid inserted stock definition.": "Nieprawidłowa definicja wstawionego półfabrykatu.",
+  "Select an active Body.": "Wybierz aktywną bryłę.",
   "Undercut D": "Podcięcie D",
   "Undercut F": "Podcięcie F",
   "Undercut G": "Podcięcie G",

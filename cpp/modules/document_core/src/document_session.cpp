@@ -1,3 +1,4 @@
+#include <zima/document/weldment_source.hpp>
 #include <zima/document/document_session.hpp>
 #include "part_history.hpp"
 #include <zima/document/placement_reference_visit.hpp>
@@ -128,6 +129,8 @@ void DocumentSession::prepare_native_file_rebase(FileRelocationEdits& edits) {
     const auto collect=[&](PartDocument& doc) {
         edits.document_name(doc.document_id,doc.name);
         doc.body_history.prepare_link_file_rebase(edits);
+        for(auto& feature:doc.history)if(const auto& stock=feature.imported_step.weldment)
+            edits.source_path_utf8(stock->document_id,feature.imported_step.source_path);
         placement_reference_visit_detail::definitions(doc,[&](auto& reference) {
             if(reference.external_source)edits.source_reference(reference.external_source->document_id,
                 reference.external_source->source_file,{});

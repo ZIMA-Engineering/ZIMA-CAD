@@ -104,9 +104,14 @@ inline std::optional<double> part_mass_kg(const PartDocument& doc,double materia
     if(material_volume!=0 && !density)return {};
     return material_volume*density.value_or(0.) + figure_mass_kg(doc);
 }
+[[nodiscard]] std::optional<double> machined_body_mass_kg(const PartDocument&,const std::string&,const kernel::BodyResult&);
+inline bool has_inserted_stock(const PartDocument& doc) {
+    return std::ranges::any_of(doc.history,[](const auto& h){return h.imported_step.weldment&&!h.suppressed;});
+}
 inline std::optional<double> part_result_mass_kg(const PartDocument& doc,const kernel::BodyResult& result) {
     if(!result.physical_properties_current)return {};
-    if(!doc.body_history.has_material_overrides())
+    const bool stock=has_inserted_stock(doc);
+    if(!stock&&!doc.body_history.has_material_overrides())
         return part_mass_kg(doc,material_volume_override(doc,result).value_or(std::abs(result.volume)),
                             material_density_kg_mm3(doc));
     const auto excluded=blender_reference_bodies(doc);
@@ -117,6 +122,12 @@ inline std::optional<double> part_result_mass_kg(const PartDocument& doc,const k
         const double v=std::abs(it->second->volume);
         volume+=v;
         if(v==0||excluded.contains(id))continue;
+        if(stock) {
+            const auto body_mass=machined_body_mass_kg(doc,id,it->second.get());
+            if(!body_mass)return {};
+            mass+=*body_mass;
+            continue;
+        }
         const auto rho=body_density_kg_mm3(doc,id);
         if(!rho)return {};
         mass+=v * *rho;

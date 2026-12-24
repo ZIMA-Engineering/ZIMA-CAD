@@ -269,7 +269,7 @@ void compatibility() {
         std::vector<kernel::BodyResult> cache;const auto calls=kernel::body_calculation_count.load();
         const auto part=document::PartDocument::load(root/fixture.at("file").get<std::string>(),&cache);
         check(kernel::body_calculation_count==calls,"Old file opening recalculated material");
-        check(part.serialized().at("format_version")==95,"Old file was not converted in memory");
+        check(part.serialized().at("format_version")==96,"Old file was not converted in memory");
         const auto dest=std::filesystem::path(directory.path().toStdString())/fixture.at("file").get<std::string>();
         part.save(dest,cache);std::vector<kernel::BodyResult> reopened_cache;
         const auto reopened=document::PartDocument::load(dest,&reopened_cache);

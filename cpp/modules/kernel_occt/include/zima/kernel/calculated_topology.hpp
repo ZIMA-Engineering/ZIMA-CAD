@@ -9,6 +9,7 @@ struct CalculatedTopology {
     TopoDS_Shape shape;
     std::vector<std::pair<TopoDS_Shape,FaceReference>> faces;
     std::vector<std::pair<TopoDS_Shape,EdgeReference>> edges;
+    std::vector<std::pair<TopoDS_Shape,VertexReference>> vertices;
 };
 [[nodiscard]] CalculatedTopology calculated_topology(const BodyResult&);
 }

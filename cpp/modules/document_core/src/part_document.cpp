@@ -1,4 +1,11 @@
 #include <zima/document/viewer_mesh_bounds.hpp>
+#include <zima/document/weldment_source.hpp>
+namespace zima::document {
+bool same_weldment(const std::shared_ptr<const WeldmentSource>& a,
+                   const std::shared_ptr<const WeldmentSource>& b) {
+    return a==b||(a&&b&&*a==*b);
+}
+}
 #include <zima/document/cfd_study_storage.hpp>
 #include <zima/document/placement_drag.hpp>
 #include <zima/document/mech_gear.hpp>
@@ -1281,7 +1288,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "72"},
+        {"format_version", "73"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -14608,6 +14615,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                     identity.at("shape_locator").get<std::string>()});
             }
             container.imported_step.topology=std::move(topology);
+            if(source.contains("stock")) {
+                auto stock=std::make_shared<WeldmentSource>(source.at("stock").get<WeldmentSource>());
+                stock->validate();
+                if(stock->document_id==document.document_id||container.imported_step.allow_invalid_geometry)
+                    throw std::runtime_error("Invalid inserted stock definition.");
+                container.imported_step.weldment=std::move(stock);
+            }
             std::set<std::pair<int, std::string>> topology_ids;
             if (container.imported_step.source_path.empty() ||
                 container.imported_step.frozen_brep->empty() ||
@@ -16006,6 +16020,10 @@ nlohmann::json PartDocument::serialized(
             serialized["allow_invalid_geometry"] = container.imported_step.allow_invalid_geometry;
             serialized["import_mesh_deflection"] = container.imported_step.mesh_deflection
                 ? nlohmann::json(*container.imported_step.mesh_deflection) : nlohmann::json(nullptr);
+            if(const auto& stock=container.imported_step.weldment) {
+                stock->validate();
+                serialized["stock"]=*stock;
+            }
             serialized["source_path"] = container.imported_step.source_path;
             serialized["component_path"] = container.imported_step.component_path;
             if (!container.imported_step.frozen_brep ||
@@ -16207,7 +16225,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 95},
+        {"format_version", 96},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

@@ -14,6 +14,7 @@
 #include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/weldment_source.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QComboBox>
@@ -204,6 +205,9 @@ struct AssemblyWorkspaceWindow::GeneratedFemMesh {
     };
     std::optional<Solution> solution;
     std::optional<AirfoilMeshLoad> airfoil;
+    std::vector<document::MaterialData> stock_materials;
+    std::vector<std::shared_ptr<const document::WeldmentSource>> stock_inputs;
+    std::optional<document::MaterialData> local_stock_material;
 };
 #endif
 
@@ -227,6 +231,8 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_fem_deformation() cons
         }
         return &calculated.deformation;
     }
+    if(!generated_fem_mesh_->stock_materials.empty())
+        return same_calculation_definition(calculated.definition,definition)?&calculated.deformation:nullptr;
     const auto material=document::body_material(workspace_.open_part(id)->session.document(),definition.source_id);
     if(same_calculation_definition(calculated.definition,definition)&&
             (calculated.thermal?calculated.thermal_material==fem_thermal_material(material):calculated.material==elastic_material(material))&&
@@ -258,6 +264,9 @@ void AssemblyWorkspaceWindow::solve_fem_statics() {
         if(mesh->assembly_sources) {
             for(const auto& body:mesh->assembly_sources->bodies)body_materials.push_back(fem_elastic_material(body.material));
             element_materials=fem_assembly_element_materials(*mesh->assembly_sources,mesh->element_bodies);
+        } else if(!mesh->stock_materials.empty()) {
+            for(const auto& region:mesh->stock_materials)body_materials.push_back(fem_elastic_material(region));
+            for(auto index:mesh->element_bodies)element_materials.push_back(body_materials.at(index));
         }
         if(!active_fem_deformation()){
             begin_status_operation(tr("FEM: assembling the system…"));
@@ -641,6 +650,17 @@ bool AssemblyWorkspaceWindow::part_fem_mesh_current(const std::string& id) const
     const auto* body=part?part->session.document().body_history.find(id):nullptr;
     if(!body||body->suppressed||!body->fem||!same_mesh_definition(*body->fem,generated_fem_mesh_->definition))return false;
     try {
+        if(!generated_fem_mesh_->stock_inputs.empty()) {
+            const auto& doc=part->session.document();
+            std::size_t next=0;
+            for(const auto& feature:doc.history)if(feature.imported_step.weldment) {
+                if(next>=generated_fem_mesh_->stock_inputs.size()||
+                   feature.imported_step.weldment!=generated_fem_mesh_->stock_inputs[next++])return false;
+            }
+            if(next!=generated_fem_mesh_->stock_inputs.size()||
+               (generated_fem_mesh_->local_stock_material&&
+                *generated_fem_mesh_->local_stock_material!=document::body_material(doc,body->fem->source_id)))return false;
+        }
         const auto current=workspace::read_fem_source(part->session,id);
         if(same_fem_source_geometry(generated_fem_mesh_->source,current)) {
             // Future hot-path checks are pointer comparisons again. This only
@@ -786,7 +806,12 @@ void AssemblyWorkspaceWindow::generate_fem_mesh() {
         if(!part){study=*active_assembly_fem_study();sources=workspace::read_assembly_fem_sources(workspace_,document_id,*study);}
         if(!active_generated_fem_mesh()) {
             const kernel::BodySnapshot source=part?workspace::read_fem_source(part->session,body_id):kernel::BodySnapshot(sources->aggregate);
-            const auto domains=sources?std::optional{fem_assembly_mesh_definition(*study,*sources)}:std::nullopt;
+            auto domains=sources?std::optional{fem_assembly_mesh_definition(*study,*sources)}:std::nullopt;
+            StockFemInput stock;
+            if(part&&document::has_inserted_stock(part->session.document())) {
+                stock=stock_fem_input(part->session.document(),source.get(),definition);
+                if(!stock.materials.empty())domains=std::move(stock.mesh);
+            }
             begin_status_operation(tr("FEM: preparing geometry…"));
             progress_started=true;
             FemTaskProgress progress([this](const FemProgress& value) {
@@ -799,6 +824,12 @@ void AssemblyWorkspaceWindow::generate_fem_mesh() {
             progress.flush();
             generated_fem_mesh_=std::make_shared<GeneratedFemMesh>(GeneratedFemMesh{
                 document_id,body_id,source,definition,std::move(mesh.mesh),study,std::move(sources),std::move(mesh.element_bodies)});
+            if(!stock.materials.empty()) {
+                if(domains->stock_regions.back().empty())generated_fem_mesh_->local_stock_material=stock.materials.back();
+                generated_fem_mesh_->stock_materials=std::move(stock.materials);
+                for(const auto& feature:part->session.document().history)if(feature.imported_step.weldment)
+                    generated_fem_mesh_->stock_inputs.push_back(feature.imported_step.weldment);
+            }
             if(!active_generated_fem_mesh()) {
                 finish_status_operation(tr("FEM inputs changed. Repeat the operation."),false);
                 return;

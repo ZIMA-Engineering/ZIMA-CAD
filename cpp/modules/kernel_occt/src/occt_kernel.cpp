@@ -20614,6 +20614,7 @@ CalculatedTopology calculated_topology(const BodyResult& body) {
     result.shape=std::move(bound.shape);
     for(auto& face:bound.faces)result.faces.emplace_back(std::move(face.shape),std::move(face.reference));
     for(auto& edge:bound.edges)result.edges.emplace_back(std::move(edge.shape),std::move(edge.reference));
+    for(auto& vertex:bound.vertices)result.vertices.emplace_back(std::move(vertex.shape),std::move(vertex.reference));
     return result;
 }
 

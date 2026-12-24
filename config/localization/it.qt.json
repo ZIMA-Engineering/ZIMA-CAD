@@ -1,4 +1,10 @@
 {
+  "Only static FEM is available for inserted stock.": "Per il grezzo inserito è disponibile solo l’analisi FEM statica.",
+  "Insert into Body…": "Inserisci nel corpo…",
+  "ZIMA-CAD Part or Assembly (*.prtz *.asmz)": "Parte o assieme ZIMA-CAD (*.prtz *.asmz)",
+  "Source Body or weldment": "Corpo di origine o saldato",
+  "Invalid inserted stock definition.": "Definizione del grezzo inserito non valida.",
+  "Select an active Body.": "Selezionare un corpo attivo.",
   "Undercut D": "Gola di scarico D",
   "Undercut F": "Gola di scarico F",
   "Undercut G": "Gola di scarico G",

@@ -2,6 +2,10 @@
 #include "body_properties_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <QApplication>
+#include <QFileDialog>
+#include <QAction>
+#include <QTimer>
+#include <zima/document/weldment_source.hpp>
 #include <QDialogButtonBox>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -79,6 +83,51 @@ int verify_body_link(QApplication& application,AssemblyWorkspaceWindow& window,c
             dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         }
         apply_application_translations(application,window.application_settings_);
+        auto editable=document::PartDocument::create_default();
+        document::BodyHistoryGraph stock_graph;
+        const auto active=stock_graph.create_body("Workpiece");
+        stock_graph.activate(active);editable.set_body_history(stock_graph);
+        const auto editable_file=directory/"editable.prtz";editable.save(editable_file,{});
+        check(window.open_document_path(QString::fromStdString(editable_file.string())),"Editable Part did not open");
+        window.activate_body(active);flush();
+        const auto select_stock=[&] {
+            auto* action=window.findChild<QAction*>("insertStockAction");
+            check(action&&action->isEnabled(),"Insert into Body command unavailable");
+            QTimer::singleShot(50,&window,[&] {
+                auto* file=qobject_cast<QFileDialog*>(application.activeModalWidget());
+                if(!file)file=window.findChild<QFileDialog*>();
+                if(file) {
+                    file->selectFile(QString::fromStdString(source_file.string()));
+                    static_cast<QDialog*>(file)->accept();
+                }
+            });
+            action->trigger();flush();
+            auto* chooser=window.findChild<QComboBox*>("stockSourceChoice");
+            check(chooser&&chooser->count()==2,"Stock chooser did not offer both Bodies");
+            chooser->setCurrentIndex(chooser->findData("scaled-source"));flush();
+            auto* properties=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+            check(properties,"Missing shared stock dialog");
+            return properties;
+        };
+        auto& current=window.workspace_.open_part(editable.document_id)->session;
+        const auto generation=current.data_generation();
+        select_stock()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        check(current.document().history.empty()&&current.data_generation()==generation,"Stock Cancel committed changes");
+        auto* pending=select_stock();
+        window.grab().save(QString::fromStdString((directory/"insert-stock.png").string()));
+        pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!window.properties_dialog_&&current.document().history.size()==1,"Stock OK failed");
+        const auto& item=current.document().history.front();
+        check(current.document().body_owner_for_object(item.id)->scope.id==active&&item.imported_step.weldment&&
+              item.imported_step.weldment->selection=="scaled-source","Wrong inserted Body");
+        auto finished=current.calculated_boundaries().back();kernel.ensure_body_properties(finished);
+        check(std::abs(finished.volume-8000.)<1.e-7,"Wrong stock volume");
+        const auto unchanged=current.data_generation();
+        window.show_primitive_properties(item.feature_kind,item.id);flush();
+        auto* reopened=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+        check(reopened,"Stock edit did not open");
+        reopened->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        check(!window.properties_dialog_&&current.data_generation()==unchanged,"Unchanged stock created a transaction");
         std::cout<<"Linked Body chooser, shared placement, inspection, resize, OK, reopen and Cancel passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<"Linked Body UI: "<<error.what()<<'\n';return 1;}
 }

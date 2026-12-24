@@ -24,6 +24,8 @@
 #include <zima/workspace/opening_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/body_link_operations.hpp>
+#include <zima/workspace/inserted_stock.hpp>
+#include <zima/document/physical_properties.hpp>
 #include <zima/workspace/part_block.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/sketch_operations.hpp>
@@ -494,6 +496,21 @@ std::vector<zima::kernel::BodyResult> calculate_part(
             return calculate_part(kernel,*prefix,previous,policy);
     auto operations = group_solid_state_operations(kernel,document,previous);
     auto output_policy=history_output_policy(document,!policy.publish_complete_history,operations);
+    // Material provenance needs the actual preceding solid and any later
+    // machining boundaries, including cuts later filled by a local addition.
+    if(document::has_inserted_stock(document)) {
+        std::set<std::string> active;
+        std::map<std::string,std::string> preceding;
+        for(const auto& op:operations)if(!op.suppressed) {
+            const auto* feature=document.find_container(op.owner_id);
+            if(feature&&feature->imported_step.weldment&&feature->combine_mode==document::CombineMode::Add) {
+                if(preceding.contains(op.body.id))output_policy.retained_output_owners.insert(preceding.at(op.body.id));
+                active.insert(op.body.id);
+            }
+            if(active.contains(op.body.id))output_policy.retained_output_owners.insert(op.owner_id);
+            preceding[op.body.id]=op.owner_id;
+        }
+    }
     if(policy.calculation_operation_limit&&
             *policy.calculation_operation_limit<operations.size()) {
         const auto limit=*policy.calculation_operation_limit;
@@ -1677,6 +1694,9 @@ calculate_part_reference_state(
                 if(has_mech_keyways){bind_mech_keyway_annotations(kernel,document,calculated);bind_mech_keyway_roughness(document,calculated);}
             }
             validate_part_calculation(document,calculated,policy);
+            if(!calculated.empty()&&!policy.calculation_operation_limit&&
+               document::has_inserted_stock(document)&&calculated.back().calculation_errors.empty())
+                calculate_stock_regions(document,calculated.back(),group_solid_state_cached_operations(document,&calculated));
             return calculated;
         }
         incremental_source = &calculated;
@@ -2053,6 +2073,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     // exact mass/inertia must not extend the geometry regeneration path.
     apply_relation_dimensions(next,relation_values);
     refresh_body_links(workspace,next,part->path);
+    refresh_inserted_stock(workspace,next,part->path);
     refresh_part_blocks(workspace,next,part->path);
     refresh_external_placement_references(workspace,next);
     refresh_external_profile_targets(workspace,kernel,next);
