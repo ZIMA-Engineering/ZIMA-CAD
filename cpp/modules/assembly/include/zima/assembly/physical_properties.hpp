@@ -26,7 +26,10 @@ inline void capture_part_mass(PartOccurrence& item,const document::PartDocument&
     item.density_kg_mm3=document::material_density_kg_mm3(part);
     item.nested_mass_kg.reset();
     item.mass_volume_mm3=std::abs(data.volume);
-    if(const auto volume=document::material_volume_override(part,data)) {
+    if(part.body_history.has_material_overrides()) {
+        item.nested_mass_kg=document::part_result_mass_kg(part,data);
+        item.density_kg_mm3.reset();
+    } else if(const auto volume=document::material_volume_override(part,data)) {
         item.nested_mass_kg=document::part_mass_kg(part,*volume,item.density_kg_mm3);
         item.density_kg_mm3.reset();
     }
@@ -55,7 +58,7 @@ inline std::map<std::string,double> physical_values(const AssemblyDocument& doc)
     }
     for(const auto& weld:doc.welds) {
         if(weld.suppressed)continue;
-        if(weld.definition.is_spot())continue;
+        if(weld.definition.is_spot()||weld.interface_only)continue;
         if(!weld.solid){geometry_measures_known=false;continue;}
         const auto& data=weld.solid->scene_independent_data();
         geometry_measures_known=geometry_measures_known&&data.physical_properties_current;

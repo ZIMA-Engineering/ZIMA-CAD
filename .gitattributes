@@ -17,6 +17,8 @@ config/lib/01-ZIMA-CAD/03-CAM/Fixtures/Chucks/*.prtz -text -whitespace
 config/lib/01-ZIMA-CAD/02-NATIVE/01-FIGURES/*.prtz -text -diff -whitespace
 examples/fasteners/*.prtz -text -diff -whitespace
 examples/fem/*.prtz -text -diff -whitespace
+examples/fem/**/*.prtz -text -diff -whitespace
+examples/fem/**/*.asmz -text -diff -whitespace
 examples/mechanisms/eccentric-cam/*.prtz -text -diff -whitespace
 examples/mechanisms/shaped-cam/**/*.prtz -text -diff -whitespace
 examples/mechanisms/spherical-four-bar/*.prtz -text -diff -whitespace

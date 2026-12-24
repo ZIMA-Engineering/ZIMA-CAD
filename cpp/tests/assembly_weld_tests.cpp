@@ -119,8 +119,143 @@ void flare_joints(kernel::OcctKernel& kernel) {
         }
     }
 }
+void perimeter_joints(kernel::OcctKernel& kernel) {
+    const auto plate=kernel.evaluate_history({{"base",test::ProfilePrism{100,80,10},kernel::BooleanOperation::Add}}).back();
+    const auto block=kernel.evaluate_history({{"post",test::ProfilePrism{30,20,24},kernel::BooleanOperation::Add}}).back();
+    const auto tube=kernel.evaluate_history({{"tube",test::CircularExtrusion{10,24},kernel::BooleanOperation::Add}}).back();
+    for(bool circular:{false,true}) {
+        auto doc=AssemblyDocument::create_default();
+        auto a=AssemblyDocument::create_part_occurrence("plate","plate",{},plate);
+        auto b=AssemblyDocument::create_part_occurrence("upright","upright",{},circular?tube:block);
+        b.placement={30,30,10};
+        a.grounded=b.grounded=true;
+        doc.components={a,b};doc.synchronize_history();
+        Weld w;w.id=kernel::make_stable_id();
+        auto& d=w.definition;d.material="S235JR";d.density_kg_m3=7850;d.size=2;
+        d.faces={face(a,1,10),circular?round_face(b):face(b,0,0)};
+        d=workspace::weld_perimeter(doc,d);
+        check(d.continuation.size()==(circular?0:3),"Unexpected perimeter");
+        const auto guide=workspace::weld_guide(doc,d);
+        const double pi=std::acos(-1.),leg=std::sqrt(8.),length=circular?20*pi:100.;
+        near(workspace::weld_path_length(guide),length);
+        check(guide.closed,"Unrecognized closed perimeter");
+        workspace::calculate_weld(doc,w);
+        near(w.solid->get().volume,4*(length+2*pi*leg/3));
+        if(!circular) {
+            d.pointed={0,1,2,3};
+            workspace::calculate_weld(doc,w);
+            near(w.solid->get().volume,400+4*leg*leg*leg/3);
+            d.pointed.clear();
+        }
+        d.full=false;d.offset=circular?1.:25.;d.length=10;d.count=2;d.pitch=circular?25:20;
+        workspace::calculate_weld(doc,w);
+        near(w.solid->get().volume,circular?80*(1.+leg/30.):80+4*pi*leg/3);
+        check(!workspace::weld_preview(w).empty(),"Missing intermittent preview");
+        d.reverse=true;d.offset=1;d.count=1;
+        workspace::calculate_weld(doc,w);
+        near(w.solid->get().volume,circular?40*(1.+leg/30.):40.);
+        d.reverse=false;d.centred=true;
+        workspace::calculate_weld(doc,w);
+        near(d.offset,(length-10)/2);
+        AssemblySession history(doc);doc.welds={w};doc.synchronize_history();history.commit(doc);
+        check(history.undo()&&history.document().welds.empty()&&history.redo(),"Chain history lost");
+        auto loaded=reopen(history.document());workspace::regenerate_welds(loaded);
+        const auto& restored=loaded.welds.at(0);
+        check(restored.definition==d&&restored.calculated()&&restored.route->closed,"Saved perimeter lost");
+        near(restored.solid->get().volume,w.solid->get().volume);
+        d.count=4;d.pitch=length;reject([&]{workspace::calculate_weld(doc,w);});
+    }
+    for(double gap:{0.,1.})for(bool blend:{false,true}) {
+        auto doc=AssemblyDocument::create_default();
+        auto a=AssemblyDocument::create_part_occurrence("plate","plate",{},plate);
+        auto b=AssemblyDocument::create_part_occurrence("upright","upright",{},block);
+        b.placement={35,30,10+gap};a.grounded=b.grounded=true;
+        doc.components={a,b};doc.synchronize_history();
+        Weld w;w.id=kernel::make_stable_id();
+        auto& d=w.definition;d.material="S235JR";d.density_kg_m3=7850;
+        d.faces={face(a,1,10),face(b,1,0)};d.kind=WeldDefinition::Kind::Butt;d.to_rim=true;d.blend=blend;
+        if(blend&&!gap){reject([&]{workspace::calculate_weld(doc,w);});continue;}
+        workspace::calculate_weld(doc,w);
+        check(w.calculated()&&w.interface_only==(gap==0)&&!workspace::weld_preview(w).empty(),"Missing end junction");
+        if(gap)near(w.solid->get().volume,blend?8000.-(70.*80.+60.*100.)/2+70.*60./3.:600.);
+        else near(w.mass_kg(),0);
+        const auto patches=workspace::weld_contact_patches(doc,w);
+        check(patches.size()==(gap?2:1),"Incorrect number of bonded interfaces");
+        near(patches.front().area,blend?8000:600);
+        doc.welds={w};doc.synchronize_history();auto loaded=reopen(doc);
+        check(loaded.welds.front().calculated(),"Saved end junction lost");
+        workspace::regenerate_welds(loaded);
+        check(loaded.welds.front().calculated()&&loaded.welds.front().definition==d,"Regenerated end junction lost");
+    }
+}
+
+void bevel_joints(kernel::OcctKernel& kernel) {
+    // Extrude the actual cut ends, leaving a 1 mm land below the slopes.
+    for(const bool half:{false,true})for(double gap:{0.,1.}) {
+        auto doc=AssemblyDocument::create_default();
+        const auto operand=[&](bool right) {
+            auto req=test::rectangular_request(10,5,20);
+            if(!half||right) {
+                auto& v=std::get<kernel::ExtrusionRequest::PolygonProfile>(req.outer_profile).vertices;
+                if(right)v={{0,0,0},{10,0,0},{10,5,0},{4,5,0},{0,1,0}};
+                else v={{0,0,0},{10,0,0},{10,1,0},{6,5,0},{0,5,0}};
+                req.outer_edge_source_ids.push_back("fifth");
+                req.outer_vertex_source_ids.push_back("fifth");
+            }
+            const std::string id=right?"right":"left";
+            auto body=kernel.evaluate_history({{id,req,kernel::BooleanOperation::Add}}).back();
+            auto part=AssemblyDocument::create_part_occurrence(id,id,{},body);
+            part.placement={right?gap:-10.,0,0};
+            part.grounded=true;
+            doc.components.push_back(part);
+            for(const auto& ref:part.calculated_source->mesh.triangle_references) {
+                if(!ref.surface||ref.surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
+                const auto n=ref.surface->axis;
+                if(half&&!right?std::abs(n.x)>.99&&std::abs(ref.surface->origin.x-10)<1e-7:
+                    std::abs(n.x*n.y)>.49)
+                    return WeldFace{part.occurrence_id,part.source_document_id,ref.owner_id,ref.semantic_key};
+            }
+            throw std::runtime_error("Missing bevel face");
+        };
+        Weld w;w.id=kernel::make_stable_id();
+        auto& d=w.definition;d.material="S235JR";d.density_kg_m3=7850;
+        d.faces={operand(false),operand(true)};
+        d.kind=half?WeldDefinition::Kind::SingleBevel:WeldDefinition::Kind::SingleV;
+        d.size=2;
+        doc.synchronize_history();
+        workspace::calculate_weld(doc,w);
+        near(w.solid->get().volume,20*(2*gap+(half?2:4)));
+        near(w.route->start.y,1);near(w.route->span,20);near(w.route->gap,gap);
+        near(w.route->slopes[0],half?0.:1.);near(w.route->slopes[1],1.);
+        check(workspace::weld_contacts(w).size()==1,"Missing bevel strip");
+        d.size=5;reject([&]{workspace::calculate_weld(doc,w);});
+        d.to_rim=true;
+        const double volume=20*(4*gap+(half?8:16));
+        for(double cap:{.25,-.25,0.}) {
+            d.crown=cap;
+            workspace::calculate_weld(doc,w);
+            near(d.size,4);
+            if(cap==0)near(w.solid->get().volume,volume);
+            else check((w.solid->get().volume-volume)*cap>0,"Reversed groove contour");
+            const auto contacts=workspace::weld_contact_patches(doc,w);
+            check(contacts.size()==2&&!workspace::weld_preview(w).empty(),"Missing bevel contact");
+            for(const auto& c:contacts)near(c.area,80*(half&&c.side==0?1.:std::sqrt(2.)));
+        }
+        AssemblySession history(doc);
+        doc.welds={w};doc.synchronize_history();history.commit(doc);
+        check(history.undo()&&history.document().welds.empty()&&history.redo(),"Bevel history lost");
+        auto loaded=reopen(history.document());
+        near(loaded.welds.front().route->slopes[1],1.);
+        workspace::regenerate_welds(loaded);
+        const auto& restored=loaded.welds.front();
+        check(restored.definition==d&&restored.calculated(),"Bevel regeneration failed");
+        near(restored.solid->get().volume,volume);
+    }
+}
 void run() {
     kernel::OcctKernel k;
+    bevel_joints(k);
+    perimeter_joints(k);
     flare_joints(k);
     auto doc=AssemblyDocument::create_default();
     const auto add=[&](std::string id,double width,double height,ComponentPlacement placement) {
@@ -320,5 +455,22 @@ void run() {
     old["welds"]=empty["welds"];reject([&]{static_cast<void>(AssemblyDocument::from_serialized(old));});
 }
 }
-int main()try{run();std::cout<<"Assembly welds passed\n";return 0;}
+int main(int argc,char** argv)try{
+    if(argc==2) {
+        auto doc=AssemblyDocument::load(argv[1]);
+        check(!doc.welds.empty(),"Missing saved weld");
+        for(bool rim:{false,true}) {
+            doc.welds.front().definition.to_rim=rim;
+            workspace::regenerate_welds(doc);
+            const auto& weld=doc.welds.front();
+            check(bool(weld.solid),"Failed saved weld");
+            std::cout<<"Depth "<<weld.definition.size<<" volume "<<weld.solid->get().volume<<std::endl;
+            auto copy=reopen(doc);
+            workspace::regenerate_welds(copy);
+            check(copy.welds.front().calculated(),"Lost saved weld");
+            near(copy.welds.front().mass_kg(),weld.mass_kg());
+        }
+        return 0;
+    }
+    run();std::cout<<"Assembly welds passed\n";return 0;}
 catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

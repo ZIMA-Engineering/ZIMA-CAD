@@ -12,7 +12,8 @@ inline void invalidate_detached_welds(AssemblyDocument& doc,const AssemblyDocume
         bool reused=false;
         if(previous) {
             const auto prior=std::ranges::find(previous->welds,weld.id,&Weld::id);
-            reused=prior!=previous->welds.end()&&((weld.spots&&weld.spots==prior->spots)||
+            reused=prior!=previous->welds.end()&&((weld.interface_only&&prior->interface_only)||
+                (weld.spots&&weld.spots==prior->spots)||
                 (weld.solid&&prior->solid&&prior->solid->shares_with(*weld.solid)));
         }
         for(const auto& ref:weld.definition.faces) {

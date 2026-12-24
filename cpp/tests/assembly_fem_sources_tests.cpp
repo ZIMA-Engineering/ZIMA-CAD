@@ -75,11 +75,25 @@ void multibody_and_nested() {
     const auto revision=live.open_assembly(top.document_id)->session.revision();
     check(kernel::body_calculation_count.load()==count&&live.open_assembly(top.document_id)->session.revision()==revision,"Source preparation recalculated or committed CAD");
     auto updated=live.open_part(source.part.document_id)->session.document();updated.physical_parameters["YOUNG_MODULUS"]="3000";
+    auto graph=updated.body_history;
+    auto custom=*graph.find(source.second);
+    document::MaterialData assigned;
+    assigned.properties={{"MATERIAL_NAME","Fixture"},{"YOUNG_MODULUS","71000"},{"POISSON_RATIO","0.33"}};
+    assigned.units={{"YOUNG_MODULUS","MPa"},{"POISSON_RATIO","1"}};
+    custom.material_override=assigned;
+    graph.update_body(custom);
+    updated.set_body_history(graph);
     live.open_part(source.part.document_id)->session.commit_metadata(updated);
     check(workspace::assembly_fem_sources_current(live,top.document_id,all,resolved),"A material edit invalidated reusable geometry");
     check(workspace::assembly_fem_current_material(live,resolved.bodies.front()).properties.at("YOUNG_MODULUS")=="3000","Display cache ignored an unsaved material edit");
     resolved=workspace::read_assembly_fem_sources(live,top.document_id,all);
     check(resolved.bodies.back().material.properties.at("YOUNG_MODULUS")=="3000","Unsaved open Part material was ignored");
+    for(const auto& b:resolved.bodies) {
+        const auto expected=b.source.body_id==source.second?"71000":"3000";
+        check(b.material.properties.at("YOUNG_MODULUS")==expected &&
+            workspace::assembly_fem_current_material(live,b).properties.at("YOUNG_MODULUS")==expected,
+            "Repeated or nested Body lost its own material");
+    }
     auto changed=source.boundaries;auto body=changed.back().body_outputs.at(source.first).get();body.source_fingerprint+="-changed";
     changed.back().body_outputs[source.first]=std::move(body);live.open_part(source.part.document_id)->session.update_calculated_boundaries(changed);
     check(!workspace::assembly_fem_sources_current(live,top.document_id,all,resolved),"Changed source geometry reused an old FEM mesh");

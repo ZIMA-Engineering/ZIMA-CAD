@@ -291,6 +291,8 @@ struct MeshView::Impl {
     std::vector<kernel::Vec3> result_displacements;
     kernel::ModelEnvelope result_base_bounds,result_vector_bounds,result_display_bounds;
     std::vector<MeshView::ResultMarker> result_markers;
+    std::vector<MeshView::ResultPatch> result_patches;
+    std::vector<std::pair<std::uint32_t,std::uint32_t>> result_patch_border;
     QString result_caption;
     std::function<void(const MeshView::ResultHit&)> result_probe;
     double result_factor{1};
@@ -4768,6 +4770,7 @@ void MeshView::set_triangle_scalar_field(std::vector<double> values,QString labe
         throw std::invalid_argument("The result field does not match the displayed mesh.");
     if(impl_->scalar_values==values&&impl_->scalar_label==label&&
             impl_->scalar_minimum==minimum&&impl_->scalar_maximum==maximum)return;
+    impl_->result_patches.clear();
     impl_->scalar_values=std::move(values);impl_->scalar_label=std::move(label);
     impl_->scalar_minimum=minimum;impl_->scalar_maximum=maximum;impl_->scalar_colors_dirty=true;update();
 }
@@ -4783,7 +4786,7 @@ void MeshView::set_result_displacements(std::vector<kernel::Vec3> values) {
         impl_->result_base_bounds.include(impl_->mesh.vertices[range.first_vertex+i]);
         impl_->result_vector_bounds.include(impl_->result_displacements[i]);
     }
-    impl_->result_markers.clear();impl_->result_caption.clear();impl_->result_probe={};
+    impl_->result_patches.clear();impl_->result_markers.clear();impl_->result_caption.clear();impl_->result_probe={};
     impl_->result_factor=1;impl_->result_original=false;
     impl_->candidates.clear();impl_->confirmed_candidate.reset();update();
 }
@@ -4807,6 +4810,21 @@ void MeshView::set_result_probe(std::function<void(const ResultHit&)> callback){
     if(callback&&!impl_->result_probe){impl_->candidates.clear();impl_->confirmed_candidate.reset();}
     impl_->result_probe=std::move(callback);
 }
+void MeshView::set_result_patches(std::vector<ResultPatch> patches) {
+    for(const auto& patch:patches)
+        if(!std::isfinite(patch.value)||std::ranges::max(patch.nodes)>=impl_->result_displacements.size())
+            throw std::invalid_argument("The result field does not match the displayed mesh.");
+    // Keep only exposed edges of a contact patch. Internal element edges
+    // would hide the stress field at small display scales.
+    std::map<std::pair<std::uint32_t,std::uint32_t>,unsigned> uses;
+    for(const auto& patch:patches)for(unsigned i=0;i<3;++i)
+        ++uses[std::minmax(patch.nodes[i],patch.nodes[(i+1)%3])];
+    impl_->result_patch_border.clear();
+    for(const auto& [edge,count]:uses)if(count==1)impl_->result_patch_border.push_back(edge);
+    impl_->result_patches=std::move(patches);
+    update();
+}
+std::size_t MeshView::result_patch_count()const{return impl_->result_patches.size();}
 void MeshView::set_result_markers(std::vector<ResultMarker> markers){impl_->result_markers=std::move(markers);update();}
 const std::vector<MeshView::ResultMarker>& MeshView::result_markers()const{return impl_->result_markers;}
 void MeshView::set_result_caption(QString text){impl_->result_caption=std::move(text);update();}
@@ -9407,6 +9425,26 @@ void MeshView::paintGL() {
         const bool wire_scale=wire_results&&!impl_->scalar_label.isEmpty()&&impl_->scalar_values.empty();
         const bool flat_scale=wire_scale&&impl_->scalar_maximum==impl_->scalar_minimum;
         const bool has_scale=!impl_->scalar_values.empty()||wire_scale;
+        if(has_scale&&!impl_->result_patches.empty()) {
+            const auto first=result_mesh_range().first_vertex;
+            const auto span=impl_->scalar_maximum-impl_->scalar_minimum;
+            painter.save();
+            const auto vertex=[&](std::uint32_t n) {
+                return project(kernel::dimension_add(impl_->mesh.vertices[first+n],
+                    kernel::dimension_scale(impl_->result_displacements[n],impl_->result_factor-1.)));
+            };
+            // The strongest joint value stays visible where projected faces overlap.
+            for(const auto& patch:impl_->result_patches) {
+                QPointF triangle[3];
+                for(unsigned i=0;i<3;++i)triangle[i]=vertex(patch.nodes[i]);
+                const auto color=scalar_field_color(span>0?std::clamp((patch.value-impl_->scalar_minimum)/span,0.,1.):0.);
+                painter.setBrush(color);painter.setPen(QPen(color,.7));
+                painter.drawPolygon(triangle,3);
+            }
+            painter.setPen(QPen(QColor(13,25,40,220),1.25,Qt::SolidLine,Qt::RoundCap));
+            for(const auto& [a,b]:impl_->result_patch_border)painter.drawLine(vertex(a),vertex(b));
+            painter.restore();
+        }
         if(has_scale||(wire_results&&!impl_->result_markers.empty())) {
             QRectF panel;
             std::vector<QRectF> result_labels;

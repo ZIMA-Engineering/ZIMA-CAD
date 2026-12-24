@@ -635,7 +635,8 @@ void AssemblyWorkspaceWindow::refresh_drawing_tree() {
     const auto* state=workspace_.open_drawing(document.document_id); if (!state) return;
     const QSignalBlocker blocker(tree_);
     tree_->clear(); tree_->setHeaderLabels({QString{}});
-    auto* root=new QTreeWidgetItem(tree_,{QString::fromStdString(state->path.empty()?document.name:state->path.filename().string())});
+    auto* root=new QTreeWidgetItem(tree_,{QString::fromStdString(state->path.empty()?document.name:zima::document::path_to_utf8(state->path.filename()))});
+    root->setToolTip(0,state->path.empty()?root->text(0):QString::fromStdString(zima::document::path_to_utf8(state->path)));
     root->setIcon(0,resource_tree_icon("drawing"));
     root->setData(0,Qt::UserRole,QString::fromStdString(document.document_id));
     root->setData(0,Qt::UserRole+3,"drawing-document");

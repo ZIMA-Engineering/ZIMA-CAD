@@ -6,6 +6,8 @@
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/document/file_path.hpp>
+#include <zima/document/material_library.hpp>
+#include <zima/document/physical_properties.hpp>
 #include <zima/kernel/stable_id.hpp>
 
 namespace zima::app {
@@ -100,6 +102,18 @@ void AssemblyWorkspaceWindow::show_body_properties(const std::string& id,std::op
                 else static_cast<void>(workspace::commit_body_edit(workspace_,kernel_,edit,std::move(value),active));}
             catch(const workspace::BodyOperationError& error) {throw std::runtime_error(tr(error.what()).toStdString());}
         }, this, document_decimal_places(part->session.document()));
+    if(source->kind()==document::BodyKind::Material&&!source->derived_copy&&!source->scale) {
+        dialog->set_material(document::body_material(pending,{}),graph.used_by_boolean(edited),
+            [this,dialog]() -> std::optional<document::MaterialData> {
+                const auto& settings=application_settings_;
+                const auto file=open_file(dialog,settings.text("file.select_material","Vybrat materiál"),
+                    settings.resolved_paths.value("Materials"),settings.text("file.filter.material","Materiál ZIMA-CAD (*.matz)"),
+                    settings.translations);
+                if(file.isEmpty())return {};
+                try{return document::load_material_library(std::filesystem::u8path(file.toStdString()));}
+                catch(const std::exception& error){state_->setText(tr(error.what()));return {};}
+            });
+    }
     if(linked) {
         dialog->setObjectName("bodyLinkDialog");
         try {
@@ -201,7 +215,7 @@ void AssemblyWorkspaceWindow::show_body_boolean_properties(const std::string& id
     auto graph = pending.body_history;
     const auto boundary = id.empty() ? graph.insertion_cursor() : static_cast<std::size_t>(
         std::distance(graph.order().begin(), std::ranges::find(graph.order(), id)));
-    auto available = graph.available_before(boundary);
+    auto available = graph.boolean_inputs_before(boundary);
     if (available.size() < 2) { state_->setText(tr("Boolean potřebuje dva dostupné výsledky těles.")); return; }
     if(!id.empty() && !pending.body_history.find_boolean(id))return;
     const auto edit=workspace::prepare_body_boolean_edit(pending,id,tr("Boolean").toStdString(),zima::kernel::BodyCombination::Subtract,

@@ -83,12 +83,60 @@ void BodyHistoryGraph::sort_bodies() {
     });
 }
 
+const MaterialData* BodyHistoryGraph::material_override(const std::string& result_id) const {
+    // Generated copies use their authored source, never the active Body.
+    const auto* body=find(result_id);
+    for(std::size_t n=0;body&&n<bodies_.size();++n) {
+        if(body->material_override)return &*body->material_override;
+        if(body->scale)body=find(body->scale->source_id);
+        else if(body->derived_copy&&!body->derived_copy->source_ids.empty()) {
+            const auto& source=body->derived_copy->source_ids.front();
+            body=find(source);
+            if(!body)body=owner(source);
+        } else break;
+    }
+    return nullptr;
+}
+
+bool BodyHistoryGraph::used_by_boolean(const std::string& id) const {
+    if(booleans_.empty())return false;
+    std::set<std::string> inherited{id};
+    for(const auto& item:order_) {
+        if(const auto* op=find_boolean(item)) {
+            if(inherited.contains(op->target_id)||inherited.contains(op->tool_id))return true;
+        }else if(const auto* body=find(item)) {
+            if(body->scale&&inherited.contains(body->scale->source_id))inherited.insert(item);
+            if(body->derived_copy)for(const auto& ref:body->derived_copy->source_ids) {
+                const auto* source=owner(ref);
+                if(inherited.contains(source?source->scope.id:ref))inherited.insert(item);
+            }
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> BodyHistoryGraph::boolean_inputs_before(std::size_t boundary) const {
+    auto inputs=available_before(boundary);
+    if(has_material_overrides())
+        std::erase_if(inputs,[&](const auto& id){return material_override(id)!=nullptr;});
+    return inputs;
+}
+
+bool BodyHistoryGraph::has_material_overrides() const {
+    return std::ranges::any_of(bodies_,[](const auto& body){return body.material_override.has_value();});
+}
+
 void BodyHistoryGraph::validate() const {
     std::set<std::string> identities, preceding, available, entries, non_material_identities;
     for (const auto& body : bodies_) {
         if (body.scope.id.empty() || !identities.insert(body.scope.id).second)
             throw std::invalid_argument("Body identity is empty or duplicated");
         if(body.kind()!=BodyKind::Material)non_material_identities.insert(body.scope.id);
+        if(body.material_override) {
+            if(body.kind()!=BodyKind::Material||body.derived_copy||body.scale||body.material_override->properties.empty())
+                throw std::invalid_argument("Invalid Body material.");
+            validate_material(*body.material_override);
+        }
         if(body.fem&&body.render)throw std::invalid_argument("Invalid Render definition.");
         if(body.cam&&(body.fem||body.render))throw std::invalid_argument("Invalid CAM definition.");
     }
@@ -200,6 +248,15 @@ void BodyHistoryGraph::validate() const {
                             preceding.contains(source_body):available.contains(source_body));
                     })||!body->entries.empty()||body->cursor)
                     throw std::invalid_argument("Kopie potřebuje předcházející zdroj a nemůže mít vlastní historii.");
+                if(sources.size()>1&&has_material_overrides()) {
+                    const auto* first=material_override(id);
+                    for(const auto& source:sources) {
+                        const auto* owned=owner(source);
+                        const auto* other=material_override(owned?owned->scope.id:source);
+                        if((first==nullptr)!=(other==nullptr)||(first&&*first!=*other))
+                            throw std::invalid_argument("Select sources with the same material for a pattern or mirror.");
+                    }
+                }
                 if(body->derived_copy->subtract_source) {
                     if(sources.size()!=1)throw std::invalid_argument(
                         "Subtractive Body copy requires exactly one source solid.");
@@ -237,6 +294,8 @@ void BodyHistoryGraph::validate() const {
                 throw std::invalid_argument("Invalid Boolean name or operation");
             if (op.target_id == op.tool_id || !available.erase(op.target_id) || !available.erase(op.tool_id))
                 throw std::invalid_argument("Boolean requires two distinct available preceding results");
+            if(material_override(op.target_id)||material_override(op.tool_id))
+                throw std::invalid_argument("Boolean operations require Bodies that use the Part material.");
         }
         preceding.insert(id);
         if(!non_material_identities.contains(id))available.insert(id);
@@ -709,6 +768,10 @@ std::string BodyHistoryGraph::serialized() const {
                 {"center",{body.scale->center.x,body.scale->center.y,body.scale->center.z}}}:nlohmann::json(nullptr)},
             {"placement", scope.placement},{"derived_copy",body.derived_copy?nlohmann::json(*body.derived_copy):nlohmann::json(nullptr)},
             {"entries", std::move(entries)}, {"cursor", body.cursor}, {"dependencies", body.dependencies}});
+        if(body.material_override) {
+            const auto& m=*body.material_override;
+            bodies.back()["material_override"]={{"properties",m.properties},{"units",m.units},{"descriptions",m.descriptions}};
+        }
         if(!body.copy_source_id.empty()) {
             auto& row=bodies.back();
             row["kind"]="body_copy";row["version"]=1;row["source"]=body.copy_source_id;
@@ -733,6 +796,13 @@ BodyHistoryGraph BodyHistoryGraph::from_serialized(std::string_view source) {
         body.name = row.at("name").get<std::string>();
         body.visible = row.at("visible").get<bool>();
         body.suppressed = row.at("suppressed").get<bool>();
+        if(row.contains("material_override")) {
+            const auto& data=row.at("material_override");
+            auto& m=body.material_override.emplace();
+            data.at("properties").get_to(m.properties);
+            data.at("units").get_to(m.units);
+            data.at("descriptions").get_to(m.descriptions);
+        }
         // Unversioned material rows (v0) have no base operand. Preserve
         // their exact representation when writing documents without copies.
         if(row.value("kind",std::string{})=="body_copy") {

@@ -1,3 +1,4 @@
+#include "../model_tree.hpp"
 #include "../fem_condition_labels.hpp"
 #include "../wire_fem_workspace.hpp"
 #include "../imported_face_editor.hpp"
@@ -310,8 +311,11 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
         auto font=item->font(0);font.setBold(active);item->setFont(0,font);
     };
     if(const auto* part=workspace_.open_part(workspace_.displayed_document_id())) {
-        for(int i=0;i<tree_->topLevelItemCount();++i) {
-            auto* item=tree_->topLevelItem(i);
+        auto* groups=model_tree_groups(tree_);
+        if(groups!=tree_->invisibleRootItem())highlight(groups,active_application_==ApplicationMode::Modeling&&
+            part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
+        for(int i=0;i<groups->childCount();++i) {
+            auto* item=groups->child(i);
             const auto role=item->data(0,Qt::UserRole+3).toString();
             if(role=="part-result-body")highlight(item,active_application_==ApplicationMode::Modeling&&
                 part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
@@ -327,7 +331,7 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
         auto* item=*it;
         const auto role=item->data(0,Qt::UserRole+3).toString();
         ApplicationMode mode;
-        if(role=="assembly-model-group")mode=ApplicationMode::Assembly;
+        if(role=="assembly-model-group"||role=="model-file")mode=ApplicationMode::Assembly;
         else if(role=="assembly-mechanisms-group"||role=="mechanism-definition")mode=ApplicationMode::Mechanisms;
         else if(role=="document-cfd")mode=ApplicationMode::Cfd;
         else if(role=="assembly-fem-group")mode=ApplicationMode::Fem;
@@ -901,7 +905,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 if(action)action->setEnabled(false);
             auto* boolean = body_boolean_action_;
             boolean->setEnabled(!properties_dialog_ && graph.active_body_id().empty() &&
-                graph.available_before(graph.insertion_cursor()).size() >= 2);
+                graph.boolean_inputs_before(graph.insertion_cursor()).size() >= 2);
             boolean->setToolTip(tr("Součet, rozdíl nebo průnik dvou dostupných výsledků těles před místem vložení."));
             if (!active_body) {
                 add_command(selection_action_);

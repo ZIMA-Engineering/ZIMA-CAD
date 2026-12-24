@@ -114,7 +114,6 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
     for(const auto& weld:doc.welds) {
         ++number;
         const auto& d=weld.definition;
-        if(d.is_flare())continue; // FEM currently bonds only planar strips or spot discs.
         std::optional<FemAssemblyDialog::WeldBodies> bodies;
         std::function<QString()> labels;
         if(!weld.suppressed&&weld.calculated()&&weld.route&&doc.history_visible(weld.id)) {
@@ -152,7 +151,7 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
             d.material,bodies,[root,id=weld.id,material=d.material,spot=d.is_spot()]{
                 if(spot)return assembly::FemWeldSelection{id,{},0,0,true};
                 return read_weld_elasticity(root,id,material);
-            },d.is_spot()?d.count:0,d.size);
+            },d.is_spot()?d.count:0,d.size,d.kind==assembly::WeldDefinition::Kind::FlareBevel?1:d.kind==assembly::WeldDefinition::Kind::FlareV?2:0);
     }
     for(const auto& old:initial.welds)
         if(std::ranges::find(doc.welds,old.weld_id,&assembly::Weld::id)==doc.welds.end())

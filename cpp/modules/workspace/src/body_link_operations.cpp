@@ -66,6 +66,14 @@ bool commit_body_link(Workspace& live,const kernel::OcctKernel& kernel,const Bod
         throw BodyOperationError("body_history_changed","Body history changed while properties were open.");
     if(value.scope.id!=edit.object_id||!value.link||value.derived_copy||value.scale||!value.entries.empty()||value.cursor)
         throw std::invalid_argument("A linked Body requires a valid native source and cannot own a modeling history.");
+    if(const auto* old=edit.original.find(value.scope.id);old&&old->link==value.link) {
+        auto updated=*old;updated.material_override=value.material_override;
+        if(updated==value&&state->session.document().body_properties.empty()) {
+            if(*old==value)return false;
+            auto next=state->session.document();next.body_history.update_body(std::move(updated));
+            commit_part_document_metadata(live,edit.document_id,std::move(next));return true;
+        }
+    }
     require_acyclic_document_dependency(live,edit.document_id,value.link->document_id,value.link->source_path);
     value.link=body_link_from_source(read_body_link_source(live,value.link->source_path,value.link->document_id),value.link->body_id,value.scope.id);
     auto next=state->session.document();auto graph=next.body_history;

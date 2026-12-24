@@ -75,8 +75,9 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             return w.wire_fem_->state_;
         };
         auto studyRow=[&](unsigned study){
-            for(int i=0;i<w.tree_->topLevelItemCount();++i){
-                auto* group=w.tree_->topLevelItem(i);
+            auto* groups=model_tree_groups(w.tree_);
+            for(int i=0;i<groups->childCount();++i){
+                auto* group=groups->child(i);
                 const auto role=group->data(0,Qt::UserRole+3);
                 if(role!="part-fem-group"&&role!="assembly-fem-group")continue;
                 for(int j=0;j<group->childCount();++j){
@@ -158,7 +159,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         ok();
         check(active(w)&&s->data.frame&&s->mesh.nodes.size()==13,"Create sketch-only 3D frame");
         check(studyRow(1)->parent()->data(0,Qt::UserRole+3)=="part-fem-group"&&
-              w.tree_->topLevelItemCount()>=4,"Lost Part tree");
+              w.tree_->topLevelItemCount()==1&&model_tree_groups(w.tree_)->childCount()>=4,"Lost Part tree");
         auto node=s->point(0);auto end=s->point(2);
         auto combo=[&](const char* name){
             auto* box=s->value?s->value->findChild<QComboBox*>(name):nullptr;
@@ -596,7 +597,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         ok();
         check(s->mesh.nodes.size()==13&&std::abs(s->point(0).y-3000)<1e-6,"Assembly placement");
         check(studyRow(1)->parent()->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
-              w.tree_->topLevelItemCount()>=4,"Lost Assembly tree");
+              w.tree_->topLevelItemCount()==1&&model_tree_groups(w.tree_)->childCount()>=4,"Lost Assembly tree");
         end.y+=3000;
         check(active(w)&&!s->data.frame&&!s->data.sketches.at(0).occurrence.empty(),"Missing assembly binding");
         action("wireFemForce");click(end);check(s->value->index==2,"Assembly node");

@@ -998,9 +998,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 if(!choose)check(window.workspace_.active_document_id()==owner&&window.workspace_.active_occurrence_path()==occurrence&&
                     window.active_application_==mode,"Opening an activation menu activated its group");
             };
-            auto* root=tree->invisibleRootItem();
+            auto* root=tree->topLevelItem(0);check(root&&root->data(0,Qt::UserRole+3)=="model-file","Missing displayed file");
             const auto activate_top=[&] {
-                auto* item=settled_item(row("assembly-model-group",{}));bool invoked=false;
+                auto* item=settled_item(tree->topLevelItem(0));bool invoked=false;
                 const auto camera=window.viewer_->camera_state();const auto calculations=kernel::body_calculation_count.load();
                 QTimer::singleShot(0,[&] {
                     auto* action=window.findChild<QAction*>("activateTopAssemblyAction");

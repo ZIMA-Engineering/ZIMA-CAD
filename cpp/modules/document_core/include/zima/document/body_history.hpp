@@ -1,6 +1,7 @@
 #pragma once
 
 #include <zima/document/history_identity.hpp>
+#include <zima/document/engineering_metadata.hpp>
 #include <zima/document/derived_copy.hpp>
 #include <zima/document/placement_types.hpp>
 #include <zima/document/fem_definition.hpp>
@@ -76,6 +77,8 @@ struct BodyHistory {
     std::optional<CamDefinition> cam;
     // The placed result of this earlier Body seeds our own editable history.
     std::string copy_source_id;
+    // Absence means live inheritance from the owning Part, even after a save.
+    std::optional<MaterialData> material_override;
     [[nodiscard]] BodyKind kind() const { return cam ? BodyKind::Cam : render ? BodyKind::Render : fem ? BodyKind::Fem : BodyKind::Material; }
     [[nodiscard]] ContainerOrigin origin() const { return create_container_origin(scope.id); }
     bool operator==(const BodyHistory&) const = default;
@@ -103,6 +106,10 @@ public:
     [[nodiscard]] const std::string& active_body_id() const { return active_; }
     [[nodiscard]] std::size_t insertion_cursor() const { return cursor_; }
     [[nodiscard]] const BodyHistory* find(const std::string& id) const;
+    [[nodiscard]] const MaterialData* material_override(const std::string& result_id) const;
+    [[nodiscard]] bool has_material_overrides() const;
+    [[nodiscard]] bool used_by_boolean(const std::string& id) const;
+    [[nodiscard]] std::vector<std::string> boolean_inputs_before(std::size_t boundary) const;
     [[nodiscard]] const BodyHistory* owner(const std::string& entry_id) const;
     [[nodiscard]] std::string create_body(std::string name);
     void update_body(BodyHistory body);

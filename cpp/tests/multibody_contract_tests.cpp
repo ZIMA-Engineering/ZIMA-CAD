@@ -9,6 +9,8 @@
 #include <GProp_GProps.hxx>
 #include <gp_Ax1.hxx>
 #include <zima/document/body_history.hpp>
+#include <zima/document/physical_properties.hpp>
+#include <zima/document/body_properties.hpp>
 #include <zima/document/document_session.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -45,8 +47,80 @@ static kernel::HistoryOperation box(const std::string& owner, const std::string&
     return operation;
 }
 
+static void body_materials() {
+    using namespace document;
+    auto part=PartDocument::create_default();
+    part.physical_parameters["MASS_DENSITY"]="1000";
+    part.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+    BodyHistoryGraph graph;
+    auto box=[&](const std::string& name,double x) {
+        const auto id=graph.create_body(name);
+        auto feature=test::rectangular_feature(part,{10,10,10});
+        part.history.push_back(feature);
+        graph.insert({PartHistoryKind::Feature,feature.id});
+        auto body=*graph.find(id);
+        body.scope.placement.x=x;
+        graph.update_body(body);
+        return id;
+    };
+    const auto a=box("A",0),b=box("B",20);
+    graph.activate({});
+    part.set_body_history(graph);
+    part.resolve_constructions();
+    kernel::OcctKernel engine;
+    auto geometry=engine.evaluate_history(part.kernel_operations());
+    DocumentSession session(part,geometry);
+    MaterialData material;
+    material.properties={{"MATERIAL_NAME","Fixture"},{"MASS_DENSITY","3000"}};
+    material.units={{"MASS_DENSITY","kg/m^3"}};
+    auto special=*graph.find(b);
+    special.material_override=material;
+    auto combined=graph;
+    (void)combined.create_boolean("Join",kernel::BodyCombination::Subtract,a,b);
+    require(combined.used_by_boolean(a)&&combined.used_by_boolean(b),"Missing Boolean input");
+    for(const auto& id:{a,b}) {
+        auto body=*combined.find(id);body.material_override=material;
+        rejects([&]{combined.update_body(body);});
+    }
+    graph.update_body(special);
+    for(const bool tool:{true,false})
+        rejects([&]{(void)graph.create_boolean("Cut",kernel::BodyCombination::Subtract,tool?a:b,tool?b:a);});
+    require(graph.boolean_inputs_before(graph.order().size())==std::vector<std::string>{a},"Override available for Boolean");
+    auto copies=graph;
+    BodyHistory copy;copy.name="Mirror";
+    copy.derived_copy=DerivedCopyParameters{};copy.derived_copy->source_ids={b};
+    copy.derived_copy->resolved_plane={{0,0,0},{1,0,0}};
+    auto mirrored=copies.create_derived_copy(copy);
+    require(copies.material_override(mirrored)&&*copies.material_override(mirrored)==material,"Mirror lost material");
+    part.set_body_history(graph);
+    auto mass=[&](const PartDocument& doc,double expected){
+        const auto value=part_result_mass_kg(doc,geometry.back());
+        require(value&&std::abs(*value-expected)<1e-10,"Incorrect per-body mass");
+    };
+    mass(part,.004);
+    BodyProperties row;row.after_object_id=b;
+    const auto measured=evaluate_body_properties(part,geometry,row);
+    require(measured.mass_integrals&&measured.centroid()&&std::abs(measured.centroid()->x-15)<1e-8,"Incorrect mass centre");
+    session.commit_metadata(part);
+    require(session.undo(),"Material undo failed");mass(session.document(),.002);
+    require(session.redo(),"Material redo failed");mass(session.document(),.004);
+    part.physical_parameters["MASS_DENSITY"]="2000";mass(part,.005);
+    const auto file=std::filesystem::temp_directory_path()/(kernel::make_stable_id()+".prtz");
+    part.save(file,geometry);
+    std::vector<kernel::BodyResult> restored;
+    const auto saved=PartDocument::load(file,&restored);
+    std::filesystem::remove(file);
+    require(!saved.body_history.material_override(a)&&body_material(saved,b)==material,"Persisted override changed");
+    const auto saved_mass=part_result_mass_kg(saved,restored.back());
+    require(saved_mass&&std::abs(*saved_mass-.005)<1e-10,"Reopened mass changed");
+    special.material_override.reset();graph.update_body(special);
+    require(graph.boolean_inputs_before(graph.order().size()).size()==2,"Reset left Boolean locked");
+    part.set_body_history(graph);mass(part,.004);
+}
+
 int main() {
     try {
+        body_materials();
         if (const auto* path = std::getenv("ZIMA_PROFILE_BODY_CONTEXT_DOCUMENT")) {
             std::vector<kernel::BodyResult> calculated;
             auto part = document::PartDocument::load(std::filesystem::path(path), &calculated);

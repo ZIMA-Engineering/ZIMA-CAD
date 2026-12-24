@@ -107,7 +107,8 @@ private:
             lines<<tr("Hmotnost: nelze určit z otevřené plochy bez tloušťky.");
         }else if(row_.density_kg_mm3) {
             lines<<tr("Hmotnost: %1").arg(number(row_.volume * *row_.density_kg_mm3/mass_)+" "+mass_unit_);
-            moments(lines,row_.integrals->inertia,*row_.density_kg_mm3/(mass_*length_*length_));
+            if(row_.mass_integrals)moments(lines,row_.mass_integrals->inertia,1./(mass_*length_*length_));
+            else moments(lines,row_.integrals->inertia,*row_.density_kg_mm3/(mass_*length_*length_));
         }else lines<<tr("Hmotnost: není zadaná hustota materiálu.");
         result_->setText(lines.join('\n'));
     }

@@ -100,7 +100,7 @@ inline AssemblyMeasurement measure_assembly(const AssemblyDocument& doc) {
               frame,item.density_kg_mm3,item.nested_mass_kg,item.mass_volume_mm3,item.derived_copy.has_value(),item.name);
     }
     for(const auto& weld:doc.welds)if(!weld.suppressed) {
-        if(weld.definition.is_spot())continue;
+        if(weld.definition.is_spot()||weld.interface_only)continue;
         if(!weld.solid){exclude(weld.id);continue;}
         visit(visit,weld.solid->scene_independent_data(),ComponentSourceKind::Part,std::vector<OccurrenceSnapshot>{},
             RigidTransform{},weld.definition.density_kg_m3*1e-9,{},0.,false,weld.id,true);

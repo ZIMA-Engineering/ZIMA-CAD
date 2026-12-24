@@ -14,7 +14,7 @@ struct WeldFace {
 };
 
 struct WeldDefinition {
-    enum class Kind { Fillet, Butt, Spot, FlareBevel, FlareV };
+    enum class Kind { Fillet, Butt, Spot, FlareBevel, FlareV, SingleV, SingleBevel };
     Kind kind{Kind::Fillet};
     std::array<WeldFace,2> faces;
     std::string material;
@@ -30,12 +30,18 @@ struct WeldDefinition {
     // occurrence's contact frame. Angle in degrees, pitch centre to centre.
     double spot_x{},spot_y{},spot_angle{};
     bool centred{}; // Centre the whole intermittent run on the current seam.
+    // Consecutive pairs keep the same two immediate occurrences in the same order.
+    std::vector<std::array<WeldFace,2>> continuation;
+    std::vector<unsigned> pointed; // Index of the segment ending at this corner.
+    bool to_rim{};
+    bool blend{};
     [[nodiscard]] double run_length() const { return length+(double(count)-1.)*pitch; }
     [[nodiscard]] double start_offset(double span) const {
         return full?0.:(centred?(span-run_length())/2.:offset);
     }
     [[nodiscard]] bool is_spot()const{return kind==Kind::Spot;}
     [[nodiscard]] bool is_flare() const { return kind==Kind::FlareBevel||kind==Kind::FlareV; }
+    [[nodiscard]] bool is_groove() const { return kind==Kind::SingleV||kind==Kind::SingleBevel; }
     bool operator==(const WeldDefinition&) const = default;
 };
 
@@ -47,6 +53,13 @@ struct WeldRoute {
     // For flare welds the frame starts on support 1 at the root. The
     // first axis points across the gap, the second towards the exposed face.
     std::array<double,2> radii{}; // A plane has zero radius.
+    double limit{}; // Available flare depth on the trimmed supports.
+    kernel::Vec3 centre,axis;
+    double angle{}; // Circular fillet path in radians, positive about axis.
+    std::vector<WeldRoute> following;
+    bool closed{};
+    std::array<double,2> slopes{}; // Planar bevel run per unit of fill depth.
+    std::vector<std::vector<kernel::Vec3>> outline; // Display only, derived from the exact end-face overlap.
 };
 // Two planar contact rectangles for each straight deposit segment.
 // The vectors span the full length and contact width from the same corner.
@@ -54,6 +67,8 @@ struct WeldStrip {
     kernel::Vec3 start,along,across;
 };
 using WeldContacts=std::array<WeldStrip,2>;
+// Exact planar interface on a disposable FEM input, never a tessellated reference.
+struct WeldPatch { unsigned side{}; double area{}; std::string brep; };
 struct WeldSpot {
     kernel::Vec3 centre,normal;
     double radius{};
@@ -70,8 +85,9 @@ struct Weld {
     std::optional<kernel::BodySnapshot> solid;
     bool suppressed{};
     WeldSpots spots;
-    [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):bool(solid);}
-    void invalidate(){solid.reset();spots.reset();}
+    bool interface_only{};
+    [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):interface_only||bool(solid);}
+    void invalidate(){solid.reset();spots.reset();interface_only=false;}
     [[nodiscard]] double mass_kg() const {
         return solid&&!suppressed?std::abs(solid->scene_independent_data().volume)*definition.density_kg_m3*1e-9:0.;
     }

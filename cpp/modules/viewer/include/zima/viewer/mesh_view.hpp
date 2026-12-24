@@ -537,6 +537,9 @@ public:
     // Analysis-only deformation of the already solved mesh (base positions
     // include one displacement). Animation updates a uniform, never the mesh.
     struct ResultMarker { kernel::Vec3 position,displacement; QString label; };
+    struct ResultPatch { std::array<std::uint32_t,3> nodes; double value; };
+    void set_result_patches(std::vector<ResultPatch>);
+    [[nodiscard]] std::size_t result_patch_count() const;
     struct ResultHit { std::size_t triangle{},node{}; kernel::Vec3 position; };
     void set_result_displacements(std::vector<kernel::Vec3>);
     void set_result_deformation(double factor,bool original);

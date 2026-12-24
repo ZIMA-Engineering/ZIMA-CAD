@@ -172,7 +172,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto check_body_commands=[&] {
             check_body_modes();
             check(window.modeling_mode_button_->isChecked(),"Part did not return to Bodies");
-            auto* root=tree->invisibleRootItem();
+            auto* root=tree->topLevelItem(0);check(root&&root->data(0,Qt::UserRole+3)=="model-file","Missing displayed file");
             for(int i=0;i<root->childCount();++i) {
                 auto* item=root->child(i);
                 const auto role=item->data(0,Qt::UserRole+3).toString();

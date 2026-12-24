@@ -1,4 +1,5 @@
 #include "wire_fem_workspace.hpp"
+#include "model_tree.hpp"
 #include "activation_action.hpp"
 #include "assembly_workspace_window.hpp"
 #include "command_feedback.hpp"
@@ -1785,8 +1786,9 @@ void WireFemWorkspace::populate(AssemblyWorkspaceWindow& w){
     auto* state=active(w)?w.wire_fem_->state_.get():nullptr;
     auto* tree=w.tree_;
     const QSignalBlocker block(tree);
-    for(int i=0;i<tree->topLevelItemCount();++i){
-        auto* group=tree->topLevelItem(i);
+    auto* groups=model_tree_groups(tree);
+    for(int i=0;i<groups->childCount();++i){
+        auto* group=groups->child(i);
         const auto role=group->data(0,Qt::UserRole+3);
         if(role!="part-fem-group"&&role!="assembly-fem-group")continue;
         // Only member studies belong to this controller. Keep solid studies,

@@ -1597,7 +1597,7 @@ PartOccurrence AssemblyDocument::create_assembly_occurrence(
         }
     }
     for(const auto& weld:calculated_document.welds)if(!weld.suppressed) {
-        if(weld.definition.is_spot())continue;
+        if(weld.definition.is_spot()||weld.interface_only)continue;
         if(!weld.solid){snapshot.physical_properties_current=false;continue;}
         const auto& body=weld.solid->get();
         snapshot.volume+=body.volume;snapshot.surface_area+=body.surface_area;
@@ -2994,6 +2994,13 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
         // A mate can reference the owning Assembly's datums, not just components.
         auto datums = origin_viewer_mesh(size);
         append_viewer_mesh(datums, construction_viewer_mesh());
+        for(const auto& weld:welds)if(!weld.suppressed&&weld.interface_only&&weld.route) {
+            for(const auto& line:weld.route->outline) {
+                kernel::ViewerEdge edge;edge.points=line;
+                edge.reference.owner_id="assembly-weld:"+weld.id;edge.display_owner_id=weld.id;
+                datums.edges.push_back(std::move(edge));
+            }
+        }
         for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
             for(auto& edge:spot_wires(*weld.spots,weld.id)) {
                 edge.reference.owner_id="assembly-weld:"+weld.id;
@@ -3950,7 +3957,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 77},
+        {"format", "zima-cad-cpp"}, {"format_version", 78},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -3998,7 +4005,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "63"},
+        {"format_version", "64"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

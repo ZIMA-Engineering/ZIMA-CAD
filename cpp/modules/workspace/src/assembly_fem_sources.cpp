@@ -3,6 +3,7 @@
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/assembly/scene_composition.hpp>
+#include <zima/document/physical_properties.hpp>
 #include <algorithm>
 #include <map>
 
@@ -256,7 +257,7 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
             auto source=selected;source.body_id=body;
             auto placed=place_body(local,path,frames);
             result.bodies.push_back({std::move(source),local,std::move(placed),
-                {part.document.physical_parameters,part.document.physical_parameter_units,part.document.material_parameter_descriptions},frames});
+                document::body_material(part.document,body),frames});
         }
     }
     std::vector<kernel::BodySnapshot> placed;for(const auto& body:result.bodies)placed.push_back(body.placed);
@@ -271,6 +272,14 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
             [](const auto& body)->const kernel::BodyResult&{return body.local.get();});
         if(selected.spot) {
             result.welds.push_back({selected,it->definition,{},supports,{},it->spots});
+            continue;
+        }
+        if(it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||!it->definition.continuation.empty()) {
+            auto patches=weld_contact_patches(doc,*it);
+            if(patches.empty())unavailable();
+            result.welds.push_back({selected,it->definition,it->solid.value_or(kernel::BodySnapshot{}),supports,{},{},
+                std::move(patches),it->interface_only});
+            if(it->solid)placed.push_back(*it->solid);
             continue;
         }
         auto contacts=weld_contacts(*it);
@@ -315,14 +324,15 @@ bool assembly_fem_sources_current(const Workspace& live,const std::string& id,co
             const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
             if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route||
                it->definition!=previous.definition||it->spots!=previous.spots||
-               (!selected.spot&&!same_geometry(*it->solid,previous.solid)))return false;
+               it->interface_only!=previous.interface_only||
+               (!selected.spot&&!it->interface_only&&(!it->solid||!same_geometry(*it->solid,previous.solid))))return false;
         }
         return true;
     }catch(const std::invalid_argument&){return false;}
 }
 document::MaterialData assembly_fem_current_material(const Workspace& live,const AssemblyFemSourceBody& source) {
     if(const auto* opened=live.open_part(source.source.source_document_id)) {
-        const auto& part=opened->session.document();return {part.physical_parameters,part.physical_parameter_units,part.material_parameter_descriptions};
+        return document::body_material(opened->session.document(),source.source.body_id);
     }
     return source.material;
 }

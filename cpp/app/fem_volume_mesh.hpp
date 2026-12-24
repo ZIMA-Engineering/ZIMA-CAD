@@ -31,6 +31,9 @@ struct FemVolumeMesh {
     // One owning tetrahedron per displayed exterior triangle, including
     // each subdivision of a quadratic face. Disposable calculation data.
     std::vector<std::size_t> surface_elements;
+    // Internal faces that were actually joined during assembly partitioning.
+    struct WeldFace {std::array<std::uint32_t,3> nodes;std::array<std::size_t,2> cells;};
+    std::vector<WeldFace> weld_faces;
 };
 
 [[nodiscard]] FemVolumeMesh generate_fem_volume_mesh(
@@ -44,6 +47,7 @@ struct FemWeldInterface {
 struct FemSpotInterface {
     std::array<std::size_t,2> supports;
     assembly::WeldSpot disc;
+    std::optional<assembly::WeldPatch> patch;
 };
 struct FemAssemblyMeshDefinition {
     std::vector<std::array<std::size_t,2>> bonded_bodies;

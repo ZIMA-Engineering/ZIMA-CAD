@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="72")return 95; // Optional local Body materials.
         if(outer_version=="71")return 94; // Explicit transition-tab rim attachment.
         if(outer_version=="70")return 93; // Part blocks, transition tabs and CFD study definitions.
         if(outer_version=="69")return 92; // Member materials and joint masses.
@@ -30,11 +31,16 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>94)
+        if(version<82||version>95)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        // 94 -> 95. Pre-extension rows have no local material. Their empty
+        // optional continues to resolve against the current Part material.
+        if(source_version<95)for(const auto& body:source.at("body_history").at("bodies"))
+            if(body.contains("material_override"))
+                throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         if(source.contains("sketch_truss")!=(source_version>=86))
             throw std::runtime_error("Invalid Part sketch truss extension");
         if(source_version<85&&source.contains("calculated_scope"))

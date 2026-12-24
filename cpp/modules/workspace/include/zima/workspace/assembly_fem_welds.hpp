@@ -40,6 +40,10 @@ std::array<std::size_t,2> fem_weld_supports(const assembly::FemStudy& study,
             index=i;
         }
         if(index==bodies.size())throw std::invalid_argument("Include both Bodies supporting the selected weld in the FEM study.");
+        const auto& support=bodies[index];
+        for(const auto& pair:weld.definition.continuation)
+            if(!assembly_fem_owns_face(support.source,geometry(support),pair[side]))
+                throw std::invalid_argument("Include both Bodies supporting the selected weld in the FEM study.");
     }
     const auto& a=bodies[indices[0]].source;
     const auto& b=bodies[indices[1]].source;

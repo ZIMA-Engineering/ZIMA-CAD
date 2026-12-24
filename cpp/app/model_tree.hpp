@@ -3,10 +3,16 @@
 #include <QTreeWidget>
 
 namespace zima::app {
-// The file owns model history. Tool groups are independent top-level rows.
+// Tools and the model group share the displayed file. Library documents
+// with a specialized root retain their existing Part ownership.
+inline QTreeWidgetItem* model_tree_groups(const QTreeWidget* tree) {
+    auto* file=tree->topLevelItem(0);
+    return file&&file->data(0,Qt::UserRole+3)=="model-file"?file:tree->invisibleRootItem();
+}
 inline QTreeWidgetItem* model_tree_root(const QTreeWidget* tree) {
-    for(int i=tree->topLevelItemCount()-1;i>=0;--i) {
-        auto* item=tree->topLevelItem(i);
+    auto* groups=model_tree_groups(tree);
+    for(int i=groups->childCount()-1;i>=0;--i) {
+        auto* item=groups->child(i);
         const auto role=item->data(0,Qt::UserRole+3).toString();
         if(role=="part-result-body"||role=="assembly-model-group")return item;
     }

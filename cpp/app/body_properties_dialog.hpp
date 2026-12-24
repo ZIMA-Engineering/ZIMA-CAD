@@ -4,6 +4,7 @@
 #include <zima/ui/container_placement_section.hpp>
 #include <zima/ui/numeric_placement_toggle.hpp>
 #include "placement_reference_dialog.hpp"
+#include "body_material_combo.hpp"
 #include <QTableWidget>
 #include <QLabel>
 #include <zima/ui/properties_subwindow.hpp>
@@ -48,6 +49,9 @@ public:
         body_state->addWidget(active_);
         body_state->addWidget(visible_);
         body_state->addStretch(1);
+        material_=new BodyMaterialCombo(this);
+        material_->hide();
+        body_state->addWidget(material_,3);
         form->addRow(body_state);
         content_layout()->addLayout(form);
         placement_ = new zima::ui::ContainerPlacementSection(this,content_layout(),true,false,decimal_places);
@@ -63,6 +67,11 @@ public:
     void set_preview_callback(std::function<void(zima::document::BodyHistory)> callback) { preview_=std::move(callback); }
     void set_reference_geometry_index(std::shared_ptr<zima::document::PlacementReferenceGeometryIndex> index) { reference_index_=std::move(index); }
     const auto& reference_geometry_index() const { return reference_index_; }
+    void set_material(const document::MaterialData& standard,bool locked,
+                      std::function<std::optional<document::MaterialData>()> pick) {
+        material_->initialize(standard,initial_.material_override,locked,std::move(pick));
+        material_->show();
+    }
     void set_link_source(zima::document::BodyLink value) {
         initial_.link=std::move(value);if(preview_)preview_(pending_value());
     }
@@ -123,6 +132,7 @@ public:
     }
     zima::document::BodyHistory pending_value() const {
         auto value=initial_;
+        if(!material_->isHidden())value.material_override=material_->value();
         value.name=name_->text().trimmed().toStdString();value.visible=visible_->isChecked();
         value.scope.placement=placement_->numeric_placement();
         value.scope.placement.references=placement_->combined_references(3);
@@ -141,6 +151,7 @@ private:
     QLineEdit* name_{};
     QCheckBox* active_{};
     QCheckBox* visible_{};
+    BodyMaterialCombo* material_{};
     zima::ui::ContainerPlacementSection* placement_{};
     std::function<void(zima::document::BodyHistory)> preview_;
     std::function<bool(const std::string&)> forbidden_;

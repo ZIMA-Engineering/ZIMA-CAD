@@ -318,7 +318,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             };
             auto* renders=row("document-renders");auto* fem=row("part-fem-group");auto* cam=row("part-cam-group");
             check(renders&&fem&&cam&&!row("part-flexibility-group")&&!row("part-flexibility-definition"),"Unexpected empty Flexibility row");
-            auto* root=tree->invisibleRootItem();const int start=root->indexOfChild(renders);
+            auto* root=tree->topLevelItem(0);check(root&&root->data(0,Qt::UserRole+3)=="model-file","Missing displayed file");const int start=root->indexOfChild(renders);
             check(start==0&&root->indexOfChild(fem)==1&&root->indexOfChild(row("document-cfd"))==2&&
                 root->indexOfChild(cam)==3&&root->indexOfChild(row("part-result-body"))==4,
                 "Expected Renders, FEM, CFD, CAM and Part");

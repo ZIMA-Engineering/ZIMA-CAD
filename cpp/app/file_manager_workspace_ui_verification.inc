@@ -269,9 +269,12 @@ int verify_file_manager_workspace(QApplication& application) {
             check_window_menu(shutdown);shutdown.findChild<QAction*>("newBrowserTabAction")->trigger();flush();check_window_menu(shutdown);
             const QString close_fixture=directory.filePath("close-first.prtz");check(QFile::copy(part_path,close_fixture),"Cannot isolate first-tab close fixture");
             choose_document(shutdown,close_fixture);
-            check(shutdown_tabs->count()==3&&!shutdown_tabs->tabData(0).toString().startsWith("web:")&&
-                !shutdown_tabs->tabData(0).toString().startsWith("files:"),"Native document is not the first tab");
-            auto* close_button=shutdown_tabs->tabButton(0,QTabBar::RightSide)->findChild<QPushButton*>("documentTabCloseButton");
+            check(shutdown_tabs->count()==3&&shutdown_tabs->currentIndex()==2&&
+                shutdown_tabs->tabData(0).toString().startsWith("files:")&&
+                shutdown_tabs->tabData(1).toString().startsWith("web:")&&
+                !shutdown_tabs->tabData(2).toString().startsWith("files:")&&
+                !shutdown_tabs->tabData(2).toString().startsWith("web:"),"Native document was not appended after utility tabs");
+            auto* close_button=shutdown_tabs->tabButton(2,QTabBar::RightSide)->findChild<QPushButton*>("documentTabCloseButton");
             check(close_button,"Native close button is missing");close_button->click();flush();
             check(shutdown_tabs->count()==2&&shutdown_tabs->currentIndex()>=0,"Closing the first native tab left no active remaining tab");
             auto* remaining_files=shutdown.findChild<QStackedWidget*>("fileManagerStack");

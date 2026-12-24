@@ -59,7 +59,7 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
             if(const auto* part=context.open_part(component.source_document_id)) {
                 const auto density=component.density_kg_mm3,mass=component.nested_mass_kg;
                 const auto volume=component.mass_volume_mm3;
-                if(!current.owns_component_result(component.occurrence_id))
+                if(!current.owns_component_result(component.occurrence_id)||part->session.document().body_history.has_material_overrides())
                     assembly::capture_part_mass(component,part->session.document());
                 else if(!component.nested_mass_kg)
                     component.density_kg_mm3=document::material_density_kg_mm3(part->session.document());

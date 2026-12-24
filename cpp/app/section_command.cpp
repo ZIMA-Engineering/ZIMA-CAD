@@ -309,7 +309,7 @@ void AssemblyWorkspaceWindow::update_section_ui(){
             folder->setData(0,Qt::UserRole+3,role);
             folder->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
             folder->setIcon(0,resource_tree_icon(icon));
-            tree_->insertTopLevelItem(position++,folder);
+            model_tree_groups(tree_)->insertChild(position++,folder);
             folder->setExpanded(true);
             return folder;
         };

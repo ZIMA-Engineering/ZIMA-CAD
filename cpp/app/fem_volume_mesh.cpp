@@ -8,6 +8,8 @@
 #include <BRepExtrema_DistShapeShape.hxx>
 #include <BRepClass3d_SolidClassifier.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepTools.hxx>
+#include <sstream>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <NCollection_IndexedMap.hxx>
@@ -269,6 +271,15 @@ static FemVolumeMesh generate_mesh(
                     region_entities.push_back(entity);
             }
             if(assembly)for(const auto& spot:assembly->spot_interfaces) {
+                if(spot.patch) {
+                    TopoDS_Shape face;BRep_Builder builder;
+                    std::istringstream input(spot.patch->brep);
+                    BRepTools::Read(face,input,builder);
+                    if(face.IsNull()||face.ShapeType()!=TopAbs_FACE)invalid_mesh();
+                    const int tag=import(face,2);
+                    region_entities.emplace_back(2,tag);spot_tags.push_back({tag});
+                    continue;
+                }
                 const auto& d=spot.disc;
                 const auto p=d.centre,n=d.normal;
                 const int tag=gmsh::model::occ::addDisk(p.x,p.y,p.z,d.radius,d.radius,-1,{n.x,n.y,n.z});
@@ -309,7 +320,8 @@ static FemVolumeMesh generate_mesh(
                     area+=part;tags.push_back(tag);
                 }
                 const auto r=assembly->spot_interfaces[i].disc.radius;
-                const double expected=std::numbers::pi*r*r;
+                const auto& patch=assembly->spot_interfaces[i].patch;
+                const double expected=patch?patch->area:std::numbers::pi*r*r;
                 if(!(area>0)||std::abs(area-expected)>expected*1e-7)
                     throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");
             }
@@ -342,6 +354,7 @@ static FemVolumeMesh generate_mesh(
         // Refine only circular contact rims. Respect requests for a finer
         // mesh and leave all other curves under ordinary mesh size control.
         for(std::size_t i=0;i<spot_tags.size();++i)for(int tag:spot_tags[i]) {
+            if(assembly->spot_interfaces[i].patch)continue;
             gmsh::vectorpair boundary;
             gmsh::model::getBoundary({{2,tag}},boundary,false,false);
             for(const auto& [dim,curve]:boundary)if(dim==1) {

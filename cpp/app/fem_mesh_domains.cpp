@@ -113,6 +113,7 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
         contacts[pair].emplace_back(weld.strip);
     }
     std::size_t connected_spot_faces=0;
+    std::vector<std::pair<Face,std::array<std::size_t,2>>> joined;
     for(const auto& [key,owners]:faces)if(owners.count==2) {
         const auto a=domains.element_regions[owners.cells[0]],b=domains.element_regions[owners.cells[1]];
         if(a==b)continue;
@@ -140,6 +141,7 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
         }
         for(unsigned i=0;i<face_size;++i)join(region_nodes[a].at(first[i]),region_nodes[b].at(first[i]));
         if(bond!=bonds.end())bond->second=true;
+        else joined.emplace_back(key,owners.cells);
     }
     if(connected_spot_faces!=domains.spot_faces.size())
         throw std::runtime_error("The FEM mesh does not cover both contact faces of every weld segment.");
@@ -165,6 +167,16 @@ FemVolumeMesh partition_fem_mesh_domains(const FemVolumeMesh& mesh,const FemMesh
     };
     for(std::size_t i=0;i<result.tetrahedra.size();++i)for(unsigned j=0;j<cell_size;++j)
         result.tetrahedra[i][j]=node(domains.element_regions[i],mesh.tetrahedra[i][j]);
+    std::ranges::sort(joined);
+    for(const auto& [original,cells]:joined) {
+        const auto region=domains.element_regions[cells[0]];
+        const Face corners{node(region,original[0]),node(region,original[1]),node(region,original[2])};
+        const auto e=surface_element(result.tetrahedra[cells[0]],corners,quadratic);
+        if(quadratic) {
+            for(const auto& f:{Face{e[0],e[3],e[5]},Face{e[3],e[1],e[4]},Face{e[5],e[4],e[2]},Face{e[3],e[4],e[5]}})
+                result.weld_faces.push_back({f,cells});
+        }else result.weld_faces.push_back({corners,cells});
+    }
     for(const auto& [id,raw]:mesh.condition_regions) {
         const auto targets=domains.condition_bodies.find(id);
         if(targets==domains.condition_bodies.end()||targets->second.empty())invalid();

@@ -1845,7 +1845,17 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         } else {
             const auto filename=QString::fromStdString(part->path.empty() ? document.name : zima::document::path_to_utf8(part->path.filename()));
             const auto extension=QString::fromStdString(part->path.extension().string()).toLower();
-            auto* root=new QTreeWidgetItem(tree_,{extension.isEmpty()||extension==".prtz"?tr("Díl"):filename});
+            const bool regular=extension.isEmpty()||extension==".prtz";
+            auto* groups=tree_->invisibleRootItem();
+            if(regular) {
+                groups=new QTreeWidgetItem(tree_,{filename});
+                groups->setData(0,Qt::UserRole+3,"model-file");
+                groups->setData(0,Qt::UserRole+2,QString::fromStdString(document.document_id));
+                groups->setIcon(0,resource_tree_icon(zima::assembly::is_skeleton_file(part->path)?"skeleton":"part"));
+                groups->setToolTip(0,part->path.empty()?filename:QString::fromStdString(zima::document::path_to_utf8(part->path)));
+                groups->setExpanded(true);
+            }
+            auto* root=new QTreeWidgetItem(groups,{regular?tr("Díl"):filename});
             root->setToolTip(0,filename);
             root->setIcon(0, resource_tree_icon(extension==".symz"?"symbol":extension==".tblz"?"title-block":extension==".frmz"?"drawing-format":
                 zima::assembly::is_skeleton_file(part->path)?"skeleton":"part"));
@@ -2998,7 +3008,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         phase("restored owned profile Tree");
     } else if (rebuild_tree) {
         tree_->setHeaderLabels({QString{}});
-        auto* root = new QTreeWidgetItem(tree_, {tr("Sestava")});
+        auto* file = new QTreeWidgetItem(tree_, {QString::fromStdString(assembly->path.empty()?document.name:
+            zima::document::path_to_utf8(assembly->path.filename()))});
+        file->setData(0,Qt::UserRole+3,"model-file");
+        file->setData(0,Qt::UserRole+2,QString::fromStdString(document.document_id));
+        file->setIcon(0,resource_tree_icon("assembly"));
+        file->setToolTip(0,QString::fromStdString(assembly->path.empty()?document.name:zima::document::path_to_utf8(assembly->path)));
+        file->setExpanded(true);
+        auto* root = new QTreeWidgetItem(file, {tr("Sestava")});
         root->setToolTip(0,QString::fromStdString(assembly->path.empty() ? document.name : zima::document::path_to_utf8(assembly->path.filename())));
         root->setIcon(0, resource_icon("assembly"));
         add_assembly_tree_children(root, document.document_id, {});

@@ -1128,7 +1128,7 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
     const bool top=parent_path.occurrence_ids.empty();
     const auto group=[&](const char* role,const QString& label,const char* icon) {
         auto* item=new QTreeWidgetItem(QStringList{label});
-        if(top)tree_->insertTopLevelItem(tree_->indexOfTopLevelItem(parent),item);
+        if(top)parent->parent()->insertChild(parent->parent()->indexOfChild(parent),item);
         else parent->addChild(item);
         item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));

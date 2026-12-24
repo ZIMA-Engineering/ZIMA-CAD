@@ -691,6 +691,10 @@ def package(args):
         for name in ('config', 'resources'):
             shutil.copytree(committed_source / name, runtime / name, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
+        # Keep each demonstration together with its relative native dependencies.
+        for name in ('Spot-lap', 'Mitred-frame', 'Hollow-tee', 'HEA-table'):
+            folder = Path('examples/fem') / name
+            shutil.copytree(committed_source / folder, runtime / folder)
         copy_public_site(committed_source, runtime)
         prepare_factory_config(runtime)
         shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')

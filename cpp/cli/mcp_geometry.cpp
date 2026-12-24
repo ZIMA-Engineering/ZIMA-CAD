@@ -49,7 +49,7 @@ Json measure_model(const workspace::Workspace& ws,const Json& opt) {
             if(body.physical_properties_current){
                 result["volume_mm3"]=body.volume;
                 result["area_mm2"]=body.surface_area;
-                if(auto rho=document::material_density_kg_mm3(part->session.document()))result["mass_kg"]=*rho*body.volume;
+                if(auto mass=document::part_result_mass_kg(part->session.document(),body))result["mass_kg"]=*mass;
             }
             return result;
         }
@@ -100,7 +100,9 @@ Json measure_model(const workspace::Workspace& ws,const Json& opt) {
     result["solid_count"]=solids;
     result["volume_mm3"]=volume;
     result["area_mm2"]=area;
-    if(auto rho=document::material_density_kg_mm3(part->session.document()))result["mass_kg"]=*rho*volume;
+    if(!packets.empty()&&part->session.document().body_history.has_material_overrides()) {
+        if(auto mass=document::part_result_mass_kg(part->session.document(),packets.back()))result["mass_kg"]=*mass;
+    } else if(auto rho=document::material_density_kg_mm3(part->session.document()))result["mass_kg"]=*rho*volume;
     return result;
 }
 Json check_expectations(const Json& model,const Json& expect){

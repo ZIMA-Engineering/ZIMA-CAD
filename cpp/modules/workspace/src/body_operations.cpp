@@ -83,6 +83,14 @@ bool commit_body_edit(Workspace& workspace,const kernel::OcctKernel& kernel,
     auto graph=edit.pending;graph.update_body(std::move(value));
     if(active)graph.activate(edit.object_id);
     else if(graph.active_body_id()==edit.object_id)graph.activate({});
+    if(edit.original==edit.pending&&initial->material_override!=graph.find(edit.object_id)->material_override) {
+        auto updated=*initial;updated.material_override=graph.find(edit.object_id)->material_override;
+        auto metadata=edit.original;metadata.update_body(std::move(updated));
+        if(metadata==graph&&state.session.document().body_properties.empty()) {
+            auto next=state.session.document();next.body_history=std::move(graph);
+            commit_part_document_metadata(workspace,edit.document_id,std::move(next));return true;
+        }
+    }
     return calculate_and_commit(workspace,state,kernel,std::move(graph),true,edit.object_id);
 }
 bool commit_body_boolean_edit(Workspace& workspace,const kernel::OcctKernel& kernel,

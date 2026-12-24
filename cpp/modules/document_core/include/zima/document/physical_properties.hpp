@@ -23,10 +23,10 @@ template<class Document> void validate_physical_units(const Document& doc) {
     static_cast<void>(length_unit_mm(doc.document_units.at("Length")));
     static_cast<void>(mass_unit_kg(doc.document_units.at("Mass")));
 }
-template<class Document> std::optional<double> material_density_kg_mm3(const Document& doc) {
-    const auto density=doc.physical_parameters.find("MASS_DENSITY");
-    const auto unit=doc.physical_parameter_units.find("MASS_DENSITY");
-    if(density==doc.physical_parameters.end() || unit==doc.physical_parameter_units.end())return {};
+inline std::optional<double> material_density_from_fields(const auto& properties,const auto& units) {
+    const auto density=properties.find("MASS_DENSITY");
+    const auto unit=units.find("MASS_DENSITY");
+    if(density==properties.end() || unit==units.end())return {};
     std::size_t count{};double value{};
     try {value=std::stod(density->second,&count);} catch(const std::exception&) {return {};}
     if(count!=density->second.size() || !std::isfinite(value) || value<=0)return {};
@@ -36,6 +36,18 @@ template<class Document> std::optional<double> material_density_kg_mm3(const Doc
     if(u=="g/cm^3")return value*1e-6;
     if(u=="lb/in^3")return value*.45359237/std::pow(25.4,3);
     return {};
+}
+template<class Document> std::optional<double> material_density_kg_mm3(const Document& doc) {
+    return material_density_from_fields(doc.physical_parameters,doc.physical_parameter_units);
+}
+inline std::optional<double> body_density_kg_mm3(const PartDocument& doc,const std::string& id) {
+    if(const auto* local=doc.body_history.material_override(id))
+        return material_density_from_fields(local->properties,local->units);
+    return material_density_kg_mm3(doc);
+}
+inline MaterialData body_material(const PartDocument& doc,const std::string& id) {
+    if(const auto* local=doc.body_history.material_override(id))return *local;
+    return {doc.physical_parameters,doc.physical_parameter_units,doc.material_parameter_descriptions};
 }
 template<class Document> std::map<std::string,double> physical_values_from_totals(
     const Document& doc,double volume_mm3,double area_mm2,std::optional<double> mass_kg,
@@ -92,6 +104,27 @@ inline std::optional<double> part_mass_kg(const PartDocument& doc,double materia
     if(material_volume!=0 && !density)return {};
     return material_volume*density.value_or(0.) + figure_mass_kg(doc);
 }
+inline std::optional<double> part_result_mass_kg(const PartDocument& doc,const kernel::BodyResult& result) {
+    if(!result.physical_properties_current)return {};
+    if(!doc.body_history.has_material_overrides())
+        return part_mass_kg(doc,material_volume_override(doc,result).value_or(std::abs(result.volume)),
+                            material_density_kg_mm3(doc));
+    const auto excluded=blender_reference_bodies(doc);
+    double mass=figure_mass_kg(doc),volume=0.;
+    for(const auto& id:result.kernel_compound_bodies) {
+        const auto it=result.body_outputs.find(id);
+        if(it==result.body_outputs.end()||!it->second->physical_properties_current)return {};
+        const double v=std::abs(it->second->volume);
+        volume+=v;
+        if(v==0||excluded.contains(id))continue;
+        const auto rho=body_density_kg_mm3(doc,id);
+        if(!rho)return {};
+        mass+=v * *rho;
+    }
+    // Never use a pre-cut mass for an Assembly-owned result with no valid partition.
+    if(std::abs(volume-std::abs(result.volume))>1.e-8*std::max(1.,volume))return {};
+    return mass;
+}
 
 inline std::map<std::string,double> physical_values(const PartDocument& doc,
     const std::vector<zima::kernel::BodyResult>& boundaries) {
@@ -102,8 +135,7 @@ inline std::map<std::string,double> physical_values(const PartDocument& doc,
         auto result=physical_values_from_totals(doc,0,0,std::nullopt,density);
         result.erase("model.volume");result.erase("model.area");return result;
     }
-    const auto material=boundaries.empty()?0:material_volume_override(doc,boundaries.back()).value_or(volume);
-    const auto mass=part_mass_kg(doc,material,density);
+    const auto mass=boundaries.empty()?part_mass_kg(doc,0,density):part_result_mass_kg(doc,boundaries.back());
     return physical_values_from_totals(doc,volume,area,mass,density);
 }
 } // namespace zima::document

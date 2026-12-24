@@ -9,8 +9,9 @@ commands::Json details(const document::BodyProperties& row) {
     result["mass_kg"]=row.integrals&&row.density_kg_mm3?Json(row.volume * *row.density_kg_mm3):Json(nullptr);
     result["inertia_kg_mm2"]=nullptr;
     if(row.integrals&&row.density_kg_mm3) {
-        auto t=kernel::inertia_rotate(row.integrals->inertia,kernel::inertia_frame(row.rotation_degrees),true);
-        for(auto& x:t)x*=*row.density_kg_mm3;result["inertia_kg_mm2"]=t;
+        auto t=kernel::inertia_rotate(row.mass_integrals?row.mass_integrals->inertia:row.integrals->inertia,kernel::inertia_frame(row.rotation_degrees),true);
+        if(!row.mass_integrals)for(auto& x:t)x*=*row.density_kg_mm3;
+        result["inertia_kg_mm2"]=t;
     }return result;
 }
 }

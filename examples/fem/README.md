@@ -1,4 +1,25 @@
-# Member FEM examples
+# FEM examples
+
+## Welded assemblies
+
+Copy the entire example folder to a writable project directory. Open the
+assembly, activate its FEM study and calculate the mesh and deformation.
+Switch to equivalent stress to inspect the connections. At a direct contact
+the overlay shows the larger of the two adjacent element stresses. A weld
+with a solid deposit uses the stress in the filler. The colour scale is
+shared with the model. The projected contacts remain visible through the
+surrounding mesh.
+
+| Study | Joint and load | Reaction magnitude | Peak displacement |
+|---|---|---:|---:|
+| [Spot lap](Spot-lap/Spot-lap.asmz) | Two 120 × 40 × 1 mm sheets, four Ø5 mm spots and 2.5 MPa tension at the free end | 100 N | 0.11529 mm |
+| [Mitred frame](Mitred-frame/Mitred-frame.asmz) | Four hollow rails cut at 45°, 1 mm normal gaps and 0.05 MPa on the rail opposite the support | 238.30 N | 0.03730 mm |
+| [Hollow tee](Hollow-tee/Hollow-tee.asmz) | Two opposite fillets and two flare bevel welds, with 0.05 MPa transverse pressure on the post | 99 N | 0.00405 mm |
+| [HEA table](HEA-table/HEA-table.asmz) | Four HEA 100 legs with fillet-welded feet, a butt-welded frame and 0.01 MPa on one rail | 1298.16 N | 0.00175 mm |
+
+These are illustrative linear tetrahedral runs. Check reaction balance
+first. Local maxima depend on mesh refinement and the idealised bonds.
+The plots do not determine weld capacity or fatigue life.
 
 ## Arch bridge with cable hangers
 

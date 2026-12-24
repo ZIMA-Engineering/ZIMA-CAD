@@ -200,8 +200,9 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     const auto enter_cfd=[&] {
         auto* tree=owner.findChild<QTreeWidget*>("documentTree");
         const auto group=[&]()->QTreeWidgetItem* {
-            for(int i=0;tree&&i<tree->topLevelItemCount();++i)
-                if(auto* row=tree->topLevelItem(i);row->data(0,Qt::UserRole+3)=="document-cfd")return row;
+            auto* groups=tree?model_tree_groups(tree):nullptr;
+            for(int i=0;groups&&i<groups->childCount();++i)
+                if(auto* row=groups->child(i);row->data(0,Qt::UserRole+3)=="document-cfd")return row;
             return nullptr;
         };
         auto* row=group();
@@ -623,8 +624,9 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(dialog.isNull(),"Middle-button OK");
         auto* tree=owner.findChild<QTreeWidget*>("documentTree");
         QTreeWidgetItem* studies=nullptr;
-        for(int i=0;tree&&i<tree->topLevelItemCount();++i)
-            if(auto* group=tree->topLevelItem(i);group->data(0,Qt::UserRole+3)=="document-cfd")studies=group;
+        auto* groups=tree?model_tree_groups(tree):nullptr;
+        for(int i=0;groups&&i<groups->childCount();++i)
+            if(auto* group=groups->child(i);group->data(0,Qt::UserRole+3)=="document-cfd")studies=group;
         require(studies&&studies->childCount()>0,"CFD definition absent in Tree");
         auto* study=studies->child(studies->childCount()-1);
         require(study->data(0,Qt::UserRole+3)=="cfd-study","Wrong CFD row");

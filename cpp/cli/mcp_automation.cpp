@@ -268,7 +268,7 @@ McpJson McpAutomation::state() const{
             if(body.physical_properties_current){
                 out["volume_mm3"]=body.volume;
                 out["area_mm2"]=body.surface_area;
-                if(auto rho=document::material_density_kg_mm3(d))out["mass_kg"]=body.volume * *rho;
+                if(auto mass=document::part_result_mass_kg(d,body))out["mass_kg"]=*mass;
             }
         }
     }else if(auto* assembly=ws_.open_assembly(id)){

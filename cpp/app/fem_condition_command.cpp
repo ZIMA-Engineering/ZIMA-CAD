@@ -47,6 +47,7 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::fem_display_mesh(bool annotations_on
                 for(auto& edge:assembly::spot_wires(*weld->spots,weld->id))result.edges.push_back(std::move(edge));
                 continue;
             }
+            if(!weld->solid)continue;
             auto metal=weld->solid->get().mesh;
             metal.triangle_references.assign(metal.triangles.size()/3,
                 kernel::FaceReference{"assembly-weld:"+weld->id,{},{}});

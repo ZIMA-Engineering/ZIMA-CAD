@@ -1,4 +1,5 @@
 #include "airfoil_dialog.hpp"
+#include "model_tree.hpp"
 #include "finite_wing_dialog.hpp"
 #include "air_source_placement.hpp"
 #include <QTabWidget>

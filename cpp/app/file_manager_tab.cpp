@@ -2260,6 +2260,22 @@ void FileManagerTab::build_ui(){
     batch_rename->setEnabled(false);
     batch_rename->setToolTip(tr("Check at least two .prtz, .asmz, .drwz or .toolz files in the same writable folder."));
     remove_=operation(tr("Smazat…"),"fileManagerDelete");remove_->setIcon(resource_icon("delete"));files_layout->addLayout(actions);
+    for(auto* button:{new_directory_,copy_,move_,batch_rename,remove_}) {
+        button->setStyleSheet(QStringLiteral(
+            "QPushButton:enabled{background:#00D1FF;color:#102027;border:1px solid #008DAA;border-radius:2px;padding:3px 6px;}"
+            "QPushButton:enabled:hover{background:#64E2FF;border-color:#00A2C0;}"
+            "QPushButton:enabled:pressed{background:#00AFCF;}"
+            "QPushButton:enabled:focus{border:1px solid #102027;}"));
+        // Keep the five distinct resource silhouettes readable against azure.
+        QIcon icon;
+        for(int size:{18,36,54}) {
+            auto mask=button->icon().pixmap(size,size);
+            QPainter paint(&mask);paint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            paint.fillRect(mask.rect(),button==remove_?QColor("#A21612"):QColor("#102027"));paint.end();
+            icon.addPixmap(mask);
+        }
+        button->setIcon(icon);button->setIconSize({18,18});
+    }
     connect(copy_,&QPushButton::clicked,this,[this]{copy_selected(false);});connect(move_,&QPushButton::clicked,this,[this]{copy_selected(true);});connect(remove_,&QPushButton::clicked,this,&FileManagerTab::delete_selected);
     files_->setItemDelegate(new ParameterDelegate([this](const QModelIndex& index){save_parameter(index);},gallery,files_));
     static_cast<FileTable*>(files_)->preview_requested=[this](const QModelIndex& index){

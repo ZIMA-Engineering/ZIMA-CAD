@@ -13,6 +13,7 @@
 #include <zima/workspace/assembly_fem_operations.hpp>
 #include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
+#include <zima/document/physical_properties.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QComboBox>
@@ -198,6 +199,8 @@ struct AssemblyWorkspaceWindow::GeneratedFemMesh {
         std::vector<double> temperature_field;
         struct Measurement {document::FemCondition condition;std::vector<assembly::FemSourceSelection> targets;std::optional<FemProbeLocation> location;};
         std::map<std::string,Measurement> measurements;
+        // A solution owns its mesh and the exact contacts used to solve it.
+        std::optional<std::vector<viewer::MeshView::ResultMarker>> spot_markers;
     };
     std::optional<Solution> solution;
     std::optional<AirfoilMeshLoad> airfoil;
@@ -215,15 +218,16 @@ const kernel::ViewerMesh* AssemblyWorkspaceWindow::active_fem_deformation() cons
         if(!same_calculation_definition(calculated.definition,definition))return nullptr;
         const auto& bodies=generated_fem_mesh_->assembly_sources->bodies;
         if(bodies.size()!=calculated.body_materials.size())return nullptr;
-        std::map<std::string,FemElasticMaterial> materials;
+        std::map<std::pair<std::string,std::string>,FemElasticMaterial> materials;
         for(std::size_t i=0;i<bodies.size();++i) {
-            const auto& id=bodies[i].source.source_document_id;auto found=materials.find(id);
-            if(found==materials.end())found=materials.emplace(id,fem_elastic_material(workspace::assembly_fem_current_material(workspace_,bodies[i]))).first;
+            const auto key=std::pair{bodies[i].source.source_document_id,bodies[i].source.body_id};
+            auto found=materials.find(key);
+            if(found==materials.end())found=materials.emplace(key,fem_elastic_material(workspace::assembly_fem_current_material(workspace_,bodies[i]))).first;
             if(calculated.body_materials[i]!=found->second)return nullptr;
         }
         return &calculated.deformation;
     }
-    const auto material=workspace::material_data(workspace_,id);
+    const auto material=document::body_material(workspace_.open_part(id)->session.document(),definition.source_id);
     if(same_calculation_definition(calculated.definition,definition)&&
             (calculated.thermal?calculated.thermal_material==fem_thermal_material(material):calculated.material==elastic_material(material))&&
             (!calculated.expansion_material||(calculated.material==elastic_material(material)&&
@@ -245,7 +249,8 @@ void AssemblyWorkspaceWindow::solve_fem_statics() {
         if(!active_generated_fem_mesh())throw std::runtime_error("Generate the FEM mesh before solving.");
         const auto mesh=generated_fem_mesh_;
         if(mesh->assembly_sources)mesh->assembly_sources=workspace::read_assembly_fem_sources(workspace_,id,*active_assembly_fem_study());
-        const auto metadata=mesh->assembly_sources?document::MaterialData{}:workspace::material_data(workspace_,id);
+        const auto metadata=mesh->assembly_sources?document::MaterialData{}:
+            document::body_material(workspace_.open_part(id)->session.document(),definition.source_id);
         const auto material=elastic_material(metadata);
         const auto thermal_material=fem_thermal_material(metadata);
         const auto expansion_material=fem_expansion_material(metadata);
@@ -342,6 +347,34 @@ void AssemblyWorkspaceWindow::update_fem_result_presentation() {
         for(auto& displacement:displacements)displacement=frame.direction(displacement);
         viewer_->set_result_displacements(std::move(displacements));
     }
+    std::vector<viewer::MeshView::ResultPatch> patches;
+    std::optional<std::size_t> strongest_contact;
+    if(stress&&generated_fem_mesh_->assembly_sources) {
+        const auto& mesh=generated_fem_mesh_->mesh;
+        const auto& domain=generated_fem_mesh_->element_bodies;
+        const auto parent_count=generated_fem_mesh_->assembly_sources->bodies.size();
+        for(const auto& face:mesh.weld_faces) {
+            const auto [a,b]=face.cells;
+            // Direct contacts have no filler. Compare both adjacent elements.
+            // A deposited weld has its own constitutive law and stresses.
+            const bool direct=domain[a]<parent_count&&domain[b]<parent_count;
+            const auto side=direct?(result.element_stress[a]>result.element_stress[b]?a:b):
+                (domain[a]>=parent_count?a:b);
+            if(direct&&(!strongest_contact||result.element_stress[side]>result.element_stress[*strongest_contact]))
+                strongest_contact=side;
+            patches.push_back({face.nodes,result.element_stress.at(side)});
+        }
+        if(!patches.empty()) {
+            for(std::size_t i=0;i<mesh.surface_elements.size();++i) {
+                const auto cell=mesh.surface_elements[i];
+                if(domain[cell]<parent_count)continue;
+                const auto* nodes=mesh.surface.triangles.data()+3*i;
+                patches.push_back({{nodes[0],nodes[1],nodes[2]},result.element_stress.at(cell)});
+            }
+            std::ranges::sort(patches,{},&viewer::MeshView::ResultPatch::value);
+        }
+    }
+    viewer_->set_result_patches(std::move(patches));
     viewer_->set_result_probe(fem_probe_enabled_?std::function<void(const viewer::MeshView::ResultHit&)>{[this](const auto& hit) {
         fem_probe_selection_=std::pair{hit.triangle,hit.node};update_fem_result_markers();
     }}:std::function<void(const viewer::MeshView::ResultHit&)>{});
@@ -351,6 +384,15 @@ void AssemblyWorkspaceWindow::update_fem_result_presentation() {
         .arg(result.thermal->input_W,0,'g',6).arg(result.thermal->output_W,0,'g',6));
     else state_->setText(stress?tr("Maximum von Mises stress (element average): %1 MPa").arg(result.maximum_MPa,0,'g',6):
         tr("Maximum displacement: %1 mm").arg(result.maximum_mm,0,'g',6));
+    if(strongest_contact) {
+        const auto domain=generated_fem_mesh_->element_bodies.at(*strongest_contact);
+        const auto& ref=generated_fem_mesh_->assembly_sources->bodies.at(domain).source;
+        const auto path=assembly::InstancePath::decode(ref.instance_path);
+        if(const auto* opened=workspace_.open_assembly(workspace_.active_document_id());opened&&!path.occurrence_ids.empty())
+            if(const auto* part=opened->session.document().find_occurrence(path.occurrence_ids.front()))
+                state_->setText(state_->text()+tr(" · Direct contacts, higher side maximum: %1 MPa (%2)")
+                    .arg(locale().toString(result.element_stress.at(*strongest_contact),'g',5),QString::fromStdString(part->name)));
+    }
 #endif
 }
 
@@ -423,6 +465,23 @@ void AssemblyWorkspaceWindow::update_fem_result_markers() {
     }
     std::optional<document::FemDefinition> converted;
     const auto* definition=current_fem_definition(converted);if(!definition)return;
+    if(generated_fem_mesh_->assembly_sources&&!solved.displacement.empty()) {
+        if(!solved.spot_markers) {
+            auto& spots=solved.spot_markers.emplace();
+            unsigned number=0;
+            for(const auto& weld:generated_fem_mesh_->assembly_sources->welds) {
+                if(!weld.spots)continue;
+                for(const auto& spot:*weld.spots) {
+                    ++number;
+                    const auto hit=locate_fem_point_in_bodies(mesh,spot.centre,generated_fem_mesh_->element_bodies,weld.supports);
+                    if(!hit)continue;
+                    const auto u=fem_probe_displacement(mesh,*hit,solved.displacement);
+                    spots.push_back({kernel::dimension_add(spot.centre,u),u,QStringLiteral("○ %1").arg(number)});
+                }
+            }
+        }
+        markers.insert(markers.end(),solved.spot_markers->begin(),solved.spot_markers->end());
+    }
     const auto& conditions=definition->conditions;
     const auto location=[&](const document::FemCondition& point) -> std::optional<FemProbeLocation> {
         std::vector<assembly::FemSourceSelection> targets;

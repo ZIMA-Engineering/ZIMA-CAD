@@ -49,7 +49,7 @@ public:
     using WeldBodies=std::array<assembly::FemSourceSelection,2>;
     void add_weld(const std::string& id,unsigned number,bool fillet,std::function<QString()> faces,
                   const std::string& material,std::optional<WeldBodies> bodies,
-                  std::function<assembly::FemWeldSelection()> read,unsigned spots=0,double diameter=0) {
+                  std::function<assembly::FemWeldSelection()> read,unsigned spots=0,double diameter=0,int flare=0) {
         if(!weld_group_) {
             weld_group_=new QGroupBox(scroll_->widget());
             weld_layout_=new QVBoxLayout(weld_group_);
@@ -61,6 +61,7 @@ public:
         const auto saved=std::ranges::find(initial_.welds,id,&assembly::FemWeldSelection::weld_id);
         const auto index=welds_.size();
         auto& row=welds_.emplace_back(WeldRow{id,number,fillet,std::move(faces),material,box,detail,bodies,{},spots,diameter});
+        row.flare=flare;
         if(saved!=initial_.welds.end())row.value=*saved;
         box->setChecked(row.value.has_value());refresh_weld(row);
         connect(box,&QCheckBox::toggled,this,[this,index,read=std::move(read)](bool checked) {
@@ -114,6 +115,7 @@ private:
         std::optional<assembly::FemWeldSelection> value;
         unsigned spots;
         double diameter;
+        int flare{};
     };
     std::vector<WeldRow> welds_;
     QGroupBox* weld_group_{};
@@ -122,7 +124,7 @@ private:
         explanation_->setText(tr("Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies."));
         weld_group_->setTitle(tr("3D weld connections"));
         row.box->setEnabled(row.bodies.has_value()||row.value.has_value());
-        const auto label=row.number?tr("Weld %1").arg(row.number)+" · "+(row.spots?tr("Resistance spot weld"):row.fillet?tr("Fillet weld"):tr("Square butt weld")):
+        const auto label=row.number?tr("Weld %1").arg(row.number)+" · "+(row.spots?tr("Resistance spot weld"):row.flare==1?tr("Flare bevel weld"):row.flare==2?tr("Flare V weld"):row.fillet?tr("Fillet weld"):tr("Square butt weld")):
             tr("Missing weld")+" · "+QString::fromStdString(row.id);
         row.box->setText(label+(row.spots?QStringLiteral(" · %1 × Ø%2 mm").arg(row.spots).arg(QLocale().toString(row.diameter)):
             row.material.empty()?QString{}:" · "+QString::fromStdString(row.material)));

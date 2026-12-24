@@ -1,3 +1,4 @@
+#include "../model_tree.hpp"
 #include <zima/ui/numeric_value_lock.hpp>
 #include <zima/viewer/feature_ownership.hpp>
 #include <zima/document/trajectory_point_release.hpp>
@@ -44,6 +45,7 @@
 #include "../authored_feature_wire.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <QShortcut>
+#include "../winter_tree.hpp"
 #include <zima/sketcher/external_curve_center.hpp>
 #include <zima/sketcher/equation_curve.hpp>
 
@@ -69,6 +71,8 @@ protected:
         size.scale(QSizeF(width() * 0.82, std::min(height() * 0.23, 180.0)), Qt::KeepAspectRatio);
         painter.drawImage(QRectF(QPointF((width() - size.width()) / 2,
                                          (height() - size.height()) / 2), size), wordmark_);
+        paint_winter_tree(painter, QRectF(QPointF((width()-size.width())/2,
+            (height()-size.height())/2), size), QDate::currentDate(), palette().window().color().lightness()<128);
     }
 
 private:
@@ -2854,6 +2858,11 @@ void AssemblyWorkspaceWindow::create_layout() {
             const auto role=item->data(0,Qt::UserRole+3).toString();
             auto owner=item->data(0,Qt::UserRole).toString().toStdString();
             const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+            if(role=="model-file"&&!section_dialog_) {
+                if(workspace_.open_part(workspace_.displayed_document_id()))activate_body({});
+                else activate_assembly_group(model_tree_root(tree_));
+                return;
+            }
             if(role.startsWith("document-section")&&!section_tree_editable(item))return;
             if(role=="part-flexibility-definition") {
                 if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())show_flexibility_properties(owner);
@@ -2929,6 +2938,11 @@ void AssemblyWorkspaceWindow::create_layout() {
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_context_menu_ =
         [this, synchronize_tree_selection, figure_for, can_pose, pose_figure](QTreeWidgetItem* item,const QPoint& position) {
+            if(item&&item->data(0,Qt::UserRole+3)=="model-file") {
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                item=model_tree_root(tree_);
+                if(!item)return;
+            }
             if(WireFemWorkspace::study_menu(*this,item,position))return;
             if(WireFemWorkspace::active(*this)){
                 if(!item||properties_dialog_)return;
@@ -3064,7 +3078,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(current())if(auto* action=commands.value(selected))action->trigger();
                 return;
             }
-            if(item&&((item->parent()&&item->data(0,Qt::UserRole+3)=="assembly-model-group")||
+            if(item&&((item->parent()&&item->data(0,Qt::UserRole+3)=="assembly-model-group"&&item!=model_tree_root(tree_))||
                       item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group")) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 const bool mechanisms=item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group";
@@ -3221,7 +3235,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(!menu.isEmpty())menu.exec(tree_->viewport()->mapToGlobal(position));
                 return;
             }
-            if (!item->parent() && item->data(0,Qt::UserRole+3)=="assembly-model-group" &&
+            if (item->data(0,Qt::UserRole+3)=="assembly-model-group" && item==model_tree_root(tree_) &&
                     active_sketch_id_.empty() && workspace_.open_assembly(workspace_.displayed_document_id()) && !properties_dialog_) {
                 QMenu menu(this);menu.setObjectName("assemblyGroupMenu");
                 const bool active=workspace_.active_occurrence_path().empty()&&
@@ -3302,7 +3316,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto* chosen=exec_tree_menu(menu,item,position);
                 if(chosen==properties)show_template_region_properties(id);else if(chosen==remove)remove_template_region(id);return;
             }
-            if (step_kind == "part-result-body" && item->parent() == nullptr) {
+            if (step_kind == "part-result-body" && item==model_tree_root(tree_)) {
                 if (properties_dialog_ || !active_sketch_id_.empty() ||
                     workspace_.open_part(workspace_.displayed_document_id()) == nullptr) return;
                 QMenu menu(this);

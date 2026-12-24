@@ -222,7 +222,7 @@ std::optional<measurement::MeasurementGeometry> resolve_measurement(
         const auto* owner=doc.body_owner_for_object(reference.owner_id);
         if(document::blender_reference_bodies(doc).contains(owner?owner->scope.id:reference.owner_id))
             geometry->values.mass.reset();
-        else if(geometry->values.volume)if(const auto density=document::material_density_kg_mm3(doc))
+        else if(geometry->values.volume)if(const auto density=document::body_density_kg_mm3(doc,owner?owner->scope.id:reference.owner_id))
             geometry->values.mass=kernel::MeasurementValue{geometry->values.volume->value * *density,geometry->values.volume->approximate};
     }
     return geometry;

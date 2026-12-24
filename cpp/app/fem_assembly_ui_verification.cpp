@@ -32,6 +32,54 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         const auto check=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         const auto qpath=[](const auto& path){return QString::fromStdString(document::path_to_utf8(path));};
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_WELD_STUDY");!file.isEmpty()) {
+            window.resize(1600,1000);window.show();flush();
+            check(window.open_document_path(file),"Weld example did not open");flush();
+            auto& session=window.workspace_.open_assembly(window.workspace_.active_document_id())->session;
+            const auto& study=session.document().fem_studies.at(0);
+            const auto& welds=session.document().welds;
+            const bool spot=welds.size()==1&&welds.front().definition.is_spot();
+            const auto revision=session.revision();
+            window.fem_mode_button_->click();flush();window.activate_assembly_fem(study.id);flush();
+            window.generate_fem_mesh();flush();
+            if(!window.active_generated_fem_mesh())throw std::runtime_error(window.state_->text().toStdString());
+            window.solve_fem_statics();flush();
+            if(!window.active_fem_deformation())throw std::runtime_error(window.state_->text().toStdString());
+            window.select_fem_result(AssemblyWorkspaceWindow::FemResultQuantity::Displacement);
+            auto* view=window.viewer_;
+            view->fit_all();flush();view->grabFramebuffer();
+            if(spot) {
+                const auto& marks=view->result_markers();
+                check(std::ranges::count_if(marks,[](const auto& m){return m.label.startsWith(QStringLiteral("○ "));})==4,
+                    "Expected four displaced spot markers");
+            }
+            check(revision==session.revision(),"Solving changed the native model");
+            check(window.grab().save(qpath(directory/"weld-fem.png")),"Cannot capture result");
+            window.fem_show_extrema_=true;
+            window.select_fem_result(AssemblyWorkspaceWindow::FemResultQuantity::VonMises);flush();
+            view->grabFramebuffer();
+            check(view->result_patch_count()>0,"Missing weld stress overlay");
+            std::cout<<"Weld overlay triangles: "<<view->result_patch_count()<<std::endl;
+            for(const auto& marker:view->result_markers()) {
+                auto p=marker.position,u=marker.displacement;
+                std::cout<<marker.label.toStdString()<<" at "<<p.x-u.x<<", "<<p.y-u.y<<", "<<p.z-u.z<<" mm\n";
+            }
+            check(window.grab().save(qpath(directory/"weld-stress.png")),"Cannot capture stress");
+            if(spot) {
+                window.fem_show_extrema_=false;
+                window.update_fem_result_presentation();
+                view->set_view_direction({0.,0.,1.});
+                view->fit_points({{-20.,-22.,-1.},{20.,22.,1.}});
+                flush();view->grabFramebuffer();
+                check(window.grab().save(qpath(directory/"weld-contact.png")),"Cannot capture direct contact");
+                window.select_fem_result(AssemblyWorkspaceWindow::FemResultQuantity::Displacement);
+                flush();check(!view->result_patch_count(),"Stress retained after changing quantity");
+            }
+            std::cout<<"Assembly weld study and result markers verified\n";
+            return 0;
+        }
+#endif
         kernel::OcctKernel kernel;
         auto first=document::PartDocument::create_default(),second=document::PartDocument::create_default();
         std::string first_body,unused_body,second_body;

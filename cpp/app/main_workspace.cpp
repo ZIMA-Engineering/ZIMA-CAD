@@ -12331,6 +12331,26 @@ int verify_startup_contract(
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_IMPORTED_BODY_ONLY"))return verify_imported_body_interaction(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PROFILE_EDIT_VISIBILITY_ONLY"))return verify_profile_edit_visibility(application,window);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COPY_SAVE_ONLY"))return verify_derived_copy_save(application,window,test_directory);
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BODY_MATERIAL_ONLY")) {
+        zima::document::MaterialData base,custom;
+        base.properties["MATERIAL_NAME"]="S235JR";custom.properties["MATERIAL_NAME"]="Cu";
+        zima::app::BodyMaterialCombo combo(&window),other(&window);
+        auto pick=[&](){return std::optional{custom};};
+        combo.initialize(base,{},false,pick);other.initialize(base,{},false,pick);
+        window.show();combo.show();application.processEvents();
+        if(combo.count()!=2||combo.value()||combo.itemIcon(1).isNull())return 1;
+        combo.activated(1);
+        if(combo.count()!=3||combo.value()!=custom||other.value()||other.count()!=2)return 1;
+        combo.showPopup();application.processEvents();
+        auto* button=combo.view()->findChild<QPushButton*>("bodyMaterialRemove");
+        if(!button||!button->isVisible()||combo.view()->indexAt(button->geometry().center()).row()!=1)return 1;
+        button->click();application.processEvents();
+        if(combo.count()!=2||combo.value()||!combo.currentText().contains("S235JR"))return 1;
+        combo.initialize(base,{},true,pick);
+        if(combo.isEnabled())return 1;
+        std::cout<<"Per-Body material, picker, reset and Boolean lock passed\n";
+        return 0;
+    }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_WELD_ONLY"))return verify_assembly_weld(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_REFERENCE_TOOLS_ONLY"))return verify_assembly_reference_tools(application,window,test_directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_COMMAND_SCENE_ONLY"))return verify_assembly_command_scene(application,window,test_directory);

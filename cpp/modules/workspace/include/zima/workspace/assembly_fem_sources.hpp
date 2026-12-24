@@ -23,6 +23,8 @@ struct AssemblyFemWeldBody {
     std::array<std::size_t,2> supports;
     std::vector<assembly::WeldContacts> segments;
     assembly::WeldSpots spots;
+    std::vector<assembly::WeldPatch> patches;
+    bool interface_only{};
 };
 struct AssemblyFemSources {
     std::vector<AssemblyFemSourceBody> bodies;
