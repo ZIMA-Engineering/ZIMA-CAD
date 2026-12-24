@@ -1047,8 +1047,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(mirror_action_);
             add_command(pattern_action_);
         }
-        add_symbol_group();
         add_command(stock,false);
+        add_symbol_group();
         add_command(block,false);
         return;
     }
