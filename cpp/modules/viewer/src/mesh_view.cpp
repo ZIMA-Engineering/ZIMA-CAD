@@ -4,6 +4,7 @@
 #include <zima/kernel/placement_route.hpp>
 #include <span>
 #include <zima/kernel/edge_midpoint_reference.hpp>
+#include <zima/viewer/assembly_midpoints.hpp>
 #include <zima/kernel/appearance_resolution.hpp>
 #include <zima/viewer/sweep_axis_route.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
@@ -1812,6 +1813,9 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     // Publish its privately owned tail only after joining, before indexing.
     std::future<std::vector<kernel::ViewerPoint>> midpoints;
     if(parallel_preparation)midpoints=std::async(std::launch::async,[&mesh] {
+        if(!mesh.assembly_packets.empty()&&mesh.original_references.edges.size()>=65536&&
+                std::thread::hardware_concurrency()>=8)
+            return assembly_midpoints(mesh.original_references);
         return kernel::prepared_edge_midpoints(std::as_const(mesh.original_references));
     });
     // The following preparation only filters edges and appends points.

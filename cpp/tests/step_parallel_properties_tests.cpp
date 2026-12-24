@@ -36,6 +36,16 @@
 #include <iomanip>
 #include <source_location>
 #include <cstdlib>
+#include <BRepGProp_Vinert.hxx>
+#include <BRepGProp_VinertGK.hxx>
+#include <atomic>
+#include <future>
+#include <thread>
+#include <unordered_set>
+#include "../modules/kernel_occt/src/rectangular_spline_spans.hpp"
+using zima::kernel::rectangular_spline_spans;
+#include "../modules/kernel_occt/src/spline_span_properties.inc"
+
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 void require_volume(double actual,double expected,const char* message) {
@@ -132,15 +142,28 @@ int main(){try {
         for(TopExp_Explorer it(frozen,TopAbs_SOLID);it.More();it.Next())builder.Add(solid,it.Current());
         GProp_GProps sequential;const double error=BRepGProp::VolumePropertiesGK(solid,sequential,1e-12,false,true);
         require(std::isfinite(error)&&error>=0,"Sequential reference integration failed");
-        require_volume(result.volume,sequential.Mass(),"STEP volume exceeds the original integration contract");
-        GProp_GProps unchanged_tensor;BRepGProp::VolumeProperties(solid,unchanged_tensor,1e-12);
+        // A certified rectangular spline uses knot intervals even in serial
+        // mode. Keep the independent whole-shape GK and analytical checks,
+        // and compare scheduling against the actual serial subdivision.
+        GProp_GProps serial_tensor;double serial_volume{};
+        if(spline_span_volume_properties(solid,serial_tensor,serial_volume,false)) {
+            require(result.volume==serial_volume,"STEP span scheduling changed serial volume");
+            require(std::abs(result.volume-sequential.Mass())<=2e-12*std::max(1.,std::abs(sequential.Mass())),
+                "STEP volume disagrees with independent whole-shape GK");
+            const auto center=serial_tensor.CentreOfMass();
+            require(result.volume_integrals&&result.volume_integrals->centroid==kernel::Vec3{center.X(),center.Y(),center.Z()},
+                "STEP span scheduling changed serial centroid");
+        } else {
+            require_volume(result.volume,sequential.Mass(),"STEP volume exceeds the original integration contract");
+            BRepGProp::VolumeProperties(solid,serial_tensor,1e-12);
+        }
         const double pi=std::numbers::pi,volume=torus?2*pi*pi*20*25:pi*25*20;
         near(result.volume,volume);require(result.volume_integrals.has_value(),"Rational STEP lost its full tensor");
         const auto& tensor=*result.volume_integrals;
         near(tensor.centroid.x,moved?-137:0);near(tensor.centroid.y,moved?23:0);near(tensor.centroid.z,(torus?0:10)+(moved?41:0));
         const double transverse=torus?volume*(20*20*.5+25*5./8.):volume*(3*25+400)/12;
         const double axial=torus?volume*(400+25*.75):volume*25*.5;
-        const auto reference_tensor=unchanged_tensor.MatrixOfInertia();
+        const auto reference_tensor=serial_tensor.MatrixOfInertia();
         for(int i=0;i<3;++i)for(int j=0;j<3;++j)
             require(tensor.inertia[3*i+j]==reference_tensor.Value(i+1,j+1),"Parallel volume changed the established full tensor");
         // The existing Gauss tensor has a measured ~1.4e-7 relative error on
@@ -156,7 +179,7 @@ int main(){try {
         require(restored.serialized()==imported.document.serialized()&&reopened.size()==imported.calculated.size(),"Rational STEP native reopen changed its authored definition");
         for(std::size_t index=0;index<reopened.size();++index)
             require(document::serialize_body_result(reopened[index]).dump()==document::serialize_body_result(imported.calculated[index]).dump(),"Rational STEP reopen changed geometry, complete properties, reference identity or sides");
-        std::cout<<"rational="<<(torus?"torus":"cylinder")<<" moved="<<moved<<" exact GK, unchanged tensor and finite analytic bounds passed\n";
+        std::cout<<"rational="<<(torus?"torus":"cylinder")<<" moved="<<moved<<" serial volume and tensor, independent GK and analytic checks passed\n";
     }
     // Repeated and mixed rotated sources may become separate native Bodies.
     // Compare their local packets exactly; the aggregate additionally includes
@@ -181,9 +204,17 @@ int main(){try {
         GProp_GProps volume,tensor,area;
         const auto error=BRepGProp::VolumePropertiesGK(solids,volume,1e-12,false,true);
         require(std::isfinite(error)&&error>=0,"Compound serial volume integration failed");
-        if(slot==0)near(result.volume,volume.Mass());
-        else require_volume(result.volume,volume.Mass(),"Compound local volume exceeds the original integration contract");
-        BRepGProp::VolumeProperties(solids,tensor,1e-12);BRepGProp::SurfaceProperties(shape,area);
+        double serial_volume{};
+        if(slot!=0&&spline_span_volume_properties(solids,tensor,serial_volume,false)) {
+            require(result.volume==serial_volume,"Compound local span volume changed");
+            require(std::abs(result.volume-volume.Mass())<=2e-12*std::max(1.,std::abs(volume.Mass())),
+                "Compound local span volume disagrees with independent GK");
+        } else {
+            if(slot==0)near(result.volume,volume.Mass());
+            else require_volume(result.volume,volume.Mass(),"Compound local volume exceeds the original integration contract");
+            BRepGProp::VolumeProperties(solids,tensor,1e-12);
+        }
+        BRepGProp::SurfaceProperties(shape,area);
         require(result.volume_integrals.has_value(),"Compound STEP lost inertia");
         if(slot==0)near(result.surface_area,area.Mass());
         else require(result.surface_area==area.Mass(),"Compound local Body changed exact area");

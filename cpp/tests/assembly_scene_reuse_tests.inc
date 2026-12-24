@@ -47,7 +47,8 @@ void verify_assembly_scene_reuse(const zima::kernel::BodyResult& material) {
     };
     std::size_t trials{};
     const auto compare=[&] {
-        const auto actual_child=packet(child.build_scene());
+        const auto child_scene=child.build_scene();
+        const auto actual_child=packet(child_scene);
         const auto actual=root.build_scene();
         const auto serialized=packet(actual);
         std::size_t shared_sides{};
@@ -85,15 +86,22 @@ void verify_assembly_scene_reuse(const zima::kernel::BodyResult& material) {
         require(packet(actual)==serialized,"Editing detached edge metadata changed its published source");
         {
             OracleMode oracle;
-            require(packet(child.build_scene())==actual_child,"Incremental leaf scene differs from whole-source transform oracle");
+            const auto leaf_oracle=child.build_scene();
+            require(leaf_oracle.annotation_frames==child_scene.annotation_frames,
+                "Reused occurrence bounds differ from a fresh leaf calculation");
+            require(packet(leaf_oracle)==actual_child,"Incremental leaf scene differs from whole-source transform oracle");
             auto fresh=root;
             for(auto& item:fresh.components) {
                 auto next=assembly::AssemblyDocument::create_assembly_occurrence("Group",child.document_id,{},child);
                 item.calculated_source=next.calculated_source;
             }
-            require(packet(fresh.build_scene())==serialized,"Incremental nested scene differs from whole-source transform/reference oracle");
+            const auto oracle_scene=fresh.build_scene();
+            require(oracle_scene.annotation_frames==actual.annotation_frames,
+                "Reused occurrence bounds differ from a fresh nested calculation");
+            require(packet(oracle_scene)==serialized,"Incremental nested scene differs from whole-source transform/reference oracle");
         }
         const auto reused=root.build_scene();
+        require(reused.annotation_frames==actual.annotation_frames,"Warm scene changed occurrence bounds");
         require(reused.assembly_packets.size()==actual.assembly_packets.size(),"Unchanged scene lost immutable packets");
         // The root datum depends on aggregate bounds and is deliberately small.
         for(std::size_t i=1;i<actual.assembly_packets.size();++i)

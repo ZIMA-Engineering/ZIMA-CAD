@@ -31,6 +31,40 @@ void require(bool condition, const char* message) {
 #include "visible_reference_picking.inc"
 #include "reference_face_packet_contract.inc"
 #include "assembly_shading_contract.inc"
+#include <zima/viewer/assembly_midpoints.hpp>
+
+static void verify_assembly_midpoints() {
+    using namespace zima;
+    kernel::ViewerReferenceGeometry geometry;
+    require(viewer::assembly_midpoints(geometry).empty(),"Empty scene generated a midpoint");
+    for(unsigned i=0;i<150;++i) {
+        kernel::ViewerEdge edge;
+        edge.reference={"owner-"+std::to_string(i%9),"line-"+std::to_string(i%7),std::to_string(i)};
+        edge.exact_spline=kernel::BSplineGeometry{1,{{1.,2.,3.},{4.,5.,6.}},{0.,0.,1.,1.},{1.,1.}};
+        edge.surface_result=i%2;
+        geometry.edges.push_back(edge);
+        if(i%5==0)geometry.points.push_back(*kernel::edge_midpoint(edge));
+        if(i%4==0) {
+            if(i%8==0)edge.exact_spline->poles[0].y+=1.;
+            else std::ranges::reverse(edge.exact_spline->poles);
+            geometry.edges.push_back(edge);
+        }
+        if(i%17==0) {
+            edge.parameter_seam=true;
+            geometry.edges.push_back(edge);
+        }
+    }
+    for(int pass=0;pass<2;++pass) {
+        const auto actual=viewer::assembly_midpoints(geometry);
+        const auto expected=kernel::prepared_edge_midpoints(geometry);
+        require(!expected.empty()&&actual.size()==expected.size(),"Assembly midpoint ambiguity changed");
+        for(std::size_t i=0;i<expected.size();++i)
+            require(actual[i].reference==expected[i].reference&&actual[i].position==expected[i].position&&
+                    actual[i].always_visible==expected[i].always_visible&&actual[i].surface_result==expected[i].surface_result,
+                "Assembly midpoint order, owner, occurrence, coordinates or display changed");
+        std::ranges::reverse(geometry.edges);
+    }
+}
 
 static void verify_face_membership() {
     using namespace zima;
@@ -679,6 +713,7 @@ int main() {
     try {
         verify_reference_face_packet();
         verify_assembly_shading();
+        verify_assembly_midpoints();
         verify_face_membership();
         {
             using namespace zima;using namespace viewer;

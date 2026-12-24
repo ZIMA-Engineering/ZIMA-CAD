@@ -80,6 +80,7 @@
 #include <BRepGProp_VinertGK.hxx>
 #include <BRepGProp_Vinert.hxx>
 #include <future>
+#include <condition_variable>
 #include <mutex>
 #include <numeric>
 #include <atomic>
@@ -3876,6 +3877,14 @@ Appearance imported_xcaf_appearance(TDocStd_Document* document,
     return result;
 }
 
+// Scoped to one prepared XCAF document. A transfer may be ambiguous and
+// may have several locations, so keep every matching entity in source order.
+struct StepTransferIndex {
+    struct Entity {TopoDS_Shape shape;int number;};
+    using Shapes=std::unordered_map<const TopoDS_TShape*,std::vector<Entity>>;
+    std::array<std::optional<Shapes>,3> kinds;
+};
+
 template <typename Owned>
 void capture_step_topology_kind(
     const STEPControl_Reader& reader, const TopoDS_Shape& imported,
@@ -3883,7 +3892,7 @@ void capture_step_topology_kind(
     const Handle(Standard_Type)& source_type, const char* semantic_prefix,
     const std::string& owner_id,
     std::vector<Owned>& owned,
-    std::vector<StepRequest::TopologyIdentity>& identities) {
+    std::vector<StepRequest::TopologyIdentity>& identities,StepTransferIndex* index_cache) {
     const auto transfer = reader.WS()->TransferReader()->TransientProcess();
     const auto model = reader.Model();
     struct Candidate {
@@ -3903,17 +3912,10 @@ void capture_step_topology_kind(
     for(int i=1;i<=runtime_shapes.Size();++i)
         partners[runtime_shapes.FindKey(i).TShape().get()].push_back(i);
     std::map<int, std::vector<Candidate>> by_runtime_shape;
-    for (int index = 1; index <= model->NbEntities(); ++index) {
-        const auto entity = model->Value(index);
-        if (entity.IsNull() || !entity->IsKind(source_type)) continue;
-        const TopoDS_Shape shape = TransferBRep::ShapeResult(transfer, entity);
-        if (shape.IsNull()) continue;
-        if (shape.ShapeType() != shape_kind) continue;
-        const int exact_runtime_index = runtime_shapes.FindIndex(shape);
+    const auto collect=[&](const TopoDS_Shape& shape,int source_entity_number) {
         const auto found=partners.find(shape.TShape().get());
-        if(found==partners.end())continue;
-        const int source_entity_number = model->Number(entity);
-        if (source_entity_number <= 0) continue;
+        if(found==partners.end()||source_entity_number<=0)return;
+        const int exact_runtime_index=runtime_shapes.FindIndex(shape);
         const std::string source_label =
             "#" + std::to_string(source_entity_number);
         for (const int runtime_index : found->second) {
@@ -3932,7 +3934,32 @@ void capture_step_topology_kind(
             by_runtime_shape[runtime_index].push_back({runtime_shape,
                 std::move(semantic_key), locator});
         }
-    }
+    };
+    const auto scan=[&](StepTransferIndex::Shapes* index) {
+        for(int i=1;i<=model->NbEntities();++i) {
+            const auto entity=model->Value(i);
+            if(entity.IsNull()||!entity->IsKind(source_type))continue;
+            const auto shape=TransferBRep::ShapeResult(transfer,entity);
+            if(shape.IsNull()||shape.ShapeType()!=shape_kind)continue;
+            if(index)(*index)[shape.TShape().get()].push_back({shape,model->Number(entity)});
+            else if(partners.contains(shape.TShape().get()))collect(shape,model->Number(entity));
+        }
+    };
+    if(index_cache) {
+        auto& table=index_cache->kinds.at(static_cast<std::size_t>(identity_kind));
+        if(!table) {
+            StepTransferIndex::Shapes shapes;
+            scan(&shapes);
+            table.emplace(std::move(shapes));
+        }
+        // One runtime index belongs to one partner. by_runtime_shape below
+        // still publishes in runtime order, regardless of hash iteration.
+        for(const auto& [partner,locations]:partners) {
+            const auto found=table->find(partner);
+            if(found!=table->end())for(const auto& entry:found->second)
+                collect(entry.shape,entry.number);
+        }
+    } else scan(nullptr);
     std::set<std::string> semantic_keys;
     for (auto& [runtime_index, candidates] : by_runtime_shape) {
         static_cast<void>(runtime_index);
@@ -3950,17 +3977,17 @@ void capture_step_topology_kind(
 
 void capture_step_topology(const STEPControl_Reader& reader,
     const TopoDS_Shape& imported, const std::string& owner_id,
-    PrimitiveData& result) {
+    PrimitiveData& result,StepTransferIndex* index_cache=nullptr) {
     using Kind = StepRequest::TopologyIdentity::Kind;
     capture_step_topology_kind(reader, imported, TopAbs_FACE, Kind::Face,
         STANDARD_TYPE(StepShape_FaceSurface), "step:face:", owner_id,
-        result.faces, result.imported_step_topology);
+        result.faces, result.imported_step_topology,index_cache);
     capture_step_topology_kind(reader, imported, TopAbs_EDGE, Kind::Edge,
         STANDARD_TYPE(StepShape_EdgeCurve), "step:edge:", owner_id,
-        result.edges, result.imported_step_topology);
+        result.edges, result.imported_step_topology,index_cache);
     capture_step_topology_kind(reader, imported, TopAbs_VERTEX, Kind::Vertex,
         STANDARD_TYPE(StepShape_VertexPoint), "step:vertex:", owner_id,
-        result.vertices, result.imported_step_topology);
+        result.vertices, result.imported_step_topology,index_cache);
 }
 
 // Semantic identities come from the source document. These opaque references
@@ -4060,7 +4087,7 @@ using StepDocumentCache = std::unique_ptr<StepSourceDocument>;
 PrimitiveData make_step_data(
     const StepRequest& request, const std::string& owner_id,
     std::unordered_map<std::string, StepDocumentCache>& documents,
-    const StepSourceDocument* source = nullptr) {
+    const StepSourceDocument* source = nullptr,StepTransferIndex* index_cache=nullptr) {
     // Never pass a display-only rig to CAD algorithms expecting a surface.
     if (figure::visual(request)) throw std::invalid_argument("Invalid or unsupported GLB model.");
     PrimitiveData result;
@@ -4101,7 +4128,7 @@ PrimitiveData make_step_data(
             : XCAFDoc_DocumentTool::ShapeTool(source->document()->Main())->GetShape(definition);
         if (result.shape.IsNull()) throw std::runtime_error("STEP component is missing");
         capture_step_topology(
-            source->reader().Reader(), result.shape, owner_id, result);
+            source->reader().Reader(), result.shape, owner_id, result,index_cache);
     }
     if (result.shape.IsNull()) {
         throw std::runtime_error("STEP did not produce a valid shape");
@@ -7365,6 +7392,50 @@ void calculate_aggregate_properties(const TopoDS_Shape& shape,BodyResult& result
 
 #include "edge_guide_reuse.inc"
 
+// Scoped to one cold import of an immutable STEP definition. Only the
+// unplaced, standalone result is shared. Each occurrence still restores,
+// validates and meshes its own native topology for future editing.
+struct RepeatedStepResult {
+    std::mutex mutex;
+    std::string source;
+    std::optional<BodyResult> packet;
+
+    BodyResult for_owner(const std::string& owner) const {
+        auto result=*packet;
+        const auto replace=[&](std::string& id) {if(id==source)id=owner;};
+        const auto rebind=[&](auto& ref) {
+            replace(ref.owner_id);
+            if constexpr(requires {ref.display_owner_id;})replace(ref.display_owner_id);
+        };
+        const auto geometry=[&](auto& mesh) {
+            mesh.triangle_references.transform_records(rebind);
+            for(auto& edge:mesh.edges) {
+                rebind(edge.reference);
+                replace(edge.display_owner_id);
+                for(auto& id:edge.edge_treatment_owner_ids)replace(id);
+                edge.edge_treatment_side_references.transform_records(rebind);
+                for(auto& ref:edge.edge_treatment_endpoint_references)rebind(ref);
+            }
+            for(auto& point:mesh.points) {
+                rebind(point.reference);
+                replace(point.display_owner_id);
+            }
+            for(auto& axis:mesh.axes)rebind(axis.reference);
+        };
+        geometry(result.mesh);
+        geometry(result.mesh.original_references);
+        const auto bindings=[&](auto& stored) {
+            auto values=stored.get();
+            for(auto& value:values)rebind(value.reference);
+            stored=std::move(values);
+        };
+        bindings(result.kernel_faces);
+        bindings(result.kernel_edges);
+        bindings(result.kernel_vertices);
+        return result;
+    }
+};
+
 BodyResult make_result(
     const TopoDS_Shape& shape,
     const std::vector<OwnedFace>& owned_faces,
@@ -7381,7 +7452,8 @@ BodyResult make_result(
     bool dependency_edges_only = false,
     const std::set<HistoryReferenceIdentity>* requested_references = nullptr,
     bool retain_all_dependency_edges = true,
-    const PrimitiveData* native_reference_topology = nullptr) {
+    const PrimitiveData* native_reference_topology = nullptr,
+    RepeatedStepResult* repeated=nullptr,const std::string* step_owner=nullptr) {
     const bool profile_calc=std::getenv("ZIMA_CPP_CALC_PROFILE")!=nullptr;
     // Explicit A/B diagnostic; the ordinary calculation policy is unchanged.
     if(std::getenv("ZIMA_CPP_TEST_DISABLE_EDGE_GUIDE_REUSE"))edge_guide_reuse=nullptr;
@@ -7427,6 +7499,17 @@ BodyResult make_result(
     for(const auto& face:owned_faces)
         if(face.reference.semantic_key.starts_with("sweep:"))BRepTools::Update(face.shape);
     profile("meshing");
+    std::unique_lock<std::mutex> capture;
+    if(repeated&&step_owner) {
+        capture=std::unique_lock(repeated->mutex);
+        if(repeated->packet) {
+            // The first complete result is immutable until all workers join.
+            capture.unlock();
+            auto occurrence=repeated->for_owner(*step_owner);
+            profile("repeated STEP occurrence");
+            return occurrence;
+        }
+    }
     BodyResult result;
     const auto reference_requested=[&](const auto& reference) {
         return requested_references&&requested_references->contains(
@@ -8144,6 +8227,10 @@ BodyResult make_result(
         }
     }
     profile("vertex packets");
+    if(capture.owns_lock()) {
+        repeated->source=*step_owner;
+        repeated->packet=result;
+    }
     return result;
 }
 
@@ -8546,6 +8633,7 @@ struct OcctKernel::LiveCache {
 };
 
 struct OcctKernel::HistoryContext {
+    RepeatedStepResult* repeated_step{};
     bool published_import_current{};
     std::vector<OwnedFace> external_faces;
     std::vector<OwnedVertex> external_vertices;
@@ -10765,13 +10853,15 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
     std::unordered_map<std::string, StepDocumentCache> documents;
     std::vector<FrozenStepComponent> results;
     results.reserve(requests.size());
+    StepTransferIndex transfers;
+    auto* index_cache=source&&requests.size()>1?&transfers:nullptr;
     for(std::size_t index=0;index<requests.size();++index) {
         if(source)source->check_cancelled();
         const auto& request=requests[index];
         const std::string owner=request.reference_owner_id.empty()
             ? "step-import:"+std::to_string(index):request.reference_owner_id;
         try {
-            const auto data=make_step_data(request,owner,documents,source);
+            const auto data=make_step_data(request,owner,documents,source,index_cache);
             BodyResult archive;
             persist_imported_topology(data,archive);
             Appearance appearance;
@@ -11969,55 +12059,114 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
     for(const auto& branch:branches)if(!branch.scope.base_source_id.empty())
         requested_shell_bodies.insert(branch.scope.base_source_id);
     profile("graph preparation");
-    // Cold multi-product STEP imports contain independent, frozen B-Reps.
-    // Only the local, unplaced calculation may overlap. Consume the results
-    // in document order so placement, failures, cache eviction and physical
-    // reductions retain their ordinary serial semantics.
-    const auto import_width=std::min(4u,std::thread::hardware_concurrency()/6);
-    const bool parallel_import=import_width>=2&&branches.size()>=8&&
-        branches.size()==operations.size()&&!recover_errors&&previous_boundaries.empty()&&
-        live_cache_->boundaries.empty()&&!output_policy.final_boundary_first&&
+    // A cold graph with no cross-Body operands can evaluate each local
+    // history in isolation. Keep feature order, error recovery, placement,
+    // cache publication and property reduction in the normal document order.
+    const auto cpus=std::thread::hardware_concurrency();
+    const auto width=std::min(8u,cpus/3);
+    const bool independent=width>=2&&branches.size()>=4&&
+        previous_boundaries.empty()&&live_cache_->boundaries.empty()&&
         !output_policy.terminal_references_only&&output_policy.input_boundary_consumers.empty()&&
         output_policy.reference_output_owners.empty()&&output_policy.retained_output_owners.empty()&&
-        output_policy.retained_operand_owners.empty()&&
-        !std::getenv("ZIMA_CPP_TEST_FORCE_SERIAL_STEP_BODIES")&&
+        output_policy.retained_operand_owners.empty()&&requested_shell_bodies.empty()&&
+        requested_faces.empty()&&requested_vertices.empty()&&
         std::ranges::all_of(branches,[](const auto& branch) {
-            return branch.operations.size()==1&&branch.scope.source_id.empty()&&
-                authored_copy_sources(branch.scope).empty();
-        })&&
+            return branch.scope.source_id.empty()&&authored_copy_sources(branch.scope).empty();
+        })&&std::ranges::all_of(operations,[](const auto& operation) {
+            return operation.body.combination==BodyCombination::Separate&&
+                !operation.body.linked_body&&operation.body.base_source_id.empty()&&
+                !operation.suppressed&&!operation.feature_copy&&!operation.solid_state_placements&&
+                operation.solid_state_face_transfers.empty()&&!operation.replaces_body&&
+                operation.sheet_operation==SheetOperation::None&&!operation.sheet_material&&
+                operation.sheet_regions.empty()&&operation.input_error.empty()&&operation.reported_error.empty();
+        });
+    const bool parallel_import=independent&&branches.size()>=8&&
+        branches.size()==operations.size()&&!recover_errors&&!output_policy.final_boundary_first&&
+        !std::getenv("ZIMA_CPP_TEST_FORCE_SERIAL_STEP_BODIES")&&
         std::ranges::all_of(operations,[](const auto& operation) {
             const auto* step=std::get_if<StepRequest>(&operation.primitive);
             return step&&step->frozen_brep&&!step->frozen_brep->empty()&&
                 !step->component_path.empty()&&!figure::visual(*step)&&
                 step->live_cache_fingerprint.empty()&&!step->allow_invalid_geometry&&
-                operation.body.combination==BodyCombination::Separate&&
-                !operation.body.linked_body&&operation.body.base_source_id.empty()&&
-                operation.operation==BooleanOperation::Add&&!operation.suppressed&&
-                !operation.feature_copy&&!operation.solid_state_placements&&
-                operation.solid_state_face_transfers.empty()&&
-                operation.sheet_operation==SheetOperation::None&&operation.input_error.empty();
+                operation.operation==BooleanOperation::Add;
         });
-    struct ImportedBranch {
+    const bool parallel_profiles=independent&&
+        !std::getenv("ZIMA_CPP_TEST_FORCE_SERIAL_PROFILE_BODIES")&&
+        std::ranges::all_of(operations,[](const auto& operation) {
+            return std::holds_alternative<ExtrusionRequest>(operation.primitive)||
+                std::holds_alternative<RevolutionRequest>(operation.primitive);
+        });
+    const bool parallel_bodies=parallel_import||parallel_profiles;
+    if(parallel_bodies&&std::getenv("ZIMA_CPP_PROFILE_COMMAND"))
+        std::fprintf(stderr,"Body kernel independent %s branches=%zu width=%zu\n",
+            parallel_import?"STEP":"profile",branches.size(),std::min<std::size_t>(width,branches.size()));
+    struct LocalBranch {
         std::vector<BodyResult> rows;
         std::unique_ptr<LiveCache> cache;
     };
-    std::deque<std::future<ImportedBranch>> imports;
-    std::size_t next_import{};
-    const auto prepare_imports=[&] {
-        while(next_import<branches.size()&&imports.size()<import_width) {
-            const auto& input=branches[next_import++].operations;
-            imports.push_back(std::async(std::launch::async|std::launch::deferred,
-                [&input,demand=aggregate_property_demand,eager=eager_face_measurements] {
-                    AggregatePropertyScope properties(demand);
-                    FaceMeasurementScope measurements(eager);
-                    OcctKernel worker;
-                    HistoryContext empty_context;
-                    auto rows=worker.evaluate_flat_history(input,{},empty_context);
-                    return ImportedBranch{std::move(rows),std::move(worker.live_cache_)};
-                }));
+    std::vector<std::shared_ptr<RepeatedStepResult>> repeats;
+    if(parallel_import&&!std::getenv("ZIMA_CPP_TEST_DISABLE_STEP_REUSE")) {
+        repeats.resize(branches.size());
+        std::unordered_map<const std::string*,std::size_t> first;
+        for(std::size_t i=0;i<branches.size();++i) {
+            const auto& op=branches[i].operations.front();
+            const auto& step=std::get<StepRequest>(op.primitive);
+            if(step.topology.empty()||step.translation!=Vec3{}||step.rotation_degrees!=Vec3{})continue;
+            const auto [it,inserted]=first.try_emplace(step.frozen_brep.get(),i);
+            if(inserted)continue;
+            const auto j=it->second;
+            const auto& original=branches[j].operations.front();
+            const auto& definition=std::get<StepRequest>(original.primitive);
+            if(!step.topology.shares_with(definition.topology)||
+               op.mesh_deflection!=original.mesh_deflection||
+               op.boolean_tolerance!=original.boolean_tolerance||
+               step.component_path!=definition.component_path||step.source_path!=definition.source_path)continue;
+            if(!repeats[j])repeats[j]=std::make_shared<RepeatedStepResult>();
+            repeats[i]=repeats[j];
         }
+    }
+    const auto calculate=[&,demand=aggregate_property_demand,eager=eager_face_measurements](std::size_t i) {
+        AggregatePropertyScope properties(demand);
+        FaceMeasurementScope measurements(eager);
+        OcctKernel worker;
+        HistoryContext local_context;
+        local_context.final_boundary_first=output_policy.final_boundary_first;
+        if(!repeats.empty())local_context.repeated_step=repeats[i].get();
+        const auto& input=branches[i].operations;
+        auto rows=recover_errors
+            ?worker.evaluate_flat_history_recovering(input,{},local_context)
+            :worker.evaluate_flat_history(input,{},local_context);
+        return LocalBranch{std::move(rows),std::move(worker.live_cache_)};
     };
-    if(parallel_import)prepare_imports();
+    // A large STEP product can hold up publication for many small ones.
+    // Allow a bounded amount of work ahead of the consumer. Each slot has
+    // one producer and is consumed exactly once, including exceptions.
+    std::vector<std::promise<LocalBranch>> pending(parallel_bodies?branches.size():0);
+    std::mutex schedule;
+    std::condition_variable_any room;
+    std::size_t next_branch{},published{};
+    std::vector<std::jthread> workers; // join before destroying any captured state
+    if(parallel_bodies) {
+        const auto run=[&](std::stop_token stop) {
+            for(;;) {
+                std::unique_lock lock(schedule);
+                room.wait(lock,stop,[&]{return next_branch==branches.size()||
+                    next_branch<published+width*4;});
+                if(stop.stop_requested()||next_branch==branches.size())return;
+                const auto i=next_branch++;
+                lock.unlock();
+                try {pending[i].set_value(calculate(i));}
+                catch(...) {pending[i].set_exception(std::current_exception());}
+            }
+        };
+        try {
+            for(std::size_t i=0;i<width&&i<branches.size();++i)workers.emplace_back(run);
+        } catch(const std::system_error&) {
+            // Existing workers can finish the queue. With no worker use the
+            // ordinary evaluator below.
+        }
+    }
+    const auto published_keys=history_fingerprints(operations);
     for (const auto& branch : branches) {
         const auto cached = previous.body_boundaries.find(branch.scope.id);
         const auto placement=primitive_transform(branch.scope.translation,branch.scope.rotation_degrees);
@@ -12110,12 +12259,13 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         }
         // Only another Body consumes this branch's original face operands.
         // References within the branch are resolved by its own evaluator.
-        context.require_original_faces=requested_shell_bodies.contains(branch.scope.id)||std::ranges::any_of(branches,[&](const auto& consumer) {
+        context.require_original_faces=requested_shell_bodies.contains(branch.scope.id)||
+            (!requested_faces.empty()&&std::ranges::any_of(branches,[&](const auto& consumer) {
             if(&consumer==&branch)return false;
             return std::ranges::any_of(extrusion_references(consumer.operations),[&](const auto& reference) {
                 return std::ranges::any_of(branch.operations,[&](const auto& operation){return operation.owner_id==reference.owner_id;});
             });
-        });
+        }));
         if(!requested_vertices.empty())for(const auto& consumer:branches)if(&consumer!=&branch)
             for(const auto& reference:extrusion_point_references(consumer.operations))
                 if(std::ranges::any_of(branch.operations,[&](const auto& operation){return operation.owner_id==reference.owner_id;}))
@@ -12162,20 +12312,31 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
         }
         ImmutableVector<BodyResult> local;
         const auto copy_sources=authored_copy_sources(branch.scope);
-        if(parallel_import) {
-            auto ready=imports.front().get();
-            imports.pop_front();
-            prepare_imports();
-            // Transfer the exact live operands together with their proof.
-            for(const auto& key:ready.cache->insertion_order) {
-                const auto inserted=live_cache_->boundaries.insert_or_assign(
-                    key,std::move(ready.cache->boundaries.at(key))).second;
-                if(!inserted)continue;
-                live_cache_->insertion_order.push_back(key);
-                if(live_cache_->insertion_order.size()>kLiveShapeCacheLimit) {
-                    live_cache_->boundaries.erase(live_cache_->insertion_order.front());
-                    live_cache_->insertion_order.pop_front();
+        if(!workers.empty()) {
+            auto ready=pending[published].get_future().get();
+            {std::lock_guard lock(schedule);++published;}
+            room.notify_one();
+            // The live operand and the corresponding original reference
+            // packet must travel together. Otherwise a later cut can restore
+            // an archived prefix instead of continuing on its native shape.
+            const auto transfer=[&](auto entries,auto order) {
+                auto& target=live_cache_.get()->*entries;
+                auto& keys=live_cache_.get()->*order;
+                for(const auto& key:ready.cache.get()->*order) {
+                    const auto inserted=target.insert_or_assign(
+                        key,std::move((ready.cache.get()->*entries).at(key))).second;
+                    if(!inserted)continue;
+                    keys.push_back(key);
+                    if(keys.size()>kLiveShapeCacheLimit) {
+                        target.erase(keys.front());
+                        keys.pop_front();
+                    }
                 }
+            };
+            transfer(&LiveCache::boundaries,&LiveCache::insertion_order);
+            if(parallel_profiles) {
+                transfer(&LiveCache::copy_references,&LiveCache::copy_reference_order);
+                transfer(&LiveCache::history_frames,&LiveCache::history_frame_order);
             }
             for(auto& row:ready.rows)
                 if(row.calculation_provenance==ready.cache->provenance)
@@ -12468,8 +12629,7 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
                         boundary.calculation_errors&&
                     cached_local[local_index].source_fingerprint==
                         boundary.source_fingerprint;
-                const auto published_key=history_fingerprint(
-                    operations,boundaries.size()+1);
+                const auto& published_key=published_keys[boundaries.size()+1];
                 // The old last slot holds the whole document. If an edit
                 // extends history, publish the local packet at that index.
                 if(unchanged_local&&
@@ -12514,7 +12674,7 @@ std::vector<BodyResult> OcctKernel::evaluate_body_histories(
     document.kernel_shape = kernel_body_compound;
     profile("viewer aggregate");
     aggregate_body_properties(document,available);
-    if(document.resolved_up_to_limits.empty())document.source_fingerprint = history_fingerprint(operations, operations.size());
+    if(document.resolved_up_to_limits.empty())document.source_fingerprint=published_keys.back();
     else {
         auto canonical=operations;
         for(auto& operation:canonical)resolve_ordered_up_to_operation(operation,document.resolved_up_to_limits);
@@ -14550,7 +14710,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     // Later cuts and copies retain the FORM's rational patches.
                     // Their complete properties need the same exact parallel
                     // integration as the FORM itself, not a serial reintegration.
-                    has_forms,guide_reuse,false,requested);
+                    has_forms,guide_reuse,false,requested,true,nullptr,
+                    original&&collect&&persist&&!requested?context.repeated_step:nullptr,&operation.owner_id);
                 if(!eager_face_measurements&&(original||collect)&&!result.kernel_faces.empty()) {
                     BodyResult source;source.kernel_shape=result.kernel_shape;source.kernel_faces=result.kernel_faces;
                     source.source_fingerprint=operation.owner_id;source.physical_properties_current=false;

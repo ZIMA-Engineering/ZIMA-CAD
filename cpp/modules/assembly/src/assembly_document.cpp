@@ -111,6 +111,7 @@ struct AssemblyDocument::SceneCache {
         ComponentPlacement placement;
         kernel::BodySnapshot source;
         std::map<kernel::ObjectEnvelopeKey,kernel::ModelEnvelope> frames;
+        std::shared_ptr<const decltype(frames)> completed_frames;
         std::vector<std::shared_ptr<const kernel::ViewerMesh>> inputs,packets;
         std::shared_ptr<const kernel::ViewerMesh> origin;
     };
@@ -2879,6 +2880,12 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     const bool direct=parallel_edges&&cuts.empty()&&std::ranges::none_of(components,[&](const auto& part) {
         return std::ranges::any_of(part.placement_references,displays_dimension);
     });
+    // A plain material scene has only its own Origin plus occurrence paths
+    // with disjoint prefixes. Authored annotations and welds may contribute
+    // additional samples, so keep their complete frame pass.
+    const bool separate_frames=direct&&sketches.empty()&&constructions.empty()&&
+        sketch_containers.empty()&&welds.empty();
+    std::size_t reused_frame_sets{};
     decltype(scene_cache_->occurrences) previous,next;
     if(incremental){std::lock_guard lock(scene_cache_->mutex);previous=scene_cache_->occurrences;}
     std::vector<std::shared_ptr<const kernel::ViewerMesh>> packets;
@@ -2968,7 +2975,7 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 milliseconds(started),changed.size(),triangle_count,workers);
             built_packets+=changed.size();built_triangles+=triangle_count;
         }
-        for(const auto& [key,frame]:prepared->frames)scene.annotation_frames[key]=frame;
+        const auto first_packet=packets.size();
         for(const auto& packet:prepared->packets) {
             if(!direct)append_prepared_mesh(scene,*packet,!parallel_edges);
             packets.push_back(packet);
@@ -2984,10 +2991,27 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
                 append_occurrence_mesh(*packet,origin.origin_viewer_mesh(),component);
                 prepared->origin=std::move(packet);
             }
-            for(const auto& [key,frame]:prepared->origin->annotation_frames)scene.annotation_frames[key]=frame;
             if(!direct)append_prepared_mesh(scene,*prepared->origin,!parallel_edges);
             packets.push_back(prepared->origin);
         }
+        if(separate_frames) {
+            if(same_source&&old->completed_frames) {
+                prepared->completed_frames=old->completed_frames;
+                ++reused_frame_sets;
+            } else {
+                auto bounds=std::make_shared<decltype(prepared->frames)>(prepared->frames);
+                if(prepared->origin)
+                    for(const auto& [key,frame]:prepared->origin->annotation_frames)(*bounds)[key]=frame;
+                std::vector<const kernel::ViewerMesh*> samples;
+                for(auto i=first_packet;i<packets.size();++i)samples.push_back(packets[i].get());
+                kernel::include_object_samples(*bounds,samples);
+                prepared->completed_frames=std::move(bounds);
+            }
+        }
+        const auto& frames=separate_frames?*prepared->completed_frames:prepared->frames;
+        for(const auto& [key,frame]:frames)scene.annotation_frames[key]=frame;
+        if(!separate_frames&&prepared->origin)
+            for(const auto& [key,frame]:prepared->origin->annotation_frames)scene.annotation_frames[key]=frame;
         next.emplace(component.occurrence_id,std::move(prepared));
     }
     const auto build_datums=[&](double size) {
@@ -3261,7 +3285,12 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
     for(const auto& cut:cuts)frame_source.history.push_back(cut.definition);
     const auto datums_ms=milliseconds(datums_started);
     const auto envelopes_started=now();
-    result.annotation_frames=zima::document::part_annotation_envelopes(frame_source,result);
+    if(separate_frames) {
+        auto& root=result.annotation_frames[{}];
+        if(!root.valid)root=kernel::model_envelope(result);
+        kernel::include_object_samples(result.annotation_frames,std::array{packets.front().get()});
+        if(profile)std::fprintf(stderr,"Assembly completed occurrence frames reused=%zu\n",reused_frame_sets);
+    } else result.annotation_frames=zima::document::part_annotation_envelopes(frame_source,result);
     if(incremental)result.assembly_packets=std::move(composition);
     if(std::getenv("ZIMA_CPP_PROFILE_COMMAND"))std::fprintf(stderr,
         "Assembly occurrence preparation document=%s reused_packets=%zu built_packets=%zu reused_triangles=%zu built_triangles=%zu\n",

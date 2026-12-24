@@ -230,7 +230,7 @@ void check_changed_source(kernel::OcctKernel& kernel,const std::filesystem::path
     require(std::abs(first.volume-24)<1e-8&&std::abs(second.volume-60)<1e-8,
         "A later import reused stale geometry for the same filename");
 }
-void check_independent_bodies(const std::filesystem::path& path) {
+void check_independent_bodies(const std::filesystem::path& path,bool test_variations=false) {
     // Both runs consume the same frozen bytes, persistent owners and placements.
     const auto flag="ZIMA_CPP_TEST_FORCE_SERIAL_STEP_BODIES";
     const auto original=qgetenv(flag);
@@ -248,6 +248,27 @@ void check_independent_bodies(const std::filesystem::path& path) {
         require(document::serialize_body_result(reference[i])==
                 document::serialize_body_result(imported.calculated[i]),
             "STEP Body scheduling changed geometry, order, references or properties");
+    if(!test_variations)return;
+    auto changed=operations;
+    const auto& source=std::get<kernel::StepRequest>(changed.front().primitive);
+    std::size_t count{};
+    for(auto& op:changed) {
+        auto& step=std::get<kernel::StepRequest>(op.primitive);
+        if(step.frozen_brep!=source.frozen_brep||!step.topology.shares_with(source.topology))continue;
+        if(++count==2)step.translation={3.,-4.,7.};
+        if(count==3)op.mesh_deflection=0.025;
+    }
+    require(count>=4,"STEP reuse test needs four matching frozen definitions");
+    kernel::FaceMeasurementScope deferred(false);
+    qunsetenv(flag);
+    const auto scheduled=kernel::OcctKernel{}.evaluate_history_incremental(changed,{});
+    qputenv(flag,"1");
+    const auto fresh=kernel::OcctKernel{}.evaluate_history_incremental(changed,{});
+    if(original.isNull())qunsetenv(flag);else qputenv(flag,original);
+    require(scheduled.size()==fresh.size(),"Changed STEP history lost occurrences");
+    for(std::size_t i=0;i<fresh.size();++i)
+        require(document::serialize_body_result(fresh[i])==document::serialize_body_result(scheduled[i]),
+            "Repeated STEP placement, deflection or deferred measurements crossed owners");
 }
 }
 int main(int argc,char** argv) {
@@ -773,7 +794,7 @@ int main(int argc,char** argv) {
             pair.definition_id="paired-root";pair.name="Pair";pair.children={root,other};
             const auto path=directory/"paired.step";
             kernel.export_step(pair,path.string());
-            check_independent_bodies(path);
+            check_independent_bodies(path,true);
         }
         check_shared_source(kernel,source);
         check_changed_source(kernel,directory);
@@ -787,6 +808,16 @@ int main(int argc,char** argv) {
         kernel::StepSourceDocument tolerant_source(document::path_to_utf8(source));
         const kernel::StepRequest valid_request{document::path_to_utf8(source),
             valid_node->definition_id,{},{},"tolerant-valid"};
+        std::vector<kernel::StepRequest> batch;
+        for(const auto& id:definitions)
+            batch.push_back({document::path_to_utf8(source),id,{},{},"batch-"+id});
+        const auto grouped=kernel.freeze_step_components(batch,&tolerant_source);
+        for(std::size_t i=0;i<batch.size();++i) {
+            const auto single=kernel.freeze_step_components({batch[i]},&tolerant_source).front();
+            require(grouped[i].brep&&single.brep&&*grouped[i].brep==*single.brep&&
+                    !single.topology.empty()&&grouped[i].topology.get()==single.topology.get(),
+                "Batch STEP transfer changed archive, topology order, labels or locators");
+        }
         auto missing_request=valid_request;
         missing_request.component_path="0:999999";
         missing_request.reference_owner_id="tolerant-invalid";
