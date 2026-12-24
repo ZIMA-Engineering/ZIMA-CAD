@@ -140,6 +140,9 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         check(!commands.contains(modeling_feature)&&block&&commands.size()>=2&&commands.back()==block&&
             commands.at(commands.size()-2)==window.findChild<QAction*>("insertSymbolAction")&&menu->actions().contains(block),
             "Modeling must keep Feature in Insert and place Block below Symbol");
+        auto* stock=window.findChild<QAction*>("insertStockAction");
+        check(stock&&commands.contains(stock)&&commands.indexOf(stock)<commands.size()-2&&
+              menu->actions().contains(stock),"Insert into Body must precede the Symbol and Block group");
         for(int i=0;i<6;++i)
             check(commands.contains(window.findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i))),
                 "Missing direct modeling shortcut");
