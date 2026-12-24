@@ -2,9 +2,12 @@
 #include "body_properties_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QFileDialog>
+#include <QLineEdit>
 #include <QAction>
 #include <QTimer>
+#include <zima/document/file_path.hpp>
 #include <zima/document/weldment_source.hpp>
 #include <QDialogButtonBox>
 #include <QPushButton>
@@ -93,15 +96,21 @@ int verify_body_link(QApplication& application,AssemblyWorkspaceWindow& window,c
         const auto select_stock=[&] {
             auto* action=window.findChild<QAction*>("insertStockAction");
             check(action&&action->isEnabled(),"Insert into Body command unavailable");
-            QTimer::singleShot(50,&window,[&] {
+            // A focused Qt filename field can ignore selectFile(). Wait for
+            // the modal picker and enter the fixture path as a user would.
+            QElapsedTimer elapsed;
+            QTimer choose;
+            QObject::connect(&choose,&QTimer::timeout,[&] {
                 auto* file=qobject_cast<QFileDialog*>(application.activeModalWidget());
-                if(!file)file=window.findChild<QFileDialog*>();
-                if(file) {
-                    file->selectFile(QString::fromStdString(source_file.string()));
+                if(!file)return;
+                if(elapsed.hasExpired(10000)){file->reject();return;}
+                if(auto* input=file->findChild<QLineEdit*>("fileNameEdit")) {
+                    input->setText(QString::fromStdString(document::path_to_utf8(source_file)));
                     static_cast<QDialog*>(file)->accept();
                 }
             });
-            action->trigger();flush();
+            elapsed.start();choose.start(50);
+            action->trigger();choose.stop();flush();
             auto* chooser=window.findChild<QComboBox*>("stockSourceChoice");
             check(chooser&&chooser->count()==2,"Stock chooser did not offer both Bodies");
             chooser->setCurrentIndex(chooser->findData("scaled-source"));flush();
