@@ -97,7 +97,28 @@ A subsequent Windows check used a 10 × 8 × 6 mm block, first alone and then in
 
 Deactivation now returns to the Part's Body list in either context. The check compared the available creation, copy, scale, mirror, pattern and Boolean actions for one Body, opened and cancelled Body creation, measured the whole Part and reactivated the Body. It did not commit every Body-list command. The mixed-unit measurement test also covers a deferred mass value during material assignment. A direct physical quantity assignment keeps its expression when the document unit changes, while its stored numeric output still converts.
 
-The separate nested Sketch return check passed. The longer nested Sketch drag test stopped at the assertion checking the saved point displacement, active occurrence and passive geometry. An earlier Windows executable reproduced the failure. No Sketcher solver or manipulation changes were made in this follow-up.
+## Nested Sketch point dragging on Windows
+
+A Sketch edited through Properties is a private draft. Saving before the
+parent Properties confirmation must leave the source file unchanged.
+An earlier check expected that Save to persist the new point. After checking
+the draft directly, the test exposed an independent display failure. During
+a drag in an Assembly-owned draft without a retained editing layer, the
+preview published an empty base. It now builds the Assembly input once at
+drag start, using the same occurrence and history as a stationary preview.
+
+| Scope | Checks that passed |
+| --- | --- |
+| Rotated multi-Body Part inside a rotated subassembly | Pick the exact occurrence, drag the same free endpoint twice, check both ray intersections in local coordinates to 1e-6 mm, Undo and Redo each drag, retain the passive occurrence and exclude the active downstream solid. |
+| Sketch owned by the active subassembly | Repeat both drags in its own plane, retain the passive Part during motion, verify local coordinates, Undo, Redo, confirm Properties, save and reload the native document. |
+| Trim and draft boundaries | Cancel a placed trim after dragging and retain both point edits. Confirm the parent dialog and reload the Part. Standalone native and external line and external circle trims exercise Cancel and confirmation. Verify the unchanged source and exact linear reference. |
+| Companion native and GUI checks | Sketcher contracts, serialization, contour dragging, coordinate frames, horizontal/vertical views, angle sectors, rectangular constraints, perpendicular contacts, external midpoints, dimension and reference commands, trim fragments, contacts and external boundaries. The dimension suite includes distance, X/Y in both orders, line distance, angles, radius, diameter, locked edits and reference dimensions. The external line GUI suite and the nested return check passed. |
+
+The focused nested mouse fixtures use an underconstrained straight endpoint.
+The native and separate GUI checks do not establish every combination of
+locked, unlocked, fully constrained, redundant, external, reversed and
+curved contacts inside a nested occurrence. No solver, placement or native
+format contract changed. Linux was not run.
 
 ## Other checks
 
