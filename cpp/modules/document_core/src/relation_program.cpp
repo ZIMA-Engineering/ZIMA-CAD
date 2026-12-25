@@ -666,8 +666,16 @@ RelationUnitConversion RelationProgram::convert_units(const RelationInputs& inpu
     RelationUnitConversion converted{data_->source,{}};
     for(const auto& condition:data_->conditions)convert_names(condition);
     for(const auto& a:data_->assignments) {
-        convert_names(a.expression);const auto type=lookup(a.target);const double factor=fixed_unit_names.contains(a.target)?1.:factor_for(type,*a.expression);
+        const auto type=lookup(a.target);const double factor=fixed_unit_names.contains(a.target)?1.:factor_for(type,*a.expression);
         if(std::holds_alternative<double>(type.data))converted.outputs[a.target]={type.units,factor,a.expression->line};
+        // A direct physical quantity already follows the document unit. Keep
+        // its empty value valid until deferred analysis publishes the number.
+        if(a.expression->op=="name"){
+            const auto& name=std::get<std::string>(a.expression->value.data);
+            if(const auto it=inputs.find(name);it!=inputs.end()&&it->second.calculated&&
+                    !fixed_unit_names.contains(name)&&factor==factor_for(it->second.value,*a.expression))continue;
+        }
+        convert_names(a.expression);
         if(factor!=1) {
             const auto tokens=lex(a.source,a.expression->line);const auto start=line_offsets.at(a.expression->line-1);
             edits.push_back({start+tokens[2].column-1,0,"("});
