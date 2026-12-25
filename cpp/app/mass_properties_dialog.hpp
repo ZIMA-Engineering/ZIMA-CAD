@@ -49,7 +49,7 @@ public:
             content->addStretch();refresh();return;
         }
         auto* show=new QCheckBox(tr("Zobrazit uložené těžiště"));show->setObjectName("bodyPropertiesVisible");show->setChecked(row_.visible);
-        content->addWidget(show);connect(show,&QCheckBox::toggled,this,[this](bool on){row_.visible=on;preview_(current());});
+        content->addWidget(show);connect(show,&QCheckBox::toggled,this,[this](bool on){row_.visible=on;});
         auto* hint=new QLabel(tr("Těžiště je náhled. Uložit přidá měření do historie. OK nebo Zrušit zavře okno bez uložení."));
         hint->setWordWrap(true);content->addWidget(hint);content->addStretch();refresh();
         auto* save_button=new QPushButton(tr("Uložit"),this);save_button->setObjectName("saveBodyProperties");save_button->setAutoDefault(false);
@@ -58,7 +58,7 @@ public:
             try{save_(current());setProperty("bodyPropertiesSaved",true);accept();}
             catch(const std::exception& e){result_->setText(QString::fromUtf8(e.what()));}
         });
-        connect(name_,&QLineEdit::textChanged,this,[this,save_button]{save_button->setEnabled(!name_->text().trimmed().isEmpty());preview_(current());});
+        connect(name_,&QLineEdit::textChanged,this,[this,save_button]{save_button->setEnabled(!name_->text().trimmed().isEmpty());});
     }
     const auto& assembly_measurement() const {return assembly_;}
     document::BodyProperties current()const{auto row=row_;if(name_)row.name=name_->text().trimmed().toStdString();return row;}

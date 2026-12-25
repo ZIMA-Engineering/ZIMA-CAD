@@ -1810,6 +1810,29 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     workspace_stack_->setCurrentWidget(model_workspace_);
     operation_activity_->set_view(viewer_);
     command_guidance_->set_view(viewer_);
+    // Build the same local input packet for a standalone Part and the
+    // exact active occurrence. The Assembly publisher places it once.
+    const auto body_dialog_mesh=[&](const auto& calculated) {
+        kernel::ViewerMesh display;
+        if (!calculated.empty()) for (const auto& id : *body_dialog_context_) {
+            const auto found = calculated.back().body_outputs.find(id);
+            if (found != calculated.back().body_outputs.end()) append_mesh(display, found->second->mesh);
+            else if(calculated.back().body_outputs.empty()&&body_dialog_context_->size()==1)append_mesh(display,calculated.back().mesh);
+        }
+        // Body placement edits move its complete calculated local packet.
+        // Reading the branch cache keeps import, topology and tessellation
+        // out of the preview path, including after source STEP deletion.
+        if (body_dialog_preview_ && !calculated.empty()) {
+            const auto* edited = body_dialog_preview_->body_history.find(body_dialog_step_id_);
+            const auto local = calculated.back().body_boundaries.find(body_dialog_step_id_);
+            if (edited && !edited->link && local != calculated.back().body_boundaries.end() && !local->second.empty()) {
+                auto placed=body_dialog_preview_->place_body_mesh(local->second.back().mesh, body_dialog_step_id_);
+                if(body_dialog_context_->empty())display=std::move(placed);
+                else append_mesh(display,std::move(placed));
+            }
+        }
+        return display;
+    };
     const auto* assembly = workspace_.open_assembly(workspace_.displayed_document_id());
     if (assembly == nullptr) {
         const auto* part = workspace_.open_part(workspace_.displayed_document_id());
@@ -2506,25 +2529,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 if (filtered_cursor_body) display = std::move(filtered_cursor_body->mesh);
                 else if (cursor_body) display = cursor_body->mesh;
             }
-            if (body_dialog_context_) {
-                if (!calculated.empty()) for (const auto& id : *body_dialog_context_) {
-                    const auto found = calculated.back().body_outputs.find(id);
-                    if (found != calculated.back().body_outputs.end()) append_mesh(display, found->second->mesh);
-                    else if(calculated.back().body_outputs.empty()&&body_dialog_context_->size()==1)append_mesh(display,calculated.back().mesh);
-                }
-                // Body placement edits move its complete calculated local packet.
-                // Reading the branch cache keeps import, topology and tessellation
-                // out of the preview path, including after source STEP deletion.
-                if (body_dialog_preview_ && !calculated.empty()) {
-                    const auto* edited = body_dialog_preview_->body_history.find(body_dialog_step_id_);
-                    const auto local = calculated.back().body_boundaries.find(body_dialog_step_id_);
-                    if (edited && !edited->link && local != calculated.back().body_boundaries.end() && !local->second.empty()) {
-                        auto placed=body_dialog_preview_->place_body_mesh(local->second.back().mesh, body_dialog_step_id_);
-                        if(body_dialog_context_->empty())display=std::move(placed);
-                        else append_mesh(display,std::move(placed));
-                    }
-                }
-            }
+            if (body_dialog_context_) display=body_dialog_mesh(calculated);
             // Retire only the base scene's automatic datums. Explicit reference
             // inspection and transient command previews are appended below.
             filter_surface_shell_datums(display,document);
@@ -3241,7 +3246,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             document.effective_history_cursor()==document.complete_history_order().size()) {
         const auto& part=active_part->session.document();
         const auto path=assembly::InstancePath::decode(*active_part_occurrence);
-        if(activation_uses_published_material(workspace_,path)&&part.symbol_annotations.empty()&&
+        if(part.body_properties.empty()&&activation_uses_published_material(workspace_,path)&&part.symbol_annotations.empty()&&
                 std::ranges::none_of(part.sketches,[&](const auto& sketch){return sketch_visible_outside_sketcher(part,sketch);})) {
             const auto& body=part.body_history.bodies().front();
             if(body.kind()==document::BodyKind::Material&&!body.derived_copy&&!body.scale&&!body.link) {
@@ -3584,7 +3589,8 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 return owner&&owner->feature_kind==document::FeatureKind::Sketch&&
                     (construction_dimension_object_id_==owner->id||construction_dimension_object_id_==sketch.id);
             });
-            const bool ordinary=(!properties_dialog_||part_sketch_input_layer)&&
+            // A saved centroid owns selectable geometry absent from the published material packet.
+            const bool ordinary=active_part->session.document().body_properties.empty()&&(!properties_dialog_||part_sketch_input_layer)&&
                 (active_sketch_id_.empty()||part_sketch_input_layer)&&
                 !assembly_cut_rollback_&&(!part_rollback_||part_sketch_input_layer)&&
                 !derived_copy_assembly_preview_&&!construction_parameter_preview_&&(!primitive_origin_preview_mesh_||part_sketch_input_layer)&&
@@ -3598,8 +3604,12 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             if(active_fem_body()&&(!properties_dialog_||fem_condition_preview_))
                 live_source.mesh=fem_display_mesh();
             else {
-                if(!ordinary)live_source.mesh = sketch_input_mesh(active_part->session);
-                append_mesh(live_source.mesh, active_part_origins(active_part->session.document()));
+                const auto& source=body_dialog_preview_?*body_dialog_preview_:active_part->session.document();
+                if(body_dialog_context_)live_source.mesh=body_dialog_mesh(active_part->session.calculated_boundaries());
+                else if(!ordinary)live_source.mesh = sketch_input_mesh(active_part->session);
+                append_mesh(live_source.mesh, active_part_origins(source));
+                if(active_sketch_id_.empty()&&!part_rollback_&&!body_dialog_context_)
+                    append_mesh(live_source.mesh,document::body_properties_origins(active_part->session.document(),tr("Těžiště").toStdString()));
                 if (!visible_local_origin_ids_.empty()) {
                     append_mesh(live_source.mesh, local_container_context_mesh(
                         active_part->session.document(), visible_local_origin_ids_,

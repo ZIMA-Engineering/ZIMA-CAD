@@ -358,6 +358,7 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
             if(!retain()||!activation_uses_published_material(workspace_,path))return false;
             kernel::ViewerMesh origins;
             if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                if(!part->session.document().body_properties.empty())return false;
                 origins=active_part_origins(part->session.document());
                 const auto top=workspace_.displayed_document_id();
                 const auto transform=[&](auto point){return workspace_.occurrence_point_to_scene(top,path,point);};

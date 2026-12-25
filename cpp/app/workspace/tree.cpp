@@ -1546,7 +1546,7 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
         } else if (active_occurrence) {
             const auto* active_part = workspace_.open_part(component.source_document_id);
             if (active_part != nullptr) {
-                add_part_tree_children(item, active_part->session.document());
+                add_part_tree_children(item, body_dialog_preview_?*body_dialog_preview_:active_part->session.document());
                 item->setExpanded(true);
             }
         } else {

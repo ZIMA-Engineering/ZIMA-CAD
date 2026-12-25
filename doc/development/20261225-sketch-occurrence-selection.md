@@ -91,6 +91,14 @@ median of the individual open-and-cancel medians was 115 ms standalone
 and 128 ms in context. This probe did not commit new features, test every
 parameter or measure a large Assembly.
 
+## Body commands in the active Part
+
+A subsequent Windows check used a 10 × 8 × 6 mm block, first alone and then in two grounded occurrences of the same Part. One occurrence was translated by (80, 50, 10) mm and rotated 90 degrees about Z. Measurement of the active Body returned 480 mm³. Its preview and saved centroid followed the active occurrence with the other occurrence still visible. The test exercised Cancel, explicit Save, reopening the inspector, selection in the Tree, Undo and Redo. Inspection left the Body calculation counter unchanged.
+
+Deactivation now returns to the Part's Body list in either context. The check compared the available creation, copy, scale, mirror, pattern and Boolean actions for one Body, opened and cancelled Body creation, measured the whole Part and reactivated the Body. It did not commit every Body-list command. The mixed-unit measurement test also covers a deferred mass value during material assignment. A direct physical quantity assignment keeps its expression when the document unit changes, while its stored numeric output still converts.
+
+The separate nested Sketch return check passed. The longer nested Sketch drag test stopped at the assertion checking the saved point displacement, active occurrence and passive geometry. An earlier Windows executable reproduced the failure. No Sketcher solver or manipulation changes were made in this follow-up.
+
 ## Other checks
 
 Four separate Windows GUI checks remained unsuccessful. The compact
