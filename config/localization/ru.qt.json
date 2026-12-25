@@ -27,7 +27,7 @@
   "Use matches": "Применить совпадения",
   "Arc %1": "Дуга %1",
   "Tangent joint": "Касательное соединение",
-  "Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end.": "Каждый отрезок или дуга образует один стержень. Соединяйте дуги по касательной. Разделите геометрию эскиза в месте окончания стержня.",
+  "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Каждый отрезок или дуга образует один стержень. Стойки обрезаются по дуговому профилю. Разделите геометрию эскиза в месте окончания стержня.",
   "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Для изменения нажмите на стержень, номер профиля или узел. Чтобы изменить высоту, перетащите фиолетовую стрелку в 3D-виде.",
   "Click a line or arc in the 3D view to select its sketch.": "Нажмите на отрезок или дугу в 3D-виде, чтобы выбрать весь эскиз.",
   "Line %1": "Отрезок %1",

@@ -22,6 +22,9 @@ std::optional<SketchPointAlignment> AssemblyWorkspaceWindow::sketch_point_alignm
           sketch_circle_active_ || sketch_arc_active_ || sketch_ellipse_active_ || sketch_elliptical_arc_active_ || sketch_bspline_active_ || template_image_anchor_)) return std::nullopt;
     const auto position=sketch->intersect_ray(origin,direction);
     if (!position) return std::nullopt;
+    // Give the accepted start priority over incidental point alignments.
+    if(sketch_three_point_arc_&&pending_three_point_arc_[0]&&!pending_three_point_arc_[1]&&
+       inferred_arc_chord(*position,{},std::nullopt).kind)return std::nullopt;
     return infer_sketch_point_alignment(*sketch,*position,viewer_->world_tolerance_for_pixels(2.0*viewer_->devicePixelRatioF()),sketch_inference_settings_);
 }
 

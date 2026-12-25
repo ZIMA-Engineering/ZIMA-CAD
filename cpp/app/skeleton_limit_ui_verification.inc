@@ -27,6 +27,13 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             }
             auto points=sketcher::Sketch::create_default();points.plane_auto=false;
             for(double x:{-10.,10.})for(double y:{-8.,8.})static_cast<void>(points.add_point(x,y));
+            const bool repair=qEnvironmentVariableIsSet("ZIMA_VERIFY_SKELETON_REPAIR");
+            if(repair) {
+                auto lost=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Point);
+                lost.source_document_id=part.document_id;lost.source_owner_id=sketch.id;
+                lost.source_semantic_key="point:removed";lost.broken=true;lost.cached_points={{-7.,5.}};
+                points.add_external_reference(std::move(lost));
+            }
             auto sweep=document::PartDocument::create_feature_container(points.id);points.owner_container_id=sweep.id;
             sweep.feature.result_type=document::ProfileResultType::Curves;sweep.feature.sides[0].length=40;
             part.history={owner,sweep};part.sketches={sketch,points};
@@ -62,6 +69,48 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW")) {
                 view->set_view_direction({1.,-2.,1.3});view->fit_all();flush();
                 window.grab().save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+"-skeleton.png");
+            }
+            if(repair) {
+                const auto row=[&](const std::string& id,const char* role)->QTreeWidgetItem* {
+                    for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)==role&&
+                        (id.empty()||(*it)->data(0,Qt::UserRole).toString().toStdString()==id))return *it;
+                    return nullptr;
+                };
+                auto* feature=row(sweep.id,"part-container");check(feature,"Missing trajectory feature");
+                window.show_tree_item_properties(feature);flush();
+                const auto visible=count(sketch.id,"segment:");
+                auto* open=window.findChild<QPushButton*>("featureSketchButton");check(open,"Missing trajectory Sketch");
+                open->click();flush();
+                auto* bad=row(points.external_references.front().id,"sketch-external-reference");
+                check(bad,"Unresolved reference missing from the Tree");
+                tree->setCurrentItem(bad);tree->itemClicked(bad,0);flush();
+                QKeyEvent remove(QEvent::KeyPress,Qt::Key_Delete,Qt::NoModifier);
+                QApplication::sendEvent(&window,&remove);flush();
+                check(!row({},"sketch-external-reference"),"Unresolved reference survived Delete");
+                auto* action=window.findChild<QAction*>("sketchExternalReferenceAction");
+                check(action&&action->isEnabled(),"Reference command disabled after removal");
+                action->trigger();flush();
+                view->set_camera_frame({25,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,50.,45.);flush();
+                std::cout<<"Prior profile edges Properties="<<visible<<" Sketcher="<<count(sketch.id,"segment:")<<std::endl;
+                for(int sign:{-1,1}) {
+                    const double scale=view->height()/50.;
+                    const QPointF pixel(view->width()*.5+sign*10*scale,view->height()*.5-8*scale);
+                    const auto candidates=view->selection_candidates_at(pixel);
+                    check(std::ranges::any_of(candidates,[&](const auto& c){
+                        return c.instance_path==path&&c.owner_id==sketch.id&&c.semantic_key.starts_with("point:");
+                    }),"Missing preceding Sketch point candidate after removing a broken reference");
+                    for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent event(type,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(view,&event);
+                    }
+                    flush();int refs=0;
+                    for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="sketch-external-reference")++refs;
+                    check(refs==(sign<0?1:2),"View click did not add replacement reference");
+                }
+                check(visible==4,"Missing preceding Sketch in trajectory Properties");
+                check(kernel::body_calculation_count.load()==calls&&run("documents")==before,"Reference repair changed live Part");
+                continue;
             }
             for(const bool commit:{false,true}) {
                 QTreeWidgetItem* row{};

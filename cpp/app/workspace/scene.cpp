@@ -3446,11 +3446,19 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             // ordinary transient channels. Only this unchanged rollback packet
             // is restored; normal Tree/selection/source initialization still ran.
         } else if (active_part != nullptr) {
-            zima::kernel::BodyResult boundary = part_rollback_->input_body
-                .value_or(zima::kernel::BodyResult{});
-            append_boundary_input_sketches(boundary.mesh, active_part->session.document());
-            if(editing_sketch&&active_part->session.document().document_id==workspace_.active_document_id()) {
+            const auto& input=active_part->session.document();
+            const bool sketch_editor=editing_sketch&&input.document_id==workspace_.active_document_id();
+            zima::kernel::BodyResult boundary;
+            // An input containing only Sketches has no calculated solid. Use
+            // the same Body cursor for the profile dialog and its Sketcher.
+            if(sketch_editor||((owned_profile||!sketch_properties_preview_id_.empty())&&
+                    !input.body_history.bodies().empty()))
                 boundary.mesh=sketch_input_mesh(active_part->session);
+            else {
+                if(part_rollback_->input_body)boundary=*part_rollback_->input_body;
+                append_boundary_input_sketches(boundary.mesh,input);
+            }
+            if(sketch_editor) {
                 append_mesh(boundary.mesh,sketch_viewer_mesh(*editing_sketch));
             } else if (!sketch_properties_preview_id_.empty() && primitive_origin_preview_mesh_ &&
                        !primitive_origin_preview_in_overlay_ && workspace_.active_occurrence_path()==part_rollback_->instance_path) {

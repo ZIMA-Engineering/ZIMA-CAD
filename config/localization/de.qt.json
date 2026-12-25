@@ -27,7 +27,7 @@
   "Use matches": "Treffer übernehmen",
   "Arc %1": "Bogen %1",
   "Tangent joint": "Tangentialverbindung",
-  "Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end.": "Jede Linie und jeder Bogen ergibt einen Stab. Bögen tangential anschließen. Die Skizzengeometrie am gewünschten Stabende teilen.",
+  "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Jede Linie und jeder Bogen bildet einen Stab. Pfosten werden am gebogenen Profil beschnitten. Teilen Sie die Skizzengeometrie dort, wo ein Stab enden soll.",
   "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Zum Bearbeiten auf Stab, Profilnummer oder Knoten klicken. Zum Ändern der Höhe am violetten Pfeil in der 3D-Ansicht ziehen.",
   "Click a line or arc in the 3D view to select its sketch.": "In der 3D-Ansicht auf eine Linie oder einen Bogen klicken, um die zugehörige Skizze auszuwählen.",
   "Line %1": "Strecke %1",

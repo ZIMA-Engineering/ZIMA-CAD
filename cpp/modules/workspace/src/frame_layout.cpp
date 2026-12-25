@@ -37,6 +37,10 @@ Point path_tangent(const Line& line,double fraction){
     const auto radial=dimension_sub(truss::on_path(line.a,line.b,line.arc,fraction),line.arc.center);
     return dimension_scale(dimension_unit(dimension_cross(line.arc.normal,radial)),std::copysign(1.,line.arc.sweep));
 }
+double Member::EndCircle::reach(double y) const {
+    const double d=std::abs(y-across);
+    return axial+branch*std::sqrt((radius-d)*(radius+d));
+}
 double Member::blank_mm() const {
     if(bend_radius_mm)return span_mm();
     if(outline.empty())return 0.;
@@ -114,6 +118,16 @@ Layout prepare(std::span<const Line> lines){
                 };
                 if(norm(dimension_add(ray(n.sources[0]),ray(n.sources[1])))<=angular)n.kind=Joint::Mitre;
             }else if(continuous[i]==int(n.sources.size()))n.kind=Joint::Free;
+            if(n.kind==Joint::Manual&&n.sources.size()==2){
+                auto a=n.sources[0],b=n.sources[1];
+                if(lines[b].arc.sweep)std::swap(a,b);
+                const auto& stops=g.stations[b];
+                if(!lines[b].arc.sweep&&(stops.front()==i||stops.back()==i)){
+                    // A through arch remains a single revolution, including
+                    // when the approaching post is at its outer end.
+                    n.kind=Joint::Tee;n.through=a;
+                }
+            }
             continue;
         }
         if(continuous[i]==1&&n.sources.size()==2)n.kind=Joint::Tee;
@@ -190,6 +204,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             midpoint=shift(midpoint,normal,s.height_offset_mm);
         }
         members.push_back({key,s,midpoint,t,across,{},{h,h},{0.,0.}});
+        members.back().endpoint_reach_mm=h;
         if(line.arc.sweep)members.back().bend_radius_mm=norm(dimension_sub(line.a,line.arc.center));
     }
     // Resolve the frame before any inside ends. Neither Sketch selection
@@ -242,6 +257,33 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }
             const auto other=node.through.value_or(node.sources[node.sources[0]==key.source?1:0]);
             const auto& peer=members.at(other);
+            if(node.through&&peer.bend_radius_mm){
+                if(*node.through==key.source)continue;
+                const auto delta=dimension_sub(g.lines[other].arc.center,node.location);
+                const double c=dimension_dot(delta,inward),y=dimension_dot(delta,m.transverse);
+                const double side=std::copysign(1.,c);
+                const double r=peer.bend_radius_mm-side*(.5*width(peer.settings)+node.gap_mm);
+                // The selected circular branch must cover the whole section.
+                if(r<=std::abs(y)+half+tolerance_mm||std::abs(c)<=tolerance_mm){m.manual=true;continue;}
+                const Member::EndCircle cut{m.reach_mm[end]-c,y,r,side};
+                m.circular_cut[end]=cut;
+                m.reach_mm[end]=cut.reach(0.);
+                const auto& stops=g.stations[other];
+                if(id==stops.front()||id==stops.back()){
+                    // Cover the outermost post corner at a terminal support.
+                    const int rail_end=id==stops.front()?0:1;
+                    const auto ray=dimension_scale(path_tangent(g.lines[other],rail_end),rail_end?1.:-1.);
+                    const auto radial=dimension_unit(dimension_scale(delta,-1.));
+                    double overhang=0.;
+                    for(double v:{-half,half}){
+                        const auto d=shift(shift(dimension_scale(delta,-1.),m.transverse,v),inward,
+                            m.endpoint_reach_mm-cut.reach(v));
+                        overhang=std::max(overhang,std::atan2(dimension_dot(d,ray),dimension_dot(d,radial)));
+                    }
+                    members[other].reach_mm[rail_end]+=peer.bend_radius_mm*overhang;
+                }
+                continue;
+            }
             if(m.bend_radius_mm||peer.bend_radius_mm){
                 m.reach_mm[end]-=.5*node.gap_mm;
                 continue;
@@ -301,6 +343,27 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 const auto u=double(r>radius?j:steps-j)/steps;
                 const auto angle=std::lerp(-m.reach_mm[0],m.reach_mm[1],u)/radius;
                 m.outline.push_back(shift(shift(center,m.transverse,-r*std::cos(angle)),m.tangent,r*std::sin(angle)));
+            }
+            continue;
+        }
+        if(m.circular_cut[0]||m.circular_cut[1]){
+            // Include the exact axial extremum for blank length. Intermediate
+            // points serve only the preview. The Part uses a native circle arc.
+            for(int e:{1,0}){
+                const auto& cut=m.circular_cut[e];
+                std::vector<double> samples{-half,half};
+                if(cut){
+                    if(std::abs(cut->across)<half)samples.push_back(cut->across);
+                    for(int i=1;i<8;++i)samples.push_back(std::lerp(-half,half,i/8.));
+                    std::ranges::sort(samples);
+                    samples.erase(std::unique(samples.begin(),samples.end()),samples.end());
+                }
+                if(!e)std::ranges::reverse(samples);
+                for(double y:samples){
+                    const double reach=cut?cut->reach(y):m.reach_mm[e]+m.slope[e]*y;
+                    if(reach<=tolerance_mm||m.second_cut[e])m.manual=true;
+                    m.outline.push_back(shift(shift(m.midpoint,m.transverse,y),m.tangent,e?reach:-reach));
+                }
             }
             continue;
         }
@@ -376,17 +439,29 @@ std::optional<Match> match(const Member& a,const Member& b){
        a.settings.section.width_mm!=b.settings.section.width_mm||
        a.settings.section.height_mm!=b.settings.section.height_mm||
        std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
+    if(a.circular_cut[0]||a.circular_cut[1]||b.circular_cut[0]||b.circular_cut[1]){
+        if(a.circular_cut!=b.circular_cut||a.reach_mm!=b.reach_mm||a.slope!=b.slope||
+           a.settings.quarter_turn!=b.settings.quarter_turn)return {};
+        return Match{};
+    }
     if(a.bend_radius_mm||b.bend_radius_mm){
         // Reuse only identical revolutions about the same local axis.
         if(a.bend_radius_mm!=b.bend_radius_mm||a.settings.quarter_turn!=b.settings.quarter_turn||
            a.reach_mm!=b.reach_mm)return {};
         return Match{};
     }
+    // A rotated square envelope does not imply a rotated square profile.
+    // Avoid reversing the flange or web of a section with a handed cut.
+    const auto& stock=a.settings.section.stock;
+    const bool asymmetric=stock.starts_with("EA ")||stock.starts_with("UA ")||
+        stock.starts_with("UPN ")||stock.starts_with("UPE ")||stock.starts_with("T ");
+    if(asymmetric&&a.settings.quarter_turn!=b.settings.quarter_turn)return {};
     // All transforms are proper rotations in 3D. A width flip also flips
     // the height direction. Different roll is harmless for square cuts.
     const bool turn=a.settings.quarter_turn!=b.settings.quarter_turn &&
-        a.settings.section.width_mm!=a.settings.section.height_mm;
+        (a.settings.section.width_mm!=a.settings.section.height_mm||stock.starts_with("HE"));
     for(bool reverse:{false,true})for(bool flip:{false,true}){
+        if(asymmetric&&(reverse||flip))continue;
         bool fits=true;
         for(int e=0;e<2;++e){
             const int j=reverse?1-e:e;

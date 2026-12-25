@@ -36,6 +36,7 @@ struct FrameDefinition {
     std::vector<std::string> sketches;
     std::vector<FramePosition> positions;
     std::vector<FrameGap> gaps;
+    bool unresolved{}; // Definition retained without a current set of calculated Parts.
     bool operator==(const FrameDefinition&) const = default;
 };
 } // namespace zima::assembly

@@ -59,6 +59,15 @@ struct Member {
     struct EndPlane {double reach, slope;bool operator==(const EndPlane&) const = default;};
     std::array<std::optional<EndPlane>,2> second_cut;
     double bend_radius_mm{}; // Positive towards transverse, zero for straight stock.
+    double endpoint_reach_mm{}; // Uncorrected half length to the authored end station.
+    // Circle centre in (outward reach, transverse) coordinates of a post.
+    // The branch selects the side facing the post, independent of line order.
+    struct EndCircle {
+        double axial,across,radius,branch;
+        double reach(double y) const;
+        bool operator==(const EndCircle&) const = default;
+    };
+    std::array<std::optional<EndCircle>,2> circular_cut;
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;
 };

@@ -7,6 +7,7 @@
 #include <zima/viewer/mesh_view.hpp>
 #include <QToolButton>
 #include <zima/workspace/frame_parts.hpp>
+#include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <QCheckBox>
 #include <QComboBox>
@@ -246,19 +247,71 @@ public:
     }
 };
 
+// EN outer dimensions from tools/data/stock-sections.json. The nominal
+// number alone is not the height, e.g. HEA 100 is 96 mm high. Enumerate
+// available files per family without opening hundreds of native documents.
 void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& paths,std::vector<fr::Section>* choices=nullptr){
-    const QRegularExpression pattern("^(SHS|RHS)-EN10219-2-([0-9.]+)x([0-9.]+)x([0-9.]+)-L200[.]prtz$");
+    struct Size {int nominal;double h,b;};
+    struct Series {const char* path;const char* code;std::initializer_list<Size> sizes;};
+    static const Series rolled[]={
+        {"11-I-SECTIONS/01-IPN","IPN",{
+            {80,80,42},{100,100,50},{120,120,58},{140,140,66},{160,160,74},{180,180,82},
+            {200,200,90},{220,220,98},{240,240,106},{260,260,113},{300,300,125},{360,360,143},
+            {400,400,155},{450,450,170},{500,500,185},}},
+        {"11-I-SECTIONS/02-IPE","IPE",{
+            {80,80,46},{100,100,55},{120,120,64},{140,140,73},{160,160,82},{180,180,91},
+            {200,200,100},{220,220,110},{240,240,120},{270,270,135},{300,300,150},{330,330,160},
+            {360,360,170},{400,400,180},{450,450,190},{500,500,200},{550,550,210},{600,600,220},}},
+        {"11-I-SECTIONS/03-HEA","HEA",{
+            {100,96,100},{120,114,120},{140,133,140},{160,152,160},{180,171,180},{200,190,200},
+            {220,210,220},{240,230,240},{260,250,260},{280,270,280},{300,290,300},{320,310,300},
+            {340,330,300},{360,350,300},{400,390,300},{450,440,300},{500,490,300},{550,540,300},
+            {600,590,300},{650,640,300},{700,690,300},{900,890,300},}},
+        {"11-I-SECTIONS/04-HEB","HEB",{
+            {100,100,100},{120,120,120},{140,140,140},{160,160,160},{180,180,180},{200,200,200},
+            {220,220,220},{240,240,240},{260,260,260},{280,280,280},{300,300,300},{320,320,300},
+            {340,340,300},{360,360,300},{400,400,300},{450,450,300},{500,500,300},{550,550,300},
+            {600,600,300},{650,650,300},{700,700,300},{800,800,300},}},
+        {"11-I-SECTIONS/05-HEM","HEM",{
+            {140,160,146},{160,180,166},{300,340,310},{500,524,306},{550,572,306},}},
+        {"12-U-SECTIONS/01-UPN","UPN",{
+            {30,30,33},{40,40,35},{50,50,38},{60,60,30},{65,65,42},{80,80,45},
+            {100,100,50},{120,120,55},{140,140,60},{160,160,65},{180,180,70},{200,200,75},
+            {220,220,80},{240,240,85},{260,260,90},{280,280,95},{300,300,100},{320,320,100},
+            {400,400,110},}},
+        {"12-U-SECTIONS/02-UPE","UPE",{
+            {80,80,50},{100,100,55},{120,120,60},{160,160,70},{180,180,75},{200,200,80},
+            {220,220,85},{240,240,90},{270,270,95},{300,300,100},}},
+        {"15-TEE","T",{
+            {20,20,20},{25,25,25},{30,30,30},{35,35,35},{40,40,40},{50,50,50},
+            {60,60,60},{70,70,70},{80,80,80},{100,100,100},}},
+    };
+    const QRegularExpression pattern("^(SHS|RHS|EA|UA)-(?:EN10219-2|EN10056-1)-([0-9.]+)x([0-9.]+)x([0-9.]+)-L200[.]prtz$");
     for(const auto& source:preferences.sources)if(source.enabled&&source.id=="engineering_tables"&&!source.resolved_path.isEmpty()){
-        for(const auto& folder:{"01-SHS","02-RHS"}){
-            QDir dir(QDir(source.resolved_path).filePath(QString("15-SEMI-FINISHED/16-HOLLOW-SECTIONS/")+folder));
+        const QDir root(QDir(source.resolved_path).filePath("15-SEMI-FINISHED"));
+        const auto add=[&](const QString& name,const QString& path,double height,double breadth){
+            auto label=name.toStdString();
+            if(paths.emplace(label,std::filesystem::path(path.toStdU16String())).second&&choices)
+                choices->push_back({label,height,breadth});
+        };
+        for(const auto& folder:{"16-HOLLOW-SECTIONS/01-SHS","16-HOLLOW-SECTIONS/02-RHS",
+                                "09-ANGLES/01-EQUAL-L","09-ANGLES/02-UNEQUAL-L"}){
+            QDir dir(root.filePath(folder));
             for(const auto& name:dir.entryList({"*.prtz"},QDir::Files,QDir::Name)){
-                auto m=pattern.match(name);
+                const auto m=pattern.match(name);
                 if(!m.hasMatch())continue;
                 const double h=m.captured(2).toDouble(),b=m.captured(3).toDouble(),t=m.captured(4).toDouble();
-                if(std::min(h,b)<=2*t||t<=0.)continue;
-                const auto label=QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t);
-                paths[label.toStdString()]=std::filesystem::path(dir.absoluteFilePath(name).toStdU16String());
-                if(choices)choices->push_back({label.toStdString(),h,b});
+                if(std::min(h,b)<=(m.captured(1).endsWith("HS")?2*t:t)||t<=0.)continue;
+                add(QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t),dir.absoluteFilePath(name),h,b);
+            }
+        }
+        for(const auto& series:rolled){
+            QDir dir(root.filePath(series.path));
+            const auto files=dir.entryList({"*.prtz"},QDir::Files);
+            const auto code=QString::fromLatin1(series.code);
+            for(const auto& size:series.sizes){
+                const auto name=code+(code=="T"?"-EN10055-":"-EN10365-")+QString("%1-L200.prtz").arg(size.nominal,3,10,QChar('0'));
+                if(files.contains(name))add(code+" "+QString::number(size.nominal),dir.absoluteFilePath(name),size.h,size.b);
             }
         }
     }
@@ -343,7 +396,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QPushButton* accept_pairs=new QPushButton(tr("Use matches"));
     HeightDrag* drag=new HeightDrag(this);
     bool busy{};
-    using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&)>;
+    using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&,int,workspace::ModelingConfirmation&)>;
+    workspace::ModelingConfirmation confirmation;
     Commit commit;
     fr::StockPaths paths;
     bool missing{};
@@ -357,17 +411,35 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         int errors=0;
         auto frame=definition(view->graph,members,errors);
         for(const auto& p:frame.positions)if(!paths.contains(p.section))++errors;
-        if(errors){show_submission_error(tr("Positions to review: %1").arg(errors));return false;}
-        if(frame==original)return true;
-        try{commit(std::move(frame),members,paths);return true;}
+        if(frame==original&&!errors)return true;
+        try{commit(std::move(frame),members,paths,errors,confirmation);return true;}
         catch(const std::exception& e){
             qWarning()<<"Frame structure:"<<e.what();
             const std::string_view error(e.what());
-            show_submission_error(error=="Frame source changed."?tr("Frame source changed."):
+            const auto reason=errors?tr("Positions to review: %1").arg(errors):
+                error=="Frame source changed."?tr("Frame source changed."):
                 error=="Save the assembly first."?tr("Save the assembly first."):
-                tr("Cannot create frame parts. Check the sections, cuts and output folder."));
+                tr("Cannot create frame parts. Check the sections, cuts and output folder.");
+            show_submission_error(confirmation.failure().empty()?reason:
+                tr("Calculation failed: %1\nPress OK again to save this unchanged definition as unresolved, or Cancel to discard it.").arg(reason));
             return false;
         }
+    }
+    void variants(QComboBox* box,const QString& name,bool notify=false){
+        const auto family=name.section(' ',0,0);
+        QSignalBlocker block(box);
+        if(box->property("series").toString()!=family){
+            box->clear();
+            box->setProperty("series",family);
+            for(int i=0;i<int(stock.size());++i){
+                const auto text=QString::fromStdString(stock[i].stock);
+                if(text.section(' ',0,0)==family)box->addItem(text,i);
+            }
+        }
+        box->setEnabled(box->count()>0);
+        const auto index=box->findText(name);
+        box->setCurrentIndex(notify?-1:index);
+        if(notify){block.unblock();box->setCurrentIndex(index);}
     }
     // The shared browser supplies catalogue navigation, previews and metadata.
     // Accept only the actual factory stock paths loaded by this frame.
@@ -375,8 +447,12 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(!isEnabled()||paths.empty())return;
         const auto initial=row<0?target->currentText():stock_name(view->members.at(row).settings);
         const auto it=paths.find(initial.toStdString());
-        const auto start=it==paths.end()?paths.begin()->second.parent_path().parent_path():it->second.parent_path();
-        const auto folder=QString::fromStdU16String(start.u16string());
+        QString folder;
+        if(it!=paths.end())folder=QString::fromStdU16String(it->second.parent_path().u16string());
+        else for(const auto& source:settings.file_manager.sources)
+            if(source.enabled&&source.id=="engineering_tables"&&!source.resolved_path.isEmpty()){
+                folder=QDir(source.resolved_path).filePath("15-SEMI-FINISHED");break;
+            }
         auto* picker=ComponentFileDialog::source_picker(settings,folder,parentWidget(),
             tr("Choose a section from Engineering Tables"),parameters);
         picker->setObjectName("frameStockPicker");
@@ -386,7 +462,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const QFileInfo choice(path);
             for(const auto& [name,source]:paths)
                 if(choice==QFileInfo(QString::fromStdU16String(source.u16string())))
-                    return profile->findText(QString::fromStdString(name));
+                    return int(std::ranges::find(stock,name,&fr::Section::stock)-stock.begin());
             return -1;
         };
         picker->browser()->component_selection_changed=[picker,index_of](const QString& path){
@@ -397,7 +473,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         connect(picker,&QDialog::accepted,this,[this,picker,target,row,index_of]{
             const int index=index_of(picker->selected_file());
             if(index<0)return;
-            if(row<0)target->setCurrentIndex(index);
+            if(row<0)variants(target,QString::fromStdString(stock.at(index).stock),true);
             else assign_section(row,index);
         });
         connect(this,&QObject::destroyed,picker,&QWidget::close);
@@ -409,6 +485,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         auto s=m.settings;s.section=stock.at(index);
         edits[m.position]=std::move(s);
         calculate();
+        if(modes->currentIndex()==0&&selection_changed)selection_changed();
     }
     void fit_reference_rows(){
         // Let PropertiesSubWindow fit the dialog to its parent. Reserve the existing
@@ -476,6 +553,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         QScopedValueRollback guard(busy,true);
         const QSignalBlocker block(tree);
         qDeleteAll(segments->takeChildren());qDeleteAll(nodes->takeChildren());
+        confirmation.clear();show_submission_error({});
         remember(view->graph);missing=false;
         edits.clear();pairs.clear();suggestions.clear();
         view->selected=-1;view->node_mode=false;modes->setCurrentIndex(0);rows->setRowCount(0);
@@ -550,9 +628,16 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         auto label=tangent_joint(n)?tr("Tangent joint"):n.extended?tr("Butt joint"):n.kind==Joint::Free?tr("Endpoint"):
             n.kind==Joint::Mitre?tr("Mitre"):n.kind==Joint::Tee?tr("T joint"):
             n.kind==Joint::Cross?tr("Cross joint"):n.kind==Joint::Radial?tr("Angle bisectors"):tr("Manual trim");
-        if(n.through)label+=" · "+tr("Through line %1").arg(position_number(int(*n.through)));
+        if(n.through){
+            const auto title=view->graph.lines[*n.through].arc.sweep?tr("Arc %1"):tr("Through line %1");
+            label+=" · "+title.arg(position_number(int(*n.through)));
+        }
         if(n.extended)label+=" · "+tr("Profile %1").arg(position_number(int(*n.extended)));
-        if(n.brace)label+=" · "+tr("Pointed end")+" "+position_number(int(*n.brace));
+        if(n.brace&&!view->members.empty()){
+            const auto& member=view->members.at(*n.brace);
+            const auto end=&view->graph.nodes.at(member.position.first)==&n?0:1;
+            label+=" · "+(member.second_cut[end]?tr("Pointed end"):tr("Butt joint"))+" "+position_number(int(*n.brace));
+        }
         return position_number(number)+" · "+label;
     }
     void network(){
@@ -561,13 +646,19 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         view->selected=-1;view->active=-1;view->node_mode=false;
         editor_rows->hide();back->hide();rows->clearSelection();
         rows->setVisible(!view->members.empty());
-        if(stock.empty())status->setText(tr("No SHS or RHS stock in Engineering Tables."));
+        if(stock.empty())status->setText(tr("Choose a section from Engineering Tables"));
         if(selection_changed)selection_changed();
         view->update();
     }
     void calculate(){
+        confirmation.clear();show_submission_error({});
         suggestions.clear();accept_pairs->setEnabled(false);
         view->members=fr::solve(view->graph,defaults,edits);
+        for(int i=0;i<nodes->childCount();++i){
+            auto* row=nodes->child(i);
+            const auto& n=view->graph.nodes.at(row->data(0,Qt::UserRole).toInt());
+            if(n.brace)row->setText(0,node_title(i,n));
+        }
         refresh();
     }
     void refresh(){
@@ -752,7 +843,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                     const auto key=view->members.at(view->selected).position;
                     if(target==view->selected)pairs.erase(key);
                     else pairs[key]=view->members.at(target).position;
-                    suggestions.clear();accept_pairs->setEnabled(false);refresh();
+                    confirmation.clear();suggestions.clear();accept_pairs->setEnabled(false);refresh();
                 });
                 continue;
             }
@@ -762,14 +853,14 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             if(n.kind==Joint::Radial){
                 editor_rows->setItem(row,5,new QTableWidgetItem(tr("Angle bisectors")));
             }else if(n.brace==m.position.source){
-                editor_rows->setItem(row,5,new QTableWidgetItem(tr("Pointed end")));
+                editor_rows->setItem(row,5,new QTableWidgetItem);
             }else if(fr::can_extend(view->graph,n)){
                 auto* combo=new QComboBox;
                 combo->addItems({tr("Mitre"),tr("Extend to outer face"),tr("Trim to profile")});
                 editor_rows->setCellWidget(row,5,combo);
                 connect(combo,&QComboBox::currentIndexChanged,this,[this,row](int index){treatment(row,index);});
             }else{
-                auto text=end<0?tr("Through profile"):n.through?tr("Trim to profile"):
+                auto text=end<0||n.through==m.position.source?tr("Through profile"):n.through?tr("Trim to profile"):
                     n.kind==Joint::Free?tr("Endpoint"):n.kind==Joint::Manual?tr("Manual trim"):tangent_joint(n)?tr("Tangent joint"):tr("Mitre");
                 editor_rows->setItem(row,5,new QTableWidgetItem(text));
             }
@@ -804,7 +895,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             if(auto* height=distance(node?8:7))height->setValue(s.height_offset_mm);
             if(!node){
                 selection_title->setText(label);
-                profile->setCurrentIndex(profile->findText(stock_name(s)));
+                variants(profile,stock_name(s));
                 for(int end:{0,1})distance(4+end)->setValue(s.correction_mm[end]);
                 auto* master=combo(6);
                 master->clear();master->addItem(tr("Independent"),i);
@@ -820,10 +911,12 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             }
             const int end=end_at(m);
             if(end<0)continue;
+            if(node->brace==m.position.source)
+                editor_rows->item(row,5)->setText(m.second_cut[end]?tr("Pointed end"):tr("Butt joint"));
             if(auto* cut=combo(5))cut->setCurrentIndex(!node->extended?0:*node->extended==m.position.source?1:2);
             distance(7)->setValue(s.correction_mm[end]);
             if(auto* gap=distance(6)){
-                const bool adjustable=node->extended!=m.position.source;
+                const bool adjustable=node->extended!=m.position.source&&node->through!=m.position.source;
                 gap->setEnabled(adjustable);
                 gap->setSpecialValueText(adjustable?QString{}:QString("—"));
                 gap->setSuffix(adjustable?" mm":"");
@@ -915,11 +1008,9 @@ public:
     }
     // Draw the same clipped outside envelope as the solver, including both
     // cut ends. This also works for a new member with no generated Part yet.
-    std::vector<kernel::ViewerEdge> selected_wire()const{
+    void append_wire(std::vector<kernel::ViewerEdge>& edges,std::size_t row)const{
         using namespace kernel;
-        std::vector<ViewerEdge> edges;
-        if(view->selected<0||view->selected>=int(view->graph.lines.size()))return edges;
-        const auto& line=view->graph.lines[view->selected];
+        const auto& line=view->graph.lines[row];
         const auto& occurrence=cached.at(key(line)).occurrence;
         auto stroke=[&](Vec3 a,Vec3 b){
             auto& e=edges.emplace_back();
@@ -927,10 +1018,10 @@ public:
             e.reference.semantic_key="frame:preview:"+std::to_string(edges.size());
             e.points={a,b};
         };
-        if(view->members.empty()||view->members[view->selected].outline.empty()){
-            stroke(line.a,line.b);edges.back().points=preview_axis(line);return edges;
+        if(view->members.empty()||view->members[row].outline.empty()){
+            stroke(line.a,line.b);edges.back().points=preview_axis(line);return;
         }
-        const auto& m=view->members[view->selected];
+        const auto& m=view->members[row];
         const auto& s=m.settings;
         const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),
             .5*(s.quarter_turn?s.section.width_mm:s.section.height_mm));
@@ -950,7 +1041,29 @@ public:
             }
             for(const auto i:{std::size_t(0),count-1,count,2*count-1})
                 stroke(dimension_sub(m.outline[i],half),dimension_add(m.outline[i],half));
-            return edges;
+            return;
+        }
+        if(m.circular_cut[0]||m.circular_cut[1]){
+            // Join samples along each cap. Only the four actual corners
+            // receive transverse strokes in the wire preview.
+            const auto across=[&](auto p){return dimension_dot(dimension_sub(p,m.midpoint),m.transverse);};
+            std::size_t split=1;
+            while(split<m.outline.size()&&across(m.outline[split])>across(m.outline[split-1])+1.e-9)++split;
+            if(split<m.outline.size()){
+                for(const auto offset:{half,dimension_scale(half,-1.)}){
+                    for(auto start:{std::size_t(0),split}){
+                        stroke({},{});
+                        auto& points=edges.back().points;
+                        points.clear();
+                        const auto stop=start?m.outline.size():split;
+                        for(auto i=start;i<stop;++i)points.push_back(dimension_add(m.outline[i],offset));
+                        stroke(dimension_add(m.outline[stop-1],offset),dimension_add(m.outline[stop%m.outline.size()],offset));
+                    }
+                }
+                for(auto i:{std::size_t(0),split-1,split,m.outline.size()-1})
+                    stroke(dimension_sub(m.outline[i],half),dimension_add(m.outline[i],half));
+                return;
+            }
         }
         auto prev=m.outline.back();
         for(const auto& p:m.outline){
@@ -958,6 +1071,15 @@ public:
             stroke(dimension_add(prev,half),dimension_add(p,half));
             stroke(dimension_sub(p,half),dimension_add(p,half));
             prev=p;
+        }
+    }
+    std::vector<kernel::ViewerEdge> selected_wire()const{
+        std::vector<kernel::ViewerEdge> edges;
+        if(view->selected>=0&&view->selected<int(view->graph.lines.size()))
+            append_wire(edges,std::size_t(view->selected));
+        else if(modes->currentIndex()==0){
+            edges.reserve(12*view->members.size());
+            for(std::size_t i=0;i<view->members.size();++i)append_wire(edges,i);
         }
         return edges;
     }
@@ -992,7 +1114,7 @@ public:
         setObjectName("frameLayoutDialog");setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
         load_sections(settings.file_manager,paths,&stock);
-        for(const auto& s:stock)profile->addItem(QString::fromStdString(s.stock));
+        profile->setPlaceholderText(tr("Choose profile…"));
         auto* body=content_layout();
         auto* note=new QLabel(tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
         note->setWordWrap(true);body->addWidget(note);
@@ -1045,7 +1167,7 @@ public:
         tools_panel->addWidget(section_tools);tools_panel->addStretch();
         editor->addLayout(tools_panel,1);
         modes->setObjectName("frameModes");
-        auto* help=new QLabel(tr("Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end."));
+        auto* help=new QLabel(tr("Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end."));
         help->setWordWrap(true);
         auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height."));
         hint->setWordWrap(true);
@@ -1057,12 +1179,11 @@ public:
         global->addLayout(tools);
         tools->addWidget(new QLabel(tr("All members")));
         whole_section->setObjectName("frameAllSection");
-        whole_section->setModel(profile->model());
         whole_section->setPlaceholderText(tr("Choose profile…"));
         whole_section->setMinimumContentsLength(12);
         whole_section->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         const auto& initial=original.positions.empty()?defaults.section.stock:original.positions.front().section;
-        whole_section->setCurrentIndex(whole_section->findText(QString::fromStdString(initial)));
+        variants(whole_section,QString::fromStdString(initial));
         whole_turn->setChecked(!original.positions.empty()&&original.positions.front().quarter_turn);
         all->setObjectName("frameAssignAll");
         auto* choose=browse(whole_section,"frameBrowseAll");
@@ -1124,11 +1245,11 @@ public:
         };
         connect(profile,&QComboBox::currentIndexChanged,this,[this](int index){
             if(busy||view->node_mode||view->selected<0||index<0)return;
-            assign_section(view->selected,index);
+            assign_section(view->selected,profile->currentData().toInt());
         });
         connect(whole_section,&QComboBox::currentIndexChanged,this,[this](int index){
             if(index<0||!view->members.empty())return;
-            defaults.section=stock.at(index);
+            defaults.section=stock.at(whole_section->currentData().toInt());
             defaults.quarter_turn=whole_turn->isChecked();
             if(view->graph.lines.empty())return;
             all->setEnabled(true);find_matches->setEnabled(true);
@@ -1140,7 +1261,7 @@ public:
         });
         connect(all,&QPushButton::clicked,this,[this]{
             if(whole_section->currentIndex()<0)return;
-            defaults.section=stock.at(whole_section->currentIndex());defaults.quarter_turn=whole_turn->isChecked();
+            defaults.section=stock.at(whole_section->currentData().toInt());defaults.quarter_turn=whole_turn->isChecked();
             for(auto& [key,s]:edits){s.section=defaults.section;s.quarter_turn=defaults.quarter_turn;}
             calculate();network();
         });
@@ -1152,7 +1273,7 @@ public:
             pairs.clear();
             for(std::size_t i=0;i<suggestions.size();++i)if(i!=suggestions[i])
                 pairs[view->members[i].position]=view->members[suggestions[i]].position;
-            suggestions.clear();accept_pairs->setEnabled(false);refresh();
+            confirmation.clear();suggestions.clear();accept_pairs->setEnabled(false);refresh();
         });
         rebuild();
     }
@@ -1208,13 +1329,32 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         saved=*found;
     }
     auto publish=[this,id,identity=state->runtime_identity,generation=state->session.data_generation()]
-            (assembly::FrameDefinition frame,std::span<const fr::Member> members,const fr::StockPaths& paths){
+            (assembly::FrameDefinition frame,std::span<const fr::Member> members,const fr::StockPaths& paths,
+             int errors,workspace::ModelingConfirmation& confirmation){
         auto* current=workspace_.open_assembly(id);
         if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation||
            id!=workspace_.active_document_id())throw std::runtime_error("Frame source changed.");
         if(current->path.empty()||!std::filesystem::is_regular_file(current->path))
             throw std::runtime_error("Save the assembly first.");
-        fr::publish(workspace_,*current,kernel_,std::move(frame),paths,members);
+        workspace::ModelingConfirmationAttempt attempt(confirmation,workspace_,id);
+        auto next=current->session.document();
+        fr::Output output;
+        attempt.validate_frame(frame,[&]{
+            if(errors)throw std::runtime_error("Invalid planar frame layout");
+            try {fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);}
+            catch(const std::invalid_argument& error){throw std::runtime_error(error.what());}
+        });
+        if(attempt.accepted(frame.id)){
+            // The first attempt's partial files were discarded with its Output.
+            // Retain the last valid occurrences and their source stamps on edit.
+            frame.unresolved=true;
+            auto row=std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
+            if(row==next.frames.end())next.frames.push_back(std::move(frame));
+            else if(*row==frame)return;
+            else *row=std::move(frame);
+        }
+        current->session.commit(std::move(next));
+        output.committed=true;
     };
     const auto prefix=workspace_.active_occurrence_path();
     auto* dialog=new FrameDialog(this,application_settings_,
@@ -1261,6 +1401,7 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         update_application_actions();rebuild_application_toolbar();
     });
     update_application_actions();rebuild_application_toolbar();dialog->show();
+    dialog->selection_changed();
 }
 void AssemblyWorkspaceWindow::dissolve_frame(const std::string& id){
     auto* state=workspace_.open_assembly(workspace_.active_document_id());

@@ -1501,6 +1501,14 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(slot_inference&&!slot_inference->symmetry_axis_id.empty())cursor_snap.reset();
         preview_sketch_polygon_ray(local_origin, local_direction);
         preview_sketch_circle_ray(local_origin, local_direction);
+        std::optional<SketchSegmentInference> chord;
+        if(sketch_three_point_arc_&&pending_three_point_arc_[0]&&!pending_three_point_arc_[1]) {
+            if(const auto* active=active_sketch())if(const auto p=active->intersect_ray(local_origin,local_direction)) {
+                chord=inferred_arc_chord(*p,cursor_snap?cursor_snap->support_geometry_id:std::string{},
+                    cursor_snap?cursor_snap->relation:std::nullopt);
+                if(chord->kind)std::tie(local_origin,local_direction)=active->normal_ray(chord->position[0],chord->position[1]);
+            }
+        }
         preview_sketch_arc_ray(local_origin, local_direction);
         preview_sketch_ellipse_ray(local_origin, local_direction);
         preview_sketch_elliptical_arc_ray(local_origin, local_direction);
@@ -1560,6 +1568,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                 default: label = "K"; break;
                 }
             }
+        }
+        if(chord&&chord->kind) {
+            related=true;
+            if(!chord->symmetry_axis_id.empty())relation_support_ids.insert(chord->symmetry_axis_id);
+            label+=*chord->kind==sketcher::ConstraintKind::Symmetric?"S":
+                *chord->kind==sketcher::ConstraintKind::Horizontal?"H":"V";
         }
         if (cursor && sketch_segment_active_ && pending_segment_start_ &&
             !cursor_snap) {
@@ -2175,9 +2189,10 @@ void AssemblyWorkspaceWindow::create_layout() {
             if(expanded)populate_section_tree_group(item);
         }
     };
-    connect(tree_,&QTreeWidget::itemExpanded,this,[section_expansion](auto* item){section_expansion(item,true);});
+    connect(tree_,&QTreeWidget::itemExpanded,this,[this,section_expansion](auto* item){section_expansion(item,true);populate_occurrence_history(item);});
     connect(tree_,&QTreeWidget::itemCollapsed,this,[section_expansion](auto* item){section_expansion(item,false);});
     const auto synchronize_tree_selection = [this](bool component_reference_click = false) {
+            if(auto* item=tree_->currentItem();item&&item->data(0,Qt::UserRole+3).toString().startsWith("passive-"))return;
             if(WireFemWorkspace::active(*this))return;
             if(measurement_dialog_||mass_properties_dialog_)return;
             if(mass_properties_origin_inspected_){mass_properties_origin_inspected_=false;viewer_->set_editing_origin_visible(false);}
@@ -2940,6 +2955,19 @@ void AssemblyWorkspaceWindow::create_layout() {
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_context_menu_ =
         [this, synchronize_tree_selection, figure_for, can_pose, pose_figure](QTreeWidgetItem* item,const QPoint& position) {
+            if(item&&item->data(0,Qt::UserRole+3).toString().startsWith("passive-")){
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||WireFemWorkspace::active(*this))return;
+                const auto kind=item->data(0,Qt::UserRole+3).toString().mid(8);
+                const bool body=kind=="part-body";
+                if(!body&&kind!="part-body-boolean"&&kind!="part-container"&&kind!="part-construction"&&kind!="part-sketch"&&
+                   kind!="assembly-frame"&&kind!="assembly-weld"&&kind!="assembly-sketch-container"&&
+                   kind!="assembly-sketch"&&kind!="assembly-cut"&&kind!="assembly-construction")return;
+                QMenu menu(this);
+                auto* edit=menu.addAction(resource_icon(body?"properties":"edit"),body?tr("Vlastnosti…"):tr("Upravit"));
+                edit->setObjectName("editOccurrenceHistory");
+                if(exec_tree_menu(menu,item,position)==edit)edit_occurrence_history(item);
+                return;
+            }
             if(item&&item->data(0,Qt::UserRole+3)=="model-file") {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 item=model_tree_root(tree_);

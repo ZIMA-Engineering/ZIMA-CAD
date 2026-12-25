@@ -51,6 +51,7 @@ struct ModelingConfirmation::Pending {
     std::optional<assembly::AssemblyDocument> assembly_result;
     std::optional<document::FemCondition> fem_result;
     std::optional<document::BodyFlexibilityDefinition> flexibility_result;
+    std::optional<assembly::FrameDefinition> frame;
 };
 ModelingConfirmation::ModelingConfirmation()=default;
 ModelingConfirmation::~ModelingConfirmation()=default;
@@ -78,6 +79,24 @@ bool ModelingConfirmationAttempt::accepted(const std::string& owner) const {
 bool confirmed_unresolved_modeling_definition(const std::string& owner) {
     return active_attempt&&active_attempt->accepted(owner);
 }
+void ModelingConfirmationAttempt::validate_frame(const assembly::FrameDefinition& frame,
+        const std::function<void()>& calculate) {
+    auto sources=source_generations(workspace_);
+    auto& pending=confirmation_.pending_;
+    if(pending&&pending->frame==frame&&pending->sources==sources) {
+        accepted_owners_.insert(frame.id);
+        return;
+    }
+    confirmation_.clear();
+    try { calculate(); }
+    catch(const std::runtime_error& error) {
+        pending=std::make_unique<ModelingConfirmation::Pending>();
+        pending->frame=frame;pending->sources=std::move(sources);
+        pending->message=error.what();failed_=true;
+        throw;
+    }
+}
+
 void ModelingConfirmationAttempt::validate(document::FemCondition& candidate,
         const std::string& body_id,const FemValidation& validate,document::FemReferenceScope scope) {
     nlohmann::json condition;document::to_json(condition,candidate,scope);

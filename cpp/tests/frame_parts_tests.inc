@@ -18,6 +18,10 @@ void member_parts(const std::filesystem::path& directory){
         auto part=document::PartDocument::load(item.source_path,&boundaries);
         check(part.document_id!=stock.document_id&&part.document_id==item.source_document_id,"Source identity reused");
         check(part.constructions.size()==(i?2:0),"Unexpected cut planes");
+        if(i)for(int end:{0,1}){
+            near(part.constructions[end].origin.z,end?50.:-50.);
+            near(part.history.front().feature.sides[1-end].up_to.length_correction,correction);
+        }
         const auto& r=boundaries.back();
         const double blank=std::array{100.,120.,110.,24.}[i];
         near(m.blank_mm(),blank);
@@ -36,6 +40,27 @@ void member_parts(const std::filesystem::path& directory){
         near(session.calculated_boundaries().back().volume,r.volume);
         for(auto name:{"L","stock","mass"})check(session.document().user_parameters.at(name)==part.user_parameters.at(name),
             "Regeneration changed a member property");
+    }
+    for(bool mitre:{false,true}){
+        auto g=prepare(std::span(lines,mitre?3:1));
+        if(mitre)g.nodes.at(g.stations[0].front()).gap_mm=2.;
+        const auto m=solve(g,{{"RHS",20.,10.},{0.,3.},false}).front();
+        const auto path=directory/(mitre?"gap.prtz":"post.prtz");
+        auto item=make_member(engine,stock,src,path,m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(item.source_path,&boundaries);
+        auto& sides=part.history.front().feature.sides;
+        near(part.constructions.at(0).origin.z,-50.);near(part.constructions.at(1).origin.z,50.);
+        near(sides[1].up_to.length_correction,mitre?-std::sqrt(2.):0.);
+        near(sides[0].up_to.length_correction,3.);
+        const auto high=[](const auto& r){double z=-1000.;for(auto p:r.mesh.vertices)z=std::max(z,p.z);return z;};
+        near(high(boundaries.back()),mitre?63.:53.);
+        for(double delta:{-2.,1.}){
+            sides[0].up_to.length_correction=delta;
+            const auto result=engine.evaluate_history(part.kernel_operations());
+            near(high(result.back()),(mitre?60.:50.)+delta);
+            near(part.constructions[1].origin.z,50.);
+        }
     }
     for(int end:{0,1}){
         const Point corner{},far{200,200,0};
@@ -72,9 +97,10 @@ void member_parts(const std::filesystem::path& directory){
     // Check an oblique casing and unequal-angle interior junction against
     // the two independent half-spaces after native save and regeneration.
     int test=0;
-    for(double angle:{.96,2.1,0.}){
+    for(double tilt:{0.,15.,30.})for(double angle:{.96,2.1,0.}){
+        if(tilt!=0.&&angle!=2.1)continue;
         const auto ray=[](double a){return Point{300*std::cos(a),300*std::sin(a),0};};
-        const double axis=angle*.5;
+        const double axis=angle*.5+tilt*std::numbers::pi/180.;
         auto g=prepare(std::array{Line{{"","","s","tip"},{},ray(axis)},
             Line{{"","","s","a"},{},ray(angle?0.:2.1)},Line{{"","","s","b"},{},ray(angle?angle:4.)}});
         auto& n=g.nodes[g.stations[0].front()];
@@ -105,6 +131,84 @@ void member_parts(const std::filesystem::path& directory){
                 if(std::abs(d-.5)<1.e-5)++touching;
             }
             check(touching>=3,"Regenerated member lost an end patch");
+        }
+    }
+    // A continuous roof, with intermediate and terminal posts. Check the
+    // calculated Part after a native reload, including both local Sketch planes.
+    for(double tilt:{-30.,-15.,15.,30.})for(const bool turn:{false,true})for(const bool reverse:{false,true}){
+        Line arc{{"","","roof","beam"},{500,0,0},{-500,0,0}};
+        arc.arc={{},{0,0,1},std::numbers::pi};
+        const auto angle=tilt*std::numbers::pi/180.;
+        Line post{{"","","roof","post"},{140-300*std::sin(angle),480-300*std::cos(angle),0},{140,480,0}};
+        if(reverse)std::swap(post.a,post.b);
+        auto plan=prepare(std::array{post,arc});
+        for(auto& n:plan.nodes)if(n.through)n.gap_mm=1.5;
+        auto members=solve(plan,{{"RHS",20.,10.},{},turn});
+        const auto& m=members[0];
+        check(!m.manual&&m.circular_cut[reverse?0:1]&&!members[1].manual,"Arch not joined");
+        const auto output=directory/("post-"+std::to_string(++test)+".prtz");
+        auto item=make_member(engine,stock,src,output,m);
+        const auto part=document::PartDocument::load(output);
+        check(part.history.size()==2&&part.history.back().combine_mode==document::CombineMode::Subtract,
+            "Missing native arc trim");
+        const auto regenerated=engine.evaluate_history(part.kernel_operations());
+        check(regenerated.size()==2&&regenerated.back().volume>0.&&regenerated.front().volume>regenerated.back().volume,
+            "Arc subtraction did not remove material");
+        int contacts=0;
+        for(const auto& v:regenerated.back().mesh.vertices){
+            const auto y=turn?v.x:v.y;
+            const auto px=m.midpoint.x+m.tangent.x*v.z+m.transverse.x*y;
+            const auto py=m.midpoint.y+m.tangent.y*v.z+m.transverse.y*y;
+            const double d=500.-(turn?5.:10.)-1.5-std::hypot(px,py);
+            check(d>=-1.e-5,"Post protrudes through the arch");
+            if(std::abs(d)<1.e-5)++contacts;
+        }
+        check(contacts>=4,"Post did not touch the exact circular envelope");
+    }
+    for(double tilt:{15.,30.}){
+        // A narrow diagonal may miss the bisector of the two rails entirely.
+        const double a=std::numbers::pi*(45.-tilt)/180.;
+        auto joint=prepare(std::array{Line{{"","","s","tip"},{},{400*std::cos(a),400*std::sin(a),0}},
+            Line{{"","","s","a"},{},{400,0,0}},Line{{"","","s","b"},{},{0,400,0}}});
+        auto p=solve(joint,{{"SHS",80.,80.}});
+        auto narrow=solve(joint,{{"SHS",80.,80.}},{{p[0].position,{{"RHS",20.,10.}}}});
+        check(!narrow[0].manual&&!narrow[0].second_cut[0],"Impossible point did not become a single cut");
+        for(const auto pt:narrow[0].outline)check(pt.y>=40.-1.e-6&&pt.x>=40.-1.e-6,"Single cut penetrated a rail");
+    }
+    struct Shape {const char* path;Section section;};
+    const Shape shapes[]={
+        {"11-I-SECTIONS/01-IPN/IPN-EN10365-080-L200.prtz",{"IPN 80",80,42}},
+        {"11-I-SECTIONS/02-IPE/IPE-EN10365-080-L200.prtz",{"IPE 80",80,46}},
+        {"11-I-SECTIONS/03-HEA/HEA-EN10365-100-L200.prtz",{"HEA 100",96,100}},
+        {"11-I-SECTIONS/04-HEB/HEB-EN10365-100-L200.prtz",{"HEB 100",100,100}},
+        {"11-I-SECTIONS/05-HEM/HEM-EN10365-140-L200.prtz",{"HEM 140",160,146}},
+        {"12-U-SECTIONS/01-UPN/UPN-EN10365-030-L200.prtz",{"UPN 30",30,33}},
+        {"12-U-SECTIONS/02-UPE/UPE-EN10365-080-L200.prtz",{"UPE 80",80,50}},
+        {"09-ANGLES/01-EQUAL-L/EA-EN10056-1-020x020x003-L200.prtz",{"EA 20×20×3",20,20}},
+        {"09-ANGLES/02-UNEQUAL-L/UA-EN10056-1-030x020x003-L200.prtz",{"UA 30×20×3",30,20}},
+        {"15-TEE/T-EN10055-020-L200.prtz",{"T 20",20,20}}
+    };
+    for(const auto& [relative,section]:shapes){
+        const auto file=src.parent_path().parent_path().parent_path()/relative;
+        auto native=document::PartDocument::load(file);
+        std::cout<<"Testing "<<section.stock<<std::endl;
+        for(bool turn:{false,true}){
+            const auto planned=solve(prepare(std::array{Line{{"","","s","bar"},{},{500,0,0}},
+                Line{{"","","s","cap"},{},{0,500,0}}}),{section,{},turn});
+            const auto& beam=planned[0];
+            const auto part=make_member(engine,native,file,directory/("rolled-"+std::to_string(++test)+".prtz"),beam);
+            std::vector<kernel::BodyResult> boundaries;
+            const auto loaded=document::PartDocument::load(part.source_path,&boundaries);
+            check(boundaries.back().volume>0.,"Missing rolled section solid");
+            auto placement=member_placement(beam,beam,{});
+            const auto center=section_center(section);
+            near(placement.x,250.);
+            near(placement.y,turn?-center.x:-center.y);
+            near(placement.z,turn?-center.y:center.x);
+            for(const auto& v:boundaries.back().mesh.vertices){
+                const auto y=turn?v.x-center.x:v.y-center.y;
+                check(v.z+250.>=y-1.e-5,"Rolled section crossed its cutting plane");
+            }
         }
     }
     check(!stamp.empty()&&stamp==source_stamp(src),"Modified original stock");

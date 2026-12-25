@@ -6,6 +6,7 @@
 #include "../surface_intersection_dialog.hpp"
 #include "../surface_trim_dialog.hpp"
 #include "workspace_internal.hpp"
+#include <QTreeWidgetItemIterator>
 #include "../sketch_geometry_roles.hpp"
 #include <zima/workspace/fem_condition_operations.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
@@ -1427,6 +1428,10 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         group->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
         group->setData(0,Qt::UserRole+3,"assembly-frame");
         group->setIcon(0,resource_tree_icon("frame-layout"));
+        if(frame.unresolved){
+            group->setForeground(0,QBrush(QColor("#FF5E52")));
+            group->setToolTip(0,tr("Cannot create frame parts. Check the sections, cuts and output folder."));
+        }
         int position=first;
         bool expand=false;
         for(const auto& member:frame.positions) {
@@ -1554,6 +1559,14 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
                     suppressed);
             } else {
                 auto* model=add_assembly_tree_groups(item,component.source_document_id,path);
+                if(!suppressed&&!component.source_missing&&component.derived_source_id.empty()) {
+                    auto* history=new QTreeWidgetItem(model,{tr("Operace")});
+                    history->setIcon(0,resource_tree_icon("assembly"));
+                    history->setData(0,Qt::UserRole+1,QString::fromStdString(encoded_path));
+                    history->setData(0,Qt::UserRole+2,QString::fromStdString(component.source_document_id));
+                    history->setData(0,Qt::UserRole+3,"occurrence-operations");
+                    history->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+                }
                 add_snapshot_tree_children(
                     model, component.children, component.source_document_id, path,
                     suppressed);
@@ -1567,6 +1580,8 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
             }
         } else {
             add_origin_tree_item(item, component.source_document_id, false, path);
+            if(!suppressed&&!component.source_missing&&component.derived_source_id.empty())
+                item->setData(0,Qt::UserRole+31,true);
         }
         auto* origin_parent=item;
         for(int i=0;i<item->childCount();++i)
@@ -1582,6 +1597,134 @@ void AssemblyWorkspaceWindow::add_snapshot_tree_children(
         }
         if(!component.visible)shade_hidden_tree_geometry(item);
     }
+}
+
+// Passive history is built only by an explicit expansion. Neither cached nor
+// file-backed definitions are installed as writable workspace documents.
+void AssemblyWorkspaceWindow::populate_occurrence_history(QTreeWidgetItem* item) {
+    if(refreshing_scene_||!item)return;
+    const auto role=item->data(0,Qt::UserRole+3);
+    const bool part=role=="part-occurrence";
+    if(part?!item->data(0,Qt::UserRole+31).toBool():role!="occurrence-operations"||item->childCount())return;
+    const auto encoded=item->data(0,Qt::UserRole+1).toString();
+    const auto owner=item->data(0,Qt::UserRole+2).toString();
+    const auto id=owner.toStdString();
+    const auto path=assembly::InstancePath::decode(encoded.toStdString());
+    QTreeWidgetItem pending;
+    const auto add=[&](QTreeWidgetItem* parent,const std::string& key,QString name,const char* kind,QIcon icon) {
+        auto* row=new QTreeWidgetItem(parent,{name});
+        row->setData(0,Qt::UserRole,QString::fromStdString(key));
+        row->setData(0,Qt::UserRole+3,kind);row->setIcon(0,icon);
+        return row;
+    };
+    const auto feature=[&](auto* parent,const document::HistoryContainer& c,const auto& sketches,const char* kind) {
+        auto* row=add(parent,c.id,QString::fromStdString(c.name)+(c.suppressed?tr(" [potlačeno]"):QString{}),
+            kind,resource_tree_icon(feature_icon_name(c),c.is_surface_result()));
+        const auto it=std::ranges::find(sketches,c.id,&sketcher::Sketch::owner_container_id);
+        add_history_container_tree_children(row,c,path,it==sketches.end()?nullptr:&*it,!part);
+    };
+    const auto construction=[&](auto* parent,const auto& c) {
+        auto* row=add(parent,c.id,QString::fromStdString(c.name),part?"part-construction":"assembly-construction",
+            resource_icon(c.kind==document::ConstructionKind::Point?"point":c.kind==document::ConstructionKind::Axis?"axis":
+                c.kind==document::ConstructionKind::Plane?"plane":"curve3d"));
+        add_construction_tree_children(row,c,path);
+    };
+    try {
+        const auto file=[&]{return workspace_.occurrence_source_file(workspace_.displayed_document_id(),path);};
+        if(part) {
+            const auto* opened=workspace_.open_part(id);
+            const auto* source=opened?&opened->session.document():nullptr;
+            std::optional<document::PartDocument> local;
+            if(!source) {
+                const auto f=file();if(!f)return;
+                source=workspace_.cached_part_source_document(*f,id);
+                if(!source)source=&local.emplace(document::PartDocument::load(*f));
+            }
+            if(source->document_id!=id)return;
+            const auto& graph=source->body_history;
+            std::map<std::string,QTreeWidgetItem*> rows;
+            for(const auto& c:source->history)feature(&pending,c,source->sketches,"part-container");
+            for(const auto& c:source->constructions)construction(&pending,c);
+            for(const auto& s:source->sketches)if(s.owner_container_id.empty())
+                add(&pending,s.id,QString::fromStdString(s.name),"part-sketch",resource_icon("sketch"));
+            for(int i=0;i<pending.childCount();++i) {
+                auto* row=pending.child(i);rows[row->data(0,Qt::UserRole).toString().toStdString()]=row;
+            }
+            for(const auto& key:graph.order()) {
+                if(const auto* body=graph.find(key)) {
+                    auto* row=add(&pending,key,QString::fromStdString(body->name),"part-body",resource_tree_icon("result-body"));
+                    for(const auto& entry:body->entries)if(const auto it=rows.find(entry.id);it!=rows.end())
+                        row->addChild(pending.takeChild(pending.indexOfChild(it->second)));
+                    if(body->suppressed||!body->visible)shade_hidden_tree_geometry(row);
+                }else if(const auto* op=graph.find_boolean(key))
+                    add(&pending,key,QString::fromStdString(op->name),"part-body-boolean",resource_tree_icon("result-body"));
+            }
+        }else {
+            const auto* opened=workspace_.open_assembly(id);
+            const auto* source=opened?&opened->session.document():nullptr;
+            std::optional<assembly::AssemblyDocument> local;
+            if(!source){
+                const auto f=file();if(!f)return;
+                source=workspace_.cached_assembly_source_document(*f,id);
+                if(!source)source=&local.emplace(assembly::AssemblyDocument::load(*f,{},false));
+            }
+            if(source->document_id!=id)return;
+            for(const auto& c:source->sketch_containers)feature(&pending,c,source->sketches,"assembly-sketch-container");
+            for(const auto& c:source->cuts)feature(&pending,c.definition,source->sketches,"assembly-cut");
+            for(const auto& c:source->constructions)construction(&pending,c);
+            int n=0;
+            for(const auto& f:source->frames)add(&pending,f.id,tr("Frame structure %1").arg(++n),"assembly-frame",resource_tree_icon("frame-layout"));
+            n=0;
+            for(const auto& w:source->welds)add(&pending,w.id,tr("Weld %1").arg(++n),"assembly-weld",resource_tree_icon("fillet"));
+        }
+    }catch(const std::exception& e){state_->setText(tr(e.what()));return;}
+    // Keep passive identities distinct from command/pick roles, including
+    // descendants created by the shared feature and construction helpers.
+    const auto mark=[&](auto&& self,QTreeWidgetItem* parent)->void {
+        for(int i=0;i<parent->childCount();++i){
+            auto* row=parent->child(i);
+            row->setData(0,Qt::UserRole+1,encoded);row->setData(0,Qt::UserRole+2,owner);
+            row->setData(0,Qt::UserRole+3,"passive-"+row->data(0,Qt::UserRole+3).toString());
+            row->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
+            self(self,row);
+        }
+    };
+    mark(mark,&pending);
+    item->addChildren(pending.takeChildren());
+    if(part)item->setData(0,Qt::UserRole+31,false);
+    else item->setChildIndicatorPolicy(QTreeWidgetItem::DontShowIndicatorWhenChildless);
+}
+
+void AssemblyWorkspaceWindow::edit_occurrence_history(QTreeWidgetItem* item) {
+    if(!item||properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+    const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
+    const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
+    const auto id=item->data(0,Qt::UserRole).toString();
+    const auto role=item->data(0,Qt::UserRole+3).toString().mid(8);
+    // Both activations can rebuild the entire Tree. Only retain value IDs.
+    if(!activate_occurrence_for_test(path)||workspace_.active_occurrence_path()!=path||
+       workspace_.active_document_id()!=owner||workspace_.part_read_only(owner))return;
+    if(const auto* source=workspace_.open_part(owner);source&&role!="part-body"&&role!="part-body-boolean") {
+        const auto& doc=source->session.document();
+        if(const auto* body=doc.body_owner_for_object(id.toStdString());body&&body->scope.id!=doc.body_history.active_body_id()){
+            if(body->suppressed)return;
+            const auto body_id=body->scope.id;activate_body(body_id);
+            if(workspace_.open_part(owner)->session.document().body_history.active_body_id()!=body_id)return;
+        }
+    }
+    QTreeWidgetItem* target=nullptr;
+    for(QTreeWidgetItemIterator it(tree_);*it;++it) {
+        auto* row=*it;
+        if(row->data(0,Qt::UserRole+3)!=role||row->data(0,Qt::UserRole)!=id)continue;
+        auto* parent=row;
+        while(parent&&parent->data(0,Qt::UserRole+1).toString().isEmpty())parent=parent->parent();
+        if(!parent||parent->data(0,Qt::UserRole+1).toString().toStdString()!=path)continue;
+        target=row;
+        break;
+    }
+    // Opening the editor rebuilds the Tree and reparents Skeleton rows.
+    // No Qt iterator may remain registered during that operation.
+    if(target)show_tree_item_properties(target);
 }
 
 } // namespace zima::app

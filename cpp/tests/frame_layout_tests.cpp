@@ -21,7 +21,8 @@ Node& node(Layout& g,Joint kind){
     check(it!=g.nodes.end());return *it;
 }
 void corners(){
-    for(double angle:{.53,1.5707963267948966,2.4,-1.2})for(double w:{40.,65.})for(bool flip:{false,true}){
+    for(double angle:{.53,1.5707963267948966,2.4,-1.2,std::numbers::pi/12,std::numbers::pi/6,
+                      5.*std::numbers::pi/12,std::numbers::pi/3})for(double w:{40.,65.})for(bool flip:{false,true}){
         const Point start{},a{600,0,0},b{600*std::cos(angle),600*std::sin(angle),0};
         auto g=prepare(std::array{segment(1,flip?a:start,flip?start:a),segment(2,start,b)});
         auto& n=node(g,Joint::Mitre);
@@ -292,7 +293,8 @@ void circular_members(){
     check(!solve(prepare(std::array{arc}),shs).front().manual);
     check(solve(prepare(std::array{arc}),Settings{{"oversize",610,40}}).front().manual);
     auto angle=prepare(std::array{arc,segment(2,arc.a,{450,0,0})});
-    check(solve(angle,shs).front().manual);
+    const auto radial=solve(angle,shs);
+    check(!radial.front().manual&&radial.back().circular_cut[0].has_value());
 }
 void many(){
     std::vector<Line> lines;

@@ -2,6 +2,7 @@
 #include "file_manager_tab.hpp"
 #include "component_file_dialog.hpp"
 #include "frame_regeneration.hpp"
+#include <zima/workspace/frame_layout.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include "../tests/gear_alignment_fixture.hpp"
 #include <zima/document/component_source.hpp>
@@ -69,6 +70,93 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(const auto fixture=qEnvironmentVariable("ZIMA_VERIFY_TREE_FIXTURE");!fixture.isEmpty()){
+            QTimer messages;
+            QObject::connect(&messages,&QTimer::timeout,[]{
+                if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                    std::cerr<<box->text().toStdString()<<std::endl;
+                    box->reject();
+                }
+            });
+            messages.start(100);
+            window.resize(1500,1000);window.show();flush();
+            auto path=fixture;
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TREE_WIDE")){
+                const auto nested=assembly::AssemblyDocument::load(fixture.toStdWString());
+                auto parent=assembly::AssemblyDocument::create_default();
+                for(int i=0;i<50;++i){
+                    auto group=assembly::AssemblyDocument::create_assembly_occurrence("Repeated",nested.document_id,
+                        fixture.toStdWString(),nested);
+                    group.placement.x=i*5000.;parent.components.push_back(std::move(group));
+                }
+                const auto file=directory/"wide.asmz";parent.save(file);path=QString::fromStdWString(file.wstring());
+            }
+            QElapsedTimer timer;timer.start();
+            check(window.open_document_path(path),"Tree fixture failed to open");
+            flush();
+            std::cout<<"Assembly open (hidden) ms="<<timer.nsecsElapsed()/1.e6<<std::endl;
+            const auto calls=kernel::body_calculation_count.load();
+            for(int i=0;i<5;++i){
+                timer.restart();
+                window.refresh_scene({},true,[]{return true;});
+                flush();
+                const double elapsed=timer.nsecsElapsed()/1.e6;
+                int rows=0;
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it)++rows;
+                std::cout<<"Assembly refresh rows="<<rows<<" ms="<<elapsed<<std::endl;
+            }
+            check(calls==kernel::body_calculation_count.load(),"Tree refresh calculated geometry");
+            if(const auto kind=qEnvironmentVariable("ZIMA_VERIFY_TREE_BROWSE");!kind.isEmpty()){
+                QTreeWidgetItem *part=nullptr,*group=nullptr;
+                const auto active=window.workspace_.active_document_id();
+                const auto rev=window.workspace_.open_assembly(active)->session.revision();
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it){
+                    if((*it)->data(0,Qt::UserRole+3)=="part-occurrence")part=*it;
+                    if((*it)->data(0,Qt::UserRole+3)=="occurrence-operations")group=*it;
+                }
+                check(part&&group,"Missing passive part or subassembly");
+                timer.restart();
+                part->setExpanded(true);group->setExpanded(true);flush();
+                const int parts=part->childCount(),groups=group->childCount();
+                std::cout<<"Passive open ms="<<timer.nsecsElapsed()/1.e6<<" part="<<parts<<" subassembly="<<groups<<std::endl;
+                part->setExpanded(false);group->setExpanded(false);
+                part->setExpanded(true);group->setExpanded(true);flush();
+                check(parts==part->childCount()&&groups==group->childCount()&&parts>1&&groups>0,"History missing or duplicated");
+                QTreeWidgetItem* entry=nullptr;
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3).toString()=="passive-"+kind)entry=*it;
+                check(entry,"No browsable feature");
+                const auto path=entry->data(0,Qt::UserRole+1).toString().toStdString();
+                const auto id=entry->data(0,Qt::UserRole+2).toString().toStdString();
+                window.tree_->setCurrentItem(entry);flush();
+                check(window.workspace_.active_document_id()==active&&calls==kernel::body_calculation_count.load()&&
+                    window.workspace_.open_assembly(active)->session.revision()==rev,"Browsing changed the model");
+                for(auto* row=entry->parent();row;row=row->parent())row->setExpanded(true);
+                window.tree_->scrollToItem(entry);flush();
+                bool chosen=false;
+                QTimer drive;
+                QObject::connect(&drive,&QTimer::timeout,&window,[&]{
+                    auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                    if(!menu||chosen)return;
+                    for(auto* action:menu->actions())if(action->objectName()=="editOccurrenceHistory"){
+                        chosen=true;menu->setActiveAction(action);
+                        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                        QApplication::sendEvent(menu,&enter);return;
+                    }
+                    menu->close();
+                });
+                drive.start(10);
+                window.tree_->customContextMenuRequested(window.tree_->visualItemRect(entry).center());
+                drive.stop();flush();
+                check(chosen,"Missing passive edit action");
+                check(window.workspace_.active_document_id()==id&&window.workspace_.active_occurrence_path()==path,
+                    "Wrong active occurrence");
+                check(window.properties_dialog_||window.tree_edit_dialog_||!window.active_sketch_id_.empty(),"No editor");
+                std::cout<<"History activation and editor passed"<<std::endl;
+                if(window.properties_dialog_)window.properties_dialog_->close();
+            }
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_LAYOUT")) {
 #include "frame_layout_ui_verification.inc"
         }

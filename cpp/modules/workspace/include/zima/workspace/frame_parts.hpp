@@ -23,23 +23,76 @@ inline std::string source_stamp(const fs::path& path){
     if(!file.open(QIODevice::ReadOnly)||!hash.addData(&file))return {};
     return hash.result().toHex().toStdString();
 }
+// Offset of the envelope centre in factory Sketch coordinates. Channels
+// start at the back of the web, angles at the heel and tees at the flange.
+inline kernel::Vec3 section_center(const Section& s){
+    const bool angle=s.stock.starts_with("EA ")||s.stock.starts_with("UA ");
+    return {(angle||s.stock.starts_with("UPN ")||s.stock.starts_with("UPE "))?.5*s.height_mm:0.,
+            (angle||s.stock.starts_with("T "))?.5*s.width_mm:0.,0.};
+}
 inline assembly::ComponentPlacement member_placement(const Member& source,const Member& site,Match fit){
     using namespace kernel;
     const auto offset=[](const Member& m){return m.bend_radius_mm?0.:(m.reach_mm[1]-m.reach_mm[0])*.5;};
     const auto z=dimension_scale(site.tangent,fit.reverse_ends?-1.:1.);
-    const auto origin=dimension_sub(dimension_add(site.midpoint,dimension_scale(site.tangent,offset(site))),
+    auto origin=dimension_sub(dimension_add(site.midpoint,dimension_scale(site.tangent,offset(site))),
                                      dimension_scale(z,offset(source)));
     // Factory RHS Sketch b is along local X, h along Y. A square section
     // rolled through 90 degrees can still reuse a sloping cut on its Y side.
     const auto across=dimension_scale(site.transverse,fit.reverse_width?-1.:1.);
-    const bool square=site.settings.section.width_mm==site.settings.section.height_mm;
+    const bool square=site.settings.section.stock.starts_with("SHS ")&&site.settings.section.width_mm==site.settings.section.height_mm;
     const bool roll=square?source.settings.quarter_turn:site.settings.quarter_turn;
     const auto x=roll?across:dimension_cross(across,z);
     const auto y=dimension_cross(z,x);
+    const auto center=section_center(site.settings.section);
+    origin=dimension_sub(origin,dimension_add(dimension_scale(x,center.x),dimension_scale(y,center.y)));
     const auto c=std::hypot(x.x,x.y);
     constexpr double rad=180./std::numbers::pi;
     return {origin.x,origin.y,origin.z,c>1.e-10?std::atan2(y.z,z.z)*rad:0.,
         std::atan2(-x.z,c)*rad,(c>1.e-10?std::atan2(x.y,x.x):std::atan2(-y.x,y.y))*rad};
+}
+
+// Trim the end with an editable, two-sided subtractive extrusion. Its
+// Sketch lies in the axial plane of the post. Only the exact circular arc
+// crosses the stock, the three closing segments are outside the envelope.
+inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
+    using namespace document;
+    const auto& arc=*m.circular_cut[end];
+    const auto& s=m.settings;
+    const auto center=section_center(s.section);
+    const auto sign=end?1.:-1.;
+    const double half=.5*(s.quarter_turn?s.section.height_mm:s.section.width_mm);
+    const double depth=.5*(s.quarter_turn?s.section.width_mm:s.section.height_mm);
+    const double reach=half+std::min(1.,.5*(arc.radius-std::abs(arc.across)-half));
+    const auto axis=sign*arc.axial;
+    const double top=sign*(std::max({arc.reach(-reach),arc.reach(reach),
+        arc.reach(std::clamp(arc.across,-reach,reach))})+2.);
+    auto profile=sketcher::Sketch::create_default();
+    auto owner=PartDocument::create_feature_container(profile.id);
+    profile.owner_container_id=owner.id;
+    owner.combine_mode=CombineMode::Subtract;
+    auto& p=owner.placement;
+    if(s.quarter_turn)p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=90.;
+    else p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=-90.;
+    const auto xy=[&](double v,double z){
+        return s.quarter_turn?std::pair{v+center.x,z}:std::pair{z,v+center.y};
+    };
+    const auto [cx,cy]=xy(arc.across,axis);
+    const auto [ax,ay]=xy(-reach,sign*arc.reach(-reach));
+    const auto [bx,by]=xy( reach,sign*arc.reach( reach));
+    const auto [dx,dy]=xy(-reach,top);
+    const auto [ex,ey]=xy( reach,top);
+    const bool clockwise=(ax-cx)*(by-cy)-(ay-cy)*(bx-cx)<0.;
+    (void)profile.add_arc(cx,cy,ax,ay,bx,by,false,1.e-7,clockwise);
+    (void)profile.add_segment(bx,by,ex,ey,1.e-7);
+    (void)profile.add_segment(ex,ey,dx,dy,1.e-7);
+    (void)profile.add_segment(dx,dy,ax,ay,1.e-7);
+    for(auto& side:owner.feature.sides){
+        side.operation=FeatureSideOperation::Extrusion;
+        side.length=depth+std::abs(s.quarter_turn?center.y:center.x)+1.;
+    }
+    part.history.push_back(std::move(owner));
+    part.sketches.push_back(std::move(profile));
+    part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
@@ -56,14 +109,17 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         throw std::invalid_argument("Invalid planar frame layout");
     graph.activate(body->scope.id);
     graph.set_history_cursor(graph.active_body_id(),0);
-    const bool angled=m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1];
+    const auto center=section_center(m.settings.section);
+    const bool limits=m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
+        m.reach_mm[0]!=m.endpoint_reach_mm||m.reach_mm[1]!=m.endpoint_reach_mm;
     if(const auto radius=m.bend_radius_mm){
         // The middle section stays at the stock Sketch origin. Local +Z
         // follows the tangent. The signed path is carried by the placement.
         auto& sketch=part.sketches.front();
         const auto half=m.settings.quarter_turn?m.settings.section.width_mm:m.settings.section.height_mm;
-        feature.axis_segment_id=m.settings.quarter_turn?sketch.add_segment(radius,-half,radius,half):
-            sketch.add_segment(-half,radius,half,radius);
+        feature.axis_segment_id=m.settings.quarter_turn?
+            sketch.add_segment(center.x+radius,center.y-half,center.x+radius,center.y+half):
+            sketch.add_segment(center.x-half,center.y+radius,center.x+half,center.y+radius);
         sketch.set_segment_centerline(feature.axis_segment_id,true);
     }
     for(int end:{0,1}){
@@ -76,17 +132,26 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.angle_degrees=m.reach_mm[end]/m.bend_radius_mm*180./std::numbers::pi;
             continue;
         }
-        side.length=angled?std::max(1.e-5,m.reach_mm[end]):m.reach_mm[end];
-        if(!angled)continue;
+        if(const auto& arc=m.circular_cut[end]){
+            const double half=.5*(m.settings.quarter_turn?m.settings.section.height_mm:m.settings.section.width_mm);
+            side.length=std::max({arc->reach(-half),arc->reach(half),arc->reach(std::clamp(arc->across,-half,half))})+1.;
+            continue;
+        }
+        side.length=limits?std::max(1.e-5,m.reach_mm[end]):m.reach_mm[end];
+        if(!limits)continue;
         // z = sign * (reach + slope * transverse). An inside brace uses
         // the nearer patch of each of two intersecting datum planes.
         const double sign=end?1.:-1.;
         side.extrusion_extent=EndCondition::UpTo;
+        // Up To translates the cap along the extrusion direction. The solver
+        // already projected all normal gaps onto that axis. Both patches of a
+        // pointed end share this translation and retain their relative offset.
+        side.up_to.length_correction=m.reach_mm[end]-m.endpoint_reach_mm;
         side.targets.clear();
         const auto add_limit=[&](Member::EndPlane limit){
             auto plane=PartDocument::create_construction(ConstructionKind::Plane);
             plane.base_plane=LocalDatumPlane::XY;plane.base_plane_auto=false;
-            plane.origin=plane.entity_origin={0,0,sign*limit.reach};
+            plane.origin=plane.entity_origin={center.x,center.y,sign*(m.endpoint_reach_mm+(limit.reach-m.reach_mm[end]))};
             const auto angle=std::atan(sign*limit.slope)*180./std::numbers::pi;
             if(m.settings.quarter_turn)plane.rotation.y=-angle;
             else plane.rotation.x=angle;
@@ -105,7 +170,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.up_to.set_retained_side(b,a,end==0);
         }
     }
-    if(angled||m.bend_radius_mm){
+    if(limits||m.bend_radius_mm){
         feature.centroid_centerline=false;
         // L uses the mitred blank or the arc length on the centre line.
         // Neither operation exposes the original two blind distances.
@@ -116,6 +181,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+1);
         part.set_body_history(std::move(graph));
+        for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
     }
@@ -159,38 +225,26 @@ struct Output {
         return file;
     }
 };
-// The Assembly stores the primary cut and the authored support parameters.
-// A secondary cut is derived from the neighbouring rails. Compare it too
-// before reusing a generated Part when only the other support has changed.
-inline std::map<std::string,std::array<std::optional<Member::EndPlane>,2>>
-previous_secondary_cuts(const assembly::FrameDefinition& frame){
+// Compare cuts derived from neighbouring members as well as the primary
+// reach and slope. Reconstruct the old layout from its authored inputs.
+using DerivedCuts=std::pair<decltype(Member::second_cut),decltype(Member::circular_cut)>;
+inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly::FrameDefinition& frame){
     std::vector<Line> lines;
     for(const auto& p:frame.positions)
         lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point,
             {p.arc.center,p.arc.normal,p.arc.sweep}});
     auto layout=prepare(lines);
-    std::map<std::string,std::array<std::optional<Member::EndPlane>,2>> result;
-    if(std::ranges::none_of(layout.nodes,[](const auto& n){return n.brace||n.kind==Joint::Radial;}))return result;
-    std::map<Position,Settings> settings;
-    for(std::size_t i=0;i<lines.size();++i){
-        const auto& p=frame.positions[i];
-        settings[{i,layout.stations[i].front(),layout.stations[i].back()}]={{p.section,p.width,p.height},p.corrections,p.quarter_turn};
-    }
-    std::map<std::vector<std::string>,double> gaps;
-    for(const auto& gap:frame.gaps)gaps[gap.supports]=gap.distance;
-    for(std::size_t i=0;i<layout.nodes.size();++i){
-        auto& n=layout.nodes[i];
-        if(!n.brace&&n.kind!=Joint::Radial)continue;
-        std::vector<std::string> supports;
-        for(auto j:n.sources){
-            const auto& p=frame.positions[j];
-            supports.push_back(p.occurrence+"/"+(layout.stations[j].front()==i?p.first_point:p.last_point));
-        }
-        std::ranges::sort(supports);
-        if(n.brace)n.brace_gap_mm=gaps[supports];else n.gap_mm=gaps[supports];
-    }
-    for(const auto& m:solve(layout,settings.begin()->second,settings))
-        if(m.second_cut[0]||m.second_cut[1])result.emplace(frame.positions[m.position.source].occurrence,m.second_cut);
+    std::map<std::string,DerivedCuts> result;
+    if(std::ranges::none_of(layout.nodes,[&](const auto& n){
+        return n.brace||n.kind==Joint::Radial||(n.through&&lines[*n.through].arc.sweep);
+    }))return result;
+    Draft previous(frame);
+    previous.restore(layout);
+    // Height only translates the Part. The support geometry stays in the
+    // Sketch plane and the original source normal is not required here.
+    for(auto& [key,setting]:previous.edits)setting.height_offset_mm=0.;
+    for(const auto& m:solve(layout,previous.defaults,previous.edits))
+        result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut});
     return result;
 }
 
@@ -201,9 +255,10 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
     std::map<std::string,FramePosition> previous;
     decltype(previous_secondary_cuts(frame)) secondary;
+    const bool repairing=saved!=next.frames.end()&&saved->unresolved;
     if(saved!=next.frames.end()){
         for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
-        secondary=previous_secondary_cuts(*saved);
+        if(!repairing)secondary=previous_secondary_cuts(*saved);
     }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
     std::map<std::string,std::size_t> masters;
@@ -217,7 +272,8 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         if(!fit)throw std::invalid_argument("Invalid planar frame layout");
         auto* current=next.find_occurrence(p.occurrence);
         const auto old=previous.find(p.occurrence);
-        if((old!=previous.end())!=(current!=nullptr))throw std::runtime_error("Frame source changed.");
+        const bool published=old!=previous.end()&&(!repairing||!old->second.source_stamp.empty());
+        if(published!=(current!=nullptr))throw std::runtime_error("Frame source changed.");
         bool reuse=false;
         if(current){
             const auto& before=old->second;
@@ -226,11 +282,16 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             const auto* open=live.open_part(current->source_document_id);
             if(stamp->second.empty()||stamp->second!=before.source_stamp||(open&&open->session.is_dirty())||
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
-            reuse=before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
+            reuse=!repairing&&before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
                 before.reach==p.reach&&before.slope==p.slope&&before.arc==p.arc;
+            if(reuse&&!m.bend_radius_mm){
+                const auto a=kernel::dimension_sub(before.last,before.first);
+                const auto b=kernel::dimension_sub(p.last,p.first);
+                reuse=std::abs(std::sqrt(kernel::dimension_dot(a,a))-std::sqrt(kernel::dimension_dot(b,b)))<=truss::tolerance_mm;
+            }
             if(reuse){
                 const auto it=secondary.find(p.occurrence);
-                reuse=it==secondary.end()?(!m.second_cut[0]&&!m.second_cut[1]):it->second==m.second_cut;
+                reuse=(it==secondary.end()?DerivedCuts{}:it->second)==DerivedCuts{m.second_cut,m.circular_cut};
             }
         }
         PartOccurrence item;
@@ -276,7 +337,7 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
         assembly::AssemblyDocument& next,const assembly::FrameDefinition& saved,const SourceLines& sources,
         const std::function<const StockPaths&()>& catalogue,Output& output){
     std::vector<Line> lines;
-    bool changed=false;
+    bool changed=saved.unresolved;
     for(const auto& p:saved.positions){
         const auto it=sources.find({p.sketch,p.segment});
         if(it==sources.end())throw std::runtime_error("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.");

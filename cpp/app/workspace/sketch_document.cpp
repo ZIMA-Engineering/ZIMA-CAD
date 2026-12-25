@@ -545,11 +545,15 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
                     if(entry==body->entries.end()||static_cast<std::size_t>(entry-body->entries.begin())>=body->cursor)continue;
                 }
                 auto profile=sketch_viewer_mesh(sketch);
-                auto references=profile.original_references;
                 remove_sketch_computation_points(profile);
                 sketch.filter_hidden_3d_geometry(profile);
                 keep_only_inactive_sketch_profile(profile,sketch.owner_container_id);
-                profile.original_references=std::move(references);
+                // The display wire alone has no persisted analytic supports.
+                // Supply the authored points and curves only during reference
+                // entry, before the enclosing occurrence transform is applied.
+                if(sketch_external_reference_active_)
+                    profile.original_references=document.sketch_reference_geometry_for(
+                        sketch,sketch.placement_reference_geometry());
                 append_mesh(mesh,std::move(profile));
             }
         }

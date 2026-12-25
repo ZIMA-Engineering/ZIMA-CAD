@@ -27,7 +27,7 @@
   "Use matches": "Usa corrispondenze",
   "Arc %1": "Arco %1",
   "Tangent joint": "Giunto tangente",
-  "Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end.": "Ogni segmento o arco crea un’asta. Raccorda gli archi tangenzialmente. Dividi la geometria dello schizzo nel punto in cui deve terminare l’asta.",
+  "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Ogni segmento o arco forma un’asta. I montanti vengono rifilati in base al profilo curvo. Dividi la geometria dello schizzo nel punto in cui deve terminare l’asta.",
   "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Fai clic su un’asta, un numero di profilo o un nodo per modificarlo. Trascina la freccia viola nella vista 3D per regolare l’altezza.",
   "Click a line or arc in the 3D view to select its sketch.": "Fai clic su un segmento o un arco nella vista 3D per selezionare lo schizzo.",
   "Line %1": "Segmento %1",

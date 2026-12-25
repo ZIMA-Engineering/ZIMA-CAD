@@ -27,7 +27,7 @@
   "Use matches": "Utiliser les correspondances",
   "Arc %1": "Arc %1",
   "Tangent joint": "Raccord tangent",
-  "Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end.": "Chaque segment ou arc crée une barre. Raccordez les arcs tangentiellement. Scindez la géométrie de l’esquisse à l’extrémité voulue de la barre.",
+  "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Chaque segment ou arc forme une barre. Les montants sont découpés selon le profil cintré. Scindez la géométrie de l’esquisse à l’endroit où la barre doit se terminer.",
   "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Cliquez sur une barre, un numéro de profilé ou un nœud pour le modifier. Faites glisser la flèche violette dans la vue 3D pour régler la hauteur.",
   "Click a line or arc in the 3D view to select its sketch.": "Cliquez sur un segment ou un arc dans la vue 3D pour sélectionner son esquisse.",
   "Line %1": "Segment %1",

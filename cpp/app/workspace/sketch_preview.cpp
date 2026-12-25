@@ -11,6 +11,69 @@ bool ellipse_axes_reversed(const std::array<double,2>& center,
     return (major[0]-center[0])*(minor[1]-center[1]) -
         (major[1]-center[1])*(minor[0]-center[0]) < 0;
 }
+
+std::optional<std::pair<std::array<double,2>,std::string>> mirrored_end(
+        const sketcher::Sketch& sketch,const std::array<double,2>& start,
+        const std::array<double,2>& position,double tolerance) {
+    struct Axis {std::string id;std::array<double,2> origin,direction;};
+    std::vector<Axis> axes{{"sketch_axis:x",{0.,0.},{1.,0.}},{"sketch_axis:y",{0.,0.},{0.,1.}}};
+    for(const auto& s:sketch.segments)if(s.construction) {
+        const auto* a=sketch.find_point(s.first_point_id);const auto* b=sketch.find_point(s.second_point_id);
+        axes.push_back({s.id,{a->x,a->y},{b->x-a->x,b->y-a->y}});
+    }
+    for(const auto& axis:axes) {
+        const auto& a=start;const auto& d=axis.direction;
+        const double length_squared=d[0]*d[0]+d[1]*d[1];if(length_squared<1e-18)continue;
+        const double t=((a[0]-axis.origin[0])*d[0]+(a[1]-axis.origin[1])*d[1])/length_squared;
+        const std::array mirrored{2*(axis.origin[0]+t*d[0])-a[0],2*(axis.origin[1]+t*d[1])-a[1]};
+        if(std::hypot(mirrored[0]-a[0],mirrored[1]-a[1])>1e-9&&
+           std::hypot(position[0]-mirrored[0],position[1]-mirrored[1])<=tolerance) {
+            return std::pair{mirrored,axis.id};
+        }
+    }
+    return std::nullopt;
+}
+}
+
+AssemblyWorkspaceWindow::SketchSegmentInference AssemblyWorkspaceWindow::inferred_arc_chord(
+        const std::array<double,2>& position,const std::string& support,
+        std::optional<sketcher::ConstraintKind> snap) const {
+    using Kind=sketcher::ConstraintKind;
+    SketchSegmentInference result{position,std::nullopt,{}};
+    const auto* sketch=active_sketch();
+    if(!sketch||!sketch_three_point_arc_||!pending_three_point_arc_[0]||pending_three_point_arc_[1]||
+       sketch_skip_candidate_snap_||(snap&&snap!=Kind::PointOnLine)||(!snap&&!support.empty()))return result;
+    const auto& start=*pending_three_point_arc_[0];
+    const auto line=snap?sketch_line_support_direction(support):std::nullopt;
+    if(snap&&!line)return result; // A composite contact already fixes both coordinates.
+    const double length=line?std::hypot((*line)[0],(*line)[1]):0.;
+    if(line&&length<=1.e-12)return result;
+    const double pixel=viewer_->world_tolerance_for_pixels(viewer_->devicePixelRatioF());
+    if(automatic_constraint_enabled(Kind::Symmetric)) {
+        if(const auto mirror=mirrored_end(*sketch,start,position,3.*pixel)) {
+            const auto& p=mirror->first;
+            // A mirror already constrains both coordinates. Keep an explicit
+            // line contact only if the reflected point lies on that line.
+            if(!line||std::abs((p[0]-position[0])*(*line)[1]-(p[1]-position[1])*(*line)[0])<=1.e-8*length) {
+                result.position=p;result.kind=Kind::Symmetric;result.symmetry_axis_id=mirror->second;return result;
+            }
+        }
+    }
+    const auto dx=std::abs(position[0]-start[0]),dy=std::abs(position[1]-start[1]);
+    const bool vertical=dx<dy;
+    const auto kind=vertical?Kind::Vertical:Kind::Horizontal;
+    if(std::min(dx,dy)>2.*pixel||!automatic_constraint_enabled(kind))return result;
+    const int fixed=vertical?0:1,other=1-fixed;
+    if(line) {
+        // Intersect the actual straight support with the H/V through start.
+        // Do not move a near-parallel contact far away from the pointer.
+        if(std::abs((*line)[fixed])<=1.e-12*length)return result;
+        const double t=(start[fixed]-position[fixed])/(*line)[fixed];
+        if(std::abs(t)*length>2.*pixel)return result;
+        result.position[other]+=t*(*line)[other];
+    }
+    result.position[fixed]=start[fixed];result.kind=kind;
+    return result;
 }
 
 AssemblyWorkspaceWindow::SketchSegmentInference AssemblyWorkspaceWindow::inferred_sketch_slot_center(
@@ -19,21 +82,8 @@ AssemblyWorkspaceWindow::SketchSegmentInference AssemblyWorkspaceWindow::inferre
     if(!sketch||!pending_segment_start_)return {position,std::nullopt,{}};
     if(automatic_constraint_enabled(zima::sketcher::ConstraintKind::Symmetric)) {
         const double tolerance=viewer_->world_tolerance_for_pixels(3.*viewer_->devicePixelRatioF());
-        struct Axis {std::string id;std::array<double,2> origin,direction;};
-        std::vector<Axis> axes{{"sketch_axis:x",{0.,0.},{1.,0.}},{"sketch_axis:y",{0.,0.},{0.,1.}}};
-        for(const auto& s:sketch->segments)if(s.construction) {
-            const auto* a=sketch->find_point(s.first_point_id);const auto* b=sketch->find_point(s.second_point_id);
-            axes.push_back({s.id,{a->x,a->y},{b->x-a->x,b->y-a->y}});
-        }
-        for(const auto& axis:axes) {
-            const auto& a=*pending_segment_start_;const auto& d=axis.direction;
-            const double length_squared=d[0]*d[0]+d[1]*d[1];if(length_squared<1e-18)continue;
-            const double t=((a[0]-axis.origin[0])*d[0]+(a[1]-axis.origin[1])*d[1])/length_squared;
-            const std::array mirrored{2*(axis.origin[0]+t*d[0])-a[0],2*(axis.origin[1]+t*d[1])-a[1]};
-            if(std::hypot(mirrored[0]-a[0],mirrored[1]-a[1])>1e-9&&
-               std::hypot(position[0]-mirrored[0],position[1]-mirrored[1])<=tolerance) {
-                SketchSegmentInference result{mirrored,std::nullopt,{}};result.symmetry_axis_id=axis.id;return result;
-            }
+        if(const auto mirror=mirrored_end(*sketch,*pending_segment_start_,position,tolerance)) {
+            SketchSegmentInference result{mirror->first,std::nullopt,{}};result.symmetry_axis_id=mirror->second;return result;
         }
     }
     if(snapped)return {position,std::nullopt,{}};
@@ -1806,11 +1856,13 @@ bool AssemblyWorkspaceWindow::accept_sketch_arc_ray(
             state_->setText(tr("Oblouk třemi body: určete konec."));return true;
         }
         if(!pending_three_point_arc_[1]) {
-            if(std::hypot((*position)[0]-(*pending_three_point_arc_[0])[0],
-                    (*position)[1]-(*pending_three_point_arc_[0])[1])<=1e-9) {
+            const auto chord=inferred_arc_chord(*position,pending_sketch_snap_geometry_id_,pending_sketch_snap_kind_);
+            if(std::hypot(chord.position[0]-(*pending_three_point_arc_[0])[0],
+                    chord.position[1]-(*pending_three_point_arc_[0])[1])<=1e-9) {
                 state_->setText(tr("An arc needs three distinct, non-collinear points."));return true;
             }
-            pending_three_point_arc_[1]=*position;remember_snap();
+            pending_three_point_arc_[1]=chord.position;remember_snap();
+            pending_chord_kind_=chord.kind;pending_chord_axis_=chord.symmetry_axis_id;
             state_->setText(tr("Oblouk třemi body: určete průchozí bod."));return true;
         }
         auto snaps=pending_curve_point_snaps_;
@@ -1818,9 +1870,16 @@ bool AssemblyWorkspaceWindow::accept_sketch_arc_ray(
         try {
             if(!mutate_active_sketch([&](auto& target) {
                 const auto arc=zima::sketcher::add_three_point_arc(target,*pending_three_point_arc_[0],*pending_three_point_arc_[1],*position);
-                const std::array ids{arc.start_point_id,arc.end_point_id,arc.through_point_id};
+                std::array ids{arc.start_point_id,arc.end_point_id,arc.through_point_id};
                 for(std::size_t i=0;i<ids.size()&&i<snaps.size();++i)
-                    apply_sketch_point_snap(target,ids[i],snaps[i].first,snaps[i].second);
+                    ids[i]=apply_sketch_point_snap(target,ids[i],snaps[i].first,snaps[i].second);
+                if(pending_chord_kind_)try {
+                    if(*pending_chord_kind_==sketcher::ConstraintKind::Symmetric)
+                        static_cast<void>(target.add_symmetric_constraint(ids[0],ids[1],pending_chord_axis_));
+                    else static_cast<void>(target.add_point_pair_constraint(ids[0],ids[1],*pending_chord_kind_));
+                } catch(const sketcher::RedundantConstraint&) {
+                    // The two selected supports already imply the chord relation.
+                }
             }))return true;
             pending_three_point_arc_={};pending_curve_point_snaps_.clear();
             clear_completed_sketch_interaction();preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();

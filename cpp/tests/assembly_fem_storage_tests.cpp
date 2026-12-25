@@ -31,8 +31,8 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==80&&empty.at("fem_studies").is_array(),"Missing current study extension");
-    for(int version=56;version<=80;++version){
+    check(empty.at("format_version")==81&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    for(int version=56;version<=81;++version){
         check(assembly::AssemblyFormatConversion::payload_version(std::to_string(version-14))==version,
             "Missing Assembly format transition");
         auto prior=empty;prior["format_version"]=version;
@@ -55,11 +55,17 @@ void run() {
     rejected([&]{(void)assembly::AssemblyDocument::from_serialized(cached);});
     cached["format_version"]=80;
     const auto elevated=assembly::AssemblyDocument::from_serialized(cached);
+    cached["format_version"]=81;
     check(elevated.frames[0].positions[0].height_offset_mm==12.5&&elevated.serialized()==cached,"80 lost the height");
+    auto failed=cached;failed["frames"][0]["unresolved"]=true;
+    check(assembly::AssemblyDocument::from_serialized(failed).serialized()==failed,"81 lost an unresolved frame");
+    failed["format_version"]=80;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(failed);});
     auto curved=cached;
     auto& rail=curved["frames"][0]["positions"][0];
     rail["arc"]={{"center",{200.,0.,0.}},{"normal",{0.,0.,1.}},{"sweep",std::acos(-1.)}};
-    check(assembly::AssemblyDocument::from_serialized(curved).serialized()==curved,"80 lost a circular path");
+    auto previous_arc=curved;previous_arc["format_version"]=80;
+    check(assembly::AssemblyDocument::from_serialized(previous_arc).serialized()==curved,"80 lost a circular path");
     rail.erase("height_offset_mm");curved["format_version"]=79;
     rejected([&]{(void)assembly::AssemblyDocument::from_serialized(curved);});
     curved["format_version"]=80;rail["arc"]["sweep"]=1.;

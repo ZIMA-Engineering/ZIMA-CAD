@@ -62,6 +62,7 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
         }
         for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
         result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",positions},{"gaps",gaps}});
+        if(f.unresolved)result.back()["unresolved"]=true;
     }
     return result;
 }
@@ -78,6 +79,9 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
     std::vector<FrameDefinition> frames;
     for(const auto& f:list(data)){
         auto& frame=frames.emplace_back();
+        // 80 -> 81. Older frames were published only after success.
+        if(version<81&&f.contains("unresolved"))throw std::runtime_error("Invalid Assembly Container data");
+        frame.unresolved=version>=81&&f.value("unresolved",false);
         f.at("id").get_to(frame.id);
         f.at("sketches").get_to(frame.sketches);
         for(const auto& r:list(f.at("positions"))){
