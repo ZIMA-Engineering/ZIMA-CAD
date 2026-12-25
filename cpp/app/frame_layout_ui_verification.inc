@@ -267,7 +267,7 @@
                 check(row,"Missing frame group for deletion");
                 for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
                 tree->setCurrentItem(row);tree->scrollToItem(row);flush();
-                bool action_seen=false,confirmed=false;
+                bool action_seen=false,confirmed=false,dissolve_icon=false;
                 QString failure;
                 QTimer drive;drive.setInterval(10);
                 QElapsedTimer elapsed;
@@ -279,6 +279,8 @@
                             elapsed.start();box->button(answer)->click();
                         }else{failure=box->text();box->accept();}
                     }else if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());menu&&!action_seen){
+                        for(auto* action:menu->actions())if(action->text()==window.tr("Dissolve frame"))
+                            dissolve_icon=!action->icon().pixmap(24,24).isNull();
                         for(auto* action:menu->actions())if(action->objectName()=="deleteFrameAction"){
                             action_seen=action->text()==window.tr("Delete");menu->setActiveAction(action);
                             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
@@ -288,6 +290,7 @@
                     }
                 });
                 drive.start();tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();drive.stop();
+                check(dissolve_icon,"Missing Dissolve frame menu icon");
                 check(action_seen&&confirmed,"Missing frame delete action or safe default");
                 if(blocked){
                     check(failure==window.tr("Komponentu používá závislý objekt nebo skica sestavy."),"Missing dependency warning");

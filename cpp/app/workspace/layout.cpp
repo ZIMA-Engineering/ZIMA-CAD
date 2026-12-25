@@ -3133,7 +3133,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto id=item->data(0,Qt::UserRole).toString().toStdString();
                 QMenu menu(this);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
-                auto* dissolve=menu.addAction(tr("Dissolve frame"));
+                auto* dissolve=menu.addAction(resource_icon("dxf-explode"),tr("Dissolve frame"));
                 menu.addSeparator();
                 auto* remove=menu.addAction(resource_icon("delete"),tr("Delete"));
                 remove->setObjectName("deleteFrameAction");
