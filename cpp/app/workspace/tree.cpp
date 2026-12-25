@@ -1338,15 +1338,6 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
                 item->setForeground(0, QBrush(QColor(125, 125, 125)));
             }
         }
-        int frame_index=0;
-        for(const auto& frame:assembly->session.document().frames) {
-            auto* item=new QTreeWidgetItem(parent,{tr("Frame structure %1").arg(++frame_index)});
-            item->setData(0,Qt::UserRole,QString::fromStdString(frame.id));
-            item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
-            item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
-            item->setData(0,Qt::UserRole+3,"assembly-frame");
-            item->setIcon(0,resource_tree_icon("frame-layout"));
-        }
         int weld_index=0;
         for(const auto& weld:assembly->session.document().welds) {
             auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+(weld.definition.is_spot()?tr("Resistance spot weld"):QString::fromStdString(weld.definition.material));
@@ -1425,6 +1416,31 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         font.setBold(true);
         insert_here->setFont(0, font);
         insert_here->setForeground(0, QBrush(QColor("#00D1FF")));
+    }
+    // Keep the real occurrence rows and their exact paths. Group only after
+    // history ordering so rollback shading and the insertion cursor stay intact.
+    int frame_index=0;
+    for(const auto& frame:assembly->session.document().frames) {
+        auto* group=new QTreeWidgetItem(QStringList{tr("Frame structure %1").arg(++frame_index)});
+        group->setData(0,Qt::UserRole,QString::fromStdString(frame.id));
+        group->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+        group->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+        group->setData(0,Qt::UserRole+3,"assembly-frame");
+        group->setIcon(0,resource_tree_icon("frame-layout"));
+        int position=first;
+        bool expand=false;
+        for(const auto& member:frame.positions) {
+            const auto found=rows.find(member.occurrence);
+            if(found==rows.end())continue;
+            auto* child=found->second;
+            if(child->parent()!=parent||child->data(0,Qt::UserRole+3)!="part-occurrence")continue;
+            const auto index=parent->indexOfChild(child);
+            position=group->childCount()?std::min(position,index):index;
+            expand|=child->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path();
+            group->addChild(parent->takeChild(index));
+        }
+        parent->insertChild(position,group);
+        group->setExpanded(expand);
     }
     if (assembly_document_id == workspace_.active_document_id())
         add_pending_tree_item(parent, assembly_document_id, parent_path, true);

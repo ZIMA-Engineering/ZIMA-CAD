@@ -177,6 +177,45 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
     return members;
 }
 
+namespace {
+// The persisted gap moves both cut planes equally. Axial end corrections
+// provide the remaining offset, including for different section widths.
+struct MitreEnd {
+    const Member& member;
+    int end;
+    double axial_scale;
+};
+MitreEnd mitre_end(const Node& n,std::span<const Member> members,int i){
+    require(n.kind==Joint::Mitre&&n.sources.size()==2&&n.sources[0]<members.size()&&n.sources[1]<members.size());
+    const auto& m=members[n.sources[i]];
+    const auto& peer=members[n.sources[1-i]];
+    const int end=m.position.first==peer.position.first||m.position.first==peer.position.last?0:1;
+    require(!end||m.position.last==peer.position.first||m.position.last==peer.position.last);
+    return {m,end,std::hypot(1.,m.slope[end])};
+}
+}
+std::array<double,2> mitre_gaps(const Node& n,std::span<const Member> members){
+    std::array<double,2> out;
+    for(int i:{0,1}){
+        const auto [m,end,scale]=mitre_end(n,members,i);
+        out[i]=n.gap_mm*.5-m.settings.correction_mm[end]/scale;
+    }
+    return out;
+}
+void set_mitre_gaps(Node& n,std::span<const Member> members,std::map<Position,Settings>& edits,
+                    std::array<double,2> distances){
+    const auto sum=distances[0]+distances[1];
+    require(std::isfinite(sum));
+    const auto total=std::max(0.,sum);
+    for(int i:{0,1}){
+        const auto [m,end,scale]=mitre_end(n,members,i);
+        auto settings=m.settings;
+        settings.correction_mm[end]=(total*.5-distances[i])*scale;
+        edits[m.position]=std::move(settings);
+    }
+    n.gap_mm=total;
+}
+
 std::optional<Match> match(const Member& a,const Member& b){
     if(a.manual||b.manual||a.settings.section.stock!=b.settings.section.stock||
        a.settings.section.width_mm!=b.settings.section.width_mm||

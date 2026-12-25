@@ -38,6 +38,18 @@ void corners(){
         m=solve(g,shs,settings);
         for(auto p:{m[0].outline[i],m[0].outline[3-i]})for(auto q:{m[1].outline[0],m[1].outline[3]})
             near(std::abs(dimension_dot(dimension_sub(p,q),normal)),3.);
+        set_mitre_gaps(n,m,settings,{.75,2.25});
+        m=solve(g,shs,settings);
+        const auto split=mitre_gaps(n,m);
+        near(split[0],.75);near(split[1],2.25);
+        for(auto p:{m[0].outline[i],m[0].outline[3-i]})
+            near(std::abs(dimension_dot(dimension_sub(p,start),normal)),.75);
+        for(auto p:{m[1].outline[0],m[1].outline[3]})
+            near(std::abs(dimension_dot(dimension_sub(p,start),normal)),2.25);
+        near(m[0].reach_mm[1-i],300.);near(m[1].reach_mm[1],300.);
+        set_mitre_gaps(n,m,settings,{1.,1.});
+        m=solve(g,shs,settings);
+        near(m[0].settings.correction_mm[i],0.);near(m[1].settings.correction_mm[0],0.);
     }
 }
 void branches(){

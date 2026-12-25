@@ -53,6 +53,10 @@ struct Member {
 Layout prepare(std::span<const Line>);
 std::vector<Member> solve(const Layout&, const Settings& defaults,
                           const std::map<Position,Settings>& overrides={});
+// Signed normal distances from the common mitre plane, in Node::sources order.
+std::array<double,2> mitre_gaps(const Node&,std::span<const Member>);
+void set_mitre_gaps(Node&,std::span<const Member>,std::map<Position,Settings>&,
+                    std::array<double,2> distances);
 struct Match {
     bool reverse_ends{}, reverse_width{};
 };
