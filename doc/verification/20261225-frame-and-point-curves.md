@@ -30,6 +30,6 @@ The frame check uses two Assembly Sketches, a rectangle and the actual propertie
 
 The Family Table check opens an Assembly from disk, cancels and reopens the picker, opens a variant again without duplicating its tab, closes the last variant and checks that the original can open beside a variant.
 
-The dedicated IPE 120 profile check passed. The full truss storage test encounters an unrelated incomplete material record for EPDM-70. The library stores density and hardness for it. No elastic modulus was inferred or added.
+The dedicated IPE 120 profile check passed. The initial storage test treated all catalogue entries as structural member inputs. The revised Windows test passes with 64 member materials and four seal compounds (EPDM-70, FKM-75, NBR-70 and TPU-93). It checks the mass densities and rejects the four compounds as member inputs because they lack elastic properties. The library and solver are unchanged.
 
 Linux, physical mouse input, arbitrary profile rolls, circular frame members, detailed weld preparation, and automatic detection of matching drilled solids were outside these checks.

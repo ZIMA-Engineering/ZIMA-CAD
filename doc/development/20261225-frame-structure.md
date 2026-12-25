@@ -41,7 +41,7 @@ The expanded GUI fixture picks four Sketches one by one on two parallel XZ plane
 
 The editor checks cover changing the section through Engineering Tables, cancelling the picker, switching the extended end, independent gaps, joint rows, a three-member corner, reopening and unchanged confirmation. The native tests check both end orientations, acute and obtuse outer angles, unequal branch angles and a shared radial gap. Regenerated RHS stock is checked against both supporting half-spaces, including the 0.96 and 2.1 radian corners and an unequal-angle interior junction. The blank relation retains the precise length. The factory Part displays its value at three decimal places. The 1,000-position native preparation, solution and matching check took approximately 7–9 ms on this workstation. It excludes GUI and solid creation.
 
-The separate truss storage suite fails its factory material completeness check for `08_elastomers/EPDM-70.matz`. This was reproducible using the pre-change binary. The material library and material property reader were unchanged.
+The truss storage suite checks the [four seal compounds](20261222-catalogue-and-protection.md) separately from the 64 member materials. These records contain density and hardness for mass and catalogue use. The test verifies their densities and checks that the member solver rejects them without elastic data. All other factory files must still supply usable member properties.
 
 ## Further design
 
