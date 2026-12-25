@@ -31,6 +31,7 @@
   "Cross joint": "Giunto a croce",
   "Manual trim": "Taglio manuale",
   "Through line %1": "Segmento continuo %1",
+  "This frame combines assembly and skeleton sketches. Check that they lie in the same plane.": "Questo telaio combina schizzi dell’assieme e di uno scheletro. Verifica che siano sullo stesso piano.",
   "Choose sketches with straight segments only.": "Scegli schizzi con soli segmenti rettilinei.",
   "Check the working plane and overlapping segments.": "Verifica il piano di lavoro e i segmenti sovrapposti.",
   "No SHS or RHS stock in Engineering Tables.": "Profili SHS e RHS assenti nelle tabelle tecniche.",

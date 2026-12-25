@@ -1,4 +1,5 @@
 #include <zima/workspace/sketch_truss.hpp>
+#include <zima/workspace/frame_layout.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -65,7 +66,8 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
     return result;
 }
 }
-std::vector<Occurrence> occurrences(const Workspace& live,const std::string& root){
+enum class SourceScope { Truss, Frame };
+static std::vector<Occurrence> collect_occurrences(const Workspace& live,const std::string& root,SourceScope scope){
     if(const auto* opened=live.open_part(root))return {{opened->session.document().name,{},root}};
     const auto* top=live.open_assembly(root);
     if(!top)unavailable();
@@ -78,12 +80,16 @@ std::vector<Occurrence> occurrences(const Workspace& live,const std::string& roo
            !node.placement_valid||node.invalid_imported_geometry)return;
         const auto instance=parent.child(node.occurrence_id);
         const auto title=label.empty()?node.name:label+" / "+node.name;
-        if(node.source_kind==assembly::ComponentSourceKind::Part)
+        if(node.source_kind==assembly::ComponentSourceKind::Part) {
+            if(scope==SourceScope::Frame&&!assembly::is_skeleton(node))return;
             result.push_back({title,instance.encoded(),node.source_document_id});
-        else for(const auto& child:node.children)self(self,child,instance,title);
+        }else for(const auto& child:node.children)self(self,child,instance,title);
     };
     for(const auto& node:assembly.occurrence_snapshot())visit(visit,node,{},{});
     return result;
+}
+std::vector<Occurrence> occurrences(const Workspace& live,const std::string& root){
+    return collect_occurrences(live,root,SourceScope::Truss);
 }
 
 void MaterialInput::assign(document::TrussSection& s)const{
@@ -147,7 +153,8 @@ std::optional<MaterialInput> member_material(const document::MaterialData& data,
     return MaterialInput{{name->second,*rho*1.e9,g,from_part,axis},e,alpha};
 }
 
-std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,const Occurrence& source){
+static std::vector<SketchInput> collect_sketches(const Workspace& live,const std::string& root,
+        const Occurrence& source,SourceScope scope){
     std::vector<kernel::KernelRigidPlacement> frames;
     const auto* assembly=live.open_assembly(root);
     if(source.path.empty()){
@@ -155,7 +162,11 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         if(assembly){
             const auto& top=assembly->session.document();
             return extract(top.sketches,top.sketch_containers,source,frames,
-                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&,SketchInput&){
+                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&,SketchInput& input){
+                    if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
+                        const auto owner=std::ranges::find(top.sketch_containers,sketch.owner_container_id,&document::HistoryContainer::id);
+                        if(owner!=top.sketch_containers.end()&&!owner->name.empty())input.name=owner->name;
+                    }
                     return top.history_visible(sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id);
                 });
         }
@@ -185,6 +196,14 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
     auto choices=extract(part->sketches,part->history,source,frames,mm,[&](const auto& sketch,auto& frame,SketchInput& input){
         const auto& owner=sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id;
         if(part->reference_errors.contains(owner)||part->reference_errors.contains(sketch.id))return false;
+        if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
+            // Exclude the private profiles of material features in a Skeleton.
+            const auto* container=part->find_container(owner);
+            if(!container||(container->feature_kind!=document::FeatureKind::Sketch&&
+                    !(container->feature_kind==document::FeatureKind::Feature&&
+                      container->feature.type==document::FeatureType::Sketch)))return false;
+            if(!container->name.empty())input.name=container->name;
+        }
         if(const auto* body=part->body_owner_for_object(owner)){
             if(body->suppressed||!body->scope.placement.reference_valid)return false;
             const auto row=std::ranges::find(body->entries,owner,&document::PartHistoryEntry::id);
@@ -198,6 +217,7 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
         }
         return true;
     });
+    if(scope==SourceScope::Frame)return choices;
     const document::MaterialData data{part->physical_parameters,part->physical_parameter_units,{}};
     for(unsigned axis=1;axis<=3;++axis)if(auto material=member_material(data,true,axis)){
         for(auto& sk:choices)sk.materials[axis-1]=material;
@@ -209,6 +229,9 @@ std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,
             for(const auto& entry:body->entries)sk.body_features.push_back(entry.id);
     }
     return choices;
+}
+std::vector<SketchInput> sketches(const Workspace& live,const std::string& root,const Occurrence& source){
+    return collect_sketches(live,root,source,SourceScope::Truss);
 }
 Edit prepare(const Workspace& live,const std::string& root,unsigned study_id) {
     const auto capture=[&](const auto& state){
@@ -245,3 +268,28 @@ bool commit(Workspace& live,const Edit& edit,const std::optional<Definition>& va
     return true;
 }
 } // namespace zima::workspace::truss
+
+namespace zima::workspace::frame {
+std::vector<SketchSource> sketch_sources(const Workspace& live,const std::string& root){
+    const auto* assembly=live.open_assembly(root);
+    if(!assembly)throw std::invalid_argument("Invalid planar frame layout");
+    std::vector<SketchSource> result;
+    for(const auto& source:truss::collect_occurrences(live,root,truss::SourceScope::Frame)){
+        auto inputs=truss::collect_sketches(live,root,source,truss::SourceScope::Frame);
+        for(auto& input:inputs){
+            const auto label=source.path.empty()&&!assembly->path.empty()
+                ? document::path_to_utf8(assembly->path.filename()):source.name;
+            auto& sk=result.emplace_back(SketchSource{input.id,
+                (input.name.empty()?input.id:input.name)+"  ·  "+label,
+                input.id,source.path,std::move(input.lines)});
+            if(!source.path.empty()){
+                // Frame positions use one opaque sketch key. Keep local IDs unchanged
+                // and scope external IDs to the exact occurrence and source document.
+                sk.id="skeleton:"+source.path+":"+source.document+":"+input.id;
+                for(auto& line:sk.lines)line.source.sketch=sk.id;
+            }
+        }
+    }
+    return result;
+}
+} // namespace zima::workspace::frame

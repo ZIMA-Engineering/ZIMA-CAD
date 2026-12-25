@@ -31,6 +31,7 @@
   "Cross joint": "Крестовое соединение",
   "Manual trim": "Ручная обрезка",
   "Through line %1": "Сквозной отрезок %1",
+  "This frame combines assembly and skeleton sketches. Check that they lie in the same plane.": "В этой раме используются эскизы сборки и скелета. Убедитесь, что они лежат в одной плоскости.",
   "Choose sketches with straight segments only.": "Выберите эскизы только с прямыми отрезками.",
   "Check the working plane and overlapping segments.": "Проверьте рабочую плоскость и наложение отрезков.",
   "No SHS or RHS stock in Engineering Tables.": "В инженерных таблицах нет профилей SHS и RHS.",

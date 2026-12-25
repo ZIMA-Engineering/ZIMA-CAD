@@ -2,7 +2,11 @@
 
 ## First implementation
 
-Use **Frame structure** in a saved Assembly. The network tab reads straight segments from one or more coplanar Assembly Sketches. Each authored segment supplies exactly one position. Split the Sketch to terminate a member. Intersections between two continuous segments do not split either. For a cross, draw one continuous segment and two incoming branches. The command does not edit Sketch connectivity.
+Use **Frame structure** in a saved Assembly. A new frame starts with one empty Sketch reference. Click a line in the model View to add its whole Sketch. Each pick leaves a new arrow row ready. Up to four rows are visible, with scrolling for additional references. A short middle click ends entry. Click a filled field to replace its Sketch, use the eye for inspection, or use the red cross to remove that row from the selection. Cancel discards the pending edits.
+
+The sources are Sketches of the active Assembly and independent Sketches in its Skeleton occurrences. Ordinary Parts and private material profiles are excluded. The label includes the source file. Selecting both Assembly and Skeleton Sketches shows a notice. All selected segments must share one plane after applying the Body and occurrence transforms. Source geometry remains read-only. Local keys retain the Assembly Sketch ID. Skeleton keys also identify the occurrence path and source document, so moving a component preserves the binding and replacing the source cannot silently reassign it.
+
+Each authored straight segment supplies exactly one position. Split the Sketch to terminate a member. Intersections between two continuous segments do not split either. For a cross, draw one continuous segment and two incoming branches. The command does not edit Sketch connectivity.
 
 The planar solver supports the factory EN 10219-2 SHS and RHS files, a quarter turn, independent axial corrections, mitres, angled tees and crosses. A weld gap is measured perpendicular to the joint. Each mitre contributes half of the requested gap. An incoming branch at a tee or cross takes the entire gap. Zero is the default. The wire shows the nominal outer envelope. The Part calculation uses the stock's actual rounded section and wall. Manual cases require a change to the input before calculation.
 
@@ -11,6 +15,12 @@ The planar solver supports the factory EN 10219-2 SHS and RHS files, a quarter t
 OK writes new Parts in a fresh directory beside the Assembly and commits the frame and occurrences together. Save the Assembly to retain the edit. Previous generated files remain available for Undo and old saved Assemblies. A new frame requires a saved Assembly. No directory is needed for preview. Opening Properties reads the current Sketches by persistent identities. An unchanged OK skips solid calculation. To update after changing a Sketch, open the frame Properties and confirm. Missing geometry blocks the update and retains the old members. Restore the source or deselect its Sketch to release its members as ordinary occurrences. Dissolution leaves the Parts, their cut planes and placements intact.
 
 Assembly 65/79 stores frame definitions and native component references. Earlier Assemblies open with an empty frame list. Straight ends use the two existing extrusion distances. Angled cuts use two local datum planes and ordinary Up To limits. The blank parameter for a mitred member is the maximum axial extent of the nominal stock envelope at generation time. Recalculate this length separately after manually changing the planes of a dissolved frame.
+
+## Windows verification of Sketch selection
+
+The Assembly GUI test selects lines in the 3D View, checks replacement, duplicate suppression, independent inspection, short middle click, removal and Cancel, and restores the ordinary picker. It checks the arrow row and dialog height through five rows, then removes all references. A rotated Skeleton supplies a 400 mm member with endpoints at (35, 20, 0) and (35, 420, 0) mm. A normal Part with the same Sketch name and geometry is ineligible. A mixed layout shows the notice and keeps both sources distinct. The suite also checks native round trip, Undo/Redo, unchanged OK and all seven language catalogs.
+
+On an isolated copy of a working Skeleton layout, picking one of the six Sketch segments selected the entire planar network of six members and eight nodes. Four vertical point extrusion curves remained outside the selection. Preview produced zero Body calculations. The first pick grew the dialog from 730 to 764 logical pixels in height. Removing that row restored 730 pixels. Confirming the selection created six positions. Linux and large nested assemblies were not exercised in this check.
 
 ## Further design
 

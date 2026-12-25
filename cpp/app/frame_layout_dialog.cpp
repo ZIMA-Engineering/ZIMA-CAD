@@ -1,5 +1,8 @@
 #include "assembly_workspace_window.hpp"
 #include <zima/ui/properties_subwindow.hpp>
+#include <zima/ui/reference_cell.hpp>
+#include <zima/viewer/mesh_view.hpp>
+#include <QToolButton>
 #include <zima/workspace/frame_parts.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <QCheckBox>
@@ -96,14 +99,20 @@ public:
 };
 
 class FrameDialog final : public ui::PropertiesSubWindow {
-    std::vector<workspace::truss::SketchInput> inputs;
+    std::map<std::string,fr::SketchSource> inputs;
+    std::map<std::pair<std::string,std::string>,std::string> pick_ids;
+    std::set<std::string> inspected;
+    std::string last_pick;
+    int active{};
+    QTableWidget* references=new QTableWidget(0,4);
+    QLabel* mixed=new QLabel;
     std::vector<fr::Section> stock;
     std::map<fr::Position,fr::Settings> edits;
     std::map<fr::Position,fr::Position> pairs;
     std::vector<std::size_t> suggestions;
     fr::Settings defaults;
     QTreeWidget* tree=new QTreeWidget;
-    QTreeWidgetItem *sketches=new QTreeWidgetItem(tree),*segments=new QTreeWidgetItem(tree),*nodes=new QTreeWidgetItem(tree);
+    QTreeWidgetItem *segments=new QTreeWidgetItem(tree),*nodes=new QTreeWidgetItem(tree);
     PlanView* view=new PlanView;
     QTableWidget* rows=new QTableWidget;
     QTabWidget* modes=new QTabWidget;
@@ -217,21 +226,87 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         }
         if(!stock.empty()&&defaults.section.stock.empty())defaults.section=stock.front();
     }
+    void fit_reference_rows(){
+        // Let PropertiesSubWindow fit the dialog to its parent. Reserve the existing
+        // preview height while the source list grows, then scroll just the list.
+        constexpr int base_height=730;
+        const int row=references->verticalHeader()->defaultSectionSize();
+        const int notice=mixed->isHidden()?0:mixed->sizeHint().height()+content_layout()->spacing();
+        const int room=parentWidget()->height()-(isVisible()?y():12)-base_height-notice;
+        const int count=std::min(references->rowCount(),std::clamp(1+room/row,2,4));
+        references->setFixedHeight(references->horizontalHeader()->sizeHint().height()+count*row+2*references->frameWidth());
+        set_initial_size({940,base_height+(count-1)*row+notice});
+    }
+    void refresh_input(){
+        for(int row=0;row<references->rowCount();++row){
+            auto* field=static_cast<ui::ReferenceCellItem*>(references->item(row,2));
+            field->set_active_input(active==row);
+            field->set_inspected(row<int(selected.size())&&inspected.contains(selected[row]));
+        }
+        references->viewport()->update();
+        if(selection_changed)selection_changed();
+    }
+    void update_references(){
+        references->setRowCount(0);
+        references->setRowCount(int(selected.size())+1);
+        for(int row=0;row<references->rowCount();++row){
+            const bool filled=row<int(selected.size());
+            const auto id=filled?selected[row]:std::string{};
+            const auto found=inputs.find(id);
+            const bool valid=found!=inputs.end();
+            references->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
+            references->item(row,0)->setTextAlignment(Qt::AlignCenter);
+            auto* indicator=ui::build_reference_row_indicator([this,row]{
+                if(row>=int(selected.size()))return;
+                inspected.erase(selected[row]);
+                selected.erase(selected.begin()+row);
+                active=int(selected.size());last_pick.clear();
+                rebuild();
+            });
+            ui::set_reference_row_populated(indicator,filled);
+            indicator->setToolTip(filled?tr("Remove this source from the selection."):tr("Pick in the 3D view. Click a line to select its sketch."));
+            if(filled)indicator->findChild<QPushButton*>()->setToolTip(indicator->toolTip());
+            references->setCellWidget(row,1,indicator);
+            auto* field=new ui::ReferenceCellItem;
+            if(filled){
+                field->set_reference(QString::fromStdString(id));
+                field->setText(valid?QString::fromStdString(found->second.name):tr("Missing sketch"));
+                field->set_missing(!valid);
+            }else field->setText(tr("Vyberte…"));
+            field->setToolTip(filled?field->text():indicator->toolTip());
+            references->setItem(row,2,field);
+            auto* eye=ui::build_reference_inspection_button(valid,inspected.contains(id),[this,id](bool on){
+                last_pick.clear();
+                if(on)inspected.insert(id);else inspected.erase(id);
+                refresh_input();
+            });
+            references->setCellWidget(row,3,ui::centered_cell_widget(eye));
+        }
+        fit_reference_rows();
+        references->doItemsLayout();
+        if(active>=0)references->scrollToItem(references->item(active,2),QAbstractItemView::PositionAtBottom);
+        refresh_input();
+    }
     void rebuild(){
         if(busy)return;
         QScopedValueRollback guard(busy,true);
         const QSignalBlocker block(tree);
         qDeleteAll(segments->takeChildren());qDeleteAll(nodes->takeChildren());
-        remember();selected.clear();missing=false;
+        remember();missing=false;
         edits.clear();pairs.clear();suggestions.clear();
         view->selected=-1;modes->setCurrentIndex(0);rows->setRowCount(0);
         view->graph={};view->members.clear();joint->clear();view->active=-1;
         std::vector<fr::Line> lines;
-        bool arcs=false;
-        for(int i=0;i<sketches->childCount();++i)if(sketches->child(i)->checkState(0)==Qt::Checked){
-            selected.push_back(inputs[i].id);
-            for(const auto& line:inputs[i].lines)if(line.arc.sweep)arcs=true;else lines.push_back(line);
+        bool arcs=false,local=false,skeleton=false;
+        for(const auto& id:selected){
+            const auto found=inputs.find(id);
+            if(found==inputs.end()){missing=true;continue;}
+            const auto& sk=found->second;
+            if(sk.lines.front().source.occurrence.empty())local=true;else skeleton=true;
+            for(const auto& line:sk.lines)if(line.arc.sweep)arcs=true;else lines.push_back(line);
         }
+        mixed->setVisible(local&&skeleton);
+        update_references();
         std::map<SourceKey,std::size_t> order;
         for(const auto& p:original.positions)order.emplace(SourceKey{p.sketch,p.segment},order.size());
         const auto rank=[&](const auto& l){const auto it=order.find(key(l));return it==order.end()?order.size():it->second;};
@@ -249,7 +324,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
             const auto delta=kernel::dimension_sub(line.a,line.b);
             auto* item=new QTreeWidgetItem(segments,{tr("Line %1").arg(position_number(i))+"  ·  "+
                 QLocale().toString(std::hypot(delta.x,delta.y,delta.z),'f',2)+" mm"});
-            for(const auto& sk:inputs)if(line.source.sketch==sk.id)item->setToolTip(0,QString::fromStdString(sk.name));
+            item->setToolTip(0,QString::fromStdString(inputs.at(line.source.sketch).name));
         }
         restore();
         int number=0;
@@ -273,7 +348,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         else{
             rows->setRowCount(0);
             status->setText(arcs?tr("Choose sketches with straight segments only."):
-                lines.empty()?tr("Select one or more sketches."):tr("Check the working plane and overlapping segments."));
+                lines.empty()?tr("Pick in the 3D view. Click a line to select its sketch."):tr("Check the working plane and overlapping segments."));
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
@@ -353,31 +428,81 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         view->update();
     }
 public:
-    FrameDialog(QWidget* parent,const FileManagerPreferences& preferences,std::vector<workspace::truss::SketchInput> sources,
+    std::function<void()> selection_changed;
+    void finish_input(){
+        active=-1;last_pick.clear();
+        refresh_input();
+    }
+    const std::string* offer(const viewer::ViewerCandidate& c)const{
+        if(active<0||c.geometry!=viewer::CandidateGeometry::Display||
+            (c.kind!=viewer::CandidateKind::SketchSegment&&c.kind!=viewer::CandidateKind::SketchCurve))return nullptr;
+        const auto it=pick_ids.find({c.instance_path,c.owner_id});
+        return it==pick_ids.end()?nullptr:&it->second;
+    }
+    void pick(const viewer::ViewerCandidate& c){
+        const auto* id=offer(c);
+        if(!id)return;
+        if(std::ranges::find(selected,*id)!=selected.end())return;
+        if(active==int(selected.size()))selected.push_back(*id);
+        else{inspected.erase(selected[active]);selected[active]=*id;}
+        last_pick=*id;
+        active=int(selected.size());
+        rebuild();
+    }
+    std::set<viewer::EdgeKey> highlights()const{
+        std::set<viewer::EdgeKey> keys;
+        for(const auto& id:selected)if(inspected.contains(id)||id==last_pick){
+            const auto& sk=inputs.at(id);
+            for(const auto& line:sk.lines){
+                keys.insert({sk.sketch,(line.arc.sweep?"arc:":"segment:")+line.source.segment,sk.occurrence});
+                keys.insert({sk.sketch,"point:"+line.first_point,sk.occurrence});
+                keys.insert({sk.sketch,"point:"+line.second_point,sk.occurrence});
+            }
+        }
+        return keys;
+    }
+    FrameDialog(QWidget* parent,const FileManagerPreferences& preferences,std::vector<fr::SketchSource> sources,
+            const std::string& prefix,
             assembly::FrameDefinition saved,Commit callback)
-        :PropertiesSubWindow(tr("Frame structure"),parent),inputs(std::move(sources)),original(std::move(saved)),commit(std::move(callback)){
+        :PropertiesSubWindow(tr("Frame structure"),parent),original(std::move(saved)),commit(std::move(callback)),selected(original.sketches){
+        for(auto& sk:sources){
+            sk.occurrence=prefix+sk.occurrence;
+            pick_ids.emplace(SourceKey{sk.occurrence,sk.sketch},sk.id);
+            inputs.emplace(sk.id,std::move(sk));
+        }
+        active=selected.empty()?0:-1;
         for(const auto& p:original.positions)cached.emplace(SourceKey{p.sketch,p.segment},p);
         for(const auto& g:original.gaps)gaps[g.supports]=g.distance;
-        for(const auto& id:original.sketches)if(std::ranges::none_of(inputs,[&](const auto& s){return s.id==id;}))
-            inputs.push_back({tr("Missing sketch").toStdString(),id});
         setObjectName("frameLayoutDialog");setAttribute(Qt::WA_DeleteOnClose);
-        set_initial_size({940,730});setProperty("expandBottomTable",true);
+        setProperty("expandBottomTable",true);
         load_sections(preferences);
         auto* body=content_layout();
         auto* note=new QLabel(tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
         note->setWordWrap(true);body->addWidget(note);
+        references->setObjectName("frameSketchReferences");
+        references->setHorizontalHeaderLabels({"#",{},tr("Sketches"),{}});
+        references->verticalHeader()->hide();references->verticalHeader()->setDefaultSectionSize(34);
+        references->setSelectionMode(QAbstractItemView::NoSelection);
+        references->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        for(int col:{0,1,3}){
+            references->horizontalHeader()->setSectionResizeMode(col,QHeaderView::Fixed);
+            references->setColumnWidth(col,col==0?28:34);
+        }
+        references->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
+        ui::install_reference_cell_delegate(references);
+        connect(references,&QTableWidget::cellClicked,this,[this](int row,int column){
+            if(column==2){active=row;last_pick.clear();refresh_input();}
+        });
+        body->addWidget(references);
+        mixed->setObjectName("frameMixedSources");mixed->setWordWrap(true);
+        mixed->setText(tr("This frame combines assembly and skeleton sketches. Check that they lie in the same plane."));
+        body->addWidget(mixed);
         auto* top=new QHBoxLayout;
         tree->setObjectName("frameSources");tree->setHeaderHidden(true);tree->setMinimumWidth(270);
-        tree->setMaximumWidth(340);tree->setMinimumHeight(220);tree->setUniformRowHeights(true);
-        sketches->setText(0,tr("Sketches"));segments->setText(0,tr("Members"));nodes->setText(0,tr("Nodes"));
-        sketches->setExpanded(true);
+        tree->setMaximumWidth(340);tree->setMinimumHeight(190);tree->setUniformRowHeights(true);
+        segments->setText(0,tr("Members"));nodes->setText(0,tr("Nodes"));
         top->addWidget(tree);top->addWidget(view,1);
         body->addLayout(top,2);
-        for(const auto& sk:inputs){
-            auto* item=new QTreeWidgetItem(sketches,{QString::fromStdString(sk.name.empty()?sk.id:sk.name)});
-            const auto checked=original.sketches.empty()?inputs.size()==1:std::ranges::find(original.sketches,sk.id)!=original.sketches.end();
-            item->setCheckState(0,checked?Qt::Checked:Qt::Unchecked);
-        }
         auto* solver=new QWidget;
         auto* controls=new QGridLayout(solver);
         auto* post=new QWidget;
@@ -415,9 +540,6 @@ public:
         rows->verticalHeader()->hide();rows->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
         body->addWidget(rows,1);body->addWidget(status);
         rows->hide();
-        connect(tree,&QTreeWidget::itemChanged,this,[this](QTreeWidgetItem* item){
-            if(item->parent()==sketches)rebuild();
-        });
         connect(tree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){
             if(busy||!item)return;
             if(item->parent()==segments){
@@ -435,6 +557,7 @@ public:
         connect(modes,&QTabWidget::currentChanged,this,[this](int tab){
             if(busy)return;
             if(!tab){network();return;}
+            finish_input();
             rows->show();
             if(view->members.empty()){
                 const int selected=view->selected;
@@ -491,8 +614,8 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
     const auto id=workspace_.active_document_id();
     const auto* state=workspace_.open_assembly(id);
     if(!state)return;
-    std::vector<workspace::truss::SketchInput> sources;
-    try{sources=workspace::truss::sketches(workspace_,id,{state->session.document().name,{},id});}
+    std::vector<fr::SketchSource> sources;
+    try{sources=fr::sketch_sources(workspace_,id);}
     catch(const std::exception&){state_->setText(tr("Check the working plane and overlapping segments."));return;}
     assembly::FrameDefinition saved;
     if(frame_id.empty())saved.id=kernel::make_stable_id();
@@ -510,12 +633,27 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         if(current->path.empty()||!std::filesystem::is_regular_file(current->path))
             throw std::runtime_error("Save the assembly first.");
         fr::publish(workspace_,*current,kernel_,std::move(frame),paths,members);
-        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
     };
-    auto* dialog=new FrameDialog(this,application_settings_.file_manager,std::move(sources),std::move(saved),publish);
-    properties_dialog_=dialog;
-    connect(dialog,&QDialog::finished,this,[this,dialog]{
-        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+    const auto prefix=workspace_.active_occurrence_path();
+    auto* dialog=new FrameDialog(this,application_settings_.file_manager,std::move(sources),prefix,std::move(saved),publish);
+    properties_dialog_=dialog;properties_dialog_instance_path_=prefix;
+    tree_->setProperty("commandSelectionActive",true);
+    viewer_->clear_selection();
+    viewer_->set_selection_contract({viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve});
+    viewer_->set_candidate_filter([dialog](const auto& c){return dialog->offer(c)!=nullptr;},false);
+    dialog->selection_changed=[this,dialog]{
+        viewer_->clear_selection();
+        viewer_->set_constraint_reference_highlights({},dialog->highlights());
+    };
+    feature_reference_pick_=[this,dialog](const auto& c){dialog->pick(c);viewer_->clear_selection();};
+    feature_reference_end_=[dialog]{dialog->finish_input();};
+    connect(dialog,&QDialog::finished,this,[this,dialog](int result){
+        dialog->selection_changed={};feature_reference_pick_={};feature_reference_end_={};
+        properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
+        viewer_->set_constraint_reference_highlights({},{});viewer_->set_candidate_filter({});
+        viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
+        if(result==QDialog::Accepted)refresh_tabs();
+        preserve_view_on_refresh_=true;refresh_scene();
         update_application_actions();rebuild_application_toolbar();
     });
     update_application_actions();rebuild_application_toolbar();dialog->show();

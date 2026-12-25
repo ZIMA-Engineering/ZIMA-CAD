@@ -31,6 +31,7 @@
   "Cross joint": "Cross joint",
   "Manual trim": "Manual trim",
   "Through line %1": "Through line %1",
+  "This frame combines assembly and skeleton sketches. Check that they lie in the same plane.": "This frame combines assembly and skeleton sketches. Check that they lie in the same plane.",
   "Choose sketches with straight segments only.": "Choose sketches with straight segments only.",
   "Check the working plane and overlapping segments.": "Check the working plane and overlapping segments.",
   "No SHS or RHS stock in Engineering Tables.": "No SHS or RHS stock in Engineering Tables.",

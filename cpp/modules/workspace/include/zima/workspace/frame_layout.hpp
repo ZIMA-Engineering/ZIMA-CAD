@@ -5,6 +5,13 @@
 namespace zima::workspace::frame {
 using truss::Point;
 using truss::Line;
+// Read-only layout geometry in the active Assembly's coordinate system.
+struct SketchSource {
+    std::string id, name; // Persistent frame key and display label.
+    std::string sketch, occurrence; // Native Sketch ID and path relative to the active Assembly.
+    std::vector<Line> lines;
+};
+std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root);
 enum class Joint { Free, Mitre, Tee, Cross, Manual };
 struct Node {
     Point location;

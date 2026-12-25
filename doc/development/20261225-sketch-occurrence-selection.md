@@ -48,6 +48,49 @@ external dimensions, all constraint states or support orders in a nested
 Assembly. It did not save changes to the production documents. Linux
 was not tested.
 
+## Standalone and active-occurrence comparison on Windows
+
+A follow-up check used a private copy of the same single-component Assembly.
+The two contexts share the Part command handlers. The Assembly View also
+resolves the active occurrence path, places the Part's annotations and
+preview in the top-level scene, and retains the other components as context.
+A Skeleton may supply references to other documents. The dependency
+validator prevents it from depending on a different document.
+
+The following medians are from a hidden Qt window with identical viewport
+sizes. Each context had two runs of six passes. The first pass of each run
+was excluded, leaving ten samples per context. The timing includes dispatch,
+processing queued UI events and repaint requests. It excludes file opening,
+activation, user input delays and monitor presentation.
+
+| Operation | Standalone Part | Active Skeleton in Assembly |
+| --- | ---: | ---: |
+| Open Sketch Properties | 96.8 ms | 98.9 ms |
+| Enter Sketcher | 52.3 ms | 54.3 ms |
+| Return to Properties | 113.1 ms | 107.8 ms |
+| Close Sketch Properties | 27.9 ms | 30.8 ms |
+| Complete Sketch sequence | 291.1 ms | 292.6 ms |
+| Open and close point extrusion Properties | 147.0 ms | 149.9 ms |
+
+Neither sequence calculated a Body. The Sketcher exposed the same 82
+visible action buttons and enabled states in both contexts. With the Body
+active, Modeling, Surfaces, Sheet Metal and Mechanics differed in the
+return-to-Assembly action and Body measurement. The latter requires the
+active document to be the displayed document. With the Body deactivated,
+the standalone Part exposes the Body list tools. The in-context toolbar
+still offers several modeling shortcuts. This check did not change those
+separate command policies.
+
+A second probe invoked 27 Modeling actions three times per context. It
+opened and cancelled 25 dialogs in both contexts, including the six
+basic feature commands, sweeps, projection, wrapping, loft, holes, mirror
+and pattern. Shell and shaft thread showed no dialog on this wire-only
+input in either context. All 162 invocations restored the displayed edge
+count and recorded zero Body calculations. Across the 25 dialogs, the
+median of the individual open-and-cancel medians was 115 ms standalone
+and 128 ms in context. This probe did not commit new features, test every
+parameter or measure a large Assembly.
+
 ## Other checks
 
 Four separate Windows GUI checks remained unsuccessful. The compact

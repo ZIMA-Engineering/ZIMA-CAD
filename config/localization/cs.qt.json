@@ -31,6 +31,7 @@
   "Cross joint": "Křížový spoj",
   "Manual trim": "Ruční ořez",
   "Through line %1": "Průběžná úsečka %1",
+  "This frame combines assembly and skeleton sketches. Check that they lie in the same plane.": "Rám kombinuje skici sestavy a skeletonu. Zkontroluj, že leží ve stejné rovině.",
   "Choose sketches with straight segments only.": "Vyber skici pouze s úsečkami.",
   "Check the working plane and overlapping segments.": "Zkontroluj pracovní rovinu a překrývající se úsečky.",
   "No SHS or RHS stock in Engineering Tables.": "Ve Strojnických tabulkách chybí profily SHS a RHS.",

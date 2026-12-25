@@ -21,6 +21,30 @@
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open frame example");flush();
             auto* owner=window.workspace_.open_assembly(window.workspace_.active_document_id());
             check(owner,"Assembly unavailable");
+            auto* view=window.viewer_;
+            const auto click=[&](QPointF p,Qt::MouseButton b){
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent e(type,p,view->mapToGlobal(p),type==QEvent::MouseMove?Qt::NoButton:b,
+                        type==QEvent::MouseButtonPress?b:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&e);
+                }
+                flush();
+            };
+            std::map<std::string,QPointF> clicks;
+            const auto pick=[&](const std::string& id){
+                if(!clicks.contains(id)){
+                    for(int y=8;y<view->height()&&!clicks.contains(id);y+=6)
+                        for(int x=8;x<view->width()&&!clicks.contains(id);x+=6){
+                            const auto hits=view->selection_candidates_at(QPointF(x,y));
+                            if(!hits.empty()&&hits.front().owner_id==id)clicks[id]=QPointF(x,y);
+                        }
+                }
+                check(clicks.contains(id),"Missing Sketch View target");
+                click(clicks.at(id),Qt::LeftButton);
+            };
+            const auto pick_both=[&]{
+                for(const auto& sk:assembly_doc.sketches)pick(sk.id);
+            };
             const auto revision=owner->session.revision();
             const auto calls=kernel::body_calculation_count.load();
             for(const auto* language:{"cs","en","de","fr","ru","it","pl"}){
@@ -38,16 +62,18 @@
                 auto* tree=dialog->findChild<QTreeWidget*>("frameSources");
                 auto* modes=dialog->findChild<QTabWidget*>("frameModes");
                 auto* rows=dialog->findChild<QTableWidget*>("framePositions");
-                check(tree&&modes&&rows&&tree->topLevelItemCount()==3&&tree->topLevelItem(0)->childCount()==2,"Missing frame controls");
+                check(tree&&modes&&rows&&tree->topLevelItemCount()==2,"Missing frame controls");
                 check(modes->tabText(0)==settings.qt_translations.value("Network"),"Untranslated frame tab");
-                for(int i=0;i<2;++i)tree->topLevelItem(0)->child(i)->setCheckState(0,Qt::Checked);
+                check(dialog->findChild<QLabel*>("frameMixedSources")->text()==settings.qt_translations.value(
+                    "This frame combines assembly and skeleton sketches. Check that they lie in the same plane."),"Untranslated mixed-source notice");
+                pick_both();
                 flush();
-                check(tree->topLevelItem(1)->childCount()==4&&tree->topLevelItem(2)->childCount()==4&&rows->rowCount()==0,"Network mismatch");
-                tree->setCurrentItem(tree->topLevelItem(1)->child(1));
+                check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&rows->rowCount()==0,"Network mismatch");
+                tree->setCurrentItem(tree->topLevelItem(0)->child(1));
                 modes->setCurrentIndex(1);flush();
                 check(rows->rowCount()==4&&rows->currentRow()==1,"Member selection lost");
                 auto* joints=dialog->findChild<QComboBox*>("frameJoint");
-                tree->setCurrentItem(tree->topLevelItem(2)->child(2));
+                tree->setCurrentItem(tree->topLevelItem(1)->child(2));
                 check(joints&&joints->currentIndex()==2,"Node selection lost");
                 const auto capture=[&](const char* view){
                     flush();
@@ -81,8 +107,7 @@
                 check(!alive||!alive->isVisible(),"Frame confirmation failed");
             };
             auto* dialog=open_frame({});
-            auto* selection=dialog->findChild<QTreeWidget*>("frameSources")->topLevelItem(0);
-            for(int i:{0,1})selection->child(i)->setCheckState(0,Qt::Checked);
+            pick_both();
             dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(2);
             dialog->findChild<QPushButton*>("frameFind")->click();
             dialog->findChild<QPushButton*>("frameUse")->click();
@@ -140,5 +165,124 @@
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             check(session.revision()==lost&&session.document().components.size()==5,"Missing segment moved a member");
             dialog->reject();flush();
+            // A closed Skeleton can supply the entire layout. A normal Part
+            // with the same Sketch name and geometry must not be offered.
+            auto fixture=assembly::AssemblyDocument::create_default();
+            auto local=sketcher::Sketch::create_default();local.plane_auto=false;
+            auto layout_feature=document::PartDocument::create_sketch_container();
+            local.owner_container_id=layout_feature.id;
+            (void)local.add_segment(130,20,130,420);
+            fixture.sketches.push_back(local);fixture.sketch_containers.push_back(layout_feature);
+            fixture.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,layout_feature.id});
+            std::vector<std::string> extras;
+            for(int x:{230,330}){
+                auto extra=sketcher::Sketch::create_default();extra.plane_auto=false;
+                auto owner=document::PartDocument::create_sketch_container();
+                extra.owner_container_id=owner.id;
+                (void)extra.add_segment(x,20,x,420);
+                fixture.sketches.push_back(extra);fixture.sketch_containers.push_back(owner);
+                fixture.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,owner.id});
+                extras.push_back(extra.id);
+            }
+            std::vector<std::string> sketches;
+            for(bool skeleton:{false,true}){
+                auto part=document::PartDocument::create_default();
+                auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=false;
+                (void)sketch.add_segment(0,0,400,0);
+                auto feature=document::PartDocument::create_feature_container(sketch.id);
+                feature.feature.type=document::FeatureType::Sketch;feature.name="Layout 01";
+                sketch.owner_container_id=feature.id;
+                sketches.push_back(sketch.id);
+                part.history={feature};part.sketches={sketch};
+                document::BodyHistoryGraph graph;(void)graph.create_body("Layout");
+                graph.insert({document::PartHistoryKind::Feature,feature.id});
+                part.set_body_history(graph);part.resolve_constructions();
+                const auto path=directory/(skeleton?"00_SKELETON.prtz":"ordinary.prtz");
+                const auto calculated=window.kernel_.evaluate_history(part.kernel_operations());
+                part.save(path,calculated);
+                auto component=assembly::AssemblyDocument::create_part_occurrence("Layout",part.document_id,
+                    path,document::component_source(part,calculated));
+                component.placement.x=35;component.placement.y=20;component.placement.rotation_z=90;
+                fixture.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Component,component.occurrence_id});
+                fixture.components.push_back(std::move(component));
+            }
+            const auto layout_path=directory/"skeleton-layout.asmz";fixture.save(layout_path);
+            check(window.open_document_path(QString::fromStdWString(layout_path.wstring())),"Cannot open Skeleton layout");flush();
+            auto* layout=window.workspace_.open_assembly(fixture.document_id);
+            check(layout,"Missing Skeleton layout document");
+            const auto preview_calls=kernel::body_calculation_count.load();
+            dialog=open_frame({});
+            clicks.clear();
+            auto* tree=dialog->findChild<QTreeWidget*>("frameSources");
+            auto* refs=dialog->findChild<QTableWidget*>("frameSketchReferences");
+            auto* mixed=dialog->findChild<QLabel*>("frameMixedSources");
+            check(refs&&refs->rowCount()==1&&tree->topLevelItem(0)->childCount()==0,"Automatic frame selection");
+            const auto filter=view->candidate_filter();
+            viewer::ViewerCandidate other;
+            other.kind=viewer::CandidateKind::SketchSegment;other.owner_id=sketches[0];
+            other.instance_path=assembly::InstancePath{{fixture.components[0].occurrence_id}}.encoded();
+            check(filter&&!filter(other),"Normal Part accepted as a frame source");
+            const int empty_height=dialog->height();
+            const auto width=dialog->width();
+            const auto entry_visible=[&]{
+                const int r=refs->rowCount()-1;
+                return refs->viewport()->rect().intersects(refs->visualItemRect(refs->item(r,2)))&&
+                    refs->cellWidget(r,1)->findChild<QLabel*>()->isVisible();
+            };
+            check(entry_visible(),"Missing initial arrow");
+            pick(sketches[1]);
+            check(dialog->height()>empty_height&&dialog->width()==width&&entry_visible(),"Frame reference row did not grow");
+            check(refs->rowCount()==2&&refs->item(0,2)->text().contains("00_SKELETON.prtz")&&
+                refs->item(0,2)->text().contains("Layout 01")&&!mixed->isVisible(),"Wrong Skeleton source");
+            pick(sketches[1]);check(refs->rowCount()==2,"Duplicate frame source");
+            click(clicks.at(sketches[1]),Qt::MiddleButton);
+            other.owner_id=sketches[1];
+            other.instance_path=assembly::InstancePath{{fixture.components[1].occurrence_id}}.encoded();
+            check(!dialog->isHidden()&&refs->rowCount()==2&&!view->candidate_filter()(other)&&entry_visible(),
+                "Middle click did not finish frame input");
+            const auto arm=[&](int row){
+                const auto p=refs->visualItemRect(refs->item(row,2)).center();
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent event(type,p,refs->viewport()->mapToGlobal(p),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(refs->viewport(),&event);
+                }
+                flush();
+            };
+            auto eye=[&](){return refs->cellWidget(0,3)->findChild<QToolButton*>();};
+            eye()->click();flush();check(eye()->isChecked()&&refs->rowCount()==2,"Inspection changed the selection");
+            eye()->click();flush();
+            arm(0);pick(local.id);
+            check(refs->rowCount()==2&&refs->item(0,2)->text().contains("skeleton-layout.asmz"),"Source replacement failed");
+            pick(sketches[1]);
+            check(mixed->isVisible()&&refs->rowCount()==3&&tree->topLevelItem(0)->childCount()==2,"Mixed layout failed");
+            dialog->grab().save(QString::fromStdWString((directory/"mixed.png").wstring()));
+            pick(extras[0]);
+            const auto full_height=dialog->height();
+            check(entry_visible()&&window.rect().contains(dialog->geometry()),"Frame grew outside the window");
+            pick(extras[1]);
+            check(refs->rowCount()==5&&entry_visible()&&dialog->height()==full_height,"Frame list did not scroll");
+            for(int row:{3,2}){refs->cellWidget(row,1)->findChild<QPushButton*>()->click();flush();}
+            refs->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();
+            check(!mixed->isVisible()&&tree->topLevelItem(0)->childCount()==1,"Removed Sketch still in layout");
+            refs->cellWidget(0,1)->findChild<QPushButton*>()->click();flush();
+            check(refs->rowCount()==1&&tree->topLevelItem(0)->childCount()==0&&entry_visible()&&dialog->height()==empty_height,"Skeleton still in layout");
+            pick(sketches[1]);
+            check(tree->topLevelItem(0)->childCount()==1&&kernel::body_calculation_count.load()==preview_calls,
+                "Skeleton selection did not produce a lightweight layout");
+            save_frame(dialog);
+            auto& history=layout->session;
+            const auto plan=history.document().frames.at(0);
+            const auto& member=plan.positions.at(0);
+            check(plan.positions.size()==1&&std::hypot(member.first.x-35,member.first.y-20,member.first.z)<1.e-7&&
+                std::hypot(member.last.x-35,member.last.y-420,member.last.z)<1.e-7,"Lost Skeleton placement");
+            const auto saved_layout=directory/"skeleton-layout-saved.asmz";
+            history.document().save(saved_layout);
+            check(assembly::AssemblyDocument::load(saved_layout).frames.at(0)==plan,"Skeleton layout round trip failed");
+            check(history.undo()&&history.document().components.size()==2&&history.redo(),"Skeleton layout Undo/Redo failed");
+            const auto unchanged=history.revision(),unchanged_calls=kernel::body_calculation_count.load();
+            save_frame(open_frame(plan.id));
+            check(history.revision()==unchanged&&kernel::body_calculation_count.load()==unchanged_calls,
+                "Skeleton re-selection recalculated an unchanged frame");
             std::cout<<"Frame preview, matching, corrections, persistence, changes, undo, dissolve and translations passed\n";
             return 0;
