@@ -15,6 +15,7 @@
   "Frame structure": "Frame structure",
   "Frame structure %1": "Frame structure %1",
   "Dissolve frame": "Dissolve frame",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Delete this frame and its members from the assembly? The source sketches and part files will be kept.",
   "Frame source changed.": "Frame source changed.",
   "Save the assembly first.": "Save the assembly first.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.",

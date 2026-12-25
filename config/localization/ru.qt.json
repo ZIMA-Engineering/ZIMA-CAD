@@ -15,6 +15,7 @@
   "Frame structure": "Рамная конструкция",
   "Frame structure %1": "Рамная конструкция %1",
   "Dissolve frame": "Расформировать раму",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Удалить эту раму вместе с её стержнями из сборки? Исходные эскизы и файлы деталей будут сохранены.",
   "Frame source changed.": "Источник рамы изменён. Проверьте эскизы и изменённые детали.",
   "Save the assembly first.": "Сначала сохраните сборку.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Нет геометрии эскиза. Восстановите эскиз или снимите выбор, чтобы оставить детали независимыми.",

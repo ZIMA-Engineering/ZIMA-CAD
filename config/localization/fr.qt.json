@@ -15,6 +15,7 @@
   "Frame structure": "Ossature",
   "Frame structure %1": "Ossature %1",
   "Dissolve frame": "Dissocier l’ossature",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Supprimer cette ossature et ses barres de l’assemblage ? Les esquisses sources et les fichiers de pièces seront conservés.",
   "Frame source changed.": "La source de l’ossature a changé. Vérifiez les esquisses et les pièces modifiées.",
   "Save the assembly first.": "Enregistrez d’abord l’assemblage.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Géométrie manquante. Restaurez l’esquisse ou désélectionnez-la pour conserver ses pièces indépendantes.",

@@ -35,6 +35,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QDialogButtonBox>
 #include <QEventLoop>

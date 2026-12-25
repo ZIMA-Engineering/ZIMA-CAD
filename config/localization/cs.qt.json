@@ -15,6 +15,7 @@
   "Frame structure": "Rámová konstrukce",
   "Frame structure %1": "Rámová konstrukce %1",
   "Dissolve frame": "Rozložit rám",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Smazat ze sestavy rámovou konstrukci včetně jejích profilů? Zdrojové skici a soubory dílů zůstanou zachované.",
   "Frame source changed.": "Zdroj rámu se změnil. Zkontroluj skici a upravené díly.",
   "Save the assembly first.": "Nejdřív ulož sestavu.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Chybí geometrie skici. Obnov skicu nebo zruš její výběr. Její díly pak zůstanou samostatné.",

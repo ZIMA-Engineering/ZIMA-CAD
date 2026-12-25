@@ -15,6 +15,7 @@
   "Frame structure": "Rahmenkonstruktion",
   "Frame structure %1": "Rahmenkonstruktion %1",
   "Dissolve frame": "Rahmen auflösen",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Diesen Rahmen mit seinen Stäben aus der Baugruppe löschen? Die Quellskizzen und Teildateien bleiben erhalten.",
   "Frame source changed.": "Die Rahmenquelle hat sich geändert. Skizzen und bearbeitete Teile prüfen.",
   "Save the assembly first.": "Zuerst die Baugruppe speichern.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Skizzengeometrie fehlt. Skizze wiederherstellen oder abwählen, um ihre Teile unabhängig zu behalten.",

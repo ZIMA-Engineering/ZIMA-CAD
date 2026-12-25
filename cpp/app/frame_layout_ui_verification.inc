@@ -66,6 +66,11 @@
                 check(modes->tabText(0)==settings.qt_translations.value("Network"),"Untranslated frame tab");
                 check(dialog->findChild<QLabel*>("frameMixedSources")->text()==settings.qt_translations.value(
                     "This frame combines assembly and skeleton sketches. Only connected members need a common plane."),"Untranslated mixed-source notice");
+                for(const char* label:{"Delete","Delete this frame and its members from the assembly? The source sketches and part files will be kept.",
+                        "Komponentu nelze odstranit","Komponentu používá závislý objekt nebo skica sestavy."}){
+                    const auto value=settings.qt_translations.value(QString::fromUtf8(label));
+                    check(!value.isEmpty()&&window.tr(label)==value,"Untranslated frame removal");
+                }
                 pick_both();
                 flush();
                 check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&rows->rowCount()==4,"Network mismatch");
@@ -254,6 +259,62 @@
             check(restored.frames==session.document().frames&&restored.components.size()==4,"Frame round trip failed");
             check(session.undo()&&session.document().frames.empty()&&session.document().components.empty(),"Frame undo failed");
             check(session.redo()&&session.document().frames.front()==frame,"Frame redo failed");
+            const auto delete_frame=[&](const std::string& id,QMessageBox::StandardButton answer,bool blocked=false){
+                auto* tree=window.tree_;
+                QTreeWidgetItem* row=nullptr;
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="assembly-frame"&&
+                        (*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+                check(row,"Missing frame group for deletion");
+                for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
+                tree->setCurrentItem(row);tree->scrollToItem(row);flush();
+                bool action_seen=false,confirmed=false;
+                QString failure;
+                QTimer drive;drive.setInterval(10);
+                QElapsedTimer elapsed;
+                QObject::connect(&drive,&QTimer::timeout,&window,[&]{
+                    if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                        if(box->standardButtons().testFlag(QMessageBox::Yes)){
+                            confirmed=box->defaultButton()==box->button(QMessageBox::No)&&
+                                box->text()==window.tr("Delete this frame and its members from the assembly? The source sketches and part files will be kept.");
+                            elapsed.start();box->button(answer)->click();
+                        }else{failure=box->text();box->accept();}
+                    }else if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());menu&&!action_seen){
+                        for(auto* action:menu->actions())if(action->objectName()=="deleteFrameAction"){
+                            action_seen=action->text()==window.tr("Delete");menu->setActiveAction(action);
+                            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                            QApplication::sendEvent(menu,&enter);return;
+                        }
+                        menu->close();
+                    }
+                });
+                drive.start();tree->customContextMenuRequested(tree->visualItemRect(row).center());flush();drive.stop();
+                check(action_seen&&confirmed,"Missing frame delete action or safe default");
+                if(blocked){
+                    check(failure==window.tr("Komponentu používá závislý objekt nebo skica sestavy."),"Missing dependency warning");
+                    return;
+                }
+                if(!failure.isEmpty())throw std::runtime_error(failure.toStdString());
+                if(answer==QMessageBox::Yes)std::cout<<"Frame removal through Tree: "<<elapsed.elapsed()<<" ms\n";
+            };
+            const auto delete_revision=session.revision(),delete_calls=kernel::body_calculation_count.load();
+            delete_frame(frame.id,QMessageBox::No);
+            check(session.revision()==delete_revision&&kernel::body_calculation_count.load()==delete_calls,
+                "Declining frame deletion changed the document");
+            check_frame_tree(true);
+            delete_frame(frame.id,QMessageBox::Yes);
+            check(session.document().frames.empty()&&session.document().components.empty()&&
+                session.document().sketches.size()==2&&std::filesystem::exists(file01),"Delete did not preserve source files and Sketches");
+            for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+                check((*it)->data(0,Qt::UserRole+3)!="assembly-frame"&&(*it)->data(0,Qt::UserRole+3)!="part-occurrence",
+                    "Deleted frame remained in Tree");
+            const auto deleted_path=directory/"deleted.asmz";
+            session.document().save(deleted_path);
+            const auto deleted=assembly::AssemblyDocument::load(deleted_path);
+            check(deleted.frames.empty()&&deleted.components.empty()&&deleted.sketches.size()==2,"Deleted frame returned on reopen");
+            check(session.undo()&&session.document().frames.front()==frame&&session.document().components.size()==4&&
+                session.redo()&&session.document().frames.empty()&&session.document().components.empty()&&
+                session.undo()&&session.document().frames.front()==frame,"Frame deletion did not use one Undo step");
+            window.refresh_scene();flush();check_frame_tree(true);
             const auto before=session.revision(),count=kernel::body_calculation_count.load();
             save_frame(open_frame(frame.id));
             check(session.revision()==before&&kernel::body_calculation_count.load()==count,"Unchanged OK recalculated a frame");
@@ -514,6 +575,23 @@
             save_frame(open_frame(posts.id));
             check(post_revision==history.revision()&&history.undo()&&history.redo()&&history.document().frames.back()==posts,
                 "Post identity or history changed");
+            auto dependent=history.document();
+            dependent.add_dependency(assembly::AssemblyDocument::create_dependency(member.occurrence,
+                posts.positions.front().occurrence,assembly::ComponentDependencyKind::ExternalSketchReference));
+            history.commit(std::move(dependent));window.refresh_scene();flush();
+            const auto blocked_revision=history.revision();
+            delete_frame(posts.id,QMessageBox::Yes,true);
+            check(history.revision()==blocked_revision&&history.document().frames.back()==posts&&
+                history.document().components.size()==7,"Rejected frame removal changed the Assembly");
+            check(history.undo(),"Cannot undo test dependency");window.refresh_scene();flush();
+            delete_frame(posts.id,QMessageBox::Yes);
+            check(history.document().frames.size()==1&&history.document().frames.front()==plan&&
+                history.document().components.size()==3&&history.document().find_occurrence(member.occurrence)&&
+                history.document().find_occurrence(fixture.components[0].occurrence_id)&&
+                history.document().find_occurrence(fixture.components[1].occurrence_id),
+                "Deleting posts removed another frame, the Skeleton or an unrelated component");
+            check(history.undo()&&history.document().frames.back()==posts&&history.document().components.size()==7,
+                "Missing posts after Undo");
             // Four explicitly picked Assembly Sketches on two parallel
             // vertical planes must also retain four independent identities.
             auto upright=assembly::AssemblyDocument::create_default();

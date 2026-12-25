@@ -15,6 +15,7 @@
   "Frame structure": "Struttura a telaio",
   "Frame structure %1": "Struttura a telaio %1",
   "Dissolve frame": "Dissolvi telaio",
+  "Delete this frame and its members from the assembly? The source sketches and part files will be kept.": "Eliminare questo telaio e le relative aste dall’assieme? Gli schizzi di origine e i file delle parti verranno conservati.",
   "Frame source changed.": "La sorgente del telaio è cambiata. Verificare gli schizzi e le parti modificate.",
   "Save the assembly first.": "Salvare prima l’assieme.",
   "Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.": "Geometria mancante. Ripristinare lo schizzo o deselezionarlo per mantenere le parti indipendenti.",

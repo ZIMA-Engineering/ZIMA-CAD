@@ -9,6 +9,7 @@
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/opening_component_operations.hpp>
+#include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/ui/properties_subwindow.hpp>
@@ -3133,9 +3134,49 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
                 auto* dissolve=menu.addAction(tr("Dissolve frame"));
+                menu.addSeparator();
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Delete"));
+                remove->setObjectName("deleteFrameAction");
+                const auto owner=workspace_.active_document_id(),path=workspace_.active_occurrence_path();
                 const auto* selected=exec_tree_menu(menu,item,position);
+                if(owner!=workspace_.active_document_id()||path!=workspace_.active_occurrence_path())return;
                 if(selected==properties)show_frame_layout(id);
                 else if(selected==dissolve)dissolve_frame(id);
+                else if(selected==remove&&QMessageBox::question(this,tr("Delete"),
+                        tr("Delete this frame and its members from the assembly? The source sketches and part files will be kept."),
+                        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes){
+                    if(owner!=workspace_.active_document_id()||path!=workspace_.active_occurrence_path()||
+                            properties_dialog_||!active_sketch_id_.empty())return;
+                    const auto* state=workspace_.open_assembly(owner);
+                    if(!state)return;
+                    const auto& doc=state->session.document();
+                    const auto frame=std::ranges::find(doc.frames,id,&assembly::FrameDefinition::id);
+                    if(frame==doc.frames.end())return;
+                    // A shared Part can also occur outside this frame. Only
+                    // the frame's own occurrence IDs participate in removal.
+                    std::vector<std::string> ids;
+                    for(const auto& p:frame->positions)if(doc.find_occurrence(p.occurrence))ids.push_back(p.occurrence);
+                    const auto identity=state->runtime_identity;
+                    const auto generation=state->session.data_generation();
+                    try{
+                        ui::OperationActivity::Scope activity(operation_activity_,tr("Odstranit objekty"),nullptr,
+                            ui::OperationActivity::Presentation::Immediate);
+                        auto next=run_background_task([sources=workspace_,owner,ids,id]{
+                            kernel::OcctKernel kernel;
+                            auto draft=ids.empty()?sources.open_assembly(owner)->session.document():
+                                workspace::prepare_component_removal(sources,kernel,owner,ids);
+                            std::erase_if(draft.frames,[&](const auto& f){return f.id==id;});
+                            return draft;
+                        },viewer_);
+                        auto* current=workspace_.open_assembly(owner);
+                        if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation)
+                            throw std::runtime_error("The Assembly changed while removing a component. Repeat the operation.");
+                        current->session.commit(std::move(next));
+                        preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+                    }catch(const std::exception& error){
+                        QMessageBox::warning(this,tr("Komponentu nelze odstranit"),tr(error.what()));
+                    }
+                }
                 return;
             }
             if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {
