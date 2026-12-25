@@ -28,7 +28,7 @@
   "Arc %1": "Łuk %1",
   "Tangent joint": "Połączenie styczne",
   "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Każdy odcinek lub łuk tworzy jeden pręt. Słupki są przycinane do profilu łukowego. Podziel geometrię szkicu w miejscu, w którym pręt ma się kończyć.",
-  "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Kliknij pręt, numer profilu lub węzeł, aby go edytować. Przeciągnij fioletową strzałkę w widoku 3D, aby zmienić wysokość.",
+  "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.": "Kliknij pręt, numer profilu lub węzeł, aby go edytować. Przeciągnij fioletowy punkt w widoku 3D, aby zmienić wysokość.",
   "Click a line or arc in the 3D view to select its sketch.": "Kliknij odcinek lub łuk w widoku 3D, aby wybrać jego szkic.",
   "Line %1": "Odcinek %1",
   "Endpoint": "Punkt końcowy",

@@ -41,6 +41,36 @@ void member_parts(const std::filesystem::path& directory){
         for(auto name:{"L","stock","mass"})check(session.document().user_parameters.at(name)==part.user_parameters.at(name),
             "Regeneration changed a member property");
     }
+    // A single mitre forces end-for-end reuse when the opposite post was drawn downwards.
+    for(bool turn:{false,true}){
+        auto reversed=lines[2];
+        std::swap(reversed.a,reversed.b);
+        auto g=prepare(std::array{lines[0],lines[1],reversed});
+        for(auto& n:g.nodes)if(n.kind==Joint::Mitre)n.gap_mm=2.;
+        const auto m=solve(g,{{"RHS",20.,10.},{},turn});
+        const auto fit=match(m[1],m[2]);
+        check(find_matches(m)[2]==1&&fit&&fit->reverse_ends,"Opposite post did not reverse its ends");
+        auto post=make_member(engine,stock,src,directory/(turn?"reversed-90.prtz":"reversed-0.prtz"),m[1]);
+        auto frame=assembly::AssemblyDocument::create_default();
+        post.placement=member_placement(m[1],m[2],*fit);
+        frame.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,post.occurrence_id);
+        frame.components.push_back(std::move(post));
+        const auto scene=frame.build_scene();
+        const double half=turn?5.:10.;
+        bool inner=false,outer=false,top=false;
+        for(const auto& v:scene.vertices){
+            const auto across=v.x-100.;
+            const auto gap=(across+v.y)/std::sqrt(2.);
+            check(std::abs(across)<=half+1.e-5&&std::abs(v.z)<=15.-half+1.e-5&&
+                gap>=1.-1.e-5&&v.y<=100.+1.e-5,"Reused post crossed a stock or cut boundary");
+            if(std::abs(gap-1.)<1.e-5){
+                inner|=std::abs(across+half)<1.e-5;
+                outer|=std::abs(across-half)<1.e-5;
+            }
+            top|=std::abs(v.y-100.)<1.e-5;
+        }
+        check(inner&&outer&&top,"Reversed post missed the mitre or free end");
+    }
     for(bool mitre:{false,true}){
         auto g=prepare(std::span(lines,mitre?3:1));
         if(mitre)g.nodes.at(g.stations[0].front()).gap_mm=2.;

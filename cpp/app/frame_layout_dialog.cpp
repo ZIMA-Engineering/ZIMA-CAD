@@ -74,6 +74,8 @@ public:
     std::map<int,QPointF> marks;
     int selected=-1,active=-1;
     bool node_mode=false;
+    // A row selects the height grip. The joint owns the whole preview.
+    const fr::Node* selected_node()const{return node_mode?&graph.nodes.at(active):nullptr;}
     struct Pick { QRectF label; QPainterPath shape; };
     std::vector<Pick> picks;
     std::function<void(int)> choose_node,choose_member,choose_line;
@@ -124,13 +126,12 @@ public:
             }
             return longest.center();
         };
-        const int emphasized=selected;
         if(members.empty()){
             for(int i=0;i<int(graph.lines.size());++i){
                 const auto& line=graph.lines[i];
                 QPainterPath path(map(line.a));
                 for(auto v:preview_axis(line))path.lineTo(map(v));
-                p.setPen(QPen(i==emphasized?color:palette().text().color(),i==emphasized?2.:1.));
+                p.setPen(QPen(i==selected?color:palette().text().color(),i==selected?2.:1.));
                 p.drawPath(path);
                 const auto text=position_number(i);
                 const auto middle=workspace::truss::on_path(line.a,line.b,line.arc,.5);
@@ -141,9 +142,11 @@ public:
                     stroke.createStroke(path)});
             }
         }
+        const auto* node=selected_node();
         for(int i=0;i<int(members.size());++i){
             const auto& m=members[i];
-            p.setPen(QPen(i==emphasized?color:m.manual?QColor("#e87447"):palette().text().color(),i==emphasized?2.:1.));
+            const bool lit=node?std::ranges::find(node->sources,std::size_t(i))!=node->sources.end():i==selected;
+            p.setPen(QPen(lit?color:m.manual?QColor("#e87447"):palette().text().color(),lit?2.:1.));
             QPolygonF shape;
             for(const auto& v:m.outline)shape<<map(v);
             p.drawPolygon(shape);
@@ -196,8 +199,8 @@ public:
                 const auto& m=plan.members[i];
                 QPolygonF shape;
                 for(auto v:m.outline)shape<<centre+project(v)*scale;
-                const auto ink=m.manual?QColor("#e87447"):int(i)==plan.selected?color:palette().text().color();
-                p.setPen(QPen(ink,1.5));
+                const auto ink=m.manual?QColor("#e87447"):color;
+                p.setPen(QPen(ink,int(i)==plan.selected?2.5:1.5));
                 p.drawPolygon(shape);
                 const auto& line=plan.graph.lines[i];
                 const bool last=m.position.last==std::size_t(plan.active);
@@ -317,8 +320,7 @@ void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& pat
     }
 }
 
-// Use the View's standard purple arrow. A frozen press ray keeps either
-// grip under the pointer without snapping the profile to its centre.
+// Keep the initial pointer offset from the midpoint grip throughout the drag.
 struct HeightDrag final : QObject {
     QPointer<QDoubleSpinBox> field;
     fr::Member original;
@@ -988,7 +990,7 @@ public:
         const auto& m=view->members[view->selected];
         const auto normal=view->graph.lines[m.position.source].sketch_normal;
         if(normal==fr::Point{}||m.outline.empty())return {};
-        return viewer::ExtentManipulator{"frame_height","frame_height",m.midpoint,normal,0.};
+        return viewer::ExtentManipulator{"frame_height",{},m.midpoint,normal,0.,true};
     }
     void connect_height_drag(viewer::MeshView* scene){
         scene->set_extent_manipulator_callbacks(
@@ -1075,7 +1077,10 @@ public:
     }
     std::vector<kernel::ViewerEdge> selected_wire()const{
         std::vector<kernel::ViewerEdge> edges;
-        if(view->selected>=0&&view->selected<int(view->graph.lines.size()))
+        if(const auto* node=view->selected_node()){
+            edges.reserve(12*node->sources.size());
+            for(auto i:node->sources)append_wire(edges,i);
+        }else if(view->selected>=0&&view->selected<int(view->graph.lines.size()))
             append_wire(edges,std::size_t(view->selected));
         else if(modes->currentIndex()==0){
             edges.reserve(12*view->members.size());
@@ -1169,7 +1174,7 @@ public:
         modes->setObjectName("frameModes");
         auto* help=new QLabel(tr("Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end."));
         help->setWordWrap(true);
-        auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height."));
+        auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height."));
         hint->setWordWrap(true);
         auto* overview=new QWidget;
         auto* global=new QVBoxLayout(overview);
@@ -1382,7 +1387,6 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
                 handle->direction=kernel::dimension_unit(kernel::dimension_sub(tip,handle->origin));
             }
         }
-        if(handle)handle->length=viewer_->world_length_for_pixels_at(handle->origin,68.);
         viewer_->set_extent_manipulator(std::move(handle));
         viewer_->set_transient_edges(std::move(edges));
     };

@@ -28,7 +28,7 @@
   "Arc %1": "Arc %1",
   "Tangent joint": "Tangent joint",
   "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
-  "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.",
+  "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.": "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
   "Click a line or arc in the 3D view to select its sketch.": "Click a line or arc in the 3D view to select its sketch.",
   "Line %1": "Line %1",
   "Endpoint": "Endpoint",

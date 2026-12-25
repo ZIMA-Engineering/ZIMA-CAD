@@ -28,7 +28,7 @@
   "Arc %1": "Oblouk %1",
   "Tangent joint": "Tečné napojení",
   "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.": "Každá úsečka nebo oblouk tvoří jeden prut. Stojny se oříznou podle obloukového profilu. V místě konce prutu rozděl geometrii skici.",
-  "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.": "Kliknutím na prut, číslo profilu nebo uzel otevřeš jeho nastavení. Výšku změníš tažením za fialovou šipku ve 3D pohledu.",
+  "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.": "Kliknutím na prut, číslo profilu nebo uzel otevřeš jeho nastavení. Výšku změníš tažením za fialový bod ve 3D pohledu.",
   "Click a line or arc in the 3D view to select its sketch.": "Kliknutím na úsečku nebo oblouk ve 3D pohledu vybereš celou skicu.",
   "Line %1": "Úsečka %1",
   "Endpoint": "Koncový bod",

@@ -94,6 +94,15 @@
                 check(turn,"No arc rotation");turn->setCurrentIndex(1);flush();
                 editor->findChild<QPushButton*>("frameBack")->click();flush();
                 check(count()==6,"Missing roof after roll");
+                auto* joints=tree->topLevelItem(1);
+                check(joints->childCount()==8,"Missing roof joints");
+                for(int i=0;i<joints->childCount();++i){
+                    tree->setCurrentItem(joints->child(i));flush();
+                    check(fields->rowCount()==2&&count()==2&&view->extent_manipulators().size()==1&&
+                        view->extent_manipulators().front().point_only,"Roof joint lost a wire or its active grip");
+                }
+                editor->findChild<QPushButton*>("frameBack")->click();flush();
+                check(count()==6&&view->extent_manipulators().empty(),"Roof joint did not return to overview");
                 editor->grab().save(QString::fromStdWString((directory/"roof.png").wstring()));
                 editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
                 const auto& doc=window.workspace_.open_assembly(root)->session.document();
@@ -144,7 +153,7 @@
                 }
                 for(const char* label:{"Arc %1","Tangent joint",
                         "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
-                        "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.",
+                        "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
                         "Click a line or arc in the 3D view to select its sketch."}){
                     const auto value=settings.qt_translations.value(QString::fromUtf8(label));
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated circular member");
@@ -234,11 +243,23 @@
                     box(0,5)->itemText(1)==settings.qt_translations.value("Extend to outer face")&&
                     fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Axial offset"),"Missing localized node fields");
                 auto* raise=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,8));
-                check(raise&&view->transient_edges().size()==12,"No selected joint row");
-                const auto first_wire=view->transient_edges()[0].reference.owner_id;
-                raise->setValue(10.);
-                check(view->transient_edges().size()==12&&view->transient_edges()[0].reference.owner_id!=first_wire&&
-                    fields->currentRow()==1,"Joint row did not change the highlighted profile");
+                const auto check_joint=[&](int row,double z){
+                    const auto& grips=view->extent_manipulators();
+                    check(fields->currentRow()==row&&grips.size()==1&&grips.front().point_only&&
+                        std::abs(grips.front().origin.z-(row?z:0.))<1.e-7&&
+                        std::abs(grips.front().origin.x-(row?0.:200.))<1.e-7,"Wrong joint height grip");
+                    const auto& wires=view->transient_edges();
+                    check(wires.size()==24&&wires[0].reference.owner_id!=wires[12].reference.owner_id,
+                        "Expected both profiles of the joint");
+                    for(int i=0;i<24;++i)for(const auto& pt:wires[i].points)
+                        check(std::abs(std::abs(pt.z-(i<12?0.:z))-20.)<1.e-7&&
+                            (i<12?std::abs(pt.y-300.):std::abs(pt.x))<=20.000001,"Wrong joint profiles or height");
+                };
+                check(raise,"Missing joint height field");
+                check_joint(0,0.);
+                fields->selectRow(1);flush();check_joint(1,0.);
+                fields->selectRow(0);flush();check_joint(0,0.);
+                raise->setValue(10.);check_joint(1,10.);
                 raise->setValue(0.);
                 side_a->setValue(.75);
                 check(side_b->value()==0.,"First gap moved second profile");
@@ -749,18 +770,18 @@
             auto* plan_height=dialog->findChild<QDoubleSpinBox*>("frameHeight");
             check(plan_height,"Missing normal offset for Skeleton sketch");
             const auto draft_revision=layout->session.revision();
-            check(view->extent_manipulators().size()==1,"Missing frame height arrow");
-            const auto move_profile=[&](int dy,bool tip,bool cancel,bool perspective=false){
+            check(view->extent_manipulators().size()==1,"Missing frame height point");
+            const auto move_profile=[&](int dy,bool cancel,bool perspective=false){
                 const auto before=plan_height->value();
                 view->set_camera_frame({-765,220,before},{1,0,0},{0,0,1},
                     perspective?viewer::ProjectionMode::Perspective:viewer::ProjectionMode::Orthographic,
                     view->height()*.5,45.);flush();
-                const auto& arrow=view->extent_manipulators().front();
-                check(std::hypot(arrow.origin.x-35,arrow.origin.y-220,arrow.origin.z-before)<1.e-6&&
-                    std::abs(arrow.direction.z-1.)<1.e-7,"Wrong Skeleton grip frame");
-                const auto mm=perspective?view->world_length_for_pixels_at(arrow.origin,1.):.5;
+                const auto& grip=view->extent_manipulators().front();
+                check(grip.point_only&&grip.length==0.&&std::hypot(grip.origin.x-35,grip.origin.y-220,grip.origin.z-before)<1.e-6&&
+                    std::abs(grip.direction.z-1.)<1.e-7,"Wrong Skeleton midpoint grip");
+                const auto mm=perspective?view->world_length_for_pixels_at(grip.origin,1.):.5;
                 const auto tolerance=perspective?.1:.01;
-                const QPointF at(view->width()/2+2,view->height()/2-std::round(tip?arrow.length/mm:0.)+2);
+                const QPointF at(view->width()/2+2,view->height()/2+2);
                 const auto mouse=[&](QEvent::Type type,int delta){
                     const QPointF p=at-QPointF(0,delta);
                     QMouseEvent event(type,p,view->mapToGlobal(p),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
@@ -790,11 +811,11 @@
                     layout->session.revision()==draft_revision&&kernel::body_calculation_count.load()==preview_calls,
                     "Height gesture leaked into the document, calculated a solid or ignored Escape");
             };
-            move_profile(48,false,false);
-            move_profile(-16,true,false);
-            move_profile(56,false,true);
+            move_profile(48,false);
+            move_profile(-16,false);
+            move_profile(56,true);
             view->grab().save(QString::fromStdWString((directory/"height-drag.png").wstring()));
-            move_profile(-24,false,true,true);
+            move_profile(-24,true,true);
             plan_height->setValue(20.);flush();
             check(view->transient_edges().size()==12,"Missing Skeleton frame preview");
             save_frame(dialog);
