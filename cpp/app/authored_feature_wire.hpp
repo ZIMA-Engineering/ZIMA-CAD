@@ -195,8 +195,12 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         }
         // Reuse the exact command's first stored operand wire, before later
         // body Booleans can add edges. Selection never calculates that tool.
-        if(document::feature_uses_extended_up_to(feature->feature)||
-                document::feature_up_to_requires_exact_preview(feature->feature))break;
+        if(document::feature_uses_extended_up_to(feature->feature))break;
+        {
+            const auto profile=std::ranges::find(doc.sketches,feature->feature.sketch_id,&sketcher::Sketch::id);
+            if(document::feature_up_to_requires_exact_preview(feature->feature,
+                    profile==doc.sketches.end()?std::nullopt:std::optional{profile->normal()}))break;
+        }
         wire.edges=doc.feature_preview_edges(*feature,input_mesh);return place(std::move(wire));
     case FeatureKind::Extrusion:
         wire.edges=doc.extrusion_preview_edges(*feature,input_mesh);return place(std::move(wire));

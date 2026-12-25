@@ -1429,6 +1429,15 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         weld_action_->setText(tr("Weld…"));
         weld_action_->setEnabled(can_create);
         add_command(weld_action_);
+        auto* frame_layout=findChild<QAction*>("frameLayoutAction");
+        if(!frame_layout){
+            frame_layout=new QAction(resource_icon("frame-layout"),QString{},this);
+            frame_layout->setObjectName("frameLayoutAction");
+            connect(frame_layout,&QAction::triggered,this,[this]{show_frame_layout();});
+        }
+        frame_layout->setText(tr("Frame structure"));
+        frame_layout->setEnabled(can_create&&section_dialog_.isNull());
+        add_command(frame_layout);
         add_group_separator();
         auto* collisions=findChild<QAction*>("assemblyCollisionAction");
         if(!collisions) {

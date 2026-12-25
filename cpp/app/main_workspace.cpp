@@ -643,6 +643,39 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     assembly_table.instances={{"Assembly variant",{{"Block","yes"}}}};static_cast<void>(workspace::set_family_table(drawing_models,assembly_id,assembly_table));
     const auto assembly_variant=workspace::open_family_instance(drawing_models,kernel,assembly_id,"Assembly variant");
     const auto assembly_saved=workspace::prepare_document_save(drawing_models,assembly_variant,assembly_path).write();static_cast<void>(workspace::complete_document_save(drawing_models,assembly_saved));
+    {
+        app::AssemblyWorkspaceWindow picked;
+        picked.setAttribute(Qt::WA_DontShowOnScreen);
+        picked.resize(1280,800);picked.show();flush();
+        auto* tabs=picked.findChild<QTabBar*>("documentTabs");
+        const auto choose=[&](int row){
+            bool shown=false;
+            QTimer tick;tick.setInterval(20);
+            QObject::connect(&tick,&QTimer::timeout,&picked,[&]{
+                auto* dialog=picked.findChild<QDialog*>("componentFamilyDialog");
+                if(!dialog||!dialog->isVisible())return;
+                tick.stop();
+                auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
+                shown=grid&&grid->rowCount()==2&&assembly_variant==assembly_id+":family:"+
+                    grid->item(1,0)->data(Qt::UserRole).toString().toStdString();
+                if(!shown||row<0){dialog->reject();return;}
+                grid->selectRow(row);
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            tick.start();
+            return picked.open_document_path(QString::fromStdWString(assembly_path.wstring()),true)&&shown;
+        };
+        const auto active=[&]{return tabs->tabData(tabs->currentIndex()).toString().toStdString();};
+        if(!verify(tabs&&choose(-1)&&tabs->count()==0&&picked.execute_console_command("documents").data.empty(),
+            "Cancelling the Assembly chooser opened a model"))return 1;
+        if(!verify(choose(1)&&tabs->count()==1&&active()==assembly_variant&&choose(-1)&&active()==assembly_variant&&
+            choose(1)&&tabs->count()==1,"Assembly variant tab was duplicated or lost"))return 1;
+        tabs->tabCloseRequested(0);flush();
+        if(!verify(!tabs->count()&&picked.execute_console_command("documents").data.empty(),
+            "Closing the last Assembly member retained the hidden source"))return 1;
+        if(!verify(choose(1)&&choose(0)&&tabs->count()==2&&active()==assembly_id,
+            "Assembly original could not be opened alongside its variant"))return 1;
+    }
     auto empty_drawing=drawing::DrawingDocument::create_default();empty_drawing.add_data_source({assembly_id,assembly_path,"Assembly"});drawing_models.add_drawing(empty_drawing);
     drawing_window.edit_workspace_document(empty_drawing.document_id);drawing_window.resize(1200,900);drawing_window.show();flush();
     variants=drawing_window.findChild<QComboBox*>("drawingSourceVariant");const int assembly_index=variants->findData(QString::fromStdString(assembly_variant));

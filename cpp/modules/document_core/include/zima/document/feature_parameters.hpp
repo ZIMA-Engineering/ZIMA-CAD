@@ -122,6 +122,9 @@ struct FeatureParameters {
         } else if(type!=FeatureType::Modeling) value.operation=FeatureSideOperation::None;
         return value;
     }
+    [[nodiscard]] bool point_curves() const {
+        return type==FeatureType::Modeling && result_type==ProfileResultType::Curves;
+    }
     [[nodiscard]] bool planar_surface() const {
         return type==FeatureType::Modeling &&
             result_type==ProfileResultType::Surface &&

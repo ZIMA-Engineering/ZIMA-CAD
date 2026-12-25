@@ -47,7 +47,7 @@ void profile_properties(){
     properties(p);
     check(close(p.area_mm2,36*pi)&&close(p.iy_mm4,(10000-4096)*pi/4)&&close(p.iy_mm4,p.iz_mm4),"Hollow circle");
     const auto root=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../..";
-    auto part=document::PartDocument::load(root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L1000.prtz");
+    auto part=document::PartDocument::load(root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L200.prtz");
     const auto ipe=document::read_member_profile(part,"IPE 120");
     std::cerr<<"IPE 120 "<<ipe.area_mm2<<" "<<ipe.iy_mm4<<" "<<ipe.iz_mm4<<"\n";
     check(ipe.loops.size()==1&&std::abs(ipe.area_mm2-1321)<2&&
@@ -654,6 +654,7 @@ void run(const fs::path& dir,const fs::path& example) {
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     try {
+        if(argc==2&&std::string_view(argv[1])=="--profile-only"){profile_properties();return 0;}
         if(argc==3&&std::string_view(argv[1])=="--write-gravity-bridge"){
             arch_bridge(fs::u8path(argv[2]),true,true);return 0;
         }

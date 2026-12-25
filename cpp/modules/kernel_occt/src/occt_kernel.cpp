@@ -3080,6 +3080,40 @@ std::vector<OwnedVertex> complete_boolean_vertices(const TopoDS_Shape&,
     const std::vector<OwnedVertex>&,const std::string&,std::string_view);
 #include "ordered_up_to_profile.inc"
 
+void clip_profile_half_space(PrimitiveData& result,const TopoDS_Face& limiting_face,
+        const gp_Pnt& keep_point,const std::string& owner_id,const FaceReference& cap_reference,
+        double linear_tolerance) {
+    BRepPrimAPI_MakeHalfSpace half_space(limiting_face, keep_point);
+    BRepAlgoAPI_Common clip;
+    set_boolean_inputs(clip, result.shape, half_space.Solid());
+    clip.SetFuzzyValue(linear_tolerance);
+    clip.SetToFillHistory(true);
+    clip.Build();
+    if (!clip.IsDone() || clip.Shape().IsNull() ||
+        !BRepCheck_Analyzer(clip.Shape()).IsValid()) {
+        throw std::runtime_error("OCCT Up-to-plane clipping failed");
+    }
+    // The clipping face is the semantic replacement for the prism's
+    // overrun cap. Its identity is defined before OCCT calculation by the
+    // Extrusion feature, cap role and persisted profile-region parent.
+    // OCCT history only locates the runtime descendant created by Common.
+    locate_clipped_profile_end(clip,result,owner_id,
+        cap_reference.semantic_key.starts_with("start:")?"start":"end");
+    result.faces = propagate_topology(clip, result.faces,
+        std::vector<OwnedFace>{{limiting_face, cap_reference}});
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> clipped_faces;
+    TopExp::MapShapes(clip.Shape(), TopAbs_FACE, clipped_faces);
+    std::erase_if(result.faces, [&](const auto& owned) {
+        return !clipped_faces.Contains(owned.shape);
+    });
+    result.edges = propagate_topology(clip, result.edges, {});
+    result.vertices = propagate_topology(clip, result.vertices, {});
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> clipped_members;TopExp::MapShapes(clip.Shape(),clipped_members);
+    std::erase_if(result.edges,[&](const auto& item){return !clipped_members.Contains(item.shape);});
+    std::erase_if(result.vertices,[&](const auto& item){return !clipped_members.Contains(item.shape);});
+    result.shape = clip.Shape();
+}
+
 PrimitiveData make_extrusion_data(
     const ExtrusionRequest& request, const std::string& owner_id,
     const std::optional<TopoDS_Face>& original_exact_target = std::nullopt,
@@ -3428,35 +3462,7 @@ PrimitiveData make_extrusion_data(
                     envelope,std::max(linear_tolerance,Precision::Confusion())).patches.front().face;
             }
         }
-        BRepPrimAPI_MakeHalfSpace half_space(limiting_face, keep_point);
-        BRepAlgoAPI_Common clip;
-        set_boolean_inputs(clip, result.shape, half_space.Solid());
-        clip.SetFuzzyValue(linear_tolerance);
-        clip.SetToFillHistory(true);
-        clip.Build();
-        if (!clip.IsDone() || clip.Shape().IsNull() ||
-            !BRepCheck_Analyzer(clip.Shape()).IsValid()) {
-            throw std::runtime_error("OCCT Up-to-plane clipping failed");
-        }
-        // The clipping face is the semantic replacement for the prism's
-        // overrun cap. Its identity is defined before OCCT calculation by the
-        // Extrusion feature, cap role and persisted profile-region parent.
-        // OCCT history only locates the runtime descendant created by Common.
-        locate_clipped_profile_end(clip,result,owner_id,
-            cap_reference.semantic_key.starts_with("start:")?"start":"end");
-        result.faces = propagate_topology(clip, result.faces,
-            std::vector<OwnedFace>{{limiting_face, cap_reference}});
-        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> clipped_faces;
-        TopExp::MapShapes(clip.Shape(), TopAbs_FACE, clipped_faces);
-        std::erase_if(result.faces, [&](const auto& owned) {
-            return !clipped_faces.Contains(owned.shape);
-        });
-        result.edges = propagate_topology(clip, result.edges, {});
-        result.vertices = propagate_topology(clip, result.vertices, {});
-        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> clipped_members;TopExp::MapShapes(clip.Shape(),clipped_members);
-        std::erase_if(result.edges,[&](const auto& item){return !clipped_members.Contains(item.shape);});
-        std::erase_if(result.vertices,[&](const auto& item){return !clipped_members.Contains(item.shape);});
-        result.shape = clip.Shape();
+        clip_profile_half_space(result,limiting_face,keep_point,owner_id,cap_reference,linear_tolerance);
     };
     // OCCT Draft cannot reliably adjust the free curved rims of an open
     // shell. Draft its overrun prism first, then create the exact curved rim.
@@ -4440,6 +4446,7 @@ std::vector<OwnedVertex> complete_boolean_vertices(const TopoDS_Shape&,
     const std::vector<OwnedFace>&,const std::vector<OwnedEdge>&,
     const std::vector<OwnedVertex>&,const std::string&,std::string_view);
 
+#include "crossing_profile.inc"
 #include "rotary_tool_boundary.inc"
 #include "gear_screw_geometry.inc"
 #include "worm_wheel_geometry.inc"
@@ -19397,8 +19404,13 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     if(!operation.sheet_regions.empty()&&operation.sheet_regions.size()!=primitive.children.size())
                         throw std::invalid_argument("Compound sheet material must match every authored primitive.");
                     std::size_t child_index=0;
+                    const auto crossing=operation.sheet_regions.empty()
+                        ?crossing_profile(primitive,original_target,original_ordered_targets,operation.boolean_tolerance)
+                        :std::nullopt;
                     for (const auto& child : primitive.children) {
-                        auto child_data = make_group_child(child);
+                        auto child_data = crossing?clipped_branch(*crossing,child_index,operation.owner_id,operation.boolean_tolerance)
+                                                :make_group_child(child);
+                        if(crossing&&child_data.shape.IsNull()){++child_index;continue;}
                         // General Feature profile datums retain the source
                         // boundary's explicit Start/End ancestry. Other groups
                         // and existing standalone axis identities are unchanged.
@@ -19478,11 +19490,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         grouped->shape = fuse.Shape();
 
                     }
+                    if(!grouped&&crossing)throw std::runtime_error("No material remains between the selected limits.");
                     if(!grouped)grouped.emplace();
-                    if(!operation.sheet_regions.empty()&&!context.preview_wire&&!grouped->shape.IsNull()) {
-                        // Joining authored panels can create new rim vertices.
-                        // Complete their ancestry before publishing this sheet
-                        // group's current boundary for downstream attachments.
+                    if((crossing||!operation.sheet_regions.empty())&&!context.preview_wire&&!grouped->shape.IsNull()) {
+                        // Joining clipped branches or authored panels can create new rim vertices.
+                        // Complete their ancestry from the final adjacent faces after
+                        // the temporary shared Sketch cap has disappeared.
                         grouped->faces=complete_boolean_faces(grouped->shape,grouped->faces,
                             grouped->edges,grouped->vertices,operation.owner_id,"add",operations);
                         grouped->edges=complete_boolean_edges(grouped->shape,grouped->faces,

@@ -1,0 +1,76 @@
+#pragma once
+#include <zima/assembly/frame_definition.hpp>
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <stdexcept>
+
+namespace zima::assembly::detail {
+inline void validate_frames(const std::vector<FrameDefinition>& frames) {
+    auto require=[](bool ok){if(!ok)throw std::runtime_error("Invalid Assembly Container data");};
+    std::set<std::string> ids,occurrences;
+    for(const auto& frame:frames){
+        require(!frame.id.empty()&&ids.insert(frame.id).second&&!frame.positions.empty());
+        std::set<std::string> sketches,masters;
+        for(const auto& id:frame.sketches)require(!id.empty()&&sketches.insert(id).second);
+        std::set<std::pair<std::string,std::string>> lines;
+        for(const auto& p:frame.positions){
+            require(sketches.contains(p.sketch)&&!p.segment.empty()&&lines.emplace(p.sketch,p.segment).second);
+            require(!p.occurrence.empty()&&occurrences.insert(p.occurrence).second&&
+                !p.section.empty()&&p.width>0&&p.height>0);
+            for(double d:{p.width,p.height,p.corrections[0],p.corrections[1],p.first.x,p.first.y,p.first.z,
+                    p.last.x,p.last.y,p.last.z,p.reach[0],p.reach[1],p.slope[0],p.slope[1]})require(std::isfinite(d));
+            if(p.master.empty())masters.insert(p.occurrence);
+            else require(masters.contains(p.master));
+        }
+        std::set<std::vector<std::string>> keys;
+        for(const auto& g:frame.gaps)require(g.supports.size()>=2&&std::isfinite(g.distance)&&g.distance>=0&&
+            keys.insert(g.supports).second);
+    }
+}
+inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
+    validate_frames(frames);
+    using J=nlohmann::json;
+    J result=J::array();
+    auto xyz=[](kernel::Vec3 p){return J::array({p.x,p.y,p.z});};
+    for(const auto& f:frames){
+        J positions=J::array(),gaps=J::array();
+        for(const auto& p:f.positions)positions.push_back({
+            {"sketch",p.sketch},{"segment",p.segment},{"first_point",p.first_point},{"last_point",p.last_point},
+            {"occurrence",p.occurrence},{"master",p.master},{"section",p.section},{"width",p.width},{"height",p.height},
+            {"corrections",p.corrections},{"quarter_turn",p.quarter_turn},{"first",xyz(p.first)},{"last",xyz(p.last)},
+            {"source_stamp",p.source_stamp},{"reach",p.reach},{"slope",p.slope}});
+        for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
+        result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",positions},{"gaps",gaps}});
+    }
+    return result;
+}
+inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data){
+    using J=nlohmann::json;
+    auto list=[](const J& j)->const J&{
+        if(!j.is_array())throw std::runtime_error("Invalid Assembly Container data");
+        return j;
+    };
+    auto xyz=[&](const J& j){
+        if(list(j).size()!=3)throw std::runtime_error("Invalid Assembly Container data");
+        return kernel::Vec3{j.at(0),j.at(1),j.at(2)};
+    };
+    std::vector<FrameDefinition> frames;
+    for(const auto& f:list(data)){
+        auto& frame=frames.emplace_back();
+        f.at("id").get_to(frame.id);
+        f.at("sketches").get_to(frame.sketches);
+        for(const auto& r:list(f.at("positions"))){
+            if(list(r.at("corrections")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
+            frame.positions.push_back(FramePosition{r.at("sketch"),r.at("segment"),r.at("first_point"),r.at("last_point"),
+                r.at("occurrence"),r.at("master"),r.at("section"),r.at("width"),r.at("height"),
+                r.at("corrections").get<std::array<double,2>>(),r.at("quarter_turn"),xyz(r.at("first")),xyz(r.at("last")),r.at("source_stamp"),
+                r.at("reach").get<std::array<double,2>>(),r.at("slope").get<std::array<double,2>>()});
+        }
+        for(const auto& g:list(f.at("gaps")))frame.gaps.push_back({g.at("supports").get<std::vector<std::string>>(),g.at("distance")});
+    }
+    validate_frames(frames);
+    return frames;
+}
+} // namespace zima::assembly::detail

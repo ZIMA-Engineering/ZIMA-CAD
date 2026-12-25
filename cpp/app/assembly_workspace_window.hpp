@@ -535,6 +535,8 @@ private:
     void show_fem_body_properties(const std::string& id = {});
     void show_assembly_fem_properties(const std::string& id = {});
     void show_assembly_collisions();
+    void show_frame_layout(const std::string& frame_id = {});
+    void dissolve_frame(const std::string& frame_id);
     void show_assembly_weld_properties(const std::string& id = {});
     QAction* weld_action_{};
     std::string editing_weld_;

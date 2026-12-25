@@ -1338,6 +1338,15 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
                 item->setForeground(0, QBrush(QColor(125, 125, 125)));
             }
         }
+        int frame_index=0;
+        for(const auto& frame:assembly->session.document().frames) {
+            auto* item=new QTreeWidgetItem(parent,{tr("Frame structure %1").arg(++frame_index)});
+            item->setData(0,Qt::UserRole,QString::fromStdString(frame.id));
+            item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
+            item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
+            item->setData(0,Qt::UserRole+3,"assembly-frame");
+            item->setIcon(0,resource_tree_icon("frame-layout"));
+        }
         int weld_index=0;
         for(const auto& weld:assembly->session.document().welds) {
             auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+(weld.definition.is_spot()?tr("Resistance spot weld"):QString::fromStdString(weld.definition.material));

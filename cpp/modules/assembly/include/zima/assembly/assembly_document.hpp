@@ -8,6 +8,7 @@
 #include <zima/document/section.hpp>
 #include <zima/assembly/fem_study.hpp>
 #include <zima/assembly/weld.hpp>
+#include <zima/assembly/frame_definition.hpp>
 #include <zima/document/truss_definition.hpp>
 
 #include <array>
@@ -508,6 +509,7 @@ public:
     std::vector<zima::document::HistoryContainer> sketch_containers;
     std::vector<AssemblyCut> cuts;
     std::vector<Weld> welds;
+    std::vector<FrameDefinition> frames;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;

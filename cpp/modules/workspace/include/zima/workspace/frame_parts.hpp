@@ -1,0 +1,203 @@
+#pragma once
+#include <zima/workspace/frame_layout.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/appearance_operations.hpp>
+#include <zima/workspace/relation_operations.hpp>
+#include <zima/document/physical_properties.hpp>
+#include <zima/assembly/physical_properties.hpp>
+#include <zima/kernel/dimension_layout.hpp>
+#include <nlohmann/json.hpp>
+#include <QFile>
+#include <QCryptographicHash>
+#include <cmath>
+#include <numbers>
+#include <sstream>
+#include <iomanip>
+
+namespace zima::workspace::frame {
+namespace fs=std::filesystem;
+using StockPaths=std::map<std::string,fs::path>;
+inline std::string source_stamp(const fs::path& path){
+    QFile file(QString::fromStdU16String(path.u16string()));
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if(!file.open(QIODevice::ReadOnly)||!hash.addData(&file))return {};
+    return hash.result().toHex().toStdString();
+}
+inline assembly::ComponentPlacement member_placement(const Member& source,const Member& site,Match fit){
+    using namespace kernel;
+    const auto offset=[](const Member& m){return (m.reach_mm[1]-m.reach_mm[0])*.5;};
+    const auto z=dimension_scale(site.tangent,fit.reverse_ends?-1.:1.);
+    const auto origin=dimension_sub(dimension_add(site.midpoint,dimension_scale(site.tangent,offset(site))),
+                                     dimension_scale(z,offset(source)));
+    // Factory RHS Sketch b is along local X, h along Y. A square section
+    // rolled through 90 degrees can still reuse a sloping cut on its Y side.
+    const auto across=dimension_scale(site.transverse,fit.reverse_width?-1.:1.);
+    const bool square=site.settings.section.width_mm==site.settings.section.height_mm;
+    const bool roll=square?source.settings.quarter_turn:site.settings.quarter_turn;
+    const auto x=roll?across:dimension_cross(across,z);
+    const auto y=dimension_cross(z,x);
+    const auto c=std::hypot(x.x,x.y);
+    constexpr double rad=180./std::numbers::pi;
+    return {origin.x,origin.y,origin.z,c>1.e-10?std::atan2(y.z,z.z)*rad:0.,
+        std::atan2(-x.z,c)*rad,(c>1.e-10?std::atan2(x.y,x.x):std::atan2(-y.x,y.y))*rad};
+}
+
+inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
+        const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m){
+    using namespace document;
+    auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
+    if(part.history.size()!=1||part.sketches.size()!=1||m.manual)
+        throw std::invalid_argument("Invalid planar frame layout");
+    part.name=path.stem().string();
+    auto& feature=part.history.front().feature;
+    auto graph=part.body_history;
+    const auto* body=graph.owner(part.history.front().id);
+    if(!body||body->entries.size()!=1||feature.reversed_sides||feature.symmetric)
+        throw std::invalid_argument("Invalid planar frame layout");
+    graph.activate(body->scope.id);
+    graph.set_history_cursor(graph.active_body_id(),0);
+    const bool angled=m.slope[0]!=0.||m.slope[1]!=0.;
+    for(int end:{0,1}){
+        auto& side=feature.sides[1-end];
+        if(side.operation!=FeatureSideOperation::Extrusion||side.extrusion_extent!=EndCondition::Length)
+            throw std::invalid_argument("Invalid planar frame layout");
+        side.length=angled?std::max(1.e-5,m.reach_mm[end]):m.reach_mm[end];
+        if(!angled)continue;
+        // z = sign * (reach + slope * transverse). Persist two ordinary
+        // datum planes so the cut stays editable even after dissolution.
+        const double sign=end?1.:-1.;
+        auto plane=PartDocument::create_construction(ConstructionKind::Plane);
+        plane.base_plane=LocalDatumPlane::XY;plane.base_plane_auto=false;
+        plane.origin=plane.entity_origin={0,0,sign*m.reach_mm[end]};
+        const auto angle=std::atan(sign*m.slope[end])*180./std::numbers::pi;
+        if(m.settings.quarter_turn)plane.rotation.y=-angle;
+        else plane.rotation.x=angle;
+        plane.absolute_rotation=plane.rotation;
+        graph.insert({PartHistoryKind::Construction,plane.id});
+        side.extrusion_extent=EndCondition::UpTo;
+        side.targets={{EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name}};
+        part.constructions.push_back(std::move(plane));
+    }
+    if(angled){
+        feature.centroid_centerline=false;
+        // A mitred blank includes the two long corners. The original L
+        // formula refers to blind distances which vanish for Up To.
+        const auto start=part.relations.find("L = ");
+        if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
+        std::ostringstream value;value.imbue(std::locale::classic());
+        value<<"L = "<<std::setprecision(15)<<m.blank_mm();
+        part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
+        graph.set_history_cursor(graph.active_body_id(),3);
+        part.set_body_history(std::move(graph));
+        part.resolve_constructions();
+        part.synchronize_dimension_identifiers();
+    }
+    PartCalculationPolicy policy;policy.reject_errors=true;policy.refresh_physical_properties=true;
+    auto result=calculate_part_with_resolved_references(engine,part,nullptr,policy);
+    if(result.empty()||!(result.back().volume>0.)||!result.back().calculation_errors.empty())
+        throw std::runtime_error("Invalid planar frame layout");
+    apply_relation_parameters(part,document::physical_values(part,result));
+    part.save(path,result);
+    auto& solid=result.back();
+    solid.body_boundaries.clear();solid.body_inputs.clear();
+    auto item=assembly::AssemblyDocument::create_part_occurrence(path.filename().string(),part.document_id,path,std::move(solid));
+    item.source_name=part.name;
+    assembly::capture_part_mass(item,part);
+    item.body_color=part.body_color;item.appearance=part_appearance(part);item.face_colors=part.face_colors;
+    return item;
+}
+
+// A fresh output directory per changed batch keeps previous Part sources
+// available to Undo, other assemblies and the last saved assembly on disk.
+struct Output {
+    fs::path root;
+    std::vector<fs::path> created;
+    bool committed{};
+    ~Output(){
+        if(committed||root.empty())return;
+        std::error_code ec;
+        for(const auto& path:created)fs::remove(path,ec);
+        fs::remove(root,ec);
+    }
+    fs::path next(const fs::path& assembly_path,std::size_t n){
+        if(root.empty()){
+            const auto directory=assembly_path.parent_path()/("Frame-"+kernel::make_stable_id());
+            if(!fs::create_directory(directory))throw std::runtime_error("Cannot create frame folder.");
+            root=directory;
+        }
+        auto name=std::to_string(n+1);
+        auto file=root/("Profile-"+(n<9?"0"+name:name)+".prtz");
+        if(fs::exists(file))throw std::runtime_error("Cannot create frame folder.");
+        created.push_back(file);
+        return file;
+    }
+};
+inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,
+        assembly::FrameDefinition frame,const StockPaths& paths,std::span<const Member> members){
+    using namespace assembly;
+    auto next=state.session.document();
+    auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
+    std::map<std::string,FramePosition> previous;
+    if(saved!=next.frames.end())for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
+    if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
+    Output output;
+    std::map<std::string,std::size_t> masters;
+    std::map<std::string,document::PartDocument> definitions;
+    std::map<fs::path,std::string> stamps;
+    for(std::size_t i=0;i<members.size();++i){
+        auto& p=frame.positions[i];
+        const auto& m=members[i];
+        const auto master=p.master.empty()?i:masters.at(p.master);
+        const auto fit=match(members[master],m);
+        if(!fit)throw std::invalid_argument("Invalid planar frame layout");
+        auto* current=next.find_occurrence(p.occurrence);
+        const auto old=previous.find(p.occurrence);
+        if((old!=previous.end())!=(current!=nullptr))throw std::runtime_error("Frame source changed.");
+        bool reuse=false;
+        if(current){
+            const auto& before=old->second;
+            auto [stamp,fresh]=stamps.try_emplace(current->source_path);
+            if(fresh)stamp->second=source_stamp(current->source_path);
+            const auto* open=live.open_part(current->source_document_id);
+            if(stamp->second.empty()||stamp->second!=before.source_stamp||(open&&open->session.is_dirty())||
+               !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
+            reuse=before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
+                before.reach==p.reach&&before.slope==p.slope;
+        }
+        PartOccurrence item;
+        if(master!=i){
+            const auto& donor=frame.positions[master];
+            item=*next.find_occurrence(donor.occurrence);
+            p.source_stamp=donor.source_stamp;
+        }else{
+            masters.emplace(p.occurrence,i);
+            if(reuse){item=*current;p.source_stamp=old->second.source_stamp;}
+            else{
+                const auto& path=paths.at(p.section);
+                auto [def,added]=definitions.try_emplace(p.section);
+                if(added)def->second=document::PartDocument::load(path);
+                item=make_member(engine,def->second,path,output.next(state.path,i),m);
+                p.source_stamp=source_stamp(item.source_path);
+                if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
+            }
+        }
+        item.occurrence_id=p.occurrence;
+        item.placement=member_placement(members[master],m,*fit);
+        item.grounded=true;
+        item.suppressed=current&&current->suppressed;
+        item.visible=!current||current->visible;
+        item.appearance_override=current?current->appearance_override:std::nullopt;
+        item.body_color_override=current?current->body_color_override:std::nullopt;
+        if(current)*current=std::move(item);
+        else{
+            next.insert_history_entry(AssemblyDocument::HistoryKind::Component,item.occurrence_id);
+            next.components.push_back(std::move(item));
+        }
+    }
+    // Deselected sketches release their occurrences as ordinary Parts.
+    if(saved==next.frames.end())next.frames.push_back(std::move(frame));
+    else *saved=std::move(frame);
+    state.session.commit(std::move(next));
+    output.committed=true;
+}
+} // namespace zima::workspace::frame

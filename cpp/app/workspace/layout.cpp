@@ -45,7 +45,6 @@
 #include "../authored_feature_wire.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <QShortcut>
-#include "../winter_tree.hpp"
 #include <zima/sketcher/external_curve_center.hpp>
 #include <zima/sketcher/equation_curve.hpp>
 
@@ -71,8 +70,6 @@ protected:
         size.scale(QSizeF(width() * 0.82, std::min(height() * 0.23, 180.0)), Qt::KeepAspectRatio);
         painter.drawImage(QRectF(QPointF((width() - size.width()) / 2,
                                          (height() - size.height()) / 2), size), wordmark_);
-        paint_winter_tree(painter, QRectF(QPointF((width()-size.width())/2,
-            (height()-size.height())/2), size), QDate::currentDate(), palette().window().color().lightness()<128);
     }
 
 private:
@@ -3123,6 +3120,18 @@ void AssemblyWorkspaceWindow::create_layout() {
                     next.reference_errors.erase(id);
                     part->session.commit_metadata(std::move(next));refresh_tabs();refresh_scene();
                 }
+                return;
+            }
+            if(item&&item->data(0,Qt::UserRole+3)=="assembly-frame") {
+                if(properties_dialog_||!active_sketch_id_.empty()||item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+                        item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                QMenu menu(this);
+                auto* properties=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* dissolve=menu.addAction(tr("Dissolve frame"));
+                const auto* selected=exec_tree_menu(menu,item,position);
+                if(selected==properties)show_frame_layout(id);
+                else if(selected==dissolve)dissolve_frame(id);
                 return;
             }
             if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {

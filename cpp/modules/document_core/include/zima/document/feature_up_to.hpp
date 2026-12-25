@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/document/feature_parameters.hpp>
+#include <zima/document/profile_targets.hpp>
 #include <algorithm>
+#include <cmath>
 
 namespace zima::document {
 inline bool feature_uses_extended_up_to(const FeatureParameters& parameters) {
@@ -27,11 +29,32 @@ inline bool feature_side_requires_exact_preview(const FeatureSideParameters& val
         (value.operation==FeatureSideOperation::Revolution&&value.rotation_extent==FeatureRotationExtent::UpTo&&
             (value.targets.size()>1||value.up_to.angle_correction_degrees!=0));
 }
-inline bool feature_up_to_requires_exact_preview(const FeatureParameters& parameters) {
+inline bool feature_up_to_requires_exact_preview(const FeatureParameters& parameters,
+        std::optional<kernel::Vec3> profile_normal=std::nullopt) {
     if(parameters.type!=FeatureType::Modeling)return false;
-    for(std::size_t side=0;side<(parameters.symmetric?1u:2u);++side) {
-        const auto& value=parameters.effective_side(side);
-        if(feature_side_requires_exact_preview(value))return true;
+    const auto& a=parameters.sides[0];
+    const auto& b=parameters.sides[parameters.symmetric?0:1];
+    if(feature_side_requires_exact_preview(a)||(!parameters.symmetric&&feature_side_requires_exact_preview(b)))return true;
+    if(parameters.result_type==ProfileResultType::Surface||a.operation!=b.operation||
+            a.targets.size()!=1||b.targets.size()!=1)return false;
+    const bool linear=a.operation==FeatureSideOperation::Extrusion&&
+        a.extrusion_extent==EndCondition::UpTo&&b.extrusion_extent==EndCondition::UpTo;
+    const bool angular=a.operation==FeatureSideOperation::Revolution&&
+        a.rotation_extent==FeatureRotationExtent::UpTo&&b.rotation_extent==FeatureRotationExtent::UpTo;
+    if(!linear&&!angular)return false;
+    // Opposed inclined cuts may discard part of the section. Independent
+    // analytical branches are sufficient for ordinary parallel end planes.
+    for(const auto* branch:{&a,&b}){
+        const auto& target=branch->targets.front();
+        if(target.kind!=EndTargetKind::Plane)continue;
+        // A live datum can have moved since its last fallback was captured.
+        if(angular||profile_target_is_datum(target.reference)||
+                parameters.profile_source==ProfileSource::External)return true;
+        const auto n=target.fallback_normal;
+        const auto axis=profile_normal.value_or(a.targets.front().fallback_normal);
+        const auto dot=n.x*axis.x+n.y*axis.y+n.z*axis.z;
+        if(!std::isfinite(dot)||std::abs(dot)<1.e-12||
+           std::hypot(n.y*axis.z-n.z*axis.y,n.z*axis.x-n.x*axis.z,n.x*axis.y-n.y*axis.x)>1.e-10*std::abs(dot))return true;
     }
     return false;
 }

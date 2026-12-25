@@ -1288,7 +1288,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "73"},
+        {"format_version", "74"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -9415,6 +9415,8 @@ std::optional<kernel::ViewerAxis> feature_axis_in_profile(const HistoryContainer
 }
 }
 
+#include "point_profile_geometry.inc"
+
 std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
         const HistoryContainer& container,const zima::kernel::ViewerMesh& input,
         const PartDocument* reference_document) const {
@@ -9425,7 +9427,12 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::feature_preview_edges(
     if(container.feature_kind!=FeatureKind::Feature || container.feature.type!=FeatureType::Modeling)return {};
     const auto& definition=container.feature;
     validate_feature_parameters(definition);
-    if(feature_up_to_requires_exact_preview(definition))return {};
+    if(definition.point_curves())return feature_result_mesh(container).edges;
+    // The editor requests an exact wire for potentially intersecting limits.
+    // Keep the analytical wire available for two valid planar branches,
+    // including the case where both sides just touch at a zero-length edge.
+    for(std::size_t side=0;side<(definition.symmetric?1u:2u);++side)
+        if(feature_side_requires_exact_preview(definition.effective_side(side)))return {};
     std::array<double,2> rotation_angles{};
     std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
     const auto sketch=std::ranges::find(sketches,definition.sketch_id,&zima::sketcher::Sketch::id);
@@ -12221,7 +12228,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             const auto sketch=std::ranges::find_if(sketches,[&](const auto& item){return item.id==p.sketch_id;});
             if(sketch==sketches.end())throw std::runtime_error("Extrusion references a missing Sketch");
             zima::kernel::FeatureGroupRequest group;
-            group.allow_empty=p.sketch_only();
+            group.allow_empty=p.sketch_only()||p.point_curves();
             std::array<double,2> rotation_angles{};
             std::array<std::optional<kernel::ViewerAxis>,2> resolved_rotation_axes;
             const auto status=(group.allow_empty||p.planar_surface())?
@@ -12392,6 +12399,11 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                     screw.gear_screw->clip_to_tip=false;screw.gear_screw->overrun=0;
                 }
                 group.children.push_back(std::move(screw));
+            } else if(p.point_curves()) {
+                // As with Axis, scene and dependency extraction share the
+                // exact result mesh. Never make a degenerate solid or face.
+                if(container.combine_mode!=CombineMode::Add||feature_result_mesh(container).edges.empty())
+                    throw std::invalid_argument("Curves require isolated sketch points and a valid length or rotation away from the axis.");
             } else if(p.planar_surface()) {
                 auto request=extrusion_request(*sketch,1.,
                     ExtrusionDirection::Forward,true);
@@ -12551,7 +12563,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
                     else group.children.push_back(std::move(prepared));
                 }
             }
-            if(status==ProfileStatus::Closed&&!p.axis_segment_id.empty()&&
+            if(!p.point_curves()&&status==ProfileStatus::Closed&&!p.axis_segment_id.empty()&&
                     std::ranges::none_of(group.children,[](const auto& child) {
                         return std::holds_alternative<
                             zima::kernel::RevolutionRequest>(child);
@@ -16225,7 +16237,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 96},
+        {"format_version", 97},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

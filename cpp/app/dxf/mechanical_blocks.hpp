@@ -76,6 +76,7 @@ inline Block spurBlock(const SpurOptions& options){
 inline QString sectionName(const QString& path){
     auto name=QFileInfo(path).completeBaseName();
     if(name.endsWith("-L1000"))name.chop(6);
+    else if(name.endsWith("-L200"))name.chop(5);
     return name;
 }
 inline QStringList sectionFiles(const QString& tables){

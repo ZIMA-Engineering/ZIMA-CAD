@@ -36,7 +36,10 @@ static std::vector<kernel::BodyResult> prepare_dependency_material_input(
         const std::vector<kernel::BodyResult>& previous,
         const PartCalculationPolicy& policy,bool rebuild_prefix=false) {
     const auto first=*policy.edited_history_limit;
-    if(first==0)return {};
+    // A terminal edit has no dependent inputs to prepare. In particular,
+    // a relief over a reference surface has no preceding solid to fuse.
+    // Keep cold prefix reconstruction and multi-operand batches unchanged.
+    if(first==0||(!rebuild_prefix&&first+1==document.history.size()))return {};
     kernel::AggregatePropertyScope analysis(kernel::AggregatePropertyDemand::Deferred);
     kernel::FaceMeasurementScope measurements(false);
     const auto body_id=document.body_history.bodies().front().scope.id;

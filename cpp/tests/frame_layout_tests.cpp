@@ -1,0 +1,124 @@
+#include <zima/workspace/frame_layout.hpp>
+#include <zima/kernel/dimension_layout.hpp>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
+using namespace zima::workspace::frame;
+using namespace zima::kernel;
+namespace {
+void check(bool valid){if(!valid)throw std::runtime_error("frame check failed");}
+void near(double a,double b){if(!(std::abs(a-b)<1.e-7))throw std::runtime_error(std::to_string(a)+" vs "+std::to_string(b));}
+Line segment(int i,Point a,Point b){return {{"","assembly","sketch"+std::to_string(i%2),std::to_string(i)},a,b,"a","b"};}
+Settings shs{{"SHS40",40,40}};
+Node& node(Layout& g,Joint kind){
+    auto it=std::ranges::find(g.nodes,kind,&Node::kind);
+    check(it!=g.nodes.end());return *it;
+}
+void corners(){
+    for(double angle:{.53,1.5707963267948966,2.4,-1.2})for(double w:{40.,65.})for(bool flip:{false,true}){
+        const Point start{},a{600,0,0},b{600*std::cos(angle),600*std::sin(angle),0};
+        auto g=prepare(std::array{segment(1,flip?a:start,flip?start:a),segment(2,start,b)});
+        auto& n=node(g,Joint::Mitre);
+        auto m=solve(g,shs);
+        std::map<Position,Settings> settings{{m[1].position,{{"RHS",w,40}}}};
+        m=solve(g,shs,settings);
+        const auto i=flip?1:0;
+        check(!m[0].manual&&!m[1].manual);
+        near(m[0].midpoint.x,300);
+        for(auto p:{m[0].outline[i],m[0].outline[3-i]}){
+            near(std::abs(p.y),20);
+            near(std::abs(-p.x*std::sin(angle)+p.y*std::cos(angle)),w*.5);
+            check(std::min(std::hypot(p.x-m[1].outline[0].x,p.y-m[1].outline[0].y),
+                           std::hypot(p.x-m[1].outline[3].x,p.y-m[1].outline[3].y))<1.e-7);
+        }
+        auto normal=dimension_unit(dimension_cross(g.normal,dimension_sub(m[0].outline[i],m[0].outline[3-i])));
+        n.gap_mm=3;
+        m=solve(g,shs,settings);
+        for(auto p:{m[0].outline[i],m[0].outline[3-i]})for(auto q:{m[1].outline[0],m[1].outline[3]})
+            near(std::abs(dimension_dot(dimension_sub(p,q),normal)),3.);
+    }
+}
+void branches(){
+    for(double sign:{1.,-1.}){
+        auto g=prepare(std::array{segment(1,{-600,0,0},{600,0,0}),segment(2,{60,0,0},{250,400*sign,0})});
+        node(g,Joint::Tee).gap_mm=2;
+        auto m=solve(g,shs);
+        check(m.size()==2);near(m[0].span_mm(),1200);
+        near(m[1].outline[0].y,sign*22);near(m[1].outline[3].y,sign*22);
+        const auto initial=m[1].reach_mm;
+        m=solve(g,shs,{{m[1].position,{shs.section,{10,-3}}}});
+        near(m[1].reach_mm[0],initial[0]+10);near(m[1].reach_mm[1],initial[1]-3);
+    }
+    auto g=prepare(std::array{segment(1,{-600,0,0},{600,0,0}),segment(2,{0,-400,0},{0,400,0})});
+    check(solve(g,shs).size()==2);
+    check(std::ranges::all_of(g.nodes,[](const auto& n){return n.kind==Joint::Free;}));
+    for(bool reverse:{false,true}){
+        auto h=prepare(std::array{segment(1,{-600,0,0},{600,0,0}),
+            segment(2,reverse?Point{}:Point{0,-400,0},reverse?Point{0,-400,0}:Point{}),
+            segment(3,{0,0,0},{0,400,0})});
+        auto& n=node(h,Joint::Cross);
+        check(n.through==0);n.gap_mm=2.;
+        auto m=solve(h,shs);
+        check(m.size()==3);
+        for(const auto& part:m)near(part.span_mm(),part.position.source==0?1200.:378.);
+        check(find_matches(m)[2]==1);
+    }
+    auto straight=prepare(std::array{segment(1,{-60,0,0},{}),segment(2,{},{60,0,0})});
+    node(straight,Joint::Mitre).gap_mm=2.;
+    auto m=solve(straight,shs);near(m[0].span_mm(),59.);near(m[1].span_mm(),59.);
+}
+void grouping(){
+    auto g=prepare(std::array{segment(1,{0,0,0},{400,0,0}),segment(2,{0,300,0},{400,300,0}),
+        segment(3,{0,0,0},{0,300,0}),segment(4,{400,0,0},{400,300,0})});
+    auto m=solve(g,shs);
+    near(m.front().blank_mm(),440);
+    check(find_matches(m)==std::vector<std::size_t>{0,0,2,2});
+    const auto old=m[1].position;
+    m=solve(g,shs,{{old,{shs.section,{0,10}}}});
+    check(find_matches(m)==std::vector<std::size_t>{0,1,2,2});
+    check(!match(m[0],m[1]));
+    m=solve(g,shs,{{old,{shs.section,{-200,0}}}});
+    check(!m[1].manual);
+    m=solve(g,shs,{{old,{shs.section,{-450,0}}}});
+    check(m[1].manual);
+    m=solve(g,shs);
+    m[1].settings.section.stock="other";
+    check(!match(m[0],m[1]));
+    m[1].settings.section.stock="SHS40";
+    m[1].slope[0]*=-1;
+    check(!match(m[0],m[1]));
+    g.nodes.front().gap_mm=-1;
+    try{solve(g,shs);check(false);}catch(const std::invalid_argument&){}
+    try{prepare(std::array{segment(1,{},{10,0,0}),segment(2,{0,10,1},{0,0,2})});check(false);}
+    catch(const std::invalid_argument&){}
+    auto v=prepare(std::array{segment(1,{},{0,0,200}),segment(2,{},{0,200,0})});
+    near(solve(v,shs)[0].blank_mm(),220);
+}
+void brace(){
+    auto straight=prepare(std::array{segment(1,{},{100,0,0})});
+    const auto position=solve(straight,shs).front().position;
+    check(solve(straight,shs,{{position,{shs.section,{-55,0}}}}).front().manual);
+    auto layout=prepare(std::array{segment(1,{0,-100,0},{0,100,0}),
+        segment(2,{-60,-100,0},{140,100,0}),segment(3,{0,0,0},{40,0,0})});
+    // Both supports also cross each other. Leave that independent crossing open.
+    const auto m=solve(layout,shs).at(2);
+    check(!m.manual&&m.outline.size()==3);
+    for(auto p:m.outline){
+        check(p.x>=20.-1.e-7&&p.y<=20.+1.e-7&&p.x-p.y<=40.-20.*std::sqrt(2.)+1.e-7);
+    }
+    near(m.blank_mm(),40.-20.*std::sqrt(2.));
+}
+void many(){
+    std::vector<Line> lines;
+    for(int i=0;i<1000;++i)lines.push_back(segment(i,{0.,i*60.,0},{i%2?450.:620.,i*60.,0}));
+    const auto start=std::chrono::steady_clock::now();
+    auto parts=solve(prepare(lines),shs);
+    auto result=find_matches(parts);
+    auto end=std::chrono::steady_clock::now();
+    for(std::size_t i=0;i<1000;++i)check(result.at(i)==i%2);
+    std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
+}
+}
+int main(){try{corners();branches();grouping();brace();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

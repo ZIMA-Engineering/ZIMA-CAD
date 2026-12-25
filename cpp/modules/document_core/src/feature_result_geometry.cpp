@@ -4,6 +4,7 @@
 #include <algorithm>
 
 namespace zima::document {
+kernel::ViewerMesh point_profile_geometry(const HistoryContainer&,const sketcher::Sketch&);
 // Presentation and references are derived from the native work frame. These
 // datums never require a body calculation or manufacture a degenerate solid.
 zima::kernel::ViewerMesh PartDocument::feature_result_mesh(const HistoryContainer& feature) const {
@@ -12,6 +13,7 @@ zima::kernel::ViewerMesh PartDocument::feature_result_mesh(const HistoryContaine
     if(feature.feature_kind!=FeatureKind::Feature || feature.suppressed)return mesh;
     const auto sketch=std::ranges::find(sketches,feature.feature.sketch_id,&sketcher::Sketch::id);
     if(sketch==sketches.end())return mesh;
+    if(feature.feature.point_curves())return point_profile_geometry(feature,*sketch);
     const auto origin=sketch->world_point(0,0),normal=sketch->normal();
     const auto along=[&](double length) {return Vec3{origin.x+length*normal.x,
         origin.y+length*normal.y,origin.z+length*normal.z};};

@@ -1,0 +1,216 @@
+#include <zima/workspace/frame_layout.hpp>
+#include <zima/kernel/dimension_layout.hpp>
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <tuple>
+
+namespace zima::workspace::frame {
+namespace {
+using kernel::dimension_add;
+using kernel::dimension_sub;
+using kernel::dimension_scale;
+using kernel::dimension_dot;
+using kernel::dimension_cross;
+using kernel::dimension_unit;
+using truss::tolerance_mm;
+constexpr double angular=1.e-10;
+double norm(Point p){return std::hypot(p.x,p.y,p.z);}
+Point shift(Point p,Point direction,double amount){return dimension_add(p,dimension_scale(direction,amount));}
+Point direction(const Line& line){return dimension_unit(dimension_sub(line.b,line.a));}
+void require(bool ok){if(!ok)throw std::invalid_argument("Invalid planar frame layout");}
+double width(const Settings& s){return s.quarter_turn?s.section.height_mm:s.section.width_mm;}
+void validate(const Settings& s){
+    require(!s.section.stock.empty());
+    for(double d:{s.section.width_mm,s.section.height_mm})require(std::isfinite(d)&&d>tolerance_mm);
+    for(double d:s.correction_mm)require(std::isfinite(d));
+}
+}
+double Member::blank_mm() const {
+    if(outline.empty())return 0.;
+    double lo=dimension_dot(dimension_sub(outline.front(),midpoint),tangent),hi=lo;
+    for(Point p:outline){
+        const auto x=dimension_dot(dimension_sub(p,midpoint),tangent);
+        lo=std::min(lo,x);hi=std::max(hi,x);
+    }
+    return hi-lo;
+}
+
+Layout prepare(std::span<const Line> lines){
+    require(!lines.empty());
+    for(const auto& l:lines)require(l.arc.sweep==0.);
+    const auto mesh=truss::split(lines,true);
+    Layout g;
+    g.lines.assign(lines.begin(),lines.end());
+    g.stations.resize(lines.size());
+    const auto origin=lines.front().a,axis=direction(lines.front());
+    Point best{};
+    std::map<truss::Source,std::size_t> ids;
+    for(std::size_t i=0;i<lines.size();++i){
+        ids.emplace(lines[i].source,i);
+        for(Point p:{lines[i].a,lines[i].b}){
+            const auto v=dimension_cross(axis,dimension_sub(p,origin));
+            if(norm(v)>norm(best))best=v;
+        }
+    }
+    // Prefer +Z for XY, then +Y for a vertical plane. Collinear inputs
+    // have no unique working plane, so project the default up direction.
+    if(norm(best)<=tolerance_mm){
+        const Point up=std::abs(axis.z)<1.-angular?Point{0,0,1}:Point{0,1,0};
+        best=shift(up,axis,-dimension_dot(up,axis));
+    }
+    g.normal=dimension_unit(best);
+    if((std::abs(g.normal.z)>angular?g.normal.z:std::abs(g.normal.y)>angular?g.normal.y:g.normal.x)<0.)
+        g.normal=dimension_scale(g.normal,-1.);
+    for(const auto& l:lines)for(Point p:{l.a,l.b})
+        require(std::abs(dimension_dot(dimension_sub(p,origin),g.normal))<=tolerance_mm);
+    for(Point p:mesh.nodes)g.nodes.push_back(Node{p});
+    for(const auto& edge:mesh.members){
+        auto& stops=g.stations[ids.at(edge.source)];
+        if(stops.empty())stops.push_back(edge.a);
+        require(stops.back()==edge.a);
+        stops.push_back(edge.b);
+    }
+    std::vector<int> continuous(g.nodes.size());
+    for(std::size_t i=0;i<lines.size();++i){
+        const auto& stops=g.stations[i];
+        require(stops.size()>=2);
+        for(auto n:stops){
+            g.nodes[n].sources.push_back(i);
+            if(n!=stops.front()&&n!=stops.back()){
+                ++continuous[n];
+                g.nodes[n].through=i;
+            }
+        }
+    }
+    for(std::size_t i=0;i<g.nodes.size();++i){
+        auto& n=g.nodes[i];
+        if(n.sources.size()==1)continue;
+        if(continuous[i]==1&&n.sources.size()==2)n.kind=Joint::Tee;
+        else if(continuous[i]==1&&n.sources.size()==3){
+            // The through member is one authored segment. Only the two
+            // separately drawn branches end here. Never split the source.
+            const auto across=dimension_cross(g.normal,direction(lines[*n.through]));
+            double product=1.;
+            for(auto j:n.sources)if(j!=*n.through)
+                product*=dimension_dot(across,direction(lines[j]))*(g.stations[j].front()==i?1.:-1.);
+            n.kind=product<0.?Joint::Cross:Joint::Manual;
+        }else if(!continuous[i]&&n.sources.size()==2)n.kind=Joint::Mitre;
+        else if(continuous[i]==int(n.sources.size()))n.kind=Joint::Free; // Independent crossing.
+        else n.kind=Joint::Manual;
+        if(n.kind!=Joint::Tee&&n.kind!=Joint::Cross)n.through.reset();
+    }
+    return g;
+}
+
+std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::map<Position,Settings>& overrides){
+    validate(defaults);
+    std::vector<Member> members;
+    members.reserve(g.lines.size());
+    for(std::size_t i=0;i<g.lines.size();++i){
+        const auto& stops=g.stations.at(i);
+        Position key{i,stops.front(),stops.back()};
+        const auto it=overrides.find(key);
+        const auto& s=it==overrides.end()?defaults:it->second;
+        validate(s);
+        const auto a=g.nodes[key.first].location,b=g.nodes[key.last].location;
+        const auto t=direction(g.lines[i]);
+        const auto h=dimension_dot(dimension_sub(b,a),t)*.5;
+        require(h>tolerance_mm*.5);
+        members.push_back({key,s,shift(a,t,h),t,dimension_unit(dimension_cross(g.normal,t)),{},{h,h},{0.,0.}});
+    }
+    for(auto& m:members){
+        const auto key=m.position;
+        const double half=.5*width(m.settings);
+        for(int end=0;end<2;++end){
+            const auto id=end?key.last:key.first;
+            const auto& node=g.nodes[id];
+            const auto inward=dimension_scale(m.tangent,end?-1.:1.);
+            require(std::isfinite(node.gap_mm)&&node.gap_mm>=0.);
+            m.reach_mm[end]+=m.settings.correction_mm[end];
+            if(node.kind==Joint::Free)continue;
+            if(node.kind==Joint::Manual){m.manual=true;continue;}
+            const auto other=node.through.value_or(node.sources[node.sources[0]==key.source?1:0]);
+            const auto& peer=members.at(other);
+            Point plane{};
+            double clearance{};
+            if(node.kind==Joint::Mitre){
+                // Opposite signed distances to the two axes, divided by
+                // their respective half-widths, coincide on the joint.
+                const auto ray=dimension_scale(peer.tangent,peer.position.first==id?1.:-1.);
+                const auto weighted=dimension_add(dimension_scale(inward,width(peer.settings)),
+                                                  dimension_scale(ray,2.*half));
+                plane=norm(weighted)<=angular*half?inward:dimension_unit(dimension_cross(g.normal,weighted));
+                clearance=node.gap_mm*.5;
+            }else{
+                require(node.through==other);
+                plane=peer.transverse;
+                clearance=.5*width(peer.settings)+node.gap_mm;
+            }
+            double cosine=dimension_dot(inward,plane);
+            if(std::abs(cosine)<=angular){m.manual=true;continue;}
+            if(cosine<0.){plane=dimension_scale(plane,-1.);cosine=-cosine;}
+            m.reach_mm[end]-=clearance/cosine;
+            m.slope[end]=dimension_dot(plane,m.transverse)/cosine;
+        }
+        // The valid lateral interval is where the two bounds are ordered.
+        // Both planes may pass the source Sketch, even on the same side.
+        const double slope=m.slope[0]+m.slope[1];
+        const double left=m.span_mm()-half*slope,right=m.span_mm()+half*slope;
+        require(std::isfinite(left)&&std::isfinite(right));
+        // A straight, square-ended blank is made by two positive, independent
+        // extrusions. Never silently lengthen it if a correction passed zero.
+        const bool square=m.slope[0]==0.&&m.slope[1]==0.;
+        if(std::max(left,right)<=tolerance_mm||
+           (square&&std::min(m.reach_mm[0],m.reach_mm[1])<=tolerance_mm)){
+            m.manual=true;continue;
+        }
+        auto corner=[&](int side,double y){
+            const double x=m.reach_mm[side]+y*m.slope[side];
+            m.outline.push_back(shift(shift(m.midpoint,m.transverse,y),m.tangent,side?x:-x));
+        };
+        if(left>0.){corner(0,-half);corner(1,-half);}
+        else corner(0,-m.span_mm()/slope);
+        if(right>0.){corner(1,half);corner(0,half);}
+        else corner(0,-m.span_mm()/slope);
+    }
+    return members;
+}
+
+std::optional<Match> match(const Member& a,const Member& b){
+    if(a.manual||b.manual||a.settings.section.stock!=b.settings.section.stock||
+       a.settings.section.width_mm!=b.settings.section.width_mm||
+       a.settings.section.height_mm!=b.settings.section.height_mm||
+       std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
+    // All transforms are proper rotations in 3D. A width flip also flips
+    // the height direction. Different roll is harmless for square cuts.
+    const bool turn=a.settings.quarter_turn!=b.settings.quarter_turn &&
+        a.settings.section.width_mm!=a.settings.section.height_mm;
+    for(bool reverse:{false,true})for(bool flip:{false,true}){
+        bool fits=true;
+        for(int e=0;e<2;++e){
+            const double x=a.slope[e]*width(a.settings)*.5;
+            const double y=b.slope[reverse?1-e:e]*width(b.settings)*.5;
+            if((turn?std::abs(x)+std::abs(y):std::abs(x-(flip?-y:y)))>tolerance_mm)fits=false;
+        }
+        if(fits)return Match{reverse,flip};
+    }
+    return {};
+}
+
+std::vector<std::size_t> find_matches(std::span<const Member> members){
+    std::vector<std::size_t> result;
+    std::map<std::string,std::multimap<double,std::size_t>> masters;
+    for(std::size_t i=0;i<members.size();++i){
+        const auto& m=members[i];
+        auto& group=masters[m.settings.section.stock];
+        auto master=i;
+        for(auto it=group.lower_bound(m.span_mm()-tolerance_mm);
+            it!=group.end()&&it->first<=m.span_mm()+tolerance_mm;++it)
+            if(match(members[it->second],m))master=std::min(master,it->second);
+        if(master==i&&!m.manual)group.emplace(m.span_mm(),i);
+        result.push_back(master);
+    }
+    return result;
+}
+} // namespace zima::workspace::frame

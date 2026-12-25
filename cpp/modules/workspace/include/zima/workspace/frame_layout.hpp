@@ -1,0 +1,55 @@
+#pragma once
+#include <zima/workspace/sketch_truss.hpp>
+#include <optional>
+
+namespace zima::workspace::frame {
+using truss::Point;
+using truss::Line;
+enum class Joint { Free, Mitre, Tee, Cross, Manual };
+struct Node {
+    Point location;
+    Joint kind{Joint::Free};
+    std::vector<std::size_t> sources; // Unique authored lines, in selection order.
+    std::optional<std::size_t> through;
+    double gap_mm{};
+};
+struct Section {
+    std::string stock; // Profile and material identity.
+    double width_mm{}, height_mm{};
+};
+struct Position {
+    std::size_t source, first, last;
+    auto operator<=>(const Position&) const = default;
+};
+struct Settings {
+    Section section;
+    std::array<double,2> correction_mm{}; // Positive extends that end.
+    bool quarter_turn{};
+};
+struct Layout {
+    std::vector<Line> lines;
+    std::vector<Node> nodes;
+    std::vector<std::vector<std::size_t>> stations;
+    Point normal;
+};
+struct Member {
+    Position position;
+    Settings settings;
+    Point midpoint, tangent, transverse;
+    std::vector<Point> outline; // Nominal envelope clipped by both end planes.
+    std::array<double,2> reach_mm; // From midpoint to cut on the centre line.
+    std::array<double,2> slope; // Signed outward reach per unit of transverse displacement.
+    bool manual{};
+    double span_mm() const { return reach_mm[0]+reach_mm[1]; }
+    double blank_mm() const;
+};
+Layout prepare(std::span<const Line>);
+std::vector<Member> solve(const Layout&, const Settings& defaults,
+                          const std::map<Position,Settings>& overrides={});
+struct Match {
+    bool reverse_ends{}, reverse_width{};
+};
+// Nominal hollow stock with plane cuts only. No inference about drilled Parts.
+std::optional<Match> match(const Member&,const Member&);
+std::vector<std::size_t> find_matches(std::span<const Member>);
+} // namespace zima::workspace::frame

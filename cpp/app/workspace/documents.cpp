@@ -348,13 +348,15 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     const auto owner=workspace::family_owner(workspace_,id);
     if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     if(family_open_sources_.contains(owner)&&!std::ranges::any_of(workspace_.documents(),[&](const auto& state){
-        const auto* part=std::get_if<workspace::PartState>(&state);
-        return part&&part->session.document().family.parent_id==owner;
+        if(const auto* part=std::get_if<workspace::PartState>(&state))
+            return part->session.document().family.parent_id==owner;
+        const auto* assembly=std::get_if<workspace::AssemblyState>(&state);
+        return assembly&&assembly->session.document().family.parent_id==owner;
     })) {
         family_open_sources_.erase(owner);
-        if(auto* source=workspace_.open_part(owner)) {
-            if(workspace::close_document(workspace_,owner,false,release)!=workspace::CloseDocumentResult::Closed)
-                source->background_import_source=false;
+        if(workspace::close_document(workspace_,owner,false,release)!=workspace::CloseDocumentResult::Closed) {
+            if(auto* source=workspace_.open_part(owner))source->background_import_source=false;
+            if(auto* source=workspace_.open_assembly(owner))source->background_import_source=false;
         }
     }
     closed=true;
@@ -433,8 +435,9 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
     try {
         workspace_.reserve_file(opened_path);
         std::string id,member;
-        const auto choose=[&](const document::PartDocument* definition) {
-            if(!choose_family||!definition||!path.endsWith(".prtz",Qt::CaseInsensitive)||
+        const auto choose=[&](const auto* definition) {
+            if(!choose_family||!definition||
+               !(path.endsWith(".prtz",Qt::CaseInsensitive)||path.endsWith(".asmz",Qt::CaseInsensitive))||
                definition->family_table.empty())return true;
             const auto table=document::parse_family_table(definition->family_table);
             if(table.instances.empty())return true;
@@ -459,11 +462,13 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
         if (const auto already_open = workspace_.document_id_for_path(opened_path)) {
             update_status_operation(tr("Aktivuji již otevřený dokument…"));
             id = *already_open;
-            if(choose_family&&workspace_.open_part(id)) {
+            if(choose_family&&(workspace_.open_part(id)||workspace_.open_assembly(id))) {
                 id=workspace::family_owner(workspace_,id);
-                const auto* original=workspace_.open_part(id);
-                if(!original)throw std::invalid_argument("The owning family document is not open.");
-                if(!choose(&original->session.document()))return true;
+                if(const auto* original=workspace_.open_part(id)) {
+                    if(!choose(&original->session.document()))return true;
+                }else if(const auto* original=workspace_.open_assembly(id)) {
+                    if(!choose(&original->session.document()))return true;
+                }else throw std::invalid_argument("The owning family document is not open.");
             }
         } else if(path.endsWith(".symz",Qt::CaseInsensitive)) {
             id=workspace::open_symbol_document(workspace_,opened_path);
@@ -493,7 +498,7 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
                 case workspace::NativeDocumentType::Drawing:
                     update_status_operation(tr("Vkládám výkres do pracovního prostoru…"));break;
             }
-            if(!choose(loaded.part_definition()))return true;
+            if(!choose(loaded.part_definition())||!choose(loaded.assembly_definition()))return true;
             id=workspace::insert_native_document(workspace_,std::move(loaded));
             inserted=true;
             if(const auto* opened=workspace_.open_assembly(id))
@@ -508,9 +513,12 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
                 id=workspace::open_family_instance(workspace_,kernel_,generic,member);
                 if(inserted) {
                     // Only the derived evaluation cache changed on this fresh load.
-                    auto* source=workspace_.open_part(generic);
-                    source->session.mark_saved();
-                    source->background_import_source=true;
+                    const auto hide=[](auto& source){
+                        source.session.mark_saved();
+                        source.background_import_source=true;
+                    };
+                    if(auto* source=workspace_.open_part(generic))hide(*source);
+                    else hide(*workspace_.open_assembly(generic));
                     family_open_sources_.insert(generic);
                 }
             } catch(...) {

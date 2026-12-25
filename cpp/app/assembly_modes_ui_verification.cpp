@@ -14,6 +14,8 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
+#include <QDoubleSpinBox>
+#include <QTabWidget>
 #include <QSlider>
 #include <QTabBar>
 #include "mechanism_graph.hpp"
@@ -64,6 +66,9 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_LAYOUT")) {
+#include "frame_layout_ui_verification.inc"
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_ALIGNMENT")) {
 #include "gear_alignment_ui_verification.inc"
         }
