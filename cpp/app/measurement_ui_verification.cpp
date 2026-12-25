@@ -727,6 +727,96 @@ try{
             "Signed point offsets do not follow the Assembly origin axes");
         dialog()->reject();flush();
     }
+    {
+        auto source=document::PartDocument::create_default();
+        auto block=test::rectangular_feature(source,{10,8,6});
+        source.history={block};
+        document::BodyHistoryGraph graph;
+        const auto body=graph.create_body("Occurrence body");
+        graph.insert({document::PartHistoryKind::Feature,block.id});source.set_body_history(graph);
+        source.resolve_constructions();
+        const auto cache=kernel.evaluate_history(source.kernel_operations());
+        const auto file=directory/"occurrence-mass.prtz";source.save(file,cache);
+        auto root=assembly::AssemblyDocument::create_default();
+        for(int i=0;i<2;++i){
+            auto instance=assembly::AssemblyDocument::create_part_occurrence("Test "+std::to_string(i),source.document_id,file,cache.back());
+            instance.grounded=true;
+            if(i)instance.placement={80,50,10,0,0,90};
+            root.components.push_back(std::move(instance));
+        }
+        const auto assembly_file=directory/"occurrence-mass.asmz";root.save(assembly_file);
+        const auto active=assembly::InstancePath{{root.components[1].occurrence_id}}.encoded();
+        const auto passive=assembly::InstancePath{{root.components[0].occurrence_id}}.encoded();
+        const auto find_action=[&](const char* name){
+            auto* command=window.findChild<QAction*>(name);
+            check(command,"Missing Body-level action");return command;
+        };
+        for(bool nested:{false,true}){
+            check(window.open_document_path(QString::fromStdString((nested?assembly_file:file).string())),"Cannot open Body scope fixture");
+            if(nested)execute("component.activate",{{"instance_path",active}});
+            execute("body.activate",{{"body",body}});flush();
+            const auto context=nested?active:std::string{};
+            const auto check_scene=[&]{
+                if(!nested)return;
+                for(const auto& path:{active,passive})check(std::ranges::any_of(view->mesh().triangle_references,
+                    [&](const auto& face){return face.instance_path==path;}),"Body inspector lost Assembly context");
+            };
+            const auto before=execute("body.list").data;
+            const auto count=kernel::body_calculation_count.load();
+            check(mass_action->isEnabled()&&find_action("featureShortcut3Action")->isEnabled(),"Missing active Body commands");
+            mass_action->trigger();flush();
+            check(mass_dialog()&&!mass_dialog()->assembly_measurement(),"Expected active Part measurement");
+            const auto draft=mass_dialog()->current();
+            check(draft.body_id==body&&draft.centroid()&&std::abs(draft.volume-480)<1.e-7,"Wrong Body input");
+            const auto c=*draft.centroid();
+            const auto expected=nested?kernel::Vec3{80-c.y,50+c.x,10+c.z}:c;
+            const auto check_origin=[&](const auto& id){
+                const auto point=std::ranges::find_if(view->mesh().points,[&](const auto& p){return p.reference.owner_id==id+":origin";});
+                check(point!=view->mesh().points.end(),id==draft.id?"Missing preview centroid":"Missing saved centroid");
+                check(point->reference.instance_path==context&&
+                    std::hypot(point->position.x-expected.x,point->position.y-expected.y,point->position.z-expected.z)<1.e-7,
+                    "Centroid shown on the wrong occurrence");
+                check(view->confirmed_candidate()&&view->confirmed_candidate()->owner_id==id+":origin"&&
+                    view->confirmed_candidate()->instance_path==context,"Wrong centroid selection");
+            };
+            check_scene();check_origin(draft.id);
+            mass_dialog()->reject();flush();
+            check(execute("body.list").data==before&&execute("body_properties.list").data.at("total")==0,"Cancel changed Body");
+            mass_action->trigger();flush();
+            const auto saved=mass_dialog()->current().id;
+            mass_dialog()->findChild<QPushButton*>("saveBodyProperties")->click();flush();
+            check(!mass_dialog()&&execute("body_properties.list").data.at("total")==1,"Active Part Save failed");
+            auto* item=tree->currentItem();
+            check(item&&item->parent()&&item->data(0,Qt::UserRole+3)=="body-properties"&&
+                item->data(0,Qt::UserRole+1).toString().toStdString()==context&&
+                item->parent()->data(0,Qt::UserRole).toString().toStdString()==body,"Wrong saved Body row");
+            tree->setCurrentItem(item->child(0));flush();check_origin(saved);check_scene();
+            window.show_tree_item_properties(item);flush();
+            check(mass_dialog()&&mass_dialog()->current().id==saved,"Cannot inspect saved Body row");
+            mass_dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(kernel::body_calculation_count.load()==count,"Inspection recalculated material");
+            execute("undo");flush();check(execute("body_properties.list").data.at("total")==0,"Measurement Undo failed");
+            execute("redo");flush();check(execute("body_properties.list").data.at("total")==1,"Measurement Redo failed");
+            execute("undo");execute("body.activate");flush();
+            for(auto name:{"createBodyAction","bodyCopyAction","bodyScaleAction","mirrorAction","patternAction"})
+                check(find_action(name)->isEnabled(),"Body-list action disabled");
+            check(!find_action("bodyBooleanAction")->isEnabled()&&!find_action("featureShortcut3Action")->isEnabled(),
+                "Wrong commands after Body deactivation");
+            mass_action->trigger();flush();
+            check(mass_dialog()&&mass_dialog()->current().body_id.empty()&&std::abs(mass_dialog()->current().volume-480)<1.e-7,
+                "Deactivated Body should measure whole Part");
+            check_scene();mass_dialog()->reject();flush();
+            find_action("createBodyAction")->trigger();flush();
+            QDialog* creation{};
+            for(auto* child:window.findChildren<QDialog*>())if(child->isVisible()&&child->findChild<QLineEdit*>("bodyName"))creation=child;
+            check(creation,"New Body unavailable after deactivation");check_scene();
+            creation->reject();flush();
+            check(execute("body.list").data.at("items").size()==1,"Cancelled Body creation persisted");
+            execute("body.activate",{{"body",body}});flush();
+            check(find_action("featureShortcut3Action")->isEnabled(),"Body reactivation did not restore commands");
+            if(nested)execute("component.deactivate");
+        }
+    }
     std::cout<<"Measurement inspector picking, explicit Save, centroid preview, MMB, persistence, retained failed-history geometry and repair passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

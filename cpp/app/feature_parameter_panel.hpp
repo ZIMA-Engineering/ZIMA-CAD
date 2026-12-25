@@ -84,10 +84,11 @@ public:
         result_group->setObjectName("featureResultGroup");
         auto* profile=new QFormLayout(result_group);
         auto* result=new QComboBox(this);result->setObjectName("featureResult");
-        result->addItems({tr("Těleso"),tr("Plocha"),tr("Tenkostěnný prvek")});
+        result->addItems({tr("Těleso"),tr("Plocha"),tr("Tenkostěnný prvek"),tr("Curves")});
         result->setItemIcon(0,resource_foreground_icon("result-body"));
         result->setItemIcon(1,resource_foreground_icon("surface"));
         result->setItemIcon(2,resource_foreground_icon("shell"));
+        result->setItemIcon(3,resource_foreground_icon("sketch-spline"));
         profile->addRow(tr("Výsledek"),result);
         operations_=new QWidget(this);auto* operation_layout=new QHBoxLayout(operations_);operation_layout->setContentsMargins(0,0,0,0);
         auto* operation_group=new QButtonGroup(operations_);operation_group_=operation_group;operation_group->setExclusive(false);
@@ -231,7 +232,7 @@ public:
         });
         symmetric->setChecked(initial_.symmetric);
         result->setCurrentIndex(initial_.result_type==document::ProfileResultType::Surface?1:
-            initial_.result_type==document::ProfileResultType::Thin?2:0);
+            initial_.result_type==document::ProfileResultType::Thin?2:initial_.point_curves()?3:0);
         connect(type_,&QComboBox::currentIndexChanged,this,[this,last_surface_type=initial_.type]()mutable{
             changing_operation_=true;
             const auto type=selected_type();
@@ -321,7 +322,9 @@ public:
         value.thin_thickness=thickness_->value()==thickness_display_?initial_.thin_thickness:thickness_->value();
         value.thin_mode=static_cast<document::ThinMode>(thin_side_->currentIndex());
         value.result_type=result_->currentIndex()==1?document::ProfileResultType::Surface:
-            result_->currentIndex()==2?document::ProfileResultType::Thin:document::ProfileResultType::Solid;
+            result_->currentIndex()==2?document::ProfileResultType::Thin:
+            result_->currentIndex()==3&&value.type==document::FeatureType::Modeling?
+                document::ProfileResultType::Curves:document::ProfileResultType::Solid;
         value.symmetric=symmetric_;value.origin_centerline=origin_axis_->isChecked();
         value.centroid_centerline=centroid_axis_->isChecked();
         value.individual_centroid_centerlines=individual_centroid_axes_->isChecked();
@@ -442,7 +445,7 @@ public:
     }
     QDoubleSpinBox* side_draft(std::size_t side) const { return sides_.at(side).draft; }
     QGroupBox* side_group(std::size_t side) const { return sides_.at(side).box; }
-    bool subtract() const { if(selected_type()==document::FeatureType::Wrapping)return wrapping_->subtract();if(selected_type()==document::FeatureType::Projection)return projection_->subtract();return result_->currentIndex()!=1 && operation_group_->checkedId()==1; }
+    bool subtract() const { if(selected_type()==document::FeatureType::Wrapping)return wrapping_->subtract();if(selected_type()==document::FeatureType::Projection)return projection_->subtract();return result_->currentIndex()!=1 && result_->currentIndex()!=3 && operation_group_->checkedId()==1; }
     void set_subtract(bool value) {
         last_operation_=value?1:0;
         wrapping_->set_subtract(value);
@@ -457,7 +460,8 @@ public:
         set_subtract(true);
         operation_group_->button(0)->setEnabled(false);
         if(auto* model=qobject_cast<QStandardItemModel*>(result_->model()))model->item(1)->setEnabled(false);
-        if(result_->currentIndex()==1)result_->setCurrentIndex(0);
+        if(auto* model=qobject_cast<QStandardItemModel*>(result_->model()))model->item(3)->setEnabled(false);
+        if(result_->currentIndex()==1||result_->currentIndex()==3)result_->setCurrentIndex(0);
         if(auto* model=qobject_cast<QStandardItemModel*>(type_->model())) {
 
             model->item(wrap_relief_type_index)->setEnabled(false);
@@ -628,7 +632,19 @@ private:
              (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()==2)));
         const bool active=(sides_[0].mode&&sides_[0].mode->currentIndex()!=0)||
             (!symmetric_&&sides_[1].mode&&sides_[1].mode->currentIndex()!=0);
-        operations_->setEnabled(result_->currentIndex()!=1);
+        const bool curves=result_->currentIndex()==3&&selected_type()==document::FeatureType::Modeling;
+        operations_->setEnabled(result_->currentIndex()!=1&&!curves);
+        for(auto* axis:{origin_axis_,centroid_axis_,individual_centroid_axes_})axis->setEnabled(!curves);
+        for(auto& side:sides_)if(side.end&&side.mode){
+            if(auto* model=qobject_cast<QStandardItemModel*>(side.end->model())){
+                const bool rotating=side.mode->currentIndex()==2;
+                for(int row=1;row<model->rowCount();++row)
+                    model->item(row)->setEnabled(!curves||(rotating&&row==1));
+                if(curves&&side.end->currentIndex()>(rotating?1:0))side.end->setCurrentIndex(0);
+            }
+            if(side.draft&&side.mode->currentIndex()==1)
+                side.draft->setEnabled(!curves&&!extent_only_&&selected_type()==document::FeatureType::Modeling);
+        }
         if(changing_operation_)return;
         for(int i=0;i<2;++i)
             operation_group_->button(i)->setChecked(active&&i==last_operation_);

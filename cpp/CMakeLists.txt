@@ -460,6 +460,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/file_rename_operations.cpp
     modules/workspace/src/sketch_truss.cpp
     modules/workspace/src/sketch_truss_sources.cpp
+    modules/workspace/src/frame_layout.cpp
     modules/workspace/src/body_operations.cpp
     modules/workspace/src/calculated_body_source.cpp
     modules/workspace/src/cam_operations.cpp
@@ -891,7 +892,7 @@ add_executable(zima-cad-cpp
     app/figures/part_figure.cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
-    app/fem_condition_command.cpp app/wire_fem_workspace.cpp
+    app/fem_condition_command.cpp app/wire_fem_workspace.cpp app/frame_layout_dialog.cpp
     app/cam_body_command.cpp app/cam_body_ui_verification.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
@@ -1512,6 +1513,7 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_history_recovery_contract_tests COMMAND zima_cpp_history_recovery_contract_tests)
     add_executable(zima_cpp_multibody_contract_tests tests/multibody_contract_tests.cpp)
     target_link_libraries(zima_cpp_multibody_contract_tests PRIVATE zima_document_core zima_kernel_occt TKBRep TKTopAlgo TKG3d TKMath nlohmann_json::nlohmann_json)
+    target_link_options(zima_cpp_multibody_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_multibody_contract_tests COMMAND zima_cpp_multibody_contract_tests)
     add_executable(zima_cpp_contract_tests tests/contract_tests.cpp)
     if(MSVC)
@@ -1558,6 +1560,7 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_helical_base_contour_contract PROPERTIES TIMEOUT 180)
     add_executable(zima_cpp_shaft_thread_contract_tests tests/shaft_thread_contract_tests.cpp)
     target_link_libraries(zima_cpp_shaft_thread_contract_tests PRIVATE zima_document_core zima_kernel_occt)
+    target_link_options(zima_cpp_shaft_thread_contract_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
     add_test(NAME zima_cpp_shaft_thread_contract_tests COMMAND zima_cpp_shaft_thread_contract_tests)
     add_executable(zima_cpp_modeled_thread_tests tests/modeled_thread_tests.cpp)
     target_link_libraries(zima_cpp_modeled_thread_tests PRIVATE zima_document_core zima_kernel_occt TKBRep TKTopAlgo)
@@ -1894,6 +1897,13 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_sketch_truss_tests tests/sketch_truss_tests.cpp)
     target_link_libraries(zima_cpp_sketch_truss_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_sketch_truss_tests COMMAND zima_cpp_sketch_truss_tests)
+    add_executable(zima_frame_layout_tests tests/frame_layout_tests.cpp)
+    target_link_libraries(zima_frame_layout_tests PRIVATE zima_workspace)
+    add_test(NAME zima_frame_layout_tests COMMAND zima_frame_layout_tests)
+    add_executable(zima_point_profile_tests tests/point_profile_tests.cpp)
+    target_link_libraries(zima_point_profile_tests PRIVATE zima_workspace zima_kernel_occt Qt6::Core)
+    add_test(NAME zima_point_profile_tests COMMAND zima_point_profile_tests)
+    set_tests_properties(zima_point_profile_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_executable(zima_wind_tunnel_tests tests/wind_tunnel_tests.cpp)
     target_link_libraries(zima_wind_tunnel_tests PRIVATE zima_wind_tunnel
         TKernel TKMath TKG3d TKBRep TKTopAlgo TKPrim TKBO TKDESTEP TKXSBase)
@@ -3949,6 +3959,11 @@ if(ZIMA_BUILD_TESTS)
         "--working-directory=${CMAKE_BINARY_DIR}/sprocket-ui-contract")
     set_tests_properties(zima_cpp_sprocket_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_MECH_GEAR_WORKSPACE=1;ZIMA_VERIFY_SPROCKET_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_frame_layout_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/frame-layout-ui-contract")
+    set_tests_properties(zima_cpp_frame_layout_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_FRAME_LAYOUT=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
     add_test(NAME zima_cpp_component_positions_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/component-positions-ui-contract")

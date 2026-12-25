@@ -53,7 +53,9 @@ void AssemblyWorkspaceWindow::show_shaft_thread_properties(const std::string& id
                 [&](const auto& candidate) { return candidate==ref && candidate.surface; });
         };
         auto& p=initial.shaft_thread;
-        if (!present(p.cylinder)) p.cylinder={};
+        const auto support=std::ranges::find_if(primitive_reference_geometry_.triangle_references,
+            [&](const auto& candidate){return candidate==p.cylinder&&candidate.surface;});
+        p.cylinder=support==primitive_reference_geometry_.triangle_references.end()?kernel::FaceReference{}:*support;
         if (!present(p.start)) p.start={};
         if (p.chamfer && !present(*p.chamfer)) p.chamfer.reset();
         if (p.end && !present(*p.end)) p.end.reset();
@@ -132,7 +134,7 @@ void AssemblyWorkspaceWindow::refresh_shaft_thread_preview(std::function<bool()>
             found->surface->kind==kernel::SurfaceGeometry::Kind::Cone;
         const auto wanted=row==0 ? kernel::SurfaceGeometry::Kind::Cylinder
             : row==2 ? kernel::SurfaceGeometry::Kind::Cone : kernel::SurfaceGeometry::Kind::Plane;
-        return found->surface->kind==wanted && (row!=0 || !found->surface->reversed);
+        return found->surface->kind==wanted;
     });
 }
 

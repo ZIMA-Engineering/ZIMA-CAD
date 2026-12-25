@@ -1203,6 +1203,19 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(app::sweep_station_label("12 — začátek") == settings.qt_translations.value("%1 — začátek").arg(12),
             "Generated Sweep station labels are not translated");
         {
+            auto curves=document::PartDocument::create_feature_container("point-profile");
+            curves.feature.result_type=document::ProfileResultType::Curves;
+            app::PrimitivePropertiesDialog editor(curves,false,true,[](auto){},&parent);
+            editor.setAttribute(Qt::WA_DeleteOnClose,false);
+            auto* result=editor.findChild<QComboBox*>("featureResult");
+            check(result&&result->currentIndex()==3&&result->currentText()==settings.qt_translations.value("Curves")&&
+                !result->itemIcon(3).isNull()&&editor.pending_value().feature.point_curves(),"Point curve result unavailable");
+            result->setCurrentIndex(0);
+            check(!editor.pending_value().feature.point_curves(),"Could not return to solid result");
+            result->setCurrentIndex(3);
+            check(editor.pending_value().feature.point_curves(),"Could not select curve result");
+        }
+        {
             auto feature=document::PartDocument::create_feature_container("profile");
             feature.value_locks={"side0_length","side0_draft_angle"};
             feature.feature.sides[0].draft_angle_degrees=5.123456789;

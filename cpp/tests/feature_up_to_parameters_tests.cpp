@@ -49,6 +49,9 @@ unsigned corrected_preview_matrix() {
         static_cast<void>(graph.create_body("Preview"));graph.insert({PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
         const auto original=part.serialized();const auto preview=part.feature_preview_edges(part.history.front());
         check(!preview.empty()&&!feature_up_to_requires_exact_preview(parameters),"One-face correction lost its complete analytical wire");
+        check(!feature_up_to_requires_exact_preview(parameters,sketch.normal()),"Parallel end planes need only an analytical wire");
+        if(mode!=1&&!relief)
+            check(feature_up_to_requires_exact_preview(parameters,zima::kernel::Vec3{0,.6,.8}),"Inclined limits need the clipped wire");
         bool start=false,end=false,connector=false;
         for(const auto& edge:preview) {
             check(edge.reference.owner_id==feature.id,"Correction preview contains a foreign source edge");

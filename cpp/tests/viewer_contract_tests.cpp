@@ -31,6 +31,40 @@ void require(bool condition, const char* message) {
 #include "visible_reference_picking.inc"
 #include "reference_face_packet_contract.inc"
 #include "assembly_shading_contract.inc"
+#include <zima/viewer/assembly_midpoints.hpp>
+
+static void verify_assembly_midpoints() {
+    using namespace zima;
+    kernel::ViewerReferenceGeometry geometry;
+    require(viewer::assembly_midpoints(geometry).empty(),"Empty scene generated a midpoint");
+    for(unsigned i=0;i<150;++i) {
+        kernel::ViewerEdge edge;
+        edge.reference={"owner-"+std::to_string(i%9),"line-"+std::to_string(i%7),std::to_string(i)};
+        edge.exact_spline=kernel::BSplineGeometry{1,{{1.,2.,3.},{4.,5.,6.}},{0.,0.,1.,1.},{1.,1.}};
+        edge.surface_result=i%2;
+        geometry.edges.push_back(edge);
+        if(i%5==0)geometry.points.push_back(*kernel::edge_midpoint(edge));
+        if(i%4==0) {
+            if(i%8==0)edge.exact_spline->poles[0].y+=1.;
+            else std::ranges::reverse(edge.exact_spline->poles);
+            geometry.edges.push_back(edge);
+        }
+        if(i%17==0) {
+            edge.parameter_seam=true;
+            geometry.edges.push_back(edge);
+        }
+    }
+    for(int pass=0;pass<2;++pass) {
+        const auto actual=viewer::assembly_midpoints(geometry);
+        const auto expected=kernel::prepared_edge_midpoints(geometry);
+        require(!expected.empty()&&actual.size()==expected.size(),"Assembly midpoint ambiguity changed");
+        for(std::size_t i=0;i<expected.size();++i)
+            require(actual[i].reference==expected[i].reference&&actual[i].position==expected[i].position&&
+                    actual[i].always_visible==expected[i].always_visible&&actual[i].surface_result==expected[i].surface_result,
+                "Assembly midpoint order, owner, occurrence, coordinates or display changed");
+        std::ranges::reverse(geometry.edges);
+    }
+}
 
 static void verify_face_membership() {
     using namespace zima;
@@ -679,6 +713,7 @@ int main() {
     try {
         verify_reference_face_packet();
         verify_assembly_shading();
+        verify_assembly_midpoints();
         verify_face_membership();
         {
             using namespace zima;using namespace viewer;
@@ -1195,6 +1230,34 @@ int main() {
         })&&std::ranges::none_of(labelled_cosmetic,[](const auto& c) {
             return c.kind==zima::viewer::CandidateKind::Edge;
         }),"A persisted cosmetic wire label was offered as a real boundary edge");
+        {
+            using namespace zima;
+            kernel::ViewerMesh threaded;
+            // Deliberately coarse facets. The oblique limit must use the exact
+            // radius (5), even though this display chord intersects at y=-4.
+            threaded.vertices={{-3,-4,-10},{3,-4,-10},{0,-4,40},
+                               {-3,-3,-10},{3,-3,-10},{0,-3,40}};
+            threaded.triangles={0,1,2,3,4,5};
+            threaded.triangle_references.push_back({"blank","wall","part"});
+            threaded.triangle_references.push_back({"tap","thread:surface:root","part"});
+            viewer::ThreadPickBand band{"tap","part","blank","wall",{},{0,0,1},{0,0,10},{0,1,1},5,2};
+            const auto first=[&](double z) {
+                const auto hits=viewer::ordered_viewer_candidates(threaded,{}, {0,-20,z},{0,1,0},.01,
+                    false,false,false,nullptr,nullptr,{},nullptr,nullptr,nullptr,std::span{&band,1});
+                const auto owners=viewer::filter_candidates(hits,{viewer::CandidateKind::Container});
+                require(!owners.empty(),"Lost the visible stock while picking threads");
+                return owners.front().owner_id;
+            };
+            require(first(1.9)=="blank"&&first(2.)=="tap"&&first(14.5)=="tap"&&first(15.1)=="blank",
+                "Thread pick limits must follow the cylinder and end plane");
+            band.path="other";
+            require(first(7.)=="blank","Thread selection leaked across occurrences");
+            band.path="part";
+            threaded.vertices.insert(threaded.vertices.end(),{{-3,-8,-10},{3,-8,-10},{0,-8,40}});
+            threaded.triangles.insert(threaded.triangles.end(),{6,7,8});
+            threaded.triangle_references.push_back({"cover","front","part"});
+            require(first(7.)=="cover","Invisible thread selector stole a nearer surface");
+        }
         const zima::viewer::ViewerCandidate face_overlay{
             zima::viewer::CandidateKind::Face, 0.0, 0,
             "source", "step:face:#42", "5:first",
@@ -1631,6 +1694,29 @@ int main() {
                     zima::viewer::candidate_recolors_wire_edge(
                         curve_candidates.front(), curve_second),
                 "3D Curve hover, LMB and Tree did not resolve one complete container");
+        auto trajectory=curve_first;
+        trajectory.reference={"extrusion","curve:from:point-a","layout"};
+        trajectory.display_owner_id="extrusion";
+        curve_mesh.edges={trajectory};
+        const auto trajectory_hits=zima::viewer::ordered_viewer_candidates(curve_mesh,{-1,0,0},{0,0,1},.01);
+        const auto whole=zima::viewer::filter_candidates(trajectory_hits,{zima::viewer::CandidateKind::Container});
+        const auto individual=zima::viewer::filter_candidates(trajectory_hits,{zima::viewer::CandidateKind::Edge});
+        require(whole.size()==1&&whole.front().owner_id=="extrusion"&&whole.front().instance_path=="layout"&&
+            zima::viewer::candidate_recolors_wire_edge(whole.front(),trajectory)&&
+            individual.size()==1&&individual.front().semantic_key==trajectory.reference.semantic_key,
+            "Point trajectory lost its feature or individual edge identity");
+        const zima::viewer::ViewerCandidate layout{zima::viewer::CandidateKind::Occurrence,0,0,{},{},"layout"};
+        auto profile_edge=trajectory;
+        profile_edge.reference={"profile","segment:top","layout"};
+        profile_edge.overlay=true;
+        profile_edge.display_owner_id="sketch-feature";
+        require(zima::viewer::candidate_recolors_wire_edge(layout,profile_edge)&&
+            !zima::viewer::candidate_recolors_wire_edge(whole.front(),profile_edge),
+            "Selecting a layout must include its Sketch while selecting its extrusion must not");
+        profile_edge.reference.instance_path="other";
+        require(!zima::viewer::candidate_recolors_wire_edge(layout,profile_edge),"Other occurrence Sketch highlighted");
+        profile_edge.reference={"profile","external_edge:source","layout"};
+        require(!zima::viewer::candidate_recolors_wire_edge(layout,profile_edge),"Read-only reference highlighted");
         // A rounding-only hit must resolve to the same complete route owner.
         auto rounding = curve_first;
         rounding.reference.semantic_key = "curve:rounding:point-b";

@@ -48,7 +48,8 @@ constexpr std::array sources{
 constexpr std::array results{
     std::pair{ProfileResultType::Solid,std::string_view{"solid"}},
     std::pair{ProfileResultType::Thin,std::string_view{"thin"}},
-    std::pair{ProfileResultType::Surface,std::string_view{"surface"}}};
+    std::pair{ProfileResultType::Surface,std::string_view{"surface"}},
+    std::pair{ProfileResultType::Curves,std::string_view{"curves"}}};
 constexpr std::array thin_modes{
     std::pair{ThinMode::OneSide,std::string_view{"one_side"}},
     std::pair{ThinMode::OtherSide,std::string_view{"other_side"}},

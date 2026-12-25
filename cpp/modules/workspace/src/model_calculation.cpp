@@ -1,4 +1,4 @@
-#include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/frame_regeneration.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
 #include <zima/document/sheet_tab.hpp>
@@ -2554,7 +2554,7 @@ bool complete_part_physical_analysis(const kernel::OcctKernel& kernel,
 }
 
 static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKernel& kernel,
-    const std::string& document_id, const PartCalculationPolicy& policy) {
+    const std::string& document_id, const PartCalculationPolicy& policy,const FrameRefresh& refresh_frames) {
     const auto id=document_id;
     reconcile_external_sketch_dependencies(workspace,id);
     std::set<std::string> regenerated_parts;
@@ -2665,11 +2665,12 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
                 return true;
             });return result;
         };
+        const bool frames_changed=refresh_frames&&!next.frames.empty()&&refresh_frames(workspace,next);
         const auto before_intersections=intersection_sketches(next);
         calculate_resolved_assembly_cuts(kernel,next,false,&workspace,true);
         regenerate_welds(next);
         const bool intersections_changed=before_intersections!=intersection_sketches(next);
-        if (references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
+        if (frames_changed || references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
             next.renders != regenerated->session.document().renders) {
             regenerated->session.commit(std::move(next));
         }
@@ -2678,16 +2679,28 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
 
 void regenerate_assembly(Workspace& workspace,const kernel::OcctKernel& kernel,
     const std::string& document_id,const PartCalculationPolicy& policy) {
+    regenerate_assembly(workspace,kernel,document_id,policy,{});
+}
+
+void regenerate_assembly(Workspace& workspace,const kernel::OcctKernel& kernel,
+    const std::string& document_id,const PartCalculationPolicy& policy,const FrameRefresh& refresh_frames) {
     const auto id=document_id;
     const auto* current=workspace.open_assembly(id);
     if(!current)throw std::invalid_argument("Regeneration requires an open Assembly document");
-    if(current->session.document().relations.empty()){regenerate_assembly_impl(workspace,kernel,id,policy);return;}
+    if(current->session.document().relations.empty()){
+        if(!refresh_frames||current->session.document().frames.empty())
+            return regenerate_assembly_impl(workspace,kernel,id,policy,{});
+        auto staged=workspace;
+        regenerate_assembly_impl(staged,kernel,id,policy,refresh_frames);
+        workspace=std::move(staged);
+        return;
+    }
     auto staged=workspace;
     auto original=current->session;
     auto draft=original.document();
     apply_relation_dimensions(draft,assembly::physical_values(draft));
     staged.open_assembly(id)->session.commit(std::move(draft));
-    regenerate_assembly_impl(staged,kernel,id,policy);
+    regenerate_assembly_impl(staged,kernel,id,policy,refresh_frames);
     auto result=staged.open_assembly(id)->session.document();
     apply_relation_parameters(result,assembly::physical_values(result));
     auto& session=staged.open_assembly(id)->session;

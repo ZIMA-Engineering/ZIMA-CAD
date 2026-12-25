@@ -2,17 +2,25 @@
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/metadata.hpp>
 namespace zima::workspace {
+bool body_properties_context(const Workspace& live,const std::string& id) {
+    if(live.active_document_id()!=id||!live.open_part(id))return false;
+    if(live.active_occurrence_path().empty())return live.displayed_document_id()==id;
+    const auto address=live.resolve_occurrence(live.displayed_document_id(),
+        assembly::InstancePath::decode(live.active_occurrence_path()));
+    return address&&address->source_kind==assembly::ComponentSourceKind::Part&&address->source_document_id==id;
+}
 namespace {
 using Error=MeasurementOperationError;
 void writable(const Workspace& live,const std::string& id) {
     if(!live.open_part(id))throw Error("unsupported_document","Body properties require an open Part.");
-    if(live.active_document_id()!=id||live.displayed_document_id()!=id)
+    if(!body_properties_context(live,id))
         throw Error("unsupported_context","Activate the displayed Part before editing body properties.");
 }
 }
 BodyPropertiesEdit prepare_body_properties_edit(const Workspace& live,const std::string& id,const std::string& object,const std::string& prefix) {
     writable(live,id);const auto& part=*live.open_part(id);const auto& doc=part.session.document();
-    BodyPropertiesEdit edit{id,part.session.revision(),part.session.data_generation(),part.runtime_identity,object.empty(),{}};
+    BodyPropertiesEdit edit{id,part.session.revision(),part.session.data_generation(),part.runtime_identity,object.empty(),{},
+        live.displayed_document_id(),live.active_occurrence_path()};
     if(edit.creating) {
         edit.initial.id=kernel::make_stable_id();
         for(unsigned i=1;;++i){edit.initial.name=prefix+" "+std::to_string(i);
@@ -36,7 +44,8 @@ BodyPropertiesEdit prepare_body_properties_edit(const Workspace& live,const std:
 }
 bool commit_body_properties(Workspace& live,const BodyPropertiesEdit& edit,document::BodyProperties row) {
     writable(live,edit.document_id);auto& part=*live.open_part(edit.document_id);
-    if(part.runtime_identity!=edit.runtime_identity||part.session.revision()!=edit.revision||part.session.data_generation()!=edit.generation)
+    if(live.displayed_document_id()!=edit.displayed_id||live.active_occurrence_path()!=edit.instance_path||
+       part.runtime_identity!=edit.runtime_identity||part.session.revision()!=edit.revision||part.session.data_generation()!=edit.generation)
         throw Error("stale_edit","The document changed while body properties were open.");
     if(row.id!=edit.initial.id||row.body_id!=edit.initial.body_id||row.after_object_id!=edit.initial.after_object_id)
         throw Error("identity_changed","Body properties must retain their identity and history position.");
@@ -52,12 +61,13 @@ bool commit_body_properties(Workspace& live,const BodyPropertiesEdit& edit,docum
     if(edit.creating&&!row.error.empty()&&!row.centroid())throw std::invalid_argument(row.error);
     static_cast<void>(document::parse_body_properties(document::serialize_body_properties({row})));
     if(!edit.creating&&row==edit.initial)return false;
+    live.require_part_write(edit.document_id);
     if(edit.creating)next.body_properties.push_back(std::move(row));
     else *std::ranges::find(next.body_properties,row.id,&document::BodyProperties::id)=std::move(row);
     part.session.commit(std::move(next),part.session.calculated_boundaries());return true;
 }
 void remove_body_properties(Workspace& live,const std::string& id,const std::string& object) {
-    writable(live,id);auto& part=*live.open_part(id);auto next=part.session.document();
+    writable(live,id);live.require_part_write(id);auto& part=*live.open_part(id);auto next=part.session.document();
     if(!std::erase_if(next.body_properties,[&](const auto& r){return r.id==object;}))
         throw Error("body_properties_not_found","The body properties feature does not exist.");
     part.session.commit(std::move(next),part.session.calculated_boundaries());

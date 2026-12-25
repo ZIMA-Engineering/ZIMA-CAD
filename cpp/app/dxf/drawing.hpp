@@ -212,4 +212,11 @@ std::optional<Shape> extendTo(const Shape&,QPointF pick,const QList<Shape>& boun
 double trimParameter(const Shape&,QPointF);
 QList<double> trimParameters(const Shape&,const QList<Shape>& cutters);
 Shape trimInterval(const Shape&,double begin,double end);
+struct SplitPick {
+    QPointF point;
+    double parameter{}; // segment index plus local fraction for a polyline
+};
+bool splitLoop(const Shape&);
+std::optional<SplitPick> splitPick(const Shape&,QPointF,double tolerance);
+std::optional<std::pair<Shape,Shape>> splitCurve(const Shape&,SplitPick first,SplitPick second);
 }

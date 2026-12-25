@@ -3,6 +3,7 @@
 #include <zima/workspace/truss_modes.hpp>
 #include <zima/document/member_profile.hpp>
 #include <zima/document/material_library.hpp>
+#include <zima/document/physical_properties.hpp>
 #include <zima/mechanisms/load_history.hpp>
 #include <zima/workspace/workspace.hpp>
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <iostream>
+#include <map>
 
 using namespace zima;
 using namespace workspace::truss;
@@ -47,7 +49,7 @@ void profile_properties(){
     properties(p);
     check(close(p.area_mm2,36*pi)&&close(p.iy_mm4,(10000-4096)*pi/4)&&close(p.iy_mm4,p.iz_mm4),"Hollow circle");
     const auto root=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../..";
-    auto part=document::PartDocument::load(root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L1000.prtz");
+    auto part=document::PartDocument::load(root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L200.prtz");
     const auto ipe=document::read_member_profile(part,"IPE 120");
     std::cerr<<"IPE 120 "<<ipe.area_mm2<<" "<<ipe.iy_mm4<<" "<<ipe.iz_mm4<<"\n";
     check(ipe.loops.size()==1&&std::abs(ipe.area_mm2-1321)<2&&
@@ -517,12 +519,29 @@ void check_example() {
 }
 void check_material_sources(){
     const auto folder=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../../config/materials";
+    // These seal compounds supply mass and hardness only. Keep the positive
+    // member check for every other file, including future catalogue additions.
+    std::map<fs::path,double> mass_only{
+        {"08_elastomers/EPDM-70.matz",1.30e-6},{"08_elastomers/FKM-75.matz",1.99e-6},
+        {"08_elastomers/NBR-70.matz",1.23e-6},{"08_elastomers/TPU-93.matz",1.20e-6}};
+    const auto compounds=mass_only.size();
     int count=0;
     for(const auto& item:fs::recursive_directory_iterator(folder))if(item.path().extension()==".matz"){
         const auto data=document::load_material_library(item.path());
-        if(!member_material(data,false))throw std::runtime_error("Incomplete default member material: "+item.path().string());
-        ++count;
+        const auto material=member_material(data,false);
+        const auto compound=mass_only.find(item.path().lexically_relative(folder));
+        if(compound!=mass_only.end()){
+            const auto density=document::material_density_from_fields(data.properties,data.units);
+            if(!density||std::abs(*density-compound->second)>1.e-15||data.properties.at("HARDNESS").empty())
+                throw std::runtime_error("Invalid seal compound properties: "+item.path().string());
+            if(material)throw std::runtime_error("Accepted seal compound without elastic data: "+item.path().string());
+            mass_only.erase(compound);
+        }else{
+            if(!material)throw std::runtime_error("Incomplete default member material: "+item.path().string());
+            ++count;
+        }
     }
+    check(mass_only.empty(),"Missing factory seal compound");
     check(count>=64,"Missing factory material families");
     auto spruce=document::load_material_library(folder/"07_wood/solid_timber/Spruce-MC12.matz");
     auto p=bridge();
@@ -538,7 +557,7 @@ void check_material_sources(){
     check(!member_material(spruce,false,3)&&member_material(spruce,false,1),"Incomplete direction accepted");
     spruce.properties["YOUNG_MODULUS_1"]="10.7";spruce.units["YOUNG_MODULUS_1"]="GPa";
     check(member_material(spruce,false)->young_MPa==10700.,"Directional unit conversion");
-    std::cout<<count<<" default member materials\n";
+    std::cout<<count<<" default member materials and "<<compounds<<" mass-only seal compounds\n";
 }
 void run(const fs::path& dir,const fs::path& example) {
     auto p=bridge();
@@ -654,6 +673,7 @@ void run(const fs::path& dir,const fs::path& example) {
 int main(int argc,char** argv){
     QApplication app(argc,argv);
     try {
+        if(argc==2&&std::string_view(argv[1])=="--profile-only"){profile_properties();return 0;}
         if(argc==3&&std::string_view(argv[1])=="--write-gravity-bridge"){
             arch_bridge(fs::u8path(argv[2]),true,true);return 0;
         }

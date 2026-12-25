@@ -11,7 +11,7 @@ namespace zima::document {
 enum class ExtrusionDirection { Forward, Reverse, Symmetric };
 enum class ExtrusionExtent { Blind, UpToPlane, UpToSurface, ThroughAll };
 enum class ProfileSource { Internal, External };
-enum class ProfileResultType { Solid, Thin, Surface };
+enum class ProfileResultType { Solid, Thin, Surface, Curves };
 enum class ProfileExtentMode { OneSide, TwoSides, Symmetric };
 enum class ThinMode { OneSide, OtherSide, Symmetric };
 enum class EndCondition { Length, UpTo, ThroughAll };

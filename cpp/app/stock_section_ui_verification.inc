@@ -18,6 +18,12 @@ int verify_stock_section_ui(QApplication& application,const std::filesystem::pat
             part.relations.clear();
             for(auto& dimension:part.sketches.front().dimensions)dimension.locked=locked;
             const auto original=part.sketches.front();
+            // The equal-angle seed has only two independent coordinates.
+            // Its two legs share a and its two walls share t.
+            const bool equal_angle=original.id=="01a247d6689572bda71c88e9c4612d8a";
+            const auto leg=equal_angle?original.find_point("01a247d6689572bda71c88e9c4612d92"):nullptr;
+            const auto wall=equal_angle?original.find_point("01a247d6689572bda71c88e9c4612daf"):nullptr;
+            check(!equal_angle||(leg&&wall&&original.points.size()==6),"Equal angle seed changed");
             const auto file=directory/("stock-"+theme.toStdString()+"-"+std::to_string(locked)+".prtz");
             part.save(file,bodies);
             app::AssemblyWorkspaceWindow window(QString::fromStdString(document::path_to_utf8(directory)));
@@ -70,6 +76,7 @@ int verify_stock_section_ui(QApplication& application,const std::filesystem::pat
                     original.world_point(vertex.x+3,vertex.y+3)});flush();
                 for(int repeat=0;repeat<3;++repeat) {
                     const auto before=snapshot();const auto* p=before.find_point(vertex.id);const auto from=screen(p->x,p->y);
+                    const bool diagonal=equal_angle&&p->id==wall->id;
                     auto delta=screen(p->x+(std::abs(p->x)>1e-8?.1:0),p->y+(std::abs(p->y)>1e-8?.07:0))-from;
                     if(repeat==1)delta=-delta;
                     const auto to=from+delta;auto wanted=local(to);
@@ -107,14 +114,33 @@ int verify_stock_section_ui(QApplication& application,const std::filesystem::pat
                     if(locked)equal_points(after,before);
                     else {
                         const auto* moved=after.find_point(vertex.id);
-                        if(std::hypot(moved->x-wanted[0],moved->y-wanted[1])>=1e-6) {
+                        // The inner corner has one DOF. The off-diagonal
+                        // cursor is infeasible. Check direction, equal wall
+                        // coordinates and the entire coupled outline below.
+                        if(diagonal) {
+                            check((moved->x-p->x)*(wanted[0]-p->x)>0.,"Angle wall moved against drag");
+                            check(std::abs(moved->x-moved->y)<1e-6,"Angle wall thickness diverged");
+                        } else if(std::hypot(moved->x-wanted[0],moved->y-wanted[1])>=1e-6) {
                             std::cerr<<"Stock drag "<<vertex.id<<" repeat="<<repeat<<" from="<<p->x<<','<<p->y
                                 <<" requested="<<wanted[0]<<','<<wanted[1]<<" actual="<<moved->x<<','<<moved->y<<std::endl;
                             window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"drag-target-failure.png")));
+                            throw std::runtime_error("Stock GUI drag missed its exact target");
                         }
                         check(std::hypot(moved->x-p->x,moved->y-p->y)>.01,"Unlocked stock GUI point did not move");
-                        check(std::hypot(moved->x-wanted[0],moved->y-wanted[1])<1e-6,"Stock GUI drag missed its exact target");
-                        for(const auto& other:before.points)if(other.id!=vertex.id){const auto* q=after.find_point(other.id);check(q&&std::hypot(q->x-other.x,q->y-other.y)<1e-6,"Stock drag moved an independently dimensioned point");}
+                        if(equal_angle) {
+                            const auto expected=[&](double value) {
+                                if(std::abs(value)<1e-8)return 0.;
+                                check(std::abs(value-leg->y)<1e-6||std::abs(value-wall->x)<1e-6,"Unexpected angle coordinate");
+                                if(std::abs(value-p->x)<1e-6)return diagonal?moved->x:wanted[0];
+                                if(std::abs(value-p->y)<1e-6)return wanted[1];
+                                return value;
+                            };
+                            auto predicted=before;
+                            for(auto& q:predicted.points){q.x=expected(q.x);q.y=expected(q.y);}
+                            equal_points(after,predicted);
+                        } else {
+                            for(const auto& other:before.points)if(other.id!=vertex.id){const auto* q=after.find_point(other.id);check(q&&std::hypot(q->x-other.x,q->y-other.y)<1e-6,"Stock drag moved an independently dimensioned point");}
+                        }
                         window.findChild<QAction*>("undoAction")->trigger();flush();equal_points(snapshot(),before);
                         window.findChild<QAction*>("redoAction")->trigger();flush();equal_points(snapshot(),after);
                         window.findChild<QAction*>("undoAction")->trigger();flush();equal_points(snapshot(),before);

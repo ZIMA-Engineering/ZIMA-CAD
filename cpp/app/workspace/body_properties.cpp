@@ -16,9 +16,10 @@ using namespace workspace_detail;
 
 void AssemblyWorkspaceWindow::finish_body_dialog(QDialog* dialog) {
     properties_dialog_ = dialog;
+    properties_dialog_instance_path_=workspace_.active_occurrence_path();
     if (dynamic_cast<PlacementReferenceDialog*>(dialog)) bind_local_origin_selection(dialog);
     connect(dialog, &QDialog::finished, this, [this, dialog] {
-        if (properties_dialog_ == dialog) properties_dialog_ = nullptr;
+        if (properties_dialog_ == dialog) {properties_dialog_ = nullptr;properties_dialog_instance_path_.clear();}
         if (construction_dimension_object_id_ == body_dialog_step_id_)
             construction_dimension_object_id_.clear();
         body_dialog_preview_.reset(); body_dialog_context_.reset(); body_dialog_step_id_.clear();
@@ -80,7 +81,8 @@ void AssemblyWorkspaceWindow::show_body_properties(const std::string& id,std::op
     if (properties_dialog_) return;
     const auto document_id = workspace_.active_document_id();
     auto* part = workspace_.open_part(document_id);
-    if (!part || document_id != workspace_.displayed_document_id()) return;
+    if (!part || workspace_.part_read_only(document_id) ||
+        (document_id!=workspace_.displayed_document_id()&&workspace_.active_occurrence_path().empty()))return;
     auto pending = part->session.document();
     if(!id.empty() && !pending.body_history.find(id))return;
     const bool linked=link_draft.has_value()||(!id.empty()&&pending.body_history.find(id)->link.has_value());
@@ -210,7 +212,8 @@ void AssemblyWorkspaceWindow::show_body_boolean_properties(const std::string& id
     if (properties_dialog_) return;
     const auto document_id = workspace_.active_document_id();
     auto* part = workspace_.open_part(document_id);
-    if (!part || document_id != workspace_.displayed_document_id()) return;
+    if (!part || workspace_.part_read_only(document_id) ||
+        (document_id!=workspace_.displayed_document_id()&&workspace_.active_occurrence_path().empty()))return;
     auto pending = part->session.document();
     auto graph = pending.body_history;
     const auto boundary = id.empty() ? graph.insertion_cursor() : static_cast<std::size_t>(

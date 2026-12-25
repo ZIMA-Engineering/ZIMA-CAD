@@ -47,6 +47,87 @@ static kernel::HistoryOperation box(const std::string& owner, const std::string&
     return operation;
 }
 
+static void independent_profiles() {
+    using namespace kernel;
+    std::vector<HistoryOperation> ops;
+    for(int i=0;i<24;++i) {
+        const auto id=std::to_string(i);
+        auto solid=box("profile-"+id,"body-"+id,{30.*i,0,0});
+        if(i%3==0)
+            solid.primitive=static_cast<RevolutionRequest>(test::SphericalRevolution{5});
+        ops.push_back(solid);
+        if(i%3==0)continue;
+        test::CircularExtrusion drill{1.,12.};
+        drill.translation={5,5,-1};
+        HistoryOperation hole{"cut-"+id,static_cast<ExtrusionRequest>(drill),BooleanOperation::Subtract};
+        hole.body=solid.body;
+        ops.push_back(hole);
+    }
+    const auto flag="ZIMA_CPP_TEST_FORCE_SERIAL_PROFILE_BODIES";
+    const std::string original=std::getenv(flag)?std::getenv(flag):"";
+    const auto serial=[&](bool enabled) {
+#ifdef _WIN32
+        _putenv_s(flag,enabled?"1":"");
+#else
+        if(enabled)setenv(flag,"1",1);else unsetenv(flag);
+#endif
+    };
+    const auto compare=[](const auto& a,const auto& b) {
+        require(a.size()==b.size(),"Profile scheduling changed boundary count");
+        for(std::size_t i=0;i<a.size();++i)
+            if(const auto x=document::serialize_body_result(a[i]),y=document::serialize_body_result(b[i]);x!=y) {
+                for(const auto& item:nlohmann::json::diff(x,y)) {
+                    std::cerr<<"Mismatch at "<<i<<" "<<item.dump().substr(0,175)<<'\n';
+                    break;
+                }
+                throw std::runtime_error("Profile scheduling changed geometry, order, references or properties");
+            }
+    };
+    for(bool recovering:{false,true}) {
+        HistoryOutputPolicy policy;
+        policy.final_boundary_first=recovering;
+        AggregatePropertyScope properties(recovering?AggregatePropertyDemand::Deferred:AggregatePropertyDemand::All);
+        FaceMeasurementScope measurements(!recovering);
+        const auto run=[&](OcctKernel& engine,bool force) {
+            serial(force);
+            const auto start=std::chrono::steady_clock::now();
+            auto rows=recovering?engine.evaluate_history_recovering(ops,{},policy):
+                engine.evaluate_history_incremental(ops,{});
+            std::cout<<"Independent profiles recovering="<<recovering<<" serial="<<force<<" ms="
+                <<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
+            require(rows.back().body_outputs.size()==24&&rows.back().calculation_errors.empty(),
+                "Independent profiles lost a Body");
+            return rows;
+        };
+        OcctKernel reference,scheduled;
+        const auto expected=run(reference,true);
+        const auto actual=run(scheduled,false);
+        compare(expected,actual);
+        const auto replay=scheduled.evaluate_history_recovering(ops,actual,policy);
+        compare(actual,replay);
+        auto changed=ops;
+        auto& cut=std::get<ExtrusionRequest>(changed.back().primitive);
+        std::get<ExtrusionRequest::CircleProfile>(cut.outer_profile).radius=2.;
+        const auto edited=scheduled.evaluate_history_recovering(changed,actual,policy);
+        require(edited.back().source_fingerprint!=actual.back().source_fingerprint,
+            "An edited profile was incorrectly reused");
+        compare(reference.evaluate_history_recovering(changed,expected,policy),edited);
+        if(recovering) {
+            changed[0].primitive=ExtrusionRequest{};
+            serial(true);
+            const auto broken=OcctKernel{}.evaluate_history_recovering(changed,{},policy);
+            serial(false);
+            require(!broken.back().calculation_errors.empty(),"Invalid extrusion was accepted");
+            compare(broken,OcctKernel{}.evaluate_history_recovering(changed,{},policy));
+        }
+    }
+#ifdef _WIN32
+    _putenv_s(flag,original.c_str());
+#else
+    if(original.empty())unsetenv(flag);else setenv(flag,original.c_str(),1);
+#endif
+}
+
 static void body_materials() {
     using namespace document;
     auto part=PartDocument::create_default();
@@ -120,6 +201,7 @@ static void body_materials() {
 
 int main() {
     try {
+        independent_profiles();
         body_materials();
         if (const auto* path = std::getenv("ZIMA_PROFILE_BODY_CONTEXT_DOCUMENT")) {
             std::vector<kernel::BodyResult> calculated;

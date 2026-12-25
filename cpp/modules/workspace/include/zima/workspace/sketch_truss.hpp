@@ -28,6 +28,7 @@ struct Line {
     Point a,b;
     std::string first_point,second_point;
     CircularPath arc{};
+    Point sketch_normal{}; // Frame source in Assembly space. Point extrusions have no support plane.
 };
 struct MaterialInput {
     document::MemberMaterial material;
@@ -64,6 +65,9 @@ struct Mesh {
 };
 inline constexpr double tolerance_mm=1e-6;
 Mesh split(std::span<const Line>,bool join_crossings=true);
+// Distinct paths between the same two nodes (e.g. complementary half arcs)
+// are separate manufactured members. Keep the FEM connectivity check intact.
+Mesh split_frame_paths(std::span<const Line>);
 
 struct Section {double young_MPa{},area_mm2{};document::MemberTemperature temperature{};};
 using Vector=std::array<double,3>;

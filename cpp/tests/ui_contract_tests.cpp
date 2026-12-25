@@ -2156,8 +2156,51 @@ static void verify_curve_presentation(QApplication& application,QWidget& parent)
                 rounded_route_view.set_mesh(editing_mesh,false);application.processEvents();
                 require(framebuffer_contains_color_near(rounded_route_view.grabFramebuffer(),rounded_route_view.size(),position,
                     QColor("#AD6E2E"),3),"3D Curve child editor lost its brown Point colour");
+                auto trajectory=point_mesh;
+                auto& edge=trajectory.edges.front();
+                edge.reference={"extrusion","curve:from:source",{}};
+                edge.display_owner_id="extrusion";edge.overlay=false;
+                auto& endpoint=trajectory.points.front();
+                endpoint.reference={"extrusion","point:from:side",{}};endpoint.display_owner_id="extrusion";
+                rounded_route_view.set_mesh(trajectory,false);application.processEvents();
+                const auto frame=rounded_route_view.grabFramebuffer();
+                require(!frame.isNull()&&frame.pixelColor(8,8).lightness()<128&&
+                        frame.pixelColor(8,frame.height()-9).lightness()<128,
+                    "Model View background did not stay dark across themes");
+                require(framebuffer_contains_color_near(frame,rounded_route_view.size(),position,QColor(Qt::white),3)&&
+                        !framebuffer_contains_color_near(frame,rounded_route_view.size(),position,QColor("#AD6E2E"),3),
+                    "Point trajectory endpoint did not follow the Sketch across themes");
                 rounded_route_view.set_mesh(point_mesh,false);application.processEvents();
             }
+        }
+        {
+            // A whole skeleton selection includes the Sketch above the point
+            // extrusion, even with no solid or datum faces in the packet.
+            auto layout=point_mesh;
+            auto& profile=layout.edges.front();
+            profile.reference={"profile","segment:top","layout"};
+            profile.display_owner_id="sketch";profile.overlay=true;
+            profile.points={{-1,0,0},{1,0,0}};
+            auto& endpoint=layout.points.front();
+            endpoint.reference={"extrusion","point:from:end","layout"};endpoint.display_owner_id="extrusion";
+            endpoint.position={1,-1,0};
+            auto side=profile;side.points={{1,0,0},{1,-1,0}};
+            side.reference={"extrusion","curve:from:source","layout"};side.display_owner_id="extrusion";side.overlay=false;
+            layout.edges.push_back(side);
+            rounded_route_view.set_mesh(layout,false);
+            rounded_route_view.set_camera_frame({0,0,10},{0,0,-1},{0,1,0},
+                zima::viewer::ProjectionMode::Orthographic,6.,45.);
+            rounded_route_view.confirm_occurrence("layout");application.processEvents();
+            const auto frame=rounded_route_view.grabFramebuffer();
+            const auto unit=rounded_route_view.world_tolerance_for_pixels(1);
+            for(auto p:{zima::kernel::Vec3{0,0,0},zima::kernel::Vec3{1,-.5,0},endpoint.position}) {
+                const QPointF pixel(rounded_route_view.width()/2.+p.x/unit,rounded_route_view.height()/2.-p.y/unit);
+                require(framebuffer_contains_color_near(frame,rounded_route_view.size(),pixel,QColor("#00D1FF"),3),
+                    p.x==0 ? "Whole occurrence selection lost the visible Sketch" :
+                    p.y==-.5 ? "Whole occurrence selection lost its extrusion" :
+                    "Whole occurrence selection lost its endpoint");
+            }
+            rounded_route_view.clear_selection();
         }
         rounded_route_view.setPalette(curve_palette);
         rounded_route_view.hide();
@@ -2697,12 +2740,13 @@ int main(int argc, char* argv[]) {
                 auto settings=ApplicationSettings{};settings.theme=theme;apply_application_appearance(application,settings);application.processEvents();
                 QImage text(guidance.size(),QImage::Format_ARGB32_Premultiplied);text.fill(Qt::transparent);
                 guidance.render(&text,QPoint{},QRegion{},QWidget::DrawChildren);
-                int transparent=0,ink=0,green=0;
+                int transparent=0,ink=0,green=0,white=0;
                 for(int y=0;y<text.height();++y)for(int x=0;x<text.width();++x) {
                     const auto color=text.pixelColor(x,y);transparent+=color.alpha()==0;ink+=color.alpha()>128;
-                    green+=color.alpha()>128&&color.green()>color.red()*1.4&&color.green()>color.blue()*1.4;
+                    green+=color.alpha()>128&&color.green()>180&&color.green()>color.red()*1.4&&color.green()>color.blue()*1.4;
+                    white+=color.alpha()>128&&color.lightness()>220;
                 }
-                require(transparent>text.width()*text.height()/2&&ink>20&&green>10,"Guidance lost its transparent presentation or name accent");
+                require(transparent>text.width()*text.height()/2&&ink>20&&green>10&&white>10,"Guidance lost contrast on the dark canvas");
                 if(theme=="light")text.save("build/vladimir-light.png");else text.save("build/vladimir-dark.png");
             }
             guidance.set_message(QString(150,'W')+"\n<literal & text>");view.resize(180,150);application.processEvents();

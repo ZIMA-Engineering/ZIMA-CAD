@@ -61,6 +61,11 @@ void unit_conversion() {
         "stock = \"⌀\" & d1 & \" x \" & d2 & \" # 25.4\"\n"
         "d5 = 30\n";
     const auto converted=RelationProgram(source).convert_units(inputs,scales);
+    const auto direct=RelationProgram("mass = model.mass").convert_units(inputs,scales);
+    check(direct.source=="mass = model.mass"&&direct.outputs.at("mass").factor==scales[2]);
+    auto pending=inputs;
+    pending.at("model.mass").value.data=std::string{};
+    check(std::get<std::string>(RelationProgram(direct.source).evaluate_physical_parameters(pending).at("mass").data).empty());
     check(converted.source.find("# preserve comments: d1 = 25.4 mm")!=std::string::npos);
     check(converted.source.find("# multiplier versus length")!=std::string::npos);
     check(converted.source.find("\"Steel # 25.4\"")!=std::string::npos);

@@ -90,6 +90,7 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
         for(int side:{-1,1}) {
             auto sketch=sketcher::Sketch::create_default();
             static_cast<void>(sketch.add_point(-30,-30));static_cast<void>(sketch.add_point(90,90));
+            const auto rail=sketch.add_segment(65,10,65,70);
             auto part=test::mechanism::part(sketch);sketch=part.sketches.front();
             const auto path=directory/("three-point-arc-"+std::to_string(side)+".prtz");part.save(path);
             app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));
@@ -114,12 +115,39 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
             };
             const auto click=[&](std::array<double,2> p) {const auto at=screen(p);mouse(at,QEvent::MouseMove,Qt::NoButton);mouse(at,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);mouse(at,QEvent::MouseButtonRelease,Qt::LeftButton);};
             auto* command=window.findChild<QAction*>("sketchThreePointArcAction");check(command&&command->isEnabled(),"Three-point action unavailable");
-            command->trigger();flush();const auto before=live().serialized();const auto calculations=kernel::body_calculation_count.load();
+            using Kind=sketcher::ConstraintKind;
+            const auto validate_chord=[&](Kind kind) {
+                const auto& s=live();
+                check(s.arcs.size()==1,"Missing test arc");
+                const auto& arc=s.arcs.front();
+                const auto* a=s.find_point(arc.start_point_id);const auto* b=s.find_point(arc.end_point_id);
+                check(a&&b&&std::ranges::count(s.constraints,kind,&sketcher::SketchConstraint::kind)==1,"Chord constraint missing or duplicated");
+                check(kind==Kind::Vertical?std::abs(a->x-b->x)<1.e-6:std::abs(a->y-b->y)<1.e-6,"Arc chord equation failed");
+                if(kind==Kind::Symmetric)check(std::abs(a->x+b->x)<1.e-6&&
+                    std::ranges::count(s.constraints,Kind::Horizontal,&sketcher::SketchConstraint::kind)==0,"Symmetric chord overconstrained");
+            };
+            const auto before=live().serialized();const auto calculations=kernel::body_calculation_count.load();
+            for(const auto kind:{Kind::Horizontal,Kind::Vertical,Kind::Symmetric}) {
+                command->trigger();flush();
+                if(kind==Kind::Horizontal){click({10,26});click({65,26.08});click({37,26+side*12.});}
+                if(kind==Kind::Vertical){click({28,10});click({28.08,60});click({28+side*16.,35});}
+                if(kind==Kind::Symmetric){click({-12,47});click({12.08,47.08});click({3,47+side*9.});}
+                validate_chord(kind);
+                if(kind==Kind::Horizontal)check(std::ranges::any_of(live().constraints,[&](const auto& c){
+                    return c.kind==Kind::PointOnLine&&c.geometry_id==rail&&std::abs(live().find_point(c.first_point_id)->x-65.)<1.e-6;
+                }),"Chord inference lost line contact");
+                window.findChild<QAction*>("viewSelectionAction")->trigger();flush();
+                window.findChild<QAction*>("undoAction")->trigger();flush();check(live().serialized()==before,"Chord Undo failed");
+                window.findChild<QAction*>("redoAction")->trigger();flush();validate_chord(kind);
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+            }
+            command->trigger();flush();
             click({10,12});click({50,12});click({30,12});
             check(live().serialized()==before,"Collinear third click committed a document change");
             mouse(screen({30,12+side*28.}),QEvent::MouseMove,Qt::NoButton);
             check(!view->transient_edges().empty()&&view->transient_edges().front().points.size()>20,"Three-point arc has no curved live preview");
             click({30,12+side*28.});check(live().arcs.size()==1,"Three clicks did not create an ordinary arc");
+            validate_chord(Kind::Horizontal);
             const auto contact=std::ranges::find(live().constraints,sketcher::ConstraintKind::PointOnCircle,&sketcher::SketchConstraint::kind);
             check(contact!=live().constraints.end(),"Three-point arc lost its editable through point");const auto through=contact->first_point_id;
             const auto accepted=live().serialized();window.findChild<QAction*>("undoAction")->trigger();flush();check(live().serialized()==before,"Arc creation Undo failed");
@@ -130,6 +158,7 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
                 mouse(a,QEvent::MouseMove,Qt::NoButton);mouse(a,QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
                 mouse(b,QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);mouse(b,QEvent::MouseButtonRelease,Qt::LeftButton);
                 check(live().serialized()!=original,"Mouse drag did not move the three-point arc contact");
+                validate_chord(Kind::Horizontal);
                 const auto arc=live().arcs.front();const auto* c=live().find_point(arc.center_point_id);const auto* p=live().find_point(through);
                 check(std::abs(std::hypot(p->x-c->x,p->y-c->y)-arc.radius)<1e-6,"GUI drag broke circle incidence");
                 const auto moved=live().serialized();window.findChild<QAction*>("undoAction")->trigger();flush();check(live().serialized()==original,"Arc drag Undo failed");
@@ -166,6 +195,7 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
                 QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(editor,&enter);flush();
                 const auto current=live().arcs.front();const auto* c=live().find_point(current.center_point_id);
                 check(std::abs(current.radius-arc.radius*factor)<1e-6,"GUI dimension edit lost requested arc radius");
+                validate_chord(Kind::Horizontal);
                 for(const auto& id:{current.start_point_id,current.end_point_id,through}) {
                     const auto* point=live().find_point(id);
                     check(std::abs(std::hypot(point->x-c->x,point->y-c->y)-current.radius)<1e-6,
@@ -186,7 +216,7 @@ static int verify_three_point_arc_ui(QApplication& application,const std::filesy
             const auto saved=document::PartDocument::load(path);check(saved.sketches.front().arcs==result.arcs&&saved.sketches.front().constraints==result.constraints,"Arc save/reopen lost native contacts");
         }
         verify_centerline_arc_placement_ui(application,directory);
-        std::cout<<"Three-point arc GUI: both sides, actual mouse creation/preview, collinear rejection, point dragging, radius entry and repeated value edits, Escape, Undo/Redo, native reopen and zero OCCT passed\n";
+        std::cout<<"Three-point arc GUI: H/V/S, line contact, both sides, actual mouse creation/preview, collinear rejection, point dragging, radius entry and repeated value edits, Escape, Undo/Redo, native reopen and zero OCCT passed\n";
         return 0;
     }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
 }

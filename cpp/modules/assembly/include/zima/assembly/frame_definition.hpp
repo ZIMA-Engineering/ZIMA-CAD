@@ -1,0 +1,42 @@
+#pragma once
+#include <array>
+#include <string>
+#include <vector>
+#include <zima/kernel/geometry_kernel.hpp>
+
+namespace zima::assembly {
+// Local IDs address a Sketch entity and a particular occurrence. No row
+// ordinal or position in the file system participates in source identity.
+struct FrameArc {
+    kernel::Vec3 center{},normal{};
+    double sweep{}; // Signed radians. Zero denotes the original straight member.
+    bool operator==(const FrameArc&) const = default;
+};
+struct FramePosition {
+    std::string sketch,segment,first_point,last_point;
+    std::string occurrence,master;
+    std::string section;
+    double width{},height{};
+    std::array<double,2> corrections{};
+    bool quarter_turn{};
+    kernel::Vec3 first,last;
+    std::string source_stamp;
+    std::array<double,2> reach{}, slope{};
+    double height_offset_mm{}; // Signed along the authored sketch normal.
+    FrameArc arc{};
+    bool operator==(const FramePosition&) const = default;
+};
+struct FrameGap {
+    std::vector<std::string> supports;
+    double distance{};
+    bool operator==(const FrameGap&) const = default;
+};
+struct FrameDefinition {
+    std::string id;
+    std::vector<std::string> sketches;
+    std::vector<FramePosition> positions;
+    std::vector<FrameGap> gaps;
+    bool unresolved{}; // Definition retained without a current set of calculated Parts.
+    bool operator==(const FrameDefinition&) const = default;
+};
+} // namespace zima::assembly

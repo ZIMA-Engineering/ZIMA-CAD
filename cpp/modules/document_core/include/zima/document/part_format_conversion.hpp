@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="74")return 97; // Point trajectories in Modeling Features.
         if(outer_version=="73")return 96; // Native stock in an editable Body.
         if(outer_version=="72")return 95; // Optional local Body materials.
         if(outer_version=="71")return 94; // Explicit transition-tab rim attachment.
@@ -32,11 +33,16 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>96)
+        if(version<82||version>97)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        // 96 -> 97 adds an explicit result kind. Existing point-only
+        // Sketches retain their authored side state and result type.
+        if(source_version<97)for(const auto& item:source.at("history"))
+            if(item.contains("feature")&&item.at("feature").is_object()&&item.at("feature").value("result_type","")=="curves")
+                throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         // 95 -> 96. Existing STEP imports retain frozen geometry without
         // acquiring an external document dependency.
         for(const auto& item:source.at("history"))

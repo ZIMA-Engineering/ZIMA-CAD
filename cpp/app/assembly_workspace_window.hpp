@@ -535,6 +535,8 @@ private:
     void show_fem_body_properties(const std::string& id = {});
     void show_assembly_fem_properties(const std::string& id = {});
     void show_assembly_collisions();
+    void show_frame_layout(const std::string& frame_id = {});
+    void dissolve_frame(const std::string& frame_id);
     void show_assembly_weld_properties(const std::string& id = {});
     QAction* weld_action_{};
     std::string editing_weld_;
@@ -872,6 +874,8 @@ private:
     bool sketch_arc_clockwise_{};
     bool sketch_three_point_arc_{};
     std::array<std::optional<std::array<double,2>>,2> pending_three_point_arc_;
+    std::optional<sketcher::ConstraintKind> pending_chord_kind_;
+    std::string pending_chord_axis_;
     std::optional<std::array<double, 2>> pending_arc_center_;
     std::optional<std::array<double, 2>> pending_arc_start_;
     bool sketch_ellipse_active_{};
@@ -1411,6 +1415,8 @@ private:
     [[nodiscard]] SketchSegmentInference inferred_sketch_segment_end(
         const std::array<double, 2>& position) const;
     [[nodiscard]] SketchSegmentInference inferred_sketch_slot_center(const std::array<double,2>& position, bool snapped = false) const;
+    [[nodiscard]] SketchSegmentInference inferred_arc_chord(const std::array<double,2>& position,
+        const std::string& support, std::optional<sketcher::ConstraintKind> snap) const;
     void clear_completed_sketch_interaction();
     void clear_sketch_confirmed_selection();
     [[nodiscard]] std::optional<std::array<double, 2>>
@@ -1670,6 +1676,8 @@ private:
     void add_part_tree_children(
         QTreeWidgetItem* parent,
         const zima::document::PartDocument& document);
+    void populate_occurrence_history(QTreeWidgetItem* item);
+    void edit_occurrence_history(QTreeWidgetItem* item);
     void populate_sketch_tree(const zima::sketcher::Sketch& sketch);
     [[nodiscard]] std::pair<zima::kernel::Vec3, zima::kernel::Vec3>
     active_part_local_ray(

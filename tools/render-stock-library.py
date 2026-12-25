@@ -43,7 +43,7 @@ def thumbnail(native, path, output):
     h = [math.cos(a), -math.sin(a), 0]
     v = [math.sin(a) * math.cos(tilt), math.cos(a) * math.cos(tilt), math.sin(tilt)]
     d = [-math.sin(a) * math.sin(tilt), -math.cos(a) * math.sin(tilt), math.cos(tilt)]
-    projected = [(h[0]*x+h[1]*y, v[0]*x+v[1]*y+v[2]*z) for x, y in points for z in (0, row['L'])]
+    projected = [(h[0]*x+h[1]*y, v[0]*x+v[1]*y+v[2]*z) for x, y in points for z in (-row['L']/2, row['L']/2)]
     xmin, xmax = min(p[0] for p in projected), max(p[0] for p in projected)
     ymin, ymax = min(p[1] for p in projected), max(p[1] for p in projected)
     scale = min(90/(xmax-xmin), 65/(ymax-ymin))

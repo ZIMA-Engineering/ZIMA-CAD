@@ -156,6 +156,8 @@ def set_parameters(native, row):
     values = {k: row[k] for k in FAMILY_PARAMETERS[row['family']]}
     for key, number in values.items():
         parameter = next((p for p in parameters if p['key'] == key), None)
+        if key == 'L' and parameter is not None:
+            continue
         if parameter is None:
             parameter = dict(key=key)
             parameters.append(parameter)
@@ -166,7 +168,7 @@ def set_parameters(native, row):
             labels = ('Poloměr konce příruby r1 [mm]', 'Flange toe radius r1 [mm]', 'Flansch-Kantenradius r1 [mm]', 'Rayon du bord de l’aile r1 [mm]', 'Радиус края полки r1 [mm]')
         if row['family'] == 'T' and key == 'r2':
             labels = ('Poloměr konce stojiny r2 [mm]', 'Web toe radius r2 [mm]', 'Steg-Kantenradius r2 [mm]', 'Rayon du bord de l’âme r2 [mm]', 'Радиус края стенки r2 [mm]')
-        parameter.update(labels=dict(zip(LANGUAGES, labels)), values={'': format(number, '.12g')})
+        parameter.update(labels=dict(zip((*LANGUAGES, 'pl', 'it'), labels)), values={'': format(number, '.12g')})
     for parameter in parameters:
         if parameter['key'] == 'standard': parameter['values'] = {'': row['standard']}
         if parameter['key'] == 'material': parameter['values'] = {'': 'S235'}
@@ -186,6 +188,7 @@ def verify(native, row, ids):
         actual = native.run('sketch.entity.get', sketch=ids['sketch'], entity=identity)['entity']
         assert abs(actual['x']-expected[0]) < 1e-7 and abs(actual['y']-expected[1]) < 1e-7, (actual, expected)
     physical = native.run('document.relations.get')
+    assert float(physical['parameters']['L']) == row['L'] and physical['parameters']['material'] == 'S235'
     volume = physical['model_values']['model.volume']
     mass = physical['model_values']['model.mass']
     assert math.isclose(volume, area*row['L'], rel_tol=1e-9, abs_tol=1e-5), (volume, area, row)
@@ -226,11 +229,11 @@ def author(native, row, output):
         dimension = native.run('sketch.dimension.create', sketch=sketch, kind='radius',
             geometry=[corner], value=radius)['dimension']
         drivers.append((dimension, radius_expressions[index]))
-    side = dict(operation='extrude', length=row['L'], extrusion_extent='length',
+    side = dict(operation='extrude', length=row['L']/2, extrusion_extent='length',
                 angle_degrees=90, rotation_extent='angle', draft_angle_degrees=0, targets=[])
     parameters = dict(type='modeling',
         automatic_name='Extrusion', centroid_centerline=True, symmetric=False,
-        sides=[side, dict(side, operation='none')])
+        sides=[side, dict(side)])
     if row['family'] in HOLLOW_FAMILIES:
         parameters.update(result_type='thin', thin_thickness=row['t'], thin_mode='one_side')
     feature = native.run('feature.create', sketch=sketch, parameters=parameters)['container']
@@ -238,7 +241,8 @@ def author(native, row, output):
     for kind, identity, name in [('part-body', body, row['family']+' section'),
                                ('part-container', feature, 'Extrusion')]:
         native.run('tree.rename', kind=kind, object=identity, name=name)
-    native.run('document.material.set', properties=[dict(key='MASS_DENSITY', value='0.00000785', unit='kg/mm^3',
+    native.run('document.material.set', properties=[dict(key='MATERIAL_NAME', value='S235'),
+        dict(key='MASS_DENSITY', value='0.00000785', unit='kg/mm^3',
         descriptions=dict(zip(LANGUAGES, ('Hustota', 'Mass density', 'Dichte', 'Masse volumique', 'Плотность'))))])
     set_parameters(native, row)
     native.run('save_as', path=str(output))
@@ -255,7 +259,7 @@ def author(native, row, output):
     if row['family'] in HOLLOW_FAMILIES:
         relations.append(symbol(feature, 'parameter:thin_thickness')+' = t')
         dimensions = 'a & "x" & a & "x" & t' if row['family'] == 'SHS' else 'h & "x" & b & "x" & t'
-    relations += [symbol(feature, 'parameter:side0_length')+' = L',
+    relations += ['material = material.name', 'L = '+symbol(feature, 'parameter:side0_length')+' + '+symbol(feature, 'parameter:side1_length'),
         'stock = "'+row['family']+' " & '+dimensions+' & " - " & L', 'mass = model.mass']
     native.run('document.relations.set', relations='\n'.join(relations)+'\n')
     native.run('regenerate')

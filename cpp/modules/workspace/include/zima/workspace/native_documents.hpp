@@ -36,6 +36,9 @@ public:
         const auto* part=std::get_if<Part>(&document_);
         return part?&part->document:nullptr;
     }
+    [[nodiscard]] const assembly::AssemblyDocument* assembly_definition() const {
+        return std::get_if<assembly::AssemblyDocument>(&document_);
+    }
     [[nodiscard]] const std::string& id() const;
     [[nodiscard]] bool is_drawing_for(const std::string& source_document_id) const;
     void set_drawing_source(const std::string& source_document_id,

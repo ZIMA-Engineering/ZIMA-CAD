@@ -2676,6 +2676,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 // publication must consume the resolved profile, not an old iterator.
                 profile=std::ranges::find(document.sketches,preview.feature.sketch_id,&zima::sketcher::Sketch::id);
                 preview_phase("resolve context");
+                const bool native_wire=zima::document::feature_up_to_requires_exact_preview(preview.feature,
+                    profile==document.sketches.end()?std::nullopt:std::optional{profile->normal()});
                 const zima::kernel::ViewerMesh* input=nullptr;
                 if(part_rollback_ && part_rollback_->part_document_id==owner_id && part_rollback_->input_body)
                     input=&part_rollback_->input_body->mesh;
@@ -2685,7 +2687,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                         (preview.feature.type==document::FeatureType::Modeling ||
                          preview.feature.type==document::FeatureType::Projection ||
                          preview.feature.type==document::FeatureType::Wrapping) &&
-                        !zima::document::feature_up_to_requires_exact_preview(preview.feature)) {
+                        !native_wire) {
                     if(!assembly_cut_index && retain_creation_scene && retain_creation_scene() &&
                             current_assembly_reference_scene(workspace_,*viewer_,owner_id)) {
                         // This root creation consumes the already published
@@ -2709,7 +2711,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     }
                 }
                 try {
-                    if(zima::document::feature_up_to_requires_exact_preview(preview.feature)) {
+                    if(native_wire) {
                         FeatureExactPreview::Job job;
                         job.operation=zima::workspace::feature_preview_operation(document,preview);
                         job.source_generation=source_generation();

@@ -28,7 +28,8 @@ void verify_development_configuration() {
     const QString executable=runtime+"/zima-cad-cpp.exe",base=source+"/config/config.ini";
     write(source+"/cpp/CMakeLists.txt","project(fixture)\n");write(source+"/VERSION","2026121101\n");
     write(executable,"fixture");
-    write(base,"[Application]\nLanguage=cs\n[Paths]\nTemplates=templates\nLocalization=localization\nWorkingDirectory=../Projects\n");
+    write(base,"[Application]\nLanguage=cs\n[Paths]\nTemplates=templates\nLocalization=localization\nWorkingDirectory=../Projects\n"
+               "[FileManager]\nCompanyLogo=art/company.svg\n");
     write(source+"/config/templates/START_PART_mm.prtz","authored template");
     write(runtime+"/config/config.ini","[Application]\nLanguage=en\n[Paths]\nTemplates=templates\n");
     const QString project=fixture.filePath("project"),other=fixture.filePath("other");
@@ -47,6 +48,9 @@ void verify_development_configuration() {
     }
     write(project+"/config.ini","[Application]\nLanguage=de\n[Paths]\nTemplates=custom-templates\n");
     auto overridden=zima::app::ApplicationSettings::load(project,executable);
+    require(overridden.file_manager.company_logo==source+"/config/art/company.svg" &&
+            overridden.default_company_logo()==source+"/config/branding/company-logo.svg",
+            "A project configuration redirected an inherited or default company logo");
     require(overridden.language=="de" && overridden.local_config_path==QFileInfo(project+"/config.ini").canonicalFilePath() &&
             overridden.resolved_paths.value("Templates")==project+"/custom-templates",
             "Project overrides were replaced by development defaults");

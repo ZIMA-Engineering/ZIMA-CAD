@@ -889,8 +889,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         pattern_action_->setEnabled(!properties_dialog_);
         body_copy_action_->setEnabled(false);
         body_scale_action_->setEnabled(modeling_part&&!properties_dialog_&&!active_body);
-        if (const auto* part = workspace_.open_part(workspace_.active_document_id());
-            part && workspace_.active_document_id() == workspace_.displayed_document_id()) {
+        if (modeling_part) {
             if (!create_body_action_) {
                 create_body_action_ = new QAction(resource_icon("result-body"), tr("Vytvořit těleso"), this);
                 create_body_action_->setObjectName("createBodyAction");
@@ -899,7 +898,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                 body_boolean_action_->setObjectName("bodyBooleanAction");
                 connect(body_boolean_action_, &QAction::triggered, this, [this] { show_body_boolean_properties(); });
             }
-            const auto& graph = part->session.document().body_history;
+            const auto& graph = modeling_part->session.document().body_history;
             create_body_action_->setEnabled(!properties_dialog_ && graph.active_body_id().empty());
             if(active_body)for(auto* action:{create_fem_action_,create_cam_action_,create_render_action_})
                 if(action)action->setEnabled(false);
@@ -909,10 +908,24 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             boolean->setToolTip(tr("Součet, rozdíl nebo průnik dvou dostupných výsledků těles před místem vložení."));
             if (!active_body) {
                 add_command(selection_action_);
-                add_creation(section_action_);
-                add_create_fem();
-                add_create_render();
-                add_create_cam();
+                if(workspace_.active_document_id()==workspace_.displayed_document_id()){
+                    add_creation(section_action_);
+                    add_create_fem();
+                    add_create_render();
+                    add_create_cam();
+                }
+                // A hidden feature shortcut must not implicitly reactivate a
+                // Body when the user has explicitly returned to the Body list.
+                if(!graph.bodies().empty()&&active_sketch_id_.empty()){
+                    for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,
+                        construction_axis_action_,construction_plane_action_,curve_3d_action_,sweep2d_action_,
+                        sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,
+                        chamfer_action_,shell_action_,thread_action_,holes_action_,shaft_thread_action_,drill_point_action_})
+                        if(action)action->setEnabled(false);
+                    if(auto* action=findChild<QAction*>("featurePrototypeAction"))action->setEnabled(false);
+                    for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))
+                        action->setEnabled(false);
+                }
                 add_group_separator();
                 add_command(create_body_action_);
                 body_copy_action_->setEnabled(!properties_dialog_&&!graph.available_before(graph.insertion_cursor()).empty());
@@ -1429,6 +1442,15 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         weld_action_->setText(tr("Weld…"));
         weld_action_->setEnabled(can_create);
         add_command(weld_action_);
+        auto* frame_layout=findChild<QAction*>("frameLayoutAction");
+        if(!frame_layout){
+            frame_layout=new QAction(resource_icon("frame-layout"),QString{},this);
+            frame_layout->setObjectName("frameLayoutAction");
+            connect(frame_layout,&QAction::triggered,this,[this]{show_frame_layout();});
+        }
+        frame_layout->setText(tr("Frame structure"));
+        frame_layout->setEnabled(can_create&&section_dialog_.isNull());
+        add_command(frame_layout);
         add_group_separator();
         auto* collisions=findChild<QAction*>("assemblyCollisionAction");
         if(!collisions) {

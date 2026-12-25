@@ -1,0 +1,311 @@
+void member_parts(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    const auto src=std::filesystem::path("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS")/
+        "02-RHS/RHS-EN10219-2-020x010x002-L200.prtz";
+    const auto stamp=source_stamp(src);
+    const auto stock=document::PartDocument::load(src);
+    kernel::OcctKernel engine;
+    const Line lines[]={{{"","","s","a"},{0,0,0},{100,0,0}},{{"","","s","b"},{0,0,0},{0,100,0}},
+                        {{"","","s","c"},{100,0,0},{100,100,0}}};
+    const auto tube_path=src.parent_path().parent_path().parent_path()/"08-TUBES/01-STRUCTURAL/CHS-EN10219-generated.prtz";
+    for(const auto& [folder,code]:std::array{
+            std::pair{"02-SEAMLESS","PT-EN10216-1"},std::pair{"03-WELDED","PT-EN10217-1"}}){
+        const auto path=tube_path.parent_path().parent_path()/folder/(std::string(code)+"-generated.prtz");
+        const auto stock_tube=document::PartDocument::load(path);
+        const auto m=solve(prepare(std::span(lines,1)),{{std::string(code)+" 48.3x3.2",48.3,48.3}}).front();
+        const auto item=make_member(engine,stock_tube,path,directory/(std::string(code)+".prtz"),m);
+        near(item.calculated_source->volume,std::numbers::pi*3.2*(48.3-3.2)*100.);
+    }
+    const auto tube=document::PartDocument::load(tube_path);
+    for(int test:{0,1,2,3,4,5,6,7}){
+        const bool corner=test==0,brace=test==2||test==4;
+        const double a=test==4?.52:test==3?1.12:std::numbers::pi/(brace?4.:2.);
+        const Point start{},far{400.*std::cos(a),400.*std::sin(a),0};
+        const bool reverse=test==3||test==4;
+        std::vector<Line> axes{{{"","","s","bar"},reverse?far:start,reverse?start:far},
+            {{"","","s","rail"},corner||brace?start:Point{-500,0,0},{500,0,0}}};
+        if(test==6){
+            axes[1].a=start;
+            axes.push_back({{"","","s","rail2"},start,{-500,0,0}});
+        }
+        if(test==7)axes[1].a=start;
+        if(brace)axes.push_back({{"","","s","rail2"},start,{0,500,0}});
+        auto g=prepare(axes);
+        if(test==7)for(auto& node:g.nodes)if(node.sources.size()==2)node.extended=1;
+        const double gap=test==5?1.5:0.;
+        for(auto& n:g.nodes)if(n.through)n.gap_mm=gap;
+        const Settings base{{"CHS-EN10219 42.4x2.5",42.4,42.4},{},reverse};
+        const auto initial=solve(g,base);
+        const bool small=test>=3&&test<=5;
+        const auto result=small?solve(g,base,{{initial[0].position,{{"CHS-EN10219 33.7x2.5",33.7,33.7},{},reverse}}}):initial;
+        const auto& m=result[0];
+        const int cuts=corner?0:brace?2:1;
+        check(!m.manual&&m.saddles[reverse].size()==cuts,"Incorrect tube cutters");
+        if(test==6)for(int j:{1,2})check(result[j].slope[0]==0.&&result[j].saddles[0].empty(),"Split rail was cut");
+        const auto item=make_member(engine,tube,tube_path,directory/("tube-"+std::to_string(test)+".prtz"),m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto native=document::PartDocument::load(item.source_path,&boundaries);
+        check(native.history.size()==2+cuts&&native.family_table==document::serialize_family_table({}),"Tube history");
+        for(int i=0;i<cuts;++i)check(native.history[2+i].combine_mode==document::CombineMode::Subtract&&
+            native.sketches[2+i].circles.size()==1,"Missing editable tube cutter");
+        const auto regenerated=engine.evaluate_history(native.kernel_operations());
+        near(boundaries.back().volume,regenerated.back().volume);
+        bool first=false,second=false,outside=false,inside=false;
+        const double radius=small?16.85:21.2;
+        for(const auto& v:regenerated.back().mesh.vertices){
+            const auto across=reverse?v.x:v.y;
+            const auto depth=reverse?v.y:v.x;
+            const double r=std::hypot(across,depth);
+            check(r<=radius+1.e-5&&r>=radius-2.5-1.e-5,"Wrong generated tube size");
+            outside|=std::abs(r-radius)<1.e-5;
+            inside|=std::abs(r-radius+2.5)<1.e-5;
+            const auto run=200.+(reverse?-v.z:v.z);
+            const auto x=run*std::cos(a)-(reverse?-across:across)*std::sin(a);
+            const auto y=run*std::sin(a)+(reverse?-across:across)*std::cos(a);
+            const double d=corner?y-x:std::hypot(y,depth)-21.2-gap;
+            const double d2=std::hypot(x,depth)-21.2;
+            check(d>=-1.e-5&&(!brace||d2>=-1.e-5),"Tube penetrates a support");
+            first|=std::abs(d)<1.e-5;second|=std::abs(d2)<1.e-5;
+        }
+        check(outside&&inside,"Wrong tube wall");
+        check(first&&(!brace||second),"Tube did not meet both supports");
+    }
+
+    std::cout<<"Tube families, mitre, butt, full and split tee, brace, gap and regeneration passed"<<std::endl;
+    double baseline{};
+    for(int i:{0,1,2,3}){
+        auto g=prepare(std::span(lines,i==0?1:3));
+        const double correction=i==3?-48.:0.;
+        auto members=solve(g,{{"RHS",20.,10.},{correction,correction},i==2});
+        const auto& m=members.front();
+        auto item=make_member(engine,stock,src,directory/(std::to_string(i)+".prtz"),m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(item.source_path,&boundaries);
+        check(part.document_id!=stock.document_id&&part.document_id==item.source_document_id,"Source identity reused");
+        check(part.constructions.size()==(i?2:0),"Unexpected cut planes");
+        if(i)for(int end:{0,1}){
+            near(part.constructions[end].origin.z,end?50.:-50.);
+            near(part.history.front().feature.sides[1-end].up_to.length_correction,correction);
+        }
+        const auto& r=boundaries.back();
+        const double blank=std::array{100.,120.,110.,24.}[i];
+        near(m.blank_mm(),blank);
+        near(std::stod(part.user_parameters.at("L")),blank);
+        double hi=-1000,lo=1000;
+        for(auto p:r.mesh.vertices){lo=std::min(lo,p.z);hi=std::max(hi,p.z);}
+        near(lo,-blank*.5);near(hi,blank*.5);
+        if(!i)baseline=r.volume;
+        if(i<3)near(r.volume,baseline);
+        else check(r.volume>0.&&r.volume<baseline*.24,"Incorrect short member");
+        workspace::Workspace live;
+        live.add_part(part,boundaries,item.source_path);
+        workspace::PartCalculationPolicy policy;policy.refresh_physical_properties=true;policy.reject_errors=true;
+        (void)workspace::regenerate_part(live,engine,part.document_id,policy);
+        const auto& session=live.open_part(part.document_id)->session;
+        near(session.calculated_boundaries().back().volume,r.volume);
+        for(auto name:{"L","stock","mass"})check(session.document().user_parameters.at(name)==part.user_parameters.at(name),
+            "Regeneration changed a member property");
+    }
+    // A single mitre forces end-for-end reuse when the opposite post was drawn downwards.
+    for(bool turn:{false,true}){
+        auto reversed=lines[2];
+        std::swap(reversed.a,reversed.b);
+        auto g=prepare(std::array{lines[0],lines[1],reversed});
+        for(auto& n:g.nodes)if(n.kind==Joint::Mitre)n.gap_mm=2.;
+        const auto m=solve(g,{{"RHS",20.,10.},{},turn});
+        const auto fit=match(m[1],m[2]);
+        check(find_matches(m)[2]==1&&fit&&fit->reverse_ends,"Opposite post did not reverse its ends");
+        auto post=make_member(engine,stock,src,directory/(turn?"reversed-90.prtz":"reversed-0.prtz"),m[1]);
+        auto frame=assembly::AssemblyDocument::create_default();
+        post.placement=member_placement(m[1],m[2],*fit);
+        frame.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Component,post.occurrence_id);
+        frame.components.push_back(std::move(post));
+        const auto scene=frame.build_scene();
+        const double half=turn?5.:10.;
+        bool inner=false,outer=false,top=false;
+        for(const auto& v:scene.vertices){
+            const auto across=v.x-100.;
+            const auto gap=(across+v.y)/std::sqrt(2.);
+            check(std::abs(across)<=half+1.e-5&&std::abs(v.z)<=15.-half+1.e-5&&
+                gap>=1.-1.e-5&&v.y<=100.+1.e-5,"Reused post crossed a stock or cut boundary");
+            if(std::abs(gap-1.)<1.e-5){
+                inner|=std::abs(across+half)<1.e-5;
+                outer|=std::abs(across-half)<1.e-5;
+            }
+            top|=std::abs(v.y-100.)<1.e-5;
+        }
+        check(inner&&outer&&top,"Reversed post missed the mitre or free end");
+    }
+    for(bool mitre:{false,true}){
+        auto g=prepare(std::span(lines,mitre?3:1));
+        if(mitre)g.nodes.at(g.stations[0].front()).gap_mm=2.;
+        const auto m=solve(g,{{"RHS",20.,10.},{0.,3.},false}).front();
+        const auto path=directory/(mitre?"gap.prtz":"post.prtz");
+        auto item=make_member(engine,stock,src,path,m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(item.source_path,&boundaries);
+        auto& sides=part.history.front().feature.sides;
+        near(part.constructions.at(0).origin.z,-50.);near(part.constructions.at(1).origin.z,50.);
+        near(sides[1].up_to.length_correction,mitre?-std::sqrt(2.):0.);
+        near(sides[0].up_to.length_correction,3.);
+        const auto high=[](const auto& r){double z=-1000.;for(auto p:r.mesh.vertices)z=std::max(z,p.z);return z;};
+        near(high(boundaries.back()),mitre?63.:53.);
+        for(double delta:{-2.,1.}){
+            sides[0].up_to.length_correction=delta;
+            const auto result=engine.evaluate_history(part.kernel_operations());
+            near(high(result.back()),(mitre?60.:50.)+delta);
+            near(part.constructions[1].origin.z,50.);
+        }
+    }
+    for(int end:{0,1}){
+        const Point corner{},far{200,200,0};
+        auto g=prepare(std::array{lines[0],lines[1],Line{{"","","s","d"},end?far:corner,end?corner:far}});
+        auto& n=g.nodes[g.stations[0].front()];
+        check(n.brace==2,"Missing internal brace");
+        n.brace_gap_mm=.75;
+        auto members=solve(g,{{"RHS",20.,10.},{},bool(end)});
+        const auto& m=members.at(2);
+        check(m.second_cut[end].has_value()&&!m.manual,"Missing second brace plane");
+        const auto path=directory/(std::string("pointed-")+std::to_string(end)+".prtz");
+        auto item=make_member(engine,stock,src,path,m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(item.source_path,&boundaries);
+        check(part.constructions.size()==3&&part.history.front().feature.sides[1-end].targets.size()==2,
+            "Pointed member lost a plane");
+        const auto verify_tip=[&](const auto& result){
+            const auto reach=std::sqrt(2.)*(100.-(end?5.:10.)-.75);
+            bool plus=false,minus=false,apex=false;
+            for(auto p:result.mesh.vertices){
+                const double across=end?p.x:p.y;
+                const double z=end?p.z:-p.z;
+                check(z+std::abs(across)<=reach+1.e-5,"Brace penetrates the corner");
+                if(std::abs(z+std::abs(across)-reach)<1.e-5){
+                    plus|=across>1.;minus|=across< -1.;apex|=std::abs(across)<1.e-5;
+                }
+            }
+            check(plus&&minus&&apex&&result.volume>0.,"Missing pointed profile faces");
+        };
+        verify_tip(boundaries.back());
+        auto result=engine.evaluate_history(part.kernel_operations());
+        verify_tip(result.back());near(boundaries.back().volume,result.back().volume);
+    }
+    // Check an oblique casing and unequal-angle interior junction against
+    // the two independent half-spaces after native save and regeneration.
+    int test=0;
+    for(double tilt:{0.,15.,30.})for(double angle:{.96,2.1,0.}){
+        if(tilt!=0.&&angle!=2.1)continue;
+        const auto ray=[](double a){return Point{300*std::cos(a),300*std::sin(a),0};};
+        const double axis=angle*.5+tilt*std::numbers::pi/180.;
+        auto g=prepare(std::array{Line{{"","","s","tip"},{},ray(axis)},
+            Line{{"","","s","a"},{},ray(angle?0.:2.1)},Line{{"","","s","b"},{},ray(angle?angle:4.)}});
+        auto& n=g.nodes[g.stations[0].front()];
+        if(angle)n.brace_gap_mm=.5;else n.gap_mm=1.;
+        auto result=solve(g,{{"RHS",20.,10.}});
+        const auto& m=result.front();
+        check(bool(m.second_cut[0]),"Missing oblique planes");
+        const auto path=directory/(std::string("oblique-")+std::to_string(++test)+".prtz");
+        auto item=make_member(engine,stock,src,path,m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(item.source_path,&boundaries);
+        auto regenerated=engine.evaluate_history(part.kernel_operations());
+        near(regenerated.back().volume,boundaries.back().volume);
+        // The relation preserves the nominal length. This factory Part
+        // displays parameter values rounded to three decimal places.
+        auto length=part.relations.find("L = ");
+        check(length!=std::string::npos,"Missing blank length");
+        near(std::stod(part.relations.substr(length+4)),m.blank_mm());
+        near(std::stod(part.user_parameters.at("L")),std::round(m.blank_mm()*1000.)/1000.);
+        for(double other:{angle?0.:2.1,angle?angle:4.}){
+            int touching=0;
+            for(auto p:regenerated.back().mesh.vertices){
+                const double x=(150.+p.z)*std::cos(axis)-p.y*std::sin(axis);
+                const double y=(150.+p.z)*std::sin(axis)+p.y*std::cos(axis);
+                const double d=angle?(other==0.?y:x*std::sin(other)-y*std::cos(other))-10.:
+                    ((1.-std::cos(other))*x-std::sin(other)*y)/std::hypot(1.-std::cos(other),std::sin(other));
+                check(d>=.5-1.e-5,"Regenerated cut crossed adjacent profile");
+                if(std::abs(d-.5)<1.e-5)++touching;
+            }
+            check(touching>=3,"Regenerated member lost an end patch");
+        }
+    }
+    // A continuous roof, with intermediate and terminal posts. Check the
+    // calculated Part after a native reload, including both local Sketch planes.
+    for(double tilt:{-30.,-15.,15.,30.})for(const bool turn:{false,true})for(const bool reverse:{false,true}){
+        Line arc{{"","","roof","beam"},{500,0,0},{-500,0,0}};
+        arc.arc={{},{0,0,1},std::numbers::pi};
+        const auto angle=tilt*std::numbers::pi/180.;
+        Line post{{"","","roof","post"},{140-300*std::sin(angle),480-300*std::cos(angle),0},{140,480,0}};
+        if(reverse)std::swap(post.a,post.b);
+        auto plan=prepare(std::array{post,arc});
+        for(auto& n:plan.nodes)if(n.through)n.gap_mm=1.5;
+        auto members=solve(plan,{{"RHS",20.,10.},{},turn});
+        const auto& m=members[0];
+        check(!m.manual&&m.circular_cut[reverse?0:1]&&!members[1].manual,"Arch not joined");
+        const auto output=directory/("post-"+std::to_string(++test)+".prtz");
+        auto item=make_member(engine,stock,src,output,m);
+        const auto part=document::PartDocument::load(output);
+        check(part.history.size()==2&&part.history.back().combine_mode==document::CombineMode::Subtract,
+            "Missing native arc trim");
+        const auto regenerated=engine.evaluate_history(part.kernel_operations());
+        check(regenerated.size()==2&&regenerated.back().volume>0.&&regenerated.front().volume>regenerated.back().volume,
+            "Arc subtraction did not remove material");
+        int contacts=0;
+        for(const auto& v:regenerated.back().mesh.vertices){
+            const auto y=turn?v.x:v.y;
+            const auto px=m.midpoint.x+m.tangent.x*v.z+m.transverse.x*y;
+            const auto py=m.midpoint.y+m.tangent.y*v.z+m.transverse.y*y;
+            const double d=500.-(turn?5.:10.)-1.5-std::hypot(px,py);
+            check(d>=-1.e-5,"Post protrudes through the arch");
+            if(std::abs(d)<1.e-5)++contacts;
+        }
+        check(contacts>=4,"Post did not touch the exact circular envelope");
+    }
+    for(double tilt:{15.,30.}){
+        // A narrow diagonal may miss the bisector of the two rails entirely.
+        const double a=std::numbers::pi*(45.-tilt)/180.;
+        auto joint=prepare(std::array{Line{{"","","s","tip"},{},{400*std::cos(a),400*std::sin(a),0}},
+            Line{{"","","s","a"},{},{400,0,0}},Line{{"","","s","b"},{},{0,400,0}}});
+        auto p=solve(joint,{{"SHS",80.,80.}});
+        auto narrow=solve(joint,{{"SHS",80.,80.}},{{p[0].position,{{"RHS",20.,10.}}}});
+        check(!narrow[0].manual&&!narrow[0].second_cut[0],"Impossible point did not become a single cut");
+        for(const auto pt:narrow[0].outline)check(pt.y>=40.-1.e-6&&pt.x>=40.-1.e-6,"Single cut penetrated a rail");
+    }
+    struct Shape {const char* path;Section section;};
+    const Shape shapes[]={
+        {"11-I-SECTIONS/01-IPN/IPN-EN10365-080-L200.prtz",{"IPN 80",80,42}},
+        {"11-I-SECTIONS/02-IPE/IPE-EN10365-080-L200.prtz",{"IPE 80",80,46}},
+        {"11-I-SECTIONS/03-HEA/HEA-EN10365-100-L200.prtz",{"HEA 100",96,100}},
+        {"11-I-SECTIONS/04-HEB/HEB-EN10365-100-L200.prtz",{"HEB 100",100,100}},
+        {"11-I-SECTIONS/05-HEM/HEM-EN10365-140-L200.prtz",{"HEM 140",160,146}},
+        {"12-U-SECTIONS/01-UPN/UPN-EN10365-030-L200.prtz",{"UPN 30",30,33}},
+        {"12-U-SECTIONS/02-UPE/UPE-EN10365-080-L200.prtz",{"UPE 80",80,50}},
+        {"09-ANGLES/01-EQUAL-L/EA-EN10056-1-020x020x003-L200.prtz",{"EA 20×20×3",20,20}},
+        {"09-ANGLES/02-UNEQUAL-L/UA-EN10056-1-030x020x003-L200.prtz",{"UA 30×20×3",30,20}},
+        {"15-TEE/T-EN10055-020-L200.prtz",{"T 20",20,20}}
+    };
+    for(const auto& [relative,section]:shapes){
+        const auto file=src.parent_path().parent_path().parent_path()/relative;
+        auto native=document::PartDocument::load(file);
+        std::cout<<"Testing "<<section.stock<<std::endl;
+        for(bool turn:{false,true}){
+            const auto planned=solve(prepare(std::array{Line{{"","","s","bar"},{},{500,0,0}},
+                Line{{"","","s","cap"},{},{0,500,0}}}),{section,{},turn});
+            const auto& beam=planned[0];
+            const auto part=make_member(engine,native,file,directory/("rolled-"+std::to_string(++test)+".prtz"),beam);
+            std::vector<kernel::BodyResult> boundaries;
+            const auto loaded=document::PartDocument::load(part.source_path,&boundaries);
+            check(boundaries.back().volume>0.,"Missing rolled section solid");
+            auto placement=member_placement(beam,beam,{});
+            const auto center=section_center(section);
+            near(placement.x,250.);
+            near(placement.y,turn?-center.x:-center.y);
+            near(placement.z,turn?-center.y:center.x);
+            for(const auto& v:boundaries.back().mesh.vertices){
+                const auto y=turn?v.x-center.x:v.y-center.y;
+                check(v.z+250.>=y-1.e-5,"Rolled section crossed its cutting plane");
+            }
+        }
+    }
+    check(!stamp.empty()&&stamp==source_stamp(src),"Modified original stock");
+    std::cout<<"RHS editable cuts, short brace, blank, mass and regeneration passed"<<std::endl;
+}

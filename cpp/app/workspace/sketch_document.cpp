@@ -545,11 +545,15 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::sketch_input_mesh(
                     if(entry==body->entries.end()||static_cast<std::size_t>(entry-body->entries.begin())>=body->cursor)continue;
                 }
                 auto profile=sketch_viewer_mesh(sketch);
-                auto references=profile.original_references;
                 remove_sketch_computation_points(profile);
                 sketch.filter_hidden_3d_geometry(profile);
                 keep_only_inactive_sketch_profile(profile,sketch.owner_container_id);
-                profile.original_references=std::move(references);
+                // The display wire alone has no persisted analytic supports.
+                // Supply the authored points and curves only during reference
+                // entry, before the enclosing occurrence transform is applied.
+                if(sketch_external_reference_active_)
+                    profile.original_references=document.sketch_reference_geometry_for(
+                        sketch,sketch.placement_reference_geometry());
                 append_mesh(mesh,std::move(profile));
             }
         }
@@ -606,6 +610,26 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
         sketch_drag_overlay_active_=true;
         return;
     }
+    // Properties drafts live in section_drag_sketches_ even for Assembly
+    // Sketches. Build the same input scene once at drag start as for a
+    // stationary preview. Subsequent mouse moves update only the overlay.
+    const auto assembly_preview=[&](const assembly::AssemblyDocument& document,bool include_sketch) {
+        auto source=document;
+        if(assembly_cut_rollback_&&assembly_cut_rollback_->assembly_document_id==source.document_id) {
+            for(auto& component:source.components)
+                if(const auto found=assembly_cut_rollback_->input_component_bodies.find(component.occurrence_id);
+                        found!=assembly_cut_rollback_->input_component_bodies.end())
+                    component.calculated_source=found->second;
+            source.cuts.resize(assembly_cut_rollback_->cut_index);
+        } else if(source.effective_history_cursor()<source.complete_history_order().size())
+            source=source.history_view_document();
+        auto display=source.build_scene();
+        if(include_sketch)append_mesh(display,sketch.viewer_mesh());
+        if(source.document_id!=workspace_.displayed_document_id()&&!workspace_.active_occurrence_path().empty())
+            display=workspace::build_scene_with_assembly_override(workspace_,workspace_.displayed_document_id(),
+                assembly::InstancePath::decode(workspace_.active_occurrence_path()),source,&display);
+        return display;
+    };
     const bool interactive_drag = sketch_drag_document_ ||
         assembly_sketch_drag_document_ || !section_drag_sketches_.empty();
     if (interactive_drag) {
@@ -647,7 +671,9 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
                             workspace_.active_occurrence_path()),
                         *assembly_sketch_drag_document_, &base);
                 }
-            }
+            } else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
+                base=assembly_preview(assembly->session.document(),false);
+            } else return;
             phase("base scene");
             viewer_->set_mesh(std::move(base), false);
             sketch_drag_overlay_active_ = true;
@@ -687,21 +713,7 @@ void AssemblyWorkspaceWindow::show_sketch_drag_preview(const zima::sketcher::Ske
                 *assembly_sketch_drag_document_, &display);
         }
     } else if(const auto* assembly=workspace_.open_assembly(workspace_.active_document_id())) {
-        // Commands such as Fillet preview a private Sketch without starting a
-        // point drag. Use the same Assembly input boundary as ordinary editing.
-        auto source=assembly->session.document();
-        if(assembly_cut_rollback_&&assembly_cut_rollback_->assembly_document_id==source.document_id) {
-            for(auto& component:source.components)
-                if(const auto found=assembly_cut_rollback_->input_component_bodies.find(component.occurrence_id);
-                        found!=assembly_cut_rollback_->input_component_bodies.end())
-                    component.calculated_source=found->second;
-            source.cuts.resize(assembly_cut_rollback_->cut_index);
-        } else if(source.effective_history_cursor()<source.complete_history_order().size())
-            source=source.history_view_document();
-        display=source.build_scene();append_mesh(display,sketch.viewer_mesh());
-        if(source.document_id!=workspace_.displayed_document_id()&&!workspace_.active_occurrence_path().empty())
-            display=workspace::build_scene_with_assembly_override(workspace_,workspace_.displayed_document_id(),
-                assembly::InstancePath::decode(workspace_.active_occurrence_path()),source,&display);
+        display=assembly_preview(assembly->session.document(),true);
     }
     viewer_->set_mesh(std::move(display), false);
 }

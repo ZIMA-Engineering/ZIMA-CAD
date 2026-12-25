@@ -23,6 +23,17 @@ void equations(const Sketch& s,const ThreePointArcResult& id) {
     check(angle<=a->end_angle+1e-8,"Through point left the selected arc interval");
     check(std::ranges::count_if(s.constraints,[&](const auto& c){return c.kind==ConstraintKind::PointOnCircle&&c.geometry_id==id.arc_id&&c.first_point_id==id.through_point_id;})==1,
         "Through point does not own exactly one native contact");
+    for(const auto& constraint:s.constraints) {
+        const auto* p=s.find_point(id.start_point_id);
+        const auto* q=s.find_point(id.end_point_id);
+        if(constraint.kind==ConstraintKind::Horizontal)near(p->y,q->y,"Chord lost its horizontal alignment");
+        if(constraint.kind==ConstraintKind::Vertical)near(p->x,q->x,"Chord lost its vertical alignment");
+        if(constraint.kind==ConstraintKind::Symmetric){
+            const bool x=constraint.geometry_id=="sketch_axis:x";
+            near(p->x,x?q->x:-q->x,"Chord lost X symmetry");
+            near(p->y,x?-q->y:q->y,"Chord lost Y symmetry");
+        }
+    }
     for(const auto& d:s.dimensions) {
         const auto* x=s.find_point(d.first_point_id);const auto* y=s.find_point(d.second_point_id);
         double measured{};
@@ -73,9 +84,13 @@ void creation_and_drag() {
     }
 }
 void dimensions() {
-    for(int kind=0;kind<9;++kind)for(bool reverse:{false,true})for(bool driving:{false,true})for(bool locked:{false,true}) {
-        stage="kind="+std::to_string(kind)+" reverse="+std::to_string(reverse)+" driving="+std::to_string(driving)+" locked="+std::to_string(locked);
-        auto s=Sketch::create_default();const auto id=add_three_point_arc(s,{-10,0},{10,0},{2,8});
+    for(int chord=0;chord<5;++chord)for(int kind=0;kind<9;++kind)for(bool reverse:{false,true})for(bool driving:{false,true})for(bool locked:{false,true}) {
+        stage="chord="+std::to_string(chord)+" kind="+std::to_string(kind)+" reverse="+std::to_string(reverse)+" driving="+std::to_string(driving)+" locked="+std::to_string(locked);
+        auto s=Sketch::create_default();
+        const auto id=(chord==2||chord==4)?add_three_point_arc(s,{0,-10},{0,10},{8,2}):add_three_point_arc(s,{-10,0},{10,0},{2,8});
+        if(chord==1||chord==2)(void)s.add_point_pair_constraint(id.start_point_id,id.end_point_id,
+            chord==1?ConstraintKind::Horizontal:ConstraintKind::Vertical);
+        if(chord>=3)(void)s.add_symmetric_constraint(id.start_point_id,id.end_point_id,chord==3?"sketch_axis:y":"sketch_axis:x");
         const auto arc=s.arcs.front();const auto first=reverse?id.through_point_id:id.start_point_id;
         const auto second=reverse?id.start_point_id:id.through_point_id;
         auto dimension=kind==0?s.create_arc_radius_dimension(id.arc_id):kind==1?s.create_arc_diameter_dimension(id.arc_id):
@@ -103,6 +118,12 @@ void dimensions() {
             else check(std::hypot(s.find_point(point_id)->x-p.x,s.find_point(point_id)->y-p.y)>1e-8,"Accepted drag did not move");
             equations(s,id);
         }
+        for(auto& p:s.points)p.fixed=true;
+        const auto fixed=s.serialized();
+        for(const auto& pid:{arc.center_point_id,id.start_point_id,id.end_point_id,id.through_point_id}) {
+            const auto p=*s.find_point(pid);++drags;
+            check(!s.move_point(pid,p.x+.5,p.y-.3)&&s.serialized()==fixed,"Fixed arc moved");
+        }
         ++cases;
     }
 }
@@ -113,6 +134,7 @@ void invalid_and_history() {
         check(rejected&&s.serialized()==initial,"Degenerate creation was not atomic");
     }
     const auto id=add_three_point_arc(s,{-10,0},{10,0},{0,8});
+    (void)s.add_point_pair_constraint(id.start_point_id,id.end_point_id,ConstraintKind::Horizontal);
     const auto original=test::mechanism::part(Sketch::create_default());document::DocumentSession session(original);
     auto changed=original;s.owner_container_id=original.sketches.front().owner_container_id;
     changed.sketches.front()=s;session.commit(changed);

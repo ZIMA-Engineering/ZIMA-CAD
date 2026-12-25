@@ -9,6 +9,9 @@
 #include <QFileInfo>
 #include <QFileSystemModel>
 #include <QIcon>
+#include <QImageReader>
+#include <QPixmapCache>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QComboBox>
 #include <QLabel>
@@ -25,6 +28,24 @@
 #include <utility>
 
 namespace zima::app {
+QImage project_image_preview(const QString& path, QSize bounds) {
+    const QFileInfo file(path);
+    if(path.isEmpty() || !file.isFile())return {};
+    auto suffix=file.suffix().toLower();
+    if(suffix=="jpg")suffix="jpeg";
+    if(suffix!="jpeg" && suffix!="png" && suffix!="gif")return {};
+    QImageReader reader(path);
+    reader.setDecideFormatFromContent(true);
+    reader.setAutoTransform(true);
+    if(reader.format()!=suffix.toLatin1())return {};
+    if(reader.transformation().testFlag(QImageIOHandler::TransformationRotate90))bounds.transpose();
+    const auto size=reader.size();
+    if(!size.isValid())return {};
+    if(size.width()>bounds.width() || size.height()>bounds.height())
+        reader.setScaledSize(size.scaled(bounds,Qt::KeepAspectRatio));
+    return reader.read();
+}
+
 namespace {
 
 class FileProxyModel final : public QSortFilterProxyModel {
@@ -32,6 +53,7 @@ public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
 
     void set_name_header(QString value) { name_header_ = std::move(value); }
+    bool project_images = false;
 
     QVariant data(const QModelIndex& index, int role) const override {
         // QFileSystemModel calls its icon provider from its gatherer thread.
@@ -74,7 +96,7 @@ protected:
         const auto* files = qobject_cast<const QFileSystemModel*>(sourceModel());
         if (files != nullptr) {
             const QFileInfo info = files->fileInfo(files->index(row, 0, parent));
-            if (info.isDir() && info.fileName().compare(
+            if (!project_images && info.isDir() && info.fileName().compare(
                     QStringLiteral("0000-index"), Qt::CaseInsensitive) == 0) return false;
         }
         return QSortFilterProxyModel::filterAcceptsRow(row, parent);
@@ -104,6 +126,7 @@ public:
     struct Place {QString name;QIcon icon;};
     QMap<QUrl,Place> places;
     QFileDialog* owner{};
+    bool project_images = false;
 
     static QString repaired(QString text) {
         // Qt's non-native places model may decode UTF-8 XDG directory names
@@ -126,6 +149,23 @@ public:
     void initStyleOption(QStyleOptionViewItem* option,
                          const QModelIndex& index) const override {
         QStyledItemDelegate::initStyleOption(option, index);
+        if(project_images && index.column()==0) {
+            const QFileInfo file(index.data(QFileSystemModel::FilePathRole).toString());
+            if(file.isFile()) {
+                const auto key=QStringLiteral("project-image:%1:%2:%3")
+                    .arg(file.absoluteFilePath()).arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch());
+                QPixmap pixmap;
+                if(!QPixmapCache::find(key,&pixmap)) {
+                    pixmap=QPixmap::fromImage(project_image_preview(file.absoluteFilePath(),{240,180}));
+                    if(!pixmap.isNull())QPixmapCache::insert(key,pixmap);
+                }
+                if(!pixmap.isNull()) {
+                    option->features|=QStyleOptionViewItem::HasDecoration;
+                    option->icon=QIcon(pixmap);
+                    option->decorationSize={120,90};
+                }
+            }
+        }
         // QFileDialog's places sidebar uses a private model whose paint path
         // does not reliably call displayText().  Repair the final text in the
         // style option as well, immediately before it is painted.
@@ -209,7 +249,7 @@ void localize_file_views(QFileDialog& dialog,
 QString choose_file(QWidget* parent, const QString& caption,
                     const QString& initial_path, const QString& name_filter,
                     QFileDialog::AcceptMode mode, const QString& suffix,
-                    const QMap<QString, QString>& translations) {
+                    const QMap<QString, QString>& translations, bool project_images=false) {
     QFileDialog dialog(parent);
     dialog.setOption(QFileDialog::DontUseNativeDialog, true);
     dialog.setWindowTitle(caption);
@@ -264,17 +304,42 @@ QString choose_file(QWidget* parent, const QString& caption,
         files->setNameFilterDisables(false);
     }
     auto* proxy = new FileProxyModel(&dialog);
+    proxy->project_images=project_images;
     proxy->set_name_header(
         translations.value("file.dialog.name", QStringLiteral("Name")));
     proxy->setDynamicSortFilter(true);
     dialog.setProxyModel(proxy);
     localize_file_views(dialog, translations);
+    if(project_images) {
+        dialog.setViewMode(QFileDialog::List);
+        if(auto* grid=dialog.findChild<QListView*>("listView")) {
+            auto* delegate=new Utf8FileNameDelegate(grid);
+            delegate->project_images=true;
+            grid->setItemDelegate(delegate);
+            grid->setViewMode(QListView::IconMode);
+            grid->setMovement(QListView::Static);
+            grid->setResizeMode(QListView::Adjust);
+            grid->setFlow(QListView::LeftToRight);
+            grid->setWrapping(true);
+            grid->setUniformItemSizes(true);
+            grid->setIconSize({120,90});
+            grid->setGridSize({152,102+grid->fontMetrics().height()});
+            grid->setTextElideMode(Qt::ElideMiddle);
+        }
+    }
     proxy->sort(0, Qt::AscendingOrder);
     if (exec_with_places(dialog) != QDialog::Accepted || dialog.selectedFiles().isEmpty()) return {};
     return dialog.selectedFiles().front();
 }
 
 }  // namespace
+
+QString open_project_image(QWidget* parent, const QString& initial_path,
+                           const QMap<QString, QString>& translations) {
+    return choose_file(parent,QObject::tr("Vybrat obrázek"),initial_path,
+                       QObject::tr("Images")+QStringLiteral(" (*.jpg *.jpeg *.png *.gif)"),
+                       QFileDialog::AcceptOpen,{},translations,true);
+}
 
 QString open_file(QWidget* parent, const QString& caption,
                   const QString& initial_path, const QString& name_filter,

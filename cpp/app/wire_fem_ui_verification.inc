@@ -306,7 +306,7 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
         action("wireFemSection");click(member);ok();
         check(s->solved&&s->edit.generation==rev,"Unchanged OK invalidated results");
         check(calls==kernel::body_calculation_count.load(),"Solid calculation in wire mode");
-        const auto library=QString::fromStdWString((root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L1000.prtz").wstring());
+        const auto library=QString::fromStdWString((root/"config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/11-I-SECTIONS/02-IPE/IPE-EN10365-120-L200.prtz").wstring());
         const auto pickSection=[&](int i){
             const auto bar=s->mesh.members.at(i);
             click(mid(s->point(bar.a),s->point(bar.b)));

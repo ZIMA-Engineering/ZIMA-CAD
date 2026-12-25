@@ -3,6 +3,7 @@
 #include <limits>
 #include <numbers>
 #include <set>
+#include <span>
 #include <iomanip>
 #include <sstream>
 #include <locale>
@@ -86,29 +87,25 @@ inline std::string dimension_text(const ViewerDimension& d,const DimensionTextSt
 }
 inline ModelEnvelope model_envelope(const ViewerMesh &mesh) {
     ModelEnvelope bounds;
+    // Visit shared indices once, in first-use order. Unreferenced vertices
+    // and invalid indices remain excluded from the visible bounds.
+    std::vector<unsigned char> used(mesh.triangles.size()>mesh.vertices.size()?mesh.vertices.size():0);
     for (auto index : mesh.triangles)
-        if (index < mesh.vertices.size())
+        if (index < mesh.vertices.size()&&(used.empty()||!used[index])) {
             bounds.include(mesh.vertices[index]);
+            if(!used.empty())used[index]=1;
+        }
     for (const auto &edge : mesh.edges)
         if (!edge.construction && !edge.annotation && !edge.reference.semantic_key.starts_with("origin:"))
             for (auto point : edge.points)
                 bounds.include(point);
     return bounds;
 }
-inline std::map<ObjectEnvelopeKey, ModelEnvelope>
-object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelope> result = {},
-                 const std::set<ObjectEnvelopeKey>* changed_frames = nullptr) {
-    // A caller may extend a completed result for this exact, unchanged mesh
-    // after changing only named frames (for example feature/container aliases).
-    // Reinclude those owners in their new frames, preserving the ordinary
-    // sample order and axis-only rule. This is operation-local evidence, not
-    // a cache that can survive a geometry edit.
-    if(changed_frames && changed_frames->empty())return result;
-    for (const auto &[key, frame] : mesh.annotation_frames)
-        result.try_emplace(key, frame);
-    if ((!changed_frames || changed_frames->contains({})) &&
-            (!result.contains({}) || !result.at({}).valid))
-        result[{}] = model_envelope(mesh);
+// The supplied packets must be disjoint, ordered parts of this exact
+// publication. Resolve geometry before display-only axes across all packets.
+inline void include_object_samples(std::map<ObjectEnvelopeKey,ModelEnvelope>& result,
+        std::span<const ViewerMesh* const> packets,
+        const std::set<ObjectEnvelopeKey>* changed_frames=nullptr) {
     // Consecutive samples usually belong to one occurrence. Map insertions
     // preserve these pointers; reuse only the lookup, never calculated bounds.
     std::string_view last_owner,last_path;
@@ -133,38 +130,50 @@ object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelo
         // Retain first-visit order, invalid-index handling and exact frame math.
         std::vector<const ModelEnvelope*> included(
             packet.triangles.size()>packet.vertices.size()?packet.vertices.size():0);
+        bool skip=false;
+        const FaceReference* previous=nullptr;
+        ModelEnvelope* bounds=nullptr;
         for (std::size_t first=0; first<packet.triangles.size(); first+=3) {
             if (first/3>=packet.triangle_references.size()) break;
             const auto& ref=packet.triangle_references[first/3];
-            ModelEnvelope* bounds=nullptr;
+            // Packed face records repeat across triangles. A passive record
+            // cannot contribute any samples to an active frame update.
+            if(previous!=&ref) {
+                previous=&ref;
+                bounds=nullptr;
+                skip=false;
+            }
+            if(skip)continue;
             for (std::size_t corner=first; corner<std::min(first+3,packet.triangles.size()); ++corner) {
                 const auto index=packet.triangles[corner];
                 if (index>=packet.vertices.size()) continue;
-                if (!bounds) bounds=bounds_for(ref);
-                if (bounds && (included.empty() || included[index]!=bounds)) {
+                if(!bounds) {
+                    bounds=bounds_for(ref);
+                    if(!bounds) {skip=true;break;}
+                }
+                if (included.empty() || included[index]!=bounds) {
                     bounds->include(packet.vertices[index]);
                     if (!included.empty()) included[index]=bounds;
                 }
             }
         }
     };
-    triangles(mesh);
-    triangles(mesh.original_references);
-    for (const auto *edges : {&mesh.edges, &mesh.original_references.edges})
-        for (const auto &edge : *edges)
+    for(const auto* mesh:packets)triangles(*mesh);
+    for(const auto* mesh:packets)triangles(mesh->original_references);
+    for(bool original:{false,true})for(const auto* mesh:packets)
+        for (const auto &edge : original?mesh->original_references.edges:mesh->edges)
             if (!edge.points.empty())
                 if (auto* bounds=bounds_for(edge.reference))
                     for (auto point : edge.points) bounds->include(point);
-    for (const auto &point : mesh.points)
-        add(point.reference, point.position);
-    for (const auto &point : mesh.original_references.points)
-        add(point.reference, point.position);
+    for(bool original:{false,true})for(const auto* mesh:packets)
+        for(const auto& point:original?mesh->original_references.points:mesh->points)
+            add(point.reference,point.position);
     // A display axis must not inflate its owner's geometric envelope.
     // Only axis-only objects without geometry derive bounds from display span.
     std::set<ObjectEnvelopeKey> geometric_frames;
     for(const auto& [key,frame]:result)if(frame.valid)geometric_frames.insert(key);
-    for (const auto *axes : {&mesh.axes, &mesh.original_references.axes})
-        for (const auto &axis : *axes) {
+    for(bool original:{false,true})for(const auto* mesh:packets)
+        for(const auto& axis:original?mesh->original_references.axes:mesh->axes) {
             if(geometric_frames.contains({axis.reference.owner_id,axis.reference.instance_path}))continue;
             const double length = std::hypot(axis.direction.x, axis.direction.y, axis.direction.z);
             if (length > 1e-12)
@@ -176,6 +185,22 @@ object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelo
                                          axis.point.z + sign * axis.direction.z *
                                                             axis.display_length / (2 * length)});
         }
+}
+inline std::map<ObjectEnvelopeKey, ModelEnvelope>
+object_envelopes(const ViewerMesh &mesh, std::map<ObjectEnvelopeKey, ModelEnvelope> result = {},
+                 const std::set<ObjectEnvelopeKey>* changed_frames = nullptr) {
+    // A caller may extend a completed result for this exact, unchanged mesh
+    // after changing only named frames (for example feature/container aliases).
+    // Reinclude those owners in their new frames, preserving the ordinary
+    // sample order and axis-only rule. This is operation-local evidence, not
+    // a cache that can survive a geometry edit.
+    if(changed_frames && changed_frames->empty())return result;
+    for (const auto &[key, frame] : mesh.annotation_frames)
+        result.try_emplace(key, frame);
+    if ((!changed_frames || changed_frames->contains({})) &&
+            (!result.contains({}) || !result.at({}).valid))
+        result[{}] = model_envelope(mesh);
+    include_object_samples(result,std::array{&mesh},changed_frames);
     return result;
 }
 // Consume resolved Euler placement (X, then Y, then Z); this does not resolve

@@ -326,6 +326,7 @@ public:
     void set_candidate_filter(
         std::function<bool(const ViewerCandidate&)> candidate_filter,
         bool advance_on_hover = true);
+    void set_thread_pick_bands(std::vector<ThreadPickBand> bands);
     void set_candidate_priority(
         std::function<int(const ViewerCandidate&)> candidate_priority);
     // Offer an authored group immediately before its hit child in the shared

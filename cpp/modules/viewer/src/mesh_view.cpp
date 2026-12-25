@@ -4,6 +4,7 @@
 #include <zima/kernel/placement_route.hpp>
 #include <span>
 #include <zima/kernel/edge_midpoint_reference.hpp>
+#include <zima/viewer/assembly_midpoints.hpp>
 #include <zima/kernel/appearance_resolution.hpp>
 #include <zima/viewer/sweep_axis_route.hpp>
 #include <zima/kernel/transition_edge_display.hpp>
@@ -493,6 +494,7 @@ struct MeshView::Impl {
     std::map<std::pair<std::string,std::string>,bool> sketch_hv_mapping;
     std::function<void()> sketch_hv_changed;
     bool sketch_hv_notification_pending{};
+    std::vector<ThreadPickBand> thread_bands;
     std::function<int(const ViewerCandidate&)> candidate_priority;
     std::function<std::optional<ContainerSelectionGroup>(const ViewerCandidate&)> container_selection_parent;
     std::vector<ViewerCandidate> candidates;
@@ -1812,6 +1814,9 @@ void MeshView::set_mesh(zima::kernel::ViewerMesh mesh, bool fit_view, bool compl
     // Publish its privately owned tail only after joining, before indexing.
     std::future<std::vector<kernel::ViewerPoint>> midpoints;
     if(parallel_preparation)midpoints=std::async(std::launch::async,[&mesh] {
+        if(!mesh.assembly_packets.empty()&&mesh.original_references.edges.size()>=65536&&
+                std::thread::hardware_concurrency()>=8)
+            return assembly_midpoints(mesh.original_references);
         return kernel::prepared_edge_midpoints(std::as_const(mesh.original_references));
     });
     // The following preparation only filters edges and appends points.
@@ -2631,6 +2636,7 @@ void MeshView::set_selection_contract(std::vector<CandidateKind> allowed_kinds) 
     impl_->allowed_kinds = std::move(allowed_kinds);
     impl_->candidate_filter = {};
     impl_->candidate_priority = {};
+    impl_->thread_bands.clear();
     impl_->candidates.clear();
     impl_->active_candidate = 0;
     impl_->confirmed_candidate.reset();
@@ -2779,6 +2785,11 @@ void MeshView::set_container_selection_parent_provider(
         std::function<std::optional<ContainerSelectionGroup>(const ViewerCandidate&)> provider) {
     impl_->container_selection_parent=std::move(provider);
     reset_candidate_cycle();
+}
+
+void MeshView::set_thread_pick_bands(std::vector<ThreadPickBand> bands) {
+    impl_->thread_bands=std::move(bands);
+    impl_->candidates.clear();
 }
 
 void MeshView::set_candidate_priority(
@@ -2970,7 +2981,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
             impl_->display_picking_index?&*impl_->display_picking_index:nullptr,
             impl_->reference_picking_index?&*impl_->reference_picking_index:nullptr,
             [this](const auto& edge){return !is_sketch_wire_edge(edge)||impl_->sketch_wire_visible(edge);},
-            impl_->picking_metadata?&*impl_->picking_metadata:nullptr,nullptr,reference_query?&*reference_query:nullptr);
+            impl_->picking_metadata?&*impl_->picking_metadata:nullptr,nullptr,reference_query?&*reference_query:nullptr,impl_->thread_bands);
     if(!sketch_only&&!reference_query)for(const auto index:impl_->presentation_render_markers) {
         const auto& edge=impl_->mesh.edges[index];
         const auto polygon=render_marker_polygon(impl_->mesh,edge,impl_->view(),impl_->projection(width(),height()),width(),height());
@@ -8653,9 +8664,14 @@ void MeshView::paintGL() {
                         impl_->feature_preview_owner_ids.contains(
                             point.reference.owner_id);
                     const bool ordinary_sketch_point=sketch_candidate&&
-                        ordinary_sketch_point_owners.contains(point.reference.owner_id)&&
-                        sketch_candidate->instance_path==point.reference.instance_path&&
-                        point.reference.semantic_key.starts_with("point:");
+                        point.reference.semantic_key.starts_with("point:")&&
+                        ((ordinary_sketch_point_owners.contains(point.reference.owner_id)&&
+                          sketch_candidate->instance_path==point.reference.instance_path)||
+                         (sketch_candidate->kind==CandidateKind::Occurrence&&
+                          !point.reference.instance_path.empty()&&
+                          point.reference.instance_path.starts_with(sketch_candidate->instance_path)&&
+                          (!point.reference.semantic_key.starts_with("point:from:")||
+                           impl_->curve3d_point_owners.contains({point.display_owner_id,point.reference.instance_path}))));
                     const bool selected = (ordinary_sketch_point&&impl_->confirmed_candidate) || point.reference.owner_id ==
                             impl_->selected_container_origin_id ||
                         (!authored_preview && !point.display_owner_id.empty() && impl_->confirmed_candidate &&
@@ -8740,7 +8756,8 @@ void MeshView::paintGL() {
                         : marker_key=="fem:region:joint" ? theme.foreground
                         : marker_key.starts_with("fem:region:")
                             ? QColor(245,205,80)
-                        : marker_key == "point" && !point.display_owner_id.empty() &&
+                        : (marker_key == "point" || marker_key.starts_with("point:from:")) &&
+                            !point.display_owner_id.empty() &&
                             impl_->curve3d_point_owners.contains({point.display_owner_id,point.reference.instance_path})
                             ? theme.foreground
                         : (marker_key.starts_with("projection:point:")||marker_key.starts_with("projection:display-point:"))
@@ -9322,7 +9339,7 @@ void MeshView::paintGL() {
                 draw_circular_marker(painter,project(point.position),theme.foreground,7.0);
             draw_circular_marker(painter,project(point.position),hover?interaction::hover:
                 color!=impl_->command_snap_point_colors.end()?color->second:
-                point.construction?interaction::selected:palette().color(QPalette::Text),6.0);
+                point.construction?interaction::selected:theme.foreground,6.0);
         }
         paint_motion_control(painter);
         if(const auto point=placement_origin_handle_position())
@@ -9338,7 +9355,7 @@ void MeshView::paintGL() {
                 for(const auto& [a,b]:impl_->component_origin_guides)painter.drawLine(project(a),project(b));
                 draw_circular_marker(painter,project(point.position),QColor("#D05CFF"),6.0);
                 if(!impl_->component_origin_value_label.empty()) {
-                    painter.setPen(palette().color(QPalette::WindowText));
+                    painter.setPen(theme.foreground);
                     painter.drawText(project(point.position)+QPointF(10,-10),QString::fromStdString(impl_->component_origin_value_label));
                 }
                 break;

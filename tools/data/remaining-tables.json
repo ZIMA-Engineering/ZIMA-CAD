@@ -25,6 +25,276 @@
     "it"
   ],
   "labels": {
+    "catalog_steel_zinc": [
+      "Pozinkované plechy",
+      "Zinc-coated sheets",
+      "Verzinkte Bleche",
+      "Tôles zinguées",
+      "Оцинкованные листы",
+      "Blachy ocynkowane",
+      "Lamiere zincate"
+    ],
+    "catalog_tread": [
+      "Lístkové a žebrované plechy",
+      "Floor plates",
+      "Tränen- und Riffelbleche",
+      "Tôles larmées et striées",
+      "Рифлёные листы",
+      "Blachy łezkowe i ryflowane",
+      "Lamiere bugnate e striate"
+    ],
+    "catalog_punch": [
+      "Děrované plechy",
+      "Perforated sheets",
+      "Lochbleche",
+      "Tôles perforées",
+      "Перфорированные листы",
+      "Blachy perforowane",
+      "Lamiere forate"
+    ],
+    "catalog_profiled": [
+      "Trapézové a vlnité plechy",
+      "Trapezoidal and corrugated sheets",
+      "Trapez- und Wellbleche",
+      "Tôles trapézoïdales et ondulées",
+      "Трапециевидные и волнистые листы",
+      "Blachy trapezowe i faliste",
+      "Lamiere grecate e ondulate"
+    ],
+    "catalog_wear": [
+      "Otěruvzdorné plechy",
+      "Wear-resistant plates",
+      "Verschleißfeste Bleche",
+      "Tôles anti-abrasion",
+      "Износостойкие листы",
+      "Blachy trudnościeralne",
+      "Lamiere antiusura"
+    ],
+    "catalog_ss_cold": [
+      "Nerezové plechy válcované za studena",
+      "Cold-rolled stainless sheets",
+      "Kaltgewalzte Edelstahlbleche",
+      "Tôles inox laminées à froid",
+      "Холоднокатаные нержавеющие листы",
+      "Blachy nierdzewne walcowane na zimno",
+      "Lamiere inox laminate a freddo"
+    ],
+    "catalog_ss_hot": [
+      "Nerezové plechy válcované za tepla",
+      "Hot-rolled stainless plates",
+      "Warmgewalzte Edelstahlbleche",
+      "Tôles inox laminées à chaud",
+      "Горячекатаные нержавеющие листы",
+      "Blachy nierdzewne walcowane na gorąco",
+      "Lamiere inox laminate a caldo"
+    ],
+    "catalog_tube_stock": [
+      "Trubky podle rozměru a materiálu",
+      "Tubes by size and material",
+      "Rohre nach Abmessung und Werkstoff",
+      "Tubes par dimension et matière",
+      "Трубы по размеру и материалу",
+      "Rury według wymiarów i materiału",
+      "Tubi per dimensioni e materiale"
+    ],
+    "catalog_heating": [
+      "Topenářina",
+      "Heating systems",
+      "Heizungstechnik",
+      "Chauffage",
+      "Отопление",
+      "Technika grzewcza",
+      "Riscaldamento"
+    ],
+    "catalog_heads": [
+      "Dna a dýnka",
+      "Dished heads and caps",
+      "Böden und Kappen",
+      "Fonds bombés et bouchons",
+      "Днища и заглушки",
+      "Dennice i zaślepki",
+      "Fondi e calotte"
+    ],
+    "catalog_options": [
+      "Rozměry a materiály",
+      "Sizes and materials",
+      "Abmessungen und Werkstoffe",
+      "Dimensions et matières",
+      "Размеры и материалы",
+      "Wymiary i materiały",
+      "Dimensioni e materiali"
+    ],
+    "catalog_material": [
+      "Materiál a provedení",
+      "Material and finish",
+      "Werkstoff und Ausführung",
+      "Matière et finition",
+      "Материал и исполнение",
+      "Materiał i wykonanie",
+      "Materiale e finitura"
+    ],
+    "catalog_select": [
+      "Vybraná položka",
+      "Selected item",
+      "Ausgewählter Artikel",
+      "Article sélectionné",
+      "Выбранная позиция",
+      "Wybrana pozycja",
+      "Articolo selezionato"
+    ],
+    "catalog_filter": [
+      "Hledat rozměr nebo materiál",
+      "Find size or material",
+      "Abmessung oder Werkstoff suchen",
+      "Rechercher une dimension ou une matière",
+      "Найти размер или материал",
+      "Szukaj wymiaru lub materiału",
+      "Cerca dimensioni o materiale"
+    ],
+    "catalog_note": [
+      "Výběr platí pro tuto tabulku. Materiál v dílu se nemění.",
+      "Selection applies to this table only. The Part material stays unchanged.",
+      "Die Auswahl gilt nur für diese Tabelle. Der Werkstoff im Teil bleibt unverändert.",
+      "La sélection s’applique uniquement à ce tableau. La matière de la pièce reste inchangée.",
+      "Выбор действует только в таблице. Материал детали остаётся прежним.",
+      "Wybór dotyczy tylko tej tabeli. Materiał części pozostaje bez zmian.",
+      "La scelta vale solo per questa tabella. Il materiale della parte resta invariato."
+    ],
+    "catalog_type": [
+      "Provedení",
+      "Type",
+      "Ausführung",
+      "Type",
+      "Исполнение",
+      "Wykonanie",
+      "Tipo"
+    ],
+    "catalog_norm": [
+      "Norma",
+      "Standard",
+      "Norm",
+      "Norme",
+      "Стандарт",
+      "Norma",
+      "Norma"
+    ],
+    "catalog_pipe_s": [
+      "Bezešvé",
+      "Seamless",
+      "Nahtlos",
+      "Sans soudure",
+      "Бесшовные",
+      "Bez szwu",
+      "Senza saldatura"
+    ],
+    "catalog_pipe_w": [
+      "Svařované",
+      "Welded",
+      "Geschweißt",
+      "Soudés",
+      "Сварные",
+      "Spawane",
+      "Saldati"
+    ],
+    "catalog_thread": [
+      "Závitové trubky",
+      "Threaded tubes",
+      "Gewinderohre",
+      "Tubes filetés",
+      "Резьбовые трубы",
+      "Rury gwintowane",
+      "Tubi filettati"
+    ],
+    "catalog_pressure": [
+      "Tlakové trubky",
+      "Pressure tubes",
+      "Druckrohre",
+      "Tubes pour pression",
+      "Трубы для работы под давлением",
+      "Rury ciśnieniowe",
+      "Tubi per pressione"
+    ],
+    "catalog_wave": [
+      "Vlnitý",
+      "Corrugated",
+      "Gewellt",
+      "Ondulée",
+      "Волнистый",
+      "Falista",
+      "Ondulata"
+    ],
+    "catalog_ribbed": [
+      "Žebrovaný",
+      "Ribbed",
+      "Geriffelt",
+      "Striée",
+      "Ребристый",
+      "Ryflowana",
+      "Striata"
+    ],
+    "catalog_lozenge": [
+      "Lístkový",
+      "Teardrop",
+      "Tränenblech",
+      "Larmée",
+      "Чечевичный",
+      "Łezkowa",
+      "Bugnata"
+    ],
+    "catalog_model": [
+      "Model",
+      "Model",
+      "Modell",
+      "Modèle",
+      "Модель",
+      "Model",
+      "Modello"
+    ],
+    "catalog_pending": [
+      "Pouze rozměry. Pro přesný model chybí poloměry profilu.",
+      "Dimensions only. Profile radii are missing for an exact model.",
+      "Nur Maße. Für ein exaktes Modell fehlen die Profilradien.",
+      "Dimensions seules. Les rayons du profil manquent pour un modèle exact.",
+      "Только размеры. Для точной модели нужны радиусы профиля.",
+      "Tylko wymiary. Brak promieni profilu do dokładnego modelu.",
+      "Solo dimensioni. Mancano i raggi del profilo per il modello esatto."
+    ],
+    "catalog_rim": [
+      "Jmenovitá stálá tloušťka s. Čelo v XY, osa +Z. h je rovný okraj, H celková výška.",
+      "Nominal constant wall s. Rim in XY, axis +Z. h is the straight flange and H the overall height.",
+      "Konstante Nenndicke s. Rand in XY, Achse +Z. h ist die Bordhöhe, H die Gesamthöhe.",
+      "Épaisseur nominale constante s. Bord en XY, axe +Z. h est le bord droit et H la hauteur totale.",
+      "Постоянная номинальная толщина s. Торец в XY, ось +Z. h — прямой борт, H — полная высота.",
+      "Stała grubość nominalna s. Czoło w XY, oś +Z. h to wysokość prostej krawędzi, H to wysokość całkowita.",
+      "Spessore nominale costante s. Bordo in XY, asse +Z. h è il tratto diritto, H l’altezza totale."
+    ],
+    "catalog_dim": [
+      "Rozměry",
+      "Dimensions",
+      "Abmessungen",
+      "Dimensions",
+      "Размеры",
+      "Wymiary",
+      "Dimensioni"
+    ],
+    "catalog_room": [
+      "Pokojová teplota",
+      "Room temperature",
+      "Raumtemperatur",
+      "Température ambiante",
+      "Комнатная температура",
+      "Temperatura pokojowa",
+      "Temperatura ambiente"
+    ],
+    "catalog_hot": [
+      "Zvýšená teplota",
+      "Elevated temperature",
+      "Erhöhte Temperatur",
+      "Température élevée",
+      "Повышенная температура",
+      "Podwyższona temperatura",
+      "Temperatura elevata"
+    ],
     "wrench_space_original_drawing": [
       "Původní obrázek z tabulek ZIMA: prostor pro užití klíčů na šestihrany.",
       "Original drawing from the ZIMA tables: wrench clearance for hexagons.",
@@ -5588,13 +5858,13 @@
       "r₁ proviene dal catalogo. ArcelorMittal assume r₂ = r₁/2 per il calcolo delle proprietà della sezione. Il raggio di produzione non è garantito."
     ],
     "equal_angle_native_note": [
-      "Nativní modely EA mají výchozí délku L = 1000 mm, nezávisle na dodávaných obchodních délkách. Parametry a, t, r₁ a L řídí rozměry pomocí relací; r₂ je odvozený. Podélná osa těžiště je zapnutá.",
-      "Native EA models default to L = 1000 mm, independently of commercial supply lengths. Parameters a, t, r₁ and L drive dimensions through Relations; r₂ is derived. The longitudinal centroid axis is enabled.",
-      "Native EA-Modelle haben die Vorgabelänge L = 1000 mm, unabhängig von handelsüblichen Lieferlängen. Die Parameter a, t, r₁ und L steuern die Maße über Beziehungen; r₂ wird abgeleitet. Die Längsachse durch den Schwerpunkt ist aktiviert.",
-      "Les modèles natifs EA ont une longueur initiale L = 1000 mm, indépendante des longueurs commerciales. Les paramètres a, t, r₁ et L pilotent les cotes par relations ; r₂ est dérivé. L’axe longitudinal passant par le centre de gravité est activé.",
-      "Исходная длина нативных моделей EA — L = 1000 mm, независимо от товарных длин. Параметры a, t, r₁ и L задают размеры через зависимости; r₂ вычисляется. Продольная ось через центр тяжести включена.",
-      "Modele natywne EA mają domyślną długość L = 1000 mm niezależnie od długości handlowych. Parametry a, t, r₁ i L sterują wymiarami poprzez relacje. r₂ jest wielkością pochodną. Włączono oś podłużną przechodzącą przez środek ciężkości.",
-      "Lunghezza predefinita dei modelli nativi EA L = 1000 mm, indipendente dalle lunghezze commerciali. I parametri a, t, r₁ e L controllano le quote tramite relazioni. r₂ è derivato. È attivo l’asse baricentrico longitudinale."
+      "Obě větve vysunutí lze měnit samostatně. Relace sečte jejich délky, výchozí L = 100 + 100 = 200 mm. Parametry a, t a r₁ řídí průřez. r₂ je odvozený. Podélná osa těžiště je zapnutá.",
+      "Edit the two extrusion lengths independently. A relation adds them, giving L = 100 + 100 = 200 mm by default. Parameters a, t and r₁ drive the section. The toe radius r₂ is derived. The longitudinal centroid axis is enabled.",
+      "Beide Extrusionslängen sind einzeln änderbar. Eine Beziehung addiert sie. Vorgabe L = 100 + 100 = 200 mm. Die Parameter a, t und r₁ bestimmen den Querschnitt. r₂ ist abgeleitet. Die Längsachse durch den Schwerpunkt ist aktiviert.",
+      "Chaque côté de l’extrusion est réglable séparément. Une relation additionne les longueurs. Par défaut, L = 100 + 100 = 200 mm. Les paramètres a, t et r₁ pilotent la section. r₂ est calculé. L’axe longitudinal passant par le centre de gravité est activé.",
+      "Длины выдавливания в обе стороны меняются независимо. Зависимость суммирует их. По умолчанию L = 100 + 100 = 200 мм. Параметры a, t и r₁ задают сечение. Радиус r₂ вычисляется. Продольная ось через центр тяжести включена.",
+      "Obie długości wyciągnięcia można zmieniać niezależnie. Relacja je sumuje. Domyślnie L = 100 + 100 = 200 mm. Parametry a, t i r₁ określają przekrój. Promień r₂ jest obliczany. Włączono oś podłużną przechodzącą przez środek ciężkości.",
+      "Le due lunghezze di estrusione si modificano separatamente. Una relazione le somma. Valore iniziale L = 100 + 100 = 200 mm. I parametri a, t e r₁ definiscono la sezione. Il raggio r₂ è calcolato. È attivo l’asse baricentrico longitudinale."
     ],
     "equal_angle_mass_note": [
       "A a q jsou vypočteny z nominálního zaobleného průřezu při ρ = 7850 kg/m³; mohou se lišit od zaokrouhlených katalogových hodnot. Modely používají jeden materiál, konstrukční ocel S235.",
@@ -5678,13 +5948,13 @@
       "Dimensioni nominali secondo la norma EN indicata."
     ],
     "stock_native": [
-      "Nativní modely: S235, délka L = 1000 mm, rozměry řízené relacemi. Délku lze změnit; název souboru zůstává původní.",
-      "Native models: S235, length L = 1000 mm, dimensions driven by Relations. Length is editable; the filename retains its initial size.",
-      "Native Modelle: S235, Länge L = 1000 mm, Maße durch Relationen gesteuert. Die Länge ist änderbar; der Dateiname behält die Ausgangsgröße.",
-      "Modèles natifs : S235, longueur L = 1000 mm, cotes pilotées par relations. La longueur est modifiable ; le nom du fichier conserve les dimensions initiales.",
-      "Нативные модели: S235, длина L = 1000 мм, размеры управляются зависимостями. Длина изменяется; имя файла сохраняет исходный размер.",
-      "Modele natywne ze stali S235, długość L = 1000 mm, wymiary sterowane relacjami. Długość można zmieniać. Nazwa pliku zachowuje rozmiar początkowy.",
-      "Modelli nativi in S235, lunghezza L = 1000 mm, dimensioni controllate da relazioni. Lunghezza modificabile. Il nome del file conserva la misura iniziale."
+      "S235 · Obě větve vysunutí lze měnit samostatně. Relace sečte jejich délky, výchozí L = 100 + 100 = 200 mm.",
+      "S235 · Edit the two extrusion lengths independently. A relation adds them, giving L = 100 + 100 = 200 mm by default.",
+      "S235 · Beide Extrusionslängen sind einzeln änderbar. Eine Beziehung addiert sie. Vorgabe L = 100 + 100 = 200 mm.",
+      "S235 · Chaque côté de l’extrusion est réglable séparément. Une relation additionne les longueurs. Par défaut, L = 100 + 100 = 200 mm.",
+      "S235 · Длины выдавливания в обе стороны меняются независимо. Зависимость суммирует их. По умолчанию L = 100 + 100 = 200 мм.",
+      "S235 · Obie długości wyciągnięcia można zmieniać niezależnie. Relacja je sumuje. Domyślnie L = 100 + 100 = 200 mm.",
+      "S235 · Le due lunghezze di estrusione si modificano separatamente. Una relazione le somma. Valore iniziale L = 100 + 100 = 200 mm."
     ],
     "stock_nominal_radii": [
       "Poloměry jsou jmenovité hodnoty pro výpočet průřezu; skutečný výrobek podléhá výrobním tolerancím.",
@@ -26482,6 +26752,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/01-SHEETS",
+      "stock_catalogue": "sheet_links",
       "title": "directory_15-SEMI-FINISHED/01-SHEETS",
       "headers": [
         "item",
@@ -35470,6 +35741,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/01-SHEETS/01-HOT",
+      "stock_catalogue": "rolled_hot",
       "title": "sec_SH-EN10051",
       "heading": "sec_std_SH-EN10051",
       "headers": [
@@ -35702,6 +35974,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/01-SHEETS/02-COLD",
+      "stock_catalogue": "rolled_cold",
       "title": "sec_SH-EN10131",
       "heading": "sec_std_SH-EN10131",
       "headers": [
@@ -35870,6 +36143,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/08-TUBES/01-STRUCTURAL",
+      "stock_catalogue": "tube_link",
       "title": "sec_CHS-EN10219",
       "heading": "sec_std_CHS-EN10219",
       "headers": [
@@ -35959,6 +36233,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/08-TUBES/02-SEAMLESS",
+      "stock_catalogue": "tube_link",
       "title": "sec_PT-EN10216-1",
       "heading": "sec_std_PT-EN10216-1",
       "headers": [
@@ -36098,6 +36373,7 @@
     },
     {
       "path": "15-SEMI-FINISHED/08-TUBES/03-WELDED",
+      "stock_catalogue": "welded_link",
       "title": "sec_PT-EN10217-1",
       "heading": "sec_std_PT-EN10217-1",
       "headers": [
@@ -36234,6 +36510,96 @@
           "dimensions": 2
         }
       ]
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/03-ZINC",
+      "title": "catalog_steel_zinc",
+      "stock_catalogue": "steel_zinc",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/04-FLOOR",
+      "title": "catalog_tread",
+      "stock_catalogue": "tread",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/05-PERFORATED",
+      "title": "catalog_punch",
+      "stock_catalogue": "punch",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/06-PROFILED",
+      "title": "catalog_profiled",
+      "stock_catalogue": "profiled",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/07-WEAR",
+      "title": "catalog_wear",
+      "stock_catalogue": "wear",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/08-STAINLESS-COLD",
+      "title": "catalog_ss_cold",
+      "stock_catalogue": "ss_cold",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/01-SHEETS/09-STAINLESS-HOT",
+      "title": "catalog_ss_hot",
+      "stock_catalogue": "ss_hot",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "15-SEMI-FINISHED/08-TUBES/04-CATALOGUE",
+      "title": "catalog_tube_stock",
+      "stock_catalogue": "tube_stock",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "12-PIPES-VALVES/01-HEATING",
+      "title": "catalog_heating",
+      "stock_catalogue": "heating",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "12-PIPES-VALVES/01-HEATING/01-HEADS",
+      "title": "catalog_heads",
+      "stock_catalogue": "heads",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
     },
     {
       "path": "09-BEARINGS/01-PLAIN/01-BUSH",

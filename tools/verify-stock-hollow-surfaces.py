@@ -39,7 +39,7 @@ def main():
             r, t = row['r1'], row['t']
             for side, inset in [('outside', 0), ('inside', t)]:
                 selected = [ref for ref in refs if ref['key'].startswith('generated:thin:'+side+':')]
-                assert len(selected) == 8, (source.name, side, len(selected))
+                assert len(selected) == 16, (source.name, side, len(selected))
                 cylinders, planes = set(), set()
                 for ref in selected:
                     surface = native.run('reference.get', **ref, limit=1)['surface']
@@ -50,7 +50,7 @@ def main():
                         assert abs(abs(axis[2])-1) < 1e-10
                         assert abs(abs(origin[0])-(b/2-r)) < 1e-8
                         assert abs(abs(origin[1])-(h/2-r)) < 1e-8
-                        assert abs(surface['axial_max_mm']-surface['axial_min_mm']-row['L']) < 1e-8
+                        assert abs(surface['axial_max_mm']-surface['axial_min_mm']-row['L']/2) < 1e-8
                         cylinders.add(tuple(math.copysign(1, origin[i]) for i in (0, 1)))
                     else:
                         assert surface['kind'] == 'plane'
@@ -62,7 +62,7 @@ def main():
         finally:
             native.close()
         assert hashlib.sha256(source.read_bytes()).hexdigest() == digest
-        results.append(dict(filename=source.name, source_sha256=digest, analytic_surfaces=16,
+        results.append(dict(filename=source.name, source_sha256=digest, analytic_surfaces=32,
             radius_outer=r, radius_inner=r-t, inward_thickness=t, corner_centers=True))
         (output/'verification.json').write_text(json.dumps(results, indent=2)+'\n', encoding='utf-8')
         print('Verified analytic walls '+source.name, flush=True)

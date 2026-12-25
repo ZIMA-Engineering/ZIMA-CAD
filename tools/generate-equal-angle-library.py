@@ -24,10 +24,12 @@ LABELS = {
     't': ('Tloušťka t [mm]', 'Thickness t [mm]', 'Dicke t [mm]', 'Épaisseur t [mm]', 'Толщина t [mm]'),
     'r1': ('Vnitřní poloměr r1 [mm]', 'Root radius r1 [mm]', 'Innenradius r1 [mm]', 'Rayon intérieur r1 [mm]', 'Внутренний радиус r1 [mm]'),
     'r2': ('Poloměr konce ramene r2 [mm]', 'Toe radius r2 [mm]', 'Kantenradius r2 [mm]', 'Rayon du bord r2 [mm]', 'Радиус края полки r2 [mm]'),
-    'L': ('Délka L [mm]', 'Length L [mm]', 'Länge L [mm]', 'Longueur L [mm]', 'Длина L [mm]'),
+    'L': ('Celková délka L [mm]', 'Overall length L [mm]', 'Gesamtlänge L [mm]',
+          'Longueur totale L [mm]', 'Общая длина L [мм]', 'Długość całkowita L [mm]', 'Lunghezza totale L [mm]'),
 }
 RELATIONS = '\n'.join((
-    'd1 = a', 'd2 = t', 'd3 = r1', 'r2 = r1 / 2', 'd4 = r2', 'd16 = L',
+    'material = material.name',
+    'd1 = a', 'd2 = t', 'd3 = r1', 'r2 = r1 / 2', 'd4 = r2', 'L = d16 + d17',
     'stock = "L " & a & "x" & a & "x" & t & " - " & L', 'mass = model.mass', ''))
 
 
@@ -44,10 +46,13 @@ def parameters(native, values):
     rows = native.run('document.parameters.get')['parameters']
     for key, value in values.items():
         row = next((p for p in rows if p['key'] == key), None)
+        if key == 'L' and row is not None:
+            row['labels'] = dict(zip((*LANGUAGES, 'pl', 'it'), LABELS[key]))
+            continue
         if row is None:
             row = dict(key=key)
             rows.append(row)
-        row.update(labels=dict(zip(LANGUAGES, LABELS[key])), values={'': format(value, '.12g')})
+        row.update(labels=dict(zip((*LANGUAGES, 'pl', 'it'), LABELS[key])), values={'': format(value, '.12g')})
     native.run('document.parameters.set', parameters=rows)
 
 
@@ -60,6 +65,7 @@ def verify(native, values):
     feature = native.run('feature.get', container=FEATURE)
     assert feature['parameters']['centroid_centerline']
     physical = native.run('document.relations.get')
+    assert float(physical['parameters']['L']) == length and physical['parameters']['material'] == 'S235'
     volume = physical['model_values']['model.volume']
     mass = physical['model_values']['model.mass']
     assert math.isclose(volume, area*length, rel_tol=1e-10, abs_tol=1e-5), physical
@@ -76,7 +82,7 @@ def verify(native, values):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--seed', type=Path, default=LIBRARY/'EA-EN10056-1-050x050x005-L1000.prtz')
+    parser.add_argument('--seed', type=Path, default=LIBRARY/'EA-EN10056-1-050x050x005-L200.prtz')
     parser.add_argument('--stage', type=Path, required=True)
     parser.add_argument('--cli', type=Path, default=ROOT/'build/cpp-windows-release/command-audit-runtime/zima-cad-cli.exe')
     parser.add_argument('--limit', type=int)
@@ -87,8 +93,8 @@ def main():
     results = []
     for row in rows[:args.limit]:
         values = {k: row[k] for k in ('a', 't', 'r1')}
-        values.update(r2=row['r1']/2, L=1000)
-        name = f"EA-EN10056-1-{row['a']:03g}x{row['a']:03g}x{row['t']:03g}-L1000.prtz"
+        values.update(r2=row['r1']/2, L=200)
+        name = f"EA-EN10056-1-{row['a']:03g}x{row['a']:03g}x{row['t']:03g}-L200.prtz"
         path = stage/name
         assert not path.exists(), path
         native = api.Native(args.cli.resolve(), stage/'evidence'/path.stem)
@@ -104,10 +110,11 @@ def main():
                 ('part-sketch', SKETCH, 'Angle section')):
                 native.run('tree.rename', kind=kind, object=identity, name=label)
             sides = feature['parameters']['sides']
-            sides[1]['operation'] = 'none'
+            for side in sides:
+                side.update(operation='extrude', length=values['L']/2)
             native.run('feature.set', container=FEATURE, parameters=dict(
                 sides=sides, centroid_centerline=True, automatic_name='Extrusion'))
-            native.run('document.material.set', properties=[dict(
+            native.run('document.material.set', properties=[dict(key='MATERIAL_NAME', value='S235'), dict(
                 key='MASS_DENSITY', value='0.00000785', unit='kg/mm^3',
                 descriptions=dict(cs='Hustota', en='Mass density', de='Dichte',
                                   fr='Masse volumique', ru='Плотность'))])

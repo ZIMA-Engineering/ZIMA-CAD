@@ -58,7 +58,7 @@
 namespace zima::app {
 using namespace dxf;
 namespace {
-enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Sprocket,Keyway,StraightSpline,Section,Equation};
+enum class Tool {Select,Point,Arrow,Line,Polyline,Rectangle,Circle,Arc,ThreePointArc,Ellipse,EllipticalArc,Spline,Interpolation,Dimension,Split,Trim,Offset,Move,Copy,Mirror,Scale,Rotate,Array,Insert,Text,Frame,Title,Balloon,Hatch,Explode,Align,Extend,Fillet,Chamfer,Measure,Delete,Gear,Sprocket,Keyway,StraightSpline,Section,Equation};
 using Items=QMap<int,Shape>;
 struct Edit final:QUndoCommand{
     std::function<void(bool)> apply;
@@ -222,7 +222,7 @@ public:
     TextFace defaultFace;
     int defaultX=0,defaultY=1;
     QMap<QString,QLineEdit*> fields;
-    QMap<QString,TemplateBlock> templateCache;
+    QString preparedFormat;
     Drawing templateDrawing;
     TemplateBlock prepared;
     QMap<QString,QString> templateValues;
@@ -1206,19 +1206,34 @@ public:
         if(tool!=Tool::Title&&tool!=Tool::Frame)return;
         const bool title=tool==Tool::Title;
         const auto dir=QDir(prefs.resolved_paths.value("Formats"));
-        const auto path=dir.absoluteFilePath(title?"ZE-TITLE-BLOCK.tblz":"ZE-DRAWING-FRAME.frmz");
-        const auto variant=title?"ze-title-block-variant-"+language->currentText().toUpper():
-            "ze-frame-variant-"+format->currentText();
-        const auto info=QFileInfo(path);
-        const auto key=path+variant+QString::number(info.size())+"@"+QString::number(info.lastModified().toMSecsSinceEpoch());
+        const auto lang=language->currentText().toUpper();
+        const auto key=title?"ZE-TITLE-"+lang:"ZE-FRAME-"+format->currentText();
+        QString source=key+".dxf";
         try{
-            if(!templateCache.contains(key))
-                templateCache.insert(key,convertTemplate(path,variant,title));
+            // Read once per selection. A subsequent command sees edits even
+            // if file size and timestamp did not change.
+            if(preparedFormat!=key){
+                const auto path=dir.filePath("DXF/"+source);
+                const auto rowName="ZE-BOM-"+lang+".dxf";
+                const auto rowPath=dir.filePath("DXF/"+rowName);
+                TemplateBlock draft;
+                const bool hasLayout=QFileInfo::exists(path);
+                const bool hasRow=title&&QFileInfo::exists(rowPath);
+                if(!hasLayout||(title&&!hasRow)){
+                    // Legacy installations can still supply native families.
+                    source=title?"ZE-TITLE-BLOCK.tblz":"ZE-DRAWING-FRAME.frmz";
+                    draft=convertTemplate(dir.filePath(source),title?"ze-title-block-variant-"+lang:
+                        "ze-frame-variant-"+format->currentText(),title);
+                }
+                if(hasLayout){source=QFileInfo(path).fileName();draft.geometry=readFormat(path);}
+                if(hasRow){source=rowName;draft.row=readFormat(rowPath);}
+                prepared=std::move(draft);
+                preparedFormat=key;
+            }
             templateValues.clear();
             for(auto it=fields.cbegin();it!=fields.cend();++it)
                 templateValues.insert(templateTags().value(it.key()),it.value()->text().trimmed());
             templateValues["FORMAT"]=format->currentText();
-            prepared=templateCache.value(key);
             templateDrawing.blocks["preview"]=prepared.geometry;
             if(!prepared.row.members.empty()){
                 templateDrawing.blocks["row"]=prepared.row;
@@ -1231,9 +1246,30 @@ public:
             hint();
         }catch(const std::exception& e){
             qWarning("DXF template conversion failed: %s",e.what());
-            prepared={};preview={};status->setText(tr("Cannot convert template %1.").arg(info.fileName()));
+            preparedFormat.clear();prepared={};preview={};status->setText(tr("Cannot convert template %1.").arg(source));
         }
         update();
+    }
+    static Block readFormat(const QString& path){
+        QFile input(path);
+        Drawing file;
+        if(!input.open(QIODevice::ReadOnly)||!file.read(input.readAll())||input.error()!=QFile::NoError||
+           (file.units&&file.units!=4)||!file.dimensionPictures.empty())
+            throw std::runtime_error("Expected a complete millimetre DXF format");
+        auto block=importBlock(file,file,path,{}).definition;
+        if(block.members.empty())throw std::runtime_error("Empty or unsupported DXF format");
+        QSet<QString> fields;
+        for(auto& s:block.members){
+            if(templateLayers.contains(s.layer))s.layer=s.layer.mid(3);
+            if(s.kind!=Kind::Text||!s.name.startsWith('{')||!s.name.endsWith('}'))continue;
+            const auto tag=s.name.mid(1,s.name.size()-2);
+            if(!templateTags().values().contains(tag))continue;
+            if(fields.contains(tag))throw std::runtime_error("Duplicate DXF format field");
+            fields.insert(tag);
+            s.attributeTag=tag;
+            s.name.clear();
+        }
+        return block;
     }
     double blockScale()const{return modelUnits(paperScale->value());}
     Shape rowReference(QPointF p,double scale,const QString& name)const{
@@ -1723,6 +1759,7 @@ public:
         menu->popup(mapToGlobal(screen(p)).toPoint());
     }
     void cancel(){
+        preparedFormat.clear();
         endCycle();
         resetPicks();box=false;dragging=false;dragArc.reset();active=grip=-1;update();
     }
@@ -1818,7 +1855,7 @@ public:
         return id;
     }
     bool groupCommand()const{return tool==Tool::Delete||tool==Tool::Explode;}
-    bool modifyCommand()const{return groupCommand()||tool==Tool::Extend||tool==Tool::Trim||rounding();}
+    bool modifyCommand()const{return groupCommand()||tool==Tool::Extend||tool==Tool::Trim||tool==Tool::Split||rounding();}
     struct ModifyDraft {
         int first=-1,second=-1,hover=-1;
         QPointF a,b;
@@ -1829,13 +1866,18 @@ public:
         struct Cut {QList<double> stops;QMap<int,double> picks;};
         QMap<int,QMap<int,Cut>> cuts;
         std::optional<QPointF> stroke;
+        SplitPick start;
+        std::optional<std::pair<Shape,Shape>> split;
     } action;
     double lastCornerSize=5.;
     int modifyHit(QPointF p)const{
+        if(tool==Tool::Split&&options->active!=Input::Base)return -1;
         QList<int> hits;pick(p,&hits);
         for(int id:hits){
             const auto kind=doc.shapes.constFind(id)->kind;
             if(tool==Tool::Explode&&!canExplode(kind))continue;
+            if(tool==Tool::Split&&kind!=Kind::Line&&kind!=Kind::Circle&&kind!=Kind::Arc&&
+               kind!=Kind::Spline&&kind!=Kind::Ellipse&&kind!=Kind::Polyline)continue;
             if(tool==Tool::Trim){
                 if(options->active==Input::Base&&id==action.first)continue;
                 if(kind!=Kind::Line&&kind!=Kind::Circle&&kind!=Kind::Arc&&kind!=Kind::Polyline&&kind!=Kind::Spline&&
@@ -1853,6 +1895,10 @@ public:
         const auto label=[&](int id){return id<0?QString{}:doc.shapes.value(id).layer+"   #"+QString::number(id);};
         if(d.deletion)d.deletion->sync(selected);
         else if(groupCommand())d.reference(Input::Selection,count(selected.size()));
+        else if(tool==Tool::Split){
+            d.reference(Input::Base,label(action.first));
+            d.reference(Input::End,d.last?QString("%1 ; %2").arg(d.last->x(),0,'g',9).arg(d.last->y(),0,'g',9):QString{});
+        }
         else if(tool==Tool::Trim){
             qsizetype n=0;
             for(const auto& target:std::as_const(action.cuts))for(const auto& cut:target)n+=cut.picks.size();
@@ -1868,6 +1914,10 @@ public:
     void armModify(Input slot,bool clear){
         if(clear){
             if(groupCommand())selected.clear();
+            else if(tool==Tool::Split){
+                if(slot==Input::Base)action.first=-1;
+                action.split.reset();options->last.reset();
+            }
             else if(tool==Tool::Trim){
                 if(slot==Input::Base)action.cuts.clear();
                 else{setTrimBoundary(-1,{});slot=Input::Base;}
@@ -1877,6 +1927,7 @@ public:
                 if(tool==Tool::Extend){action.boundary.clear();action.extensions.clear();}
             }else{action.second=-1;action.extensions.clear();}
         }
+        if(tool==Tool::Split&&action.first<0)slot=Input::Base;
         action.hover=-1;action.stroke.reset();options->active=slot;syncModify();setFocus();
     }
     std::optional<Corner> pendingCorner(bool hover)const{
@@ -1893,6 +1944,10 @@ public:
             if(selected.empty())return tr("Select geometry first.");
             if(tool==Tool::Explode)return explode();
             commit({},selected,false);selected.clear();
+        }else if(tool==Tool::Split){
+            if(action.first<0)return tr("Select geometry first.");
+            if(!action.split)return tr("Pick a split point on the selected curve.");
+            commit({{action.first,action.split->first},{doc.next++,action.split->second}},{},false);
         }else if(rounding()){
             const auto result=pendingCorner(false);
             if(!result)return tr("The corner does not fit. Change the size or select another line.");
@@ -1909,6 +1964,26 @@ public:
     }
     void modifyPoint(QPointF p){
         auto& d=*options;
+        if(tool==Tool::Split){
+            if(d.active==Input::None)return;
+            const bool selecting=d.active==Input::Base;
+            const int id=selecting?modifyHit(p):action.first;
+            if(id<0)return;
+            const auto& source=*doc.shapes.constFind(id);
+            try{
+                const auto pick=splitPick(source,p,7./zoom);
+                if(!pick){status->setText(tr("Pick a split point on the selected curve."));return;}
+                if(selecting){
+                    action.first=id;action.start=*pick;d.last.reset();action.split.reset();
+                    d.active=Input::End;
+                }else{
+                    auto pieces=splitCurve(source,action.start,*pick);
+                    if(!pieces){status->setText(tr("Choose a different point. Both pieces must have length."));return;}
+                    action.split=std::move(pieces);d.last=pick->point;d.active=Input::None;
+                }
+            }catch(const std::exception&){status->setText(tr("Choose a different point. Both pieces must have length."));return;}
+            action.hover=-1;syncModify();return;
+        }
         if(tool==Tool::Trim&&d.active!=Input::End){
             if(d.active!=Input::Base)return;
             const int id=modifyHit(p);
@@ -1973,6 +2048,7 @@ public:
                 d->addInput(Input::Base,tr("Ořezat"));
                 d->addInput(Input::End,tr("Hranice"));
             }
+            else if(tool==Tool::Split){d->addInput(Input::Base,tr("Geometrie"));d->addInput(Input::End,tr("Split point"));}
             else if(tool==Tool::Extend){d->addInput(Input::Base,tr("Hranice"));d->addInput(Input::End,tr("Geometrie"));}
             else{
                 d->addInput(Input::Base,tr("Úsečka")+" 1");d->addInput(Input::End,tr("Úsečka")+" 2");
@@ -2031,6 +2107,9 @@ public:
             break;
         case Tool::Trim:msg=options&&options->active==Input::End?tr("Select the boundary."):
             tr("Click the part to remove between intersections.");break;
+        case Tool::Split:msg=options&&options->active==Input::Base?
+            tr("Select a curve. On a closed curve this sets the first split point."):
+            tr("Pick a split point on the selected curve.");break;
         case Tool::Gear:case Tool::Sprocket:case Tool::Keyway:case Tool::StraightSpline:case Tool::Section:msg=tr("Pick the block insertion point.");break;
         case Tool::Insert:msg=clicks.empty()?tr("Choose a block and pick its insertion point."):
             tr("Pick a second point or enter the rotation angle in degrees.");break;
@@ -2241,6 +2320,7 @@ void DxfEditor::Impl::buildUi(){
     add(Tool::Equation,"Equation","sketch-spline",tr("Curve by equation"));
     line();
     add(Tool::Trim,"Trim","sketch-trim",tr("Ořezat"));
+    add(Tool::Split,"Split","dxf-split",tr("Split"));
     add(Tool::Extend,"Extend","dxf-extend",tr("Extend"));
     add(Tool::Fillet,"Fillet","fillet",tr("Zaoblení"));
     add(Tool::Chamfer,"Chamfer","chamfer",tr("Sražení"));
@@ -2262,6 +2342,8 @@ void DxfEditor::Impl::buildUi(){
     defaultText=prefs.dxf_text_size;
     add(Tool::Frame,"Frame","drawing-format",tr("Drawing frame"));
     add(Tool::Title,"Title","title-block",tr("Title block"));
+    for(auto key:{Tool::Frame,Tool::Title})
+        actions[key]->setToolTip(actions[key]->text()+"\n"+tr("Edit templates in Drawing formats → DXF. Place both at the lower right paper corner."));
     paperPanel=new QWidget;
     auto* paper=new QVBoxLayout(paperPanel);paper->setContentsMargins(0,0,0,0);
     paperScale=new QDoubleSpinBox;paperScale->setObjectName("dxfPaperScale");
@@ -2349,7 +2431,7 @@ void DxfEditor::Impl::buildUi(){
     for(const auto& [id,aliases]:std::initializer_list<std::pair<QString,QString>>{
         {"Select","SEL SELECT"},{"Point","PO POINT"},{"Arrow","ARROW"},{"Line","L LINE"},{"Polyline","PL PLINE POLYLINE"},
         {"Rectangle","REC RECT RECTANGLE"},{"Circle","C CIRCLE"},{"Arc","A ARC"},{"ThreePointArc","ARC3 3PA"},{"Ellipse","EL ELLIPSE"},{"EllipticalArc","EA ELLIPTICALARC"},
-        {"Spline","SPL SPLINE"},{"Interpolation","SPLFIT INTERPOLATE"},{"Trim","TR TRIM"},{"Extend","EX EXTEND"},{"Align","AL ALIGN"},{"Offset","O OFFSET"},
+        {"Spline","SPL SPLINE"},{"Interpolation","SPLFIT INTERPOLATE"},{"Trim","TR TRIM"},{"Split","SPLIT"},{"Extend","EX EXTEND"},{"Align","AL ALIGN"},{"Offset","O OFFSET"},
         {"Fillet","F FILLET"},{"Chamfer","CHA CHAMFER"},{"Measure","DI DIST MEASURE"},
         {"Move","M MOVE"},{"Copy","CO COPY"},{"Mirror","MI MIRROR"},{"Rotate","RO ROTATE"},
         {"Scale","SC SCALE"},{"Array","AR ARRAY"},{"Explode","X EXPLODE"},{"Delete","E ERASE DELETE"},
@@ -2473,7 +2555,7 @@ int DxfEditor::Impl::pick(QPointF p,QList<int>* hits,bool preferSelected)const{
 QPointF DxfEditor::Impl::locate(QPointF p,Qt::KeyboardModifiers modifiers){
     snapped=false;tangentStart.reset();
     if(geometryInput(modifiers))return p;
-    if(modifyCommand()||tool==Tool::Hatch||tool==Tool::Offset||tool==Tool::Align)return p;
+    if((modifyCommand()&&!(tool==Tool::Split&&options->active==Input::End))||tool==Tool::Hatch||tool==Tool::Offset||tool==Tool::Align)return p;
     if(dragging&&grip>=2){
         const auto& s=*doc.shapes.constFind(active);
         if(s.kind==Kind::Dimension&&(grip>=3||s.dimensionKind!=DimKind::Linear))return p;
@@ -3210,6 +3292,14 @@ void DxfEditor::Impl::paintEvent(QPaintEvent*){
             auto result=pendingCorner(action.hover>=0);
             if(result){ghost(result->first);ghost(result->second);ghost(result->join);}
             else{highlight(action.first,interaction::selected);highlight(action.second,interaction::selected);}
+        }else if(tool==Tool::Split&&action.first>=0){
+            highlight(action.first,interaction::selected);
+            painter.save();painter.setPen(QPen(interaction::selected,0));
+            const auto marker=[&](QPointF p){painter.drawEllipse(p,5./zoom,5./zoom);};
+            if(splitLoop(*doc.shapes.constFind(action.first)))marker(action.start.point);
+            if(options->last)marker(*options->last);
+            if(options->inspecting(Input::Base))marker(action.start.point);
+            painter.restore();
         }else if(tool==Tool::Extend){
             highlight(action.first,interaction::selected);
             for(const auto& item:action.extensions)ghost(item);

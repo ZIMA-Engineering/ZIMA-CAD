@@ -293,6 +293,13 @@ int verify_browser_workspace(QApplication& application) {
                           "Wrong source directory or Cancel modified sources");
                 };
                 checkDirectory("fileManagerAddSource",QDir::homePath());
+                auto* logo=options.findChild<QLineEdit*>("fileManagerCompanyLogo");
+                check(logo,"Missing company logo field");
+                const auto previous_logo=logo->text();
+                logo->clear();
+                checkDirectory("fileManagerBrowseCompanyLogo",QFileInfo(localized.default_company_logo()).absolutePath());
+                check(logo->text().isEmpty(),"Cancel selected a company logo");
+                logo->setText(previous_logo);
                 sources->setCurrentCell(last,1);
                 sources->selectRow(last);flush();
                 checkDirectory("fileManagerBrowseSource",directory.path());
@@ -345,6 +352,13 @@ int verify_browser_workspace(QApplication& application) {
                 check(std::abs(sources->height()-height)<=2,"Source table did not shrink after page change");
                 window.resize(old);flush();
             }
+            auto* company=options.findChild<QLineEdit*>("fileManagerCompanyLogo");
+            auto* open_logo=options.findChild<QPushButton*>("fileManagerOpenCompanyLogo");
+            check(company&&company->isVisible()&&company->text()==localized.file_manager.company_logo&&
+                  company->placeholderText()==QDir::toNativeSeparators(localized.default_company_logo())&&
+                  open_logo&&open_logo->isVisible()&&open_logo->text()==QObject::tr("Open folder"),
+                  "Company logo field lost its default path or localized folder action");
+            company->setText(directory.filePath("pending.svg"));
             for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"}) {
                 auto* field=options.findChild<QLineEdit*>(QStringLiteral("fileManager")+key);
                 check(field&&field->isVisible()&&field->text()==localized.configured_paths.value(key),
@@ -363,6 +377,7 @@ int verify_browser_workspace(QApplication& application) {
             std::cout<<"Global settings "<<language<<": window="<<options.width()<<", tabs="<<sections->tabBar()->width()<<", required="<<sections->tabBar()->sizeHint().width()<<'\n';
             check(options.width()<=window.width(),"Global settings exceeded the application width");options.reject();flush();
             const auto cancelled=zima::app::ApplicationSettings::load(directory.path());
+            check(cancelled.file_manager.company_logo==localized.file_manager.company_logo,"Cancel saved company logo");
             check(cancelled.file_manager.backup_targets==localized.file_manager.backup_targets,"Cancel saved backup settings");
             for(const auto key:{"DirectoryPrototypes","MetadataPrototypes"})
                 check(cancelled.configured_paths.value(key)==localized.configured_paths.value(key),
@@ -402,6 +417,9 @@ int verify_browser_workspace(QApplication& application) {
         identities->cellWidget(1,0)->findChild<QPushButton*>()->click();flush();
         field(1,1)->setText("Last");flush();
         save.show_file_manager();flush();
+        const auto logo_path=directory.filePath("logo.svg");
+        check(QFile::copy(":/zima/branding/lockup-light.svg",logo_path),"Cannot create the selected logo fixture");
+        save.findChild<QLineEdit*>("fileManagerCompanyLogo")->setText("logo.svg");
         auto* selected=qobject_cast<QComboBox*>(rows->cellWidget(rows->rowCount()-2,5));
         check(selected->count()==3&&selected->currentData()=="unique-a"&&selected->currentText()=="Renamed · Company A",
               "Changing identities lost the linked source or included the empty row");
@@ -411,6 +429,7 @@ int verify_browser_workspace(QApplication& application) {
         save.buttons()->button(QDialogButtonBox::Ok)->click();flush();
         check(save.result()==QDialog::Accepted,"Cannot confirm collapsed source groups");
         const auto preferences=zima::app::ApplicationSettings::load(directory.path()).file_manager;
+        check(preferences.company_logo==logo_path,"Selected company logo did not persist across reload");
         check(preferences.identities.size()==2&&preferences.identities.first().company=="Company A"&&
               preferences.identities.first().name=="Renamed"&&preferences.identities.last().name=="Last"&&
               !preferences.identities.last().id.isEmpty()&&preferences.identities.last().id!="unique-a","Identity lost on reload");

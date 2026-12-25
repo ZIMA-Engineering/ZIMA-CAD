@@ -144,7 +144,7 @@ void verify(){
             require(checked,"No measurable thread candidate in axial or side projection");
         }
     }
-    auto shaft_doc=document::PartDocument::create_default();auto shaft=zima::test::circular_feature(shaft_doc,5,30);
+    auto shaft_doc=document::PartDocument::create_default();auto shaft=zima::test::circular_feature(shaft_doc,4.9,30);
     shaft_doc.history.push_back(shaft);
     const auto shaft_base=kernel.evaluate_history(shaft_doc.kernel_operations());
     const auto& refs=shaft_base.back().mesh.original_references;
@@ -158,10 +158,29 @@ void verify(){
         auto section=document::create_section();static_cast<void>(section.sketch.add_segment(-50,0,50,0));
         part.sections.push_back(section);live.add_part(part,chamfer);
         live.add_part(shaft_doc,shaft_result);
+        auto bore=document::PartDocument::create_default();
+        auto sleeve=test::circular_feature(bore,12,30),drill=test::circular_feature(bore,4.25,30);
+        drill.combine_mode=document::CombineMode::Subtract;bore.history={sleeve,drill};
+        const auto plain=kernel.evaluate_history(bore.kernel_operations());
+        auto inside=document::PartDocument::create_shaft_thread_container();
+        const auto start=test::profile_key(bore,sleeve,"z_min");
+        for(const auto& ref:plain.back().mesh.original_references.triangle_references)if(ref.surface) {
+            if(ref.owner_id==drill.id&&ref.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)inside.shaft_thread.cylinder=ref;
+            if(ref.owner_id==sleeve.id&&ref.semantic_key==start)inside.shaft_thread.start=ref;
+        }
+        inside.shaft_thread.length=15;bore.history.push_back(inside);
+        const auto threaded=kernel.evaluate_history(bore.kernel_operations());
+        require(std::abs(threaded.back().volume-plain.back().volume)<1.e-6,"Internal cosmetic thread changed the sleeve");
+        require(std::ranges::any_of(threaded.back().mesh.triangle_references,[&](const auto& face){
+            return face.owner_id==inside.id&&face.semantic_key=="thread:surface:nominal"&&
+                face.contour_surface&&std::abs(face.contour_surface->radius-5.)<1.e-7;
+        }),"Internal thread is missing its nominal cylinder");
+        live.add_part(bore,threaded);
         workspace::DrawingProjection projection(&live,{});
-        for(const auto* model:{&part,&shaft_doc})for(bool cut:{false,true}) {
-            if(cut&&model==&shaft_doc)continue;
-            auto measured=drawing::DrawingDocument::create_view(model->document_id,{}, {},drawing::ViewOrientation::Front);
+        for(const auto* model:{&part,&shaft_doc,&bore})for(bool cut:{false,true})
+        for(const auto orientation:{drawing::ViewOrientation::Front,drawing::ViewOrientation::Top}) {
+            if(cut&&(model!=&part||orientation!=drawing::ViewOrientation::Front))continue;
+            auto measured=drawing::DrawingDocument::create_view(model->document_id,{}, {},orientation);
             measured.display_style=drawing::DisplayStyle::HiddenEdges;
             if(cut)measured.section_id=section.id;
             projection.project(measured,{});

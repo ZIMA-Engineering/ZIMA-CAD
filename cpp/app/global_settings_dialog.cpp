@@ -1,6 +1,7 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include "global_settings_dialog.hpp"
+#include "directory_prototypes.hpp"
 #include "backup_page.hpp"
 #include "resource_icon.hpp"
 #include "bending_tools_editor.hpp"
@@ -717,14 +718,31 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         });
     }
     file_manager_company_name_=new QLineEdit(settings_.file_manager.company_name,file_manager_page_);
+    prepare_company_logo(settings_.default_company_logo());
     file_manager_company_logo_=new QLineEdit(settings_.file_manager.company_logo,file_manager_page_);
+    file_manager_company_logo_->setObjectName("fileManagerCompanyLogo");
+    file_manager_company_logo_->setPlaceholderText(QDir::toNativeSeparators(settings_.default_company_logo()));
     file_manager_company_website_=new QLineEdit(settings_.file_manager.company_website,file_manager_page_);
     auto* logo_row=new QWidget(file_manager_page_);auto* logo_layout=new QHBoxLayout(logo_row);logo_layout->setContentsMargins(0,0,0,0);
     logo_layout->addWidget(file_manager_company_logo_,1);auto* logo_browse=new QPushButton(tr("Procházet…"),logo_row);logo_layout->addWidget(logo_browse);
-    connect(logo_browse,&QPushButton::clicked,this,[this]{
-        const QString path=open_file(this,tr("Vybrat firemní logo"),file_manager_company_logo_->text(),
+    logo_browse->setObjectName("fileManagerBrowseCompanyLogo");
+    const auto logo_path=[this]{
+        const auto choice=file_manager_company_logo_->text().trimmed();
+        return choice.isEmpty()?settings_.default_company_logo():configured_directory(choice);
+    };
+    connect(logo_browse,&QPushButton::clicked,this,[this,logo_path]{
+        const QString path=open_file(this,tr("Vybrat firemní logo"),logo_path(),
             tr("Obrázky (*.svg *.png *.jpg *.jpeg *.webp)"),settings_.translations);
         if(!path.isEmpty())file_manager_company_logo_->setText(QDir::toNativeSeparators(path));
+    });
+    auto* logo_open=new QPushButton(resource_icon("web-folder"),tr("Open folder"),logo_row);
+    logo_open->setObjectName("fileManagerOpenCompanyLogo");
+    logo_layout->addWidget(logo_open);
+    connect(logo_open,&QPushButton::clicked,this,[this,logo_path]{
+        const auto file=logo_path();
+        const auto path=QFileInfo(file).absolutePath();
+        if(file.isEmpty()||!QFileInfo(path).isDir()||!QDesktopServices::openUrl(QUrl::fromLocalFile(path)))
+            QMessageBox::warning(this,tr("Správce souborů"),tr("Cannot open folder %1").arg(QDir::toNativeSeparators(path)));
     });
     file_manager_default_view_=new QComboBox(file_manager_page_);
     file_manager_default_view_->addItem(tr("Přehled"),"overview");file_manager_default_view_->addItem(tr("Soubory"),"files");
@@ -996,7 +1014,7 @@ bool GlobalSettingsDialog::submit() {
         return false;
     }
     settings_.file_manager.company_name=file_manager_company_name_->text().trimmed();
-    settings_.file_manager.company_logo=QDir::fromNativeSeparators(file_manager_company_logo_->text().trimmed());
+    settings_.file_manager.company_logo=configured_directory(file_manager_company_logo_->text());
     settings_.file_manager.company_website=file_manager_company_website_->text().trimmed();
     settings_.file_manager.default_view=file_manager_default_view_->currentData().toString();
     settings_.file_manager.thumbnail_size=file_manager_thumbnail_size_->value();

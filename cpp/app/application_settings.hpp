@@ -103,6 +103,7 @@ struct ApplicationSettings {
 
     [[nodiscard]] static ApplicationSettings load(
         const QString& working_directory = {}, const QString& executable = {});
+    [[nodiscard]] QString default_company_logo() const;
     [[nodiscard]] bool save(QString* error = nullptr) const;
     [[nodiscard]] QString text(const QString& key, const QString& fallback) const;
 };

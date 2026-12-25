@@ -714,11 +714,20 @@ bool candidate_recolors_wire_edge(
         return (edge.reference.owner_id == candidate.owner_id || edge.display_owner_id == candidate.owner_id) &&
             edge.reference.instance_path == candidate.instance_path;
     }
+    const auto native_sketch_geometry = [&] {
+        const auto& key = edge.reference.semantic_key;
+        return key.starts_with("segment:") || key.starts_with("trim_piece:") ||
+            key.starts_with("circle:") || key.starts_with("arc:") ||
+            key.starts_with("corner_radius:") || key.starts_with("ellipse:") ||
+            key.starts_with("elliptical_arc:") || key.starts_with("bspline:") ||
+            key.starts_with("text:");
+    };
     if (candidate.kind == CandidateKind::Occurrence) {
-        return !edge.construction && !edge.overlay &&
-            (!edge.reference.valid() || !edge.display_owner_id.empty()) &&
-            (candidate.instance_path.empty() ||
-             edge.reference.instance_path.starts_with(candidate.instance_path));
+        if (!edge.reference.instance_path.starts_with(candidate.instance_path)) return false;
+        // A visible Sketch is published as an overlay owned by this occurrence.
+        // Leave datum frames, reference projections and other overlays alone.
+        if (edge.overlay) return !edge.reference.instance_path.empty() && native_sketch_geometry();
+        return !edge.construction && (!edge.reference.valid() || !edge.display_owner_id.empty());
     }
     if (candidate.kind == CandidateKind::Container &&
         (candidate.semantic_key.empty() || candidate.semantic_key == "solid")) {
@@ -742,18 +751,7 @@ bool candidate_recolors_wire_edge(
     }
     if (candidate.kind == CandidateKind::Container &&
         candidate.semantic_key == "sketch") {
-        const auto& key = edge.reference.semantic_key;
-        const bool native_sketch_geometry =
-            key.starts_with("segment:") ||
-            key.starts_with("trim_piece:") ||
-            key.starts_with("circle:") ||
-            key.starts_with("arc:") ||
-            key.starts_with("corner_radius:") ||
-            key.starts_with("ellipse:") ||
-            key.starts_with("elliptical_arc:") ||
-            key.starts_with("bspline:") ||
-            key.starts_with("text:");
-        return native_sketch_geometry &&
+        return native_sketch_geometry() &&
             edge.reference.owner_id == candidate.owner_id &&
             edge.reference.instance_path == candidate.instance_path;
     }
@@ -1087,6 +1085,7 @@ struct PickingMetadata::Impl {
     // to the caller's packet (which may be retired asynchronously).
     const kernel::FaceReferenceArray display_faces,reference_faces;
     std::vector<std::size_t> thread_edges;
+    std::set<std::pair<std::string,std::string>> visible_threads;
     std::array<std::vector<std::size_t>,2> external_origins;
     std::map<StateOccurrence,std::set<std::string>> current_state_owners;
     template<class Reference> static StateOccurrence state_source(const Reference& ref) {
@@ -1139,7 +1138,10 @@ struct PickingMetadata::Impl {
         for(const auto& ref:display_point_references)displayed_points.insert(identity(ref));
         for(const auto& ref:display_edge_references)displayed_edges.insert(identity(ref));
         for(const auto& ref:display_axis_references)displayed_axes.insert(identity(ref));
-        for(const auto& face:display_faces)displayed_paths.insert(face.instance_path);
+        for(const auto& face:display_faces) {
+            displayed_paths.insert(face.instance_path);
+            if(face.is_thread_surface())visible_threads.emplace(face.owner_id,face.instance_path);
+        }
         for(const auto& edge:mesh.edges)displayed_paths.insert(edge.reference.instance_path);
         for(const auto& point:mesh.points)displayed_paths.insert(point.reference.instance_path);
         for(const auto& axis:mesh.axes)displayed_paths.insert(axis.reference.instance_path);
@@ -1174,7 +1176,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
     const PickingIndex* display_index, const PickingIndex* reference_index,
     const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible,
     const PickingMetadata* metadata,const PickingMetadata* reference_visibility_context,
-    const ReferencePickQuery* query) {
+    const ReferencePickQuery* query,std::span<const ThreadPickBand> thread_bands) {
     std::vector<ViewerCandidate> result;
     if(query&&query->faces&&!query->edges&&!query->points&&!query->axes) {
         // A displayed face already carries its exact source identity. No
@@ -1262,6 +1264,7 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             (!query||query->material_edges||edge.overlay||edge.construction||is_curve3d_edge(edge.reference.semantic_key));
     };
     std::optional<std::pair<std::string,std::string>> visible_treatment;
+    const ThreadPickBand* visible_thread=nullptr;
     const auto append_geometry = [&](const zima::kernel::ViewerMesh& source,
                                      CandidateGeometry geometry) {
         const bool axes_only=query&&query->display_prefix&&geometry==CandidateGeometry::OriginalReference;
@@ -1331,6 +1334,35 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             ? query ? (query->faces?visible_surface_candidates(source,ray_origin,ray_direction,display_index,*query):std::vector<PickCandidate>{})
                 : ray_hits(source, ray_origin, ray_direction, true, display_index, {}, true)
             : std::vector<PickCandidate>{};
+        if(!query&&!thread_bands.empty()&&!data.visible_threads.empty()) {
+            const auto hit=std::ranges::find_if(display_face_hits,[](const auto& face) {
+                const auto& key=face.reference.semantic_key;
+                return !key.starts_with("thread:surface:")&&!key.starts_with("origin:")&&key!="plane"&&key!="plane:end";
+            });
+            if(hit!=display_face_hits.end()) {
+                auto owner=hit->reference.owner_id,key=hit->reference.semantic_key;
+                while(const auto parent=kernel::boolean_face_parent(key)){owner=parent->first;key=parent->second;}
+                for(const auto& band:thread_bands) {
+                    if(band.path!=hit->reference.instance_path||band.support_owner!=owner||band.support_key!=key||
+                        !data.visible_threads.contains({band.owner,band.path}))continue;
+                    // Resolve the analytic intersection on the same side as the visible
+                    // fragment. A back-facing bore must use the far root of the ray.
+                    const auto delta=subtract(ray_origin,band.origin);
+                    const auto u=cross(delta,band.axis),v=cross(ray_direction,band.axis);
+                    const double a=dot(v,v),b=dot(u,v),c=dot(u,u)-band.radius*band.radius;
+                    const double disc=b*b-a*c;
+                    if(a<1.e-18||disc<0.)continue;
+                    const double t=(-b+std::copysign(std::sqrt(disc),a*hit->distance+b))/a;
+                    if(t<0.)continue;
+                    const auto p=add_scaled(ray_origin,ray_direction,t);
+                    if(dot(subtract(p,band.origin),band.axis)<band.start-1.e-7||
+                        dot(subtract(p,band.end),band.normal)>1.e-7)continue;
+                    visible_thread=&band;
+                    result.push_back({CandidateKind::Container,hit->distance,hit->triangle,band.owner,{},band.path,geometry});
+                    break;
+                }
+            }
+        }
         if(query&&(!query->occluders||query->occluders==&mesh))
             for(const auto& hit:display_face_hits)remember_occluder(hit.triangle);
         if(!display_face_hits.empty()) {
@@ -1852,6 +1884,14 @@ std::vector<ViewerCandidate> ordered_viewer_candidates(
             // visible curve hit must select its owner before the solid under
             // that stroke; reference-taking candidate kinds remain unchanged.
             if(result_curve(left)!=result_curve(right))return result_curve(left);
+            // The untrimmed stock and its profile can be closer than the
+            // visible bore wall. Keep them available for cycling after the thread.
+            if(visible_thread) {
+                const auto on_thread=[&](const auto& candidate) {
+                    return candidate.owner_id==visible_thread->owner&&candidate.instance_path==visible_thread->path;
+                };
+                if(on_thread(left)!=on_thread(right))return on_thread(left);
+            }
         }
         if(visible_treatment&&left.kind==CandidateKind::Container&&right.kind==CandidateKind::Container) {
             // A narrow, actually hit treatment face must not lose ordinary
@@ -1907,8 +1947,15 @@ std::optional<ViewerCandidate> occurrence_candidate(
     };
     if (auto displayed = find_in(mesh.triangle_references,
             CandidateGeometry::Display)) return displayed;
-    return find_in(mesh.original_references.triangle_references,
-        CandidateGeometry::OriginalReference);
+    if (auto original = find_in(mesh.original_references.triangle_references,
+            CandidateGeometry::OriginalReference)) return original;
+    // A skeleton can consist entirely of authored wires. It has no face index.
+    ViewerCandidate wire{CandidateKind::Occurrence, 0.0, std::numeric_limits<std::size_t>::max(),
+        {}, {}, instance_path, CandidateGeometry::Display};
+    if (std::ranges::any_of(mesh.edges, [&](const auto& edge) {
+            return candidate_recolors_wire_edge(wire,edge);
+        })) return wire;
+    return std::nullopt;
 }
 
 bool matches_selection_filter(const ViewerCandidate& candidate, SelectionFilter filter) {

@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../frame_regeneration.hpp"
 #include <zima/ui/operation_activity.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
@@ -444,7 +445,7 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
                 prepared->generation==root->session.data_generation()&&prepared->publication==viewer_->base_mesh_revision()&&
                 component_scene(root->session.document()))
             before=root->session.document();
-        workspace::regenerate_assembly(workspace_, kernel_, id, part_calculation_policy());
+        regenerate_with_frames(workspace_,kernel_,id,part_calculation_policy(),application_settings_.file_manager);
         refresh_tabs();
         std::function<bool()> retain;
         if(const auto* current=workspace_.open_assembly(id);before&&current&&

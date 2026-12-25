@@ -14,6 +14,8 @@
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QLineEdit>
+#include <QLabel>
+#include <cmath>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QToolButton>
@@ -69,6 +71,10 @@ public:
         standard_->setCurrentIndex(static_cast<int>(pending_.shaft_thread.standard));
         size_=new QComboBox(this);size_->setObjectName("shaftThreadSize");
         form->addRow(tr("Typ závitu"),standard_);form->addRow(tr("Rozměr závitu"),size_);
+        all_sizes_=new QCheckBox(tr("Show all sizes"),this);
+        all_sizes_->setObjectName("shaftThreadAllSizes");
+        side_=new QLabel(this);side_->setObjectName("shaftThreadSide");
+        form->addRow(side_,all_sizes_);
         root_=number(pending_.shaft_thread.root_diameter,"shaftThreadRootDiameter");
         length_=number(pending_.shaft_thread.length,"shaftThreadLength");
         factor_=number(pending_.shaft_thread.runout_pitch_factor,"shaftThreadRunoutFactor",ui::InputQuantity::Scalar);
@@ -77,7 +83,8 @@ public:
         ui::bind_numeric_value_lock(length_,"length",pending_.value_locks,[this]{notify();});
         ui::bind_numeric_value_lock(factor_,"runout_pitch_factor",pending_.value_locks,[this]{notify();});
         factor_->setMinimum(0);factor_->setSuffix(tr(" × stoupání"));
-        form->addRow(tr("Patní průměr"),root_);
+        root_label_=new QLabel(tr("Patní průměr"),this);
+        form->addRow(root_label_,root_);
         end_=new QComboBox(this);end_->setObjectName("shaftThreadEnd");
         end_->addItem(resource_foreground_icon("extent-length"),tr("Délka"),static_cast<int>(document::EndCondition::Length));
         end_->addItem(resource_foreground_icon("extent-up-to"),tr("Až k"),static_cast<int>(document::EndCondition::UpTo));
@@ -96,6 +103,7 @@ public:
         modeled_->setChecked(pending_.shaft_thread.modeled);form->addRow(modeled_);
         content_layout()->addLayout(form);
         refill(false);
+        connect(all_sizes_,&QCheckBox::toggled,this,[this] { refill(false);notify(); });
         connect(standard_,&QComboBox::currentIndexChanged,this,[this] { refill(true);notify(); });
         connect(size_,&QComboBox::activated,this,[this] { select_size();notify(); });
         for (auto* field : {root_,length_,factor_})
@@ -123,7 +131,8 @@ public:
         auto value=pending_;auto& p=value.shaft_thread;
         value.name=name_->text().toStdString();
         p.standard=static_cast<document::ThreadStandard>(standard_->currentIndex());
-        p.root_diameter=root_->value();p.length=length_->value();
+        if (size_->currentIndex()<0) p.designation.clear();
+        p.root_diameter=internal()?2.*p.cylinder.surface->radius:root_->value();p.length=length_->value();
         p.modeled=modeled_->isChecked();p.left_hand=left_hand_->isChecked();
         p.runout_pitch_factor=factor_->value();p.runout_enabled=end_->currentIndex()==0 && runout_->isChecked();
         p.end_condition=static_cast<document::EndCondition>(end_->currentData().toInt());
@@ -141,7 +150,11 @@ public:
     void set_reference(kernel::FaceReference ref,const QString& label) {
         if (active_<0) return;
         const int row=active_;auto& p=pending_.shaft_thread;
-        if (row==0) p.cylinder=std::move(ref);
+        if (row==0) {
+            const bool replaced=p.cylinder!=ref;
+            p.cylinder=std::move(ref);
+            refill(replaced);
+        }
         if (row==1) p.start=std::move(ref);
         if (row==2) p.chamfer=std::move(ref);
         if (row==3) p.end=std::move(ref);
@@ -152,30 +165,63 @@ public:
     bool set_numeric(std::string_view key,double value) {
         if (pending_.value_locks.contains(std::string(key)))return false;
         if (value<=0) throw std::runtime_error("Rozměr musí být kladný.");
-        if (key=="root_diameter") root_->setValue(value);
+        if (key=="root_diameter" && !internal()) root_->setValue(value);
         else if (key=="length" && end_->currentData().toInt()==static_cast<int>(document::EndCondition::Length))
             length_->setValue(value);
         else return false;
         return true;
     }
 protected:
-    bool submit() override { commit_(pending());return true; }
+    bool submit() override {
+        if (size_->currentIndex()<0) throw std::runtime_error(tr("Select a thread size.").toStdString());
+        commit_(pending());return true;
+    }
 private:
     QDoubleSpinBox* number(double value,const char* name,ui::InputQuantity quantity=ui::InputQuantity::Length) {
         auto* result=new ui::UnitDoubleSpinBox(quantity,this);result->setObjectName(name);
         result->setRange(0.001,1e6);result->setValue(value);
         result->setKeyboardTracking(false);return result;
     }
+    bool internal() const {
+        const auto& surface=pending_.shaft_thread.cylinder.surface;
+        return surface&&surface->reversed;
+    }
     void refill(bool select) {
-        const QSignalBlocker blocker(size_);
+        const QSignalBlocker blocker(size_),root_block(root_),all_block(all_sizes_);
+        const auto& p=pending_.shaft_thread;
+        const auto& surface=p.cylinder.surface;
+        const bool bore=internal();
+        root_label_->setText(bore?tr("Průměr otvoru"):tr("Patní průměr"));
+        root_->setEnabled(!bore);
+        side_->setText(!surface?QString{}:bore?tr("Internal thread"):tr("External thread"));
+        all_sizes_->setEnabled(bool(surface));
         sizes_=load_thread_catalog(standard_->currentData().toString());
-        size_->clear();int selected=0;
+        if (surface&&!all_sizes_->isChecked()) {
+            const double d=2.*surface->radius;
+            // Catalogue suggestions only. Allow for an undersize blank and
+            // common pilot drills between the minor and pitch diameters.
+            std::erase_if(sizes_,[&](const auto& size) {
+                if (!select && size.designation.toStdString()==p.designation) return false;
+                if (bore) {
+                    const double delta=d-size.internal_root_diameter;
+                    return d>=size.nominal_diameter || delta < -std::min(.1,.1*size.pitch) ||
+                        delta > std::min(.5,.3*size.pitch);
+                }
+                const double delta=size.nominal_diameter-d;
+                return d<=size.external_root_diameter || delta < -.02 || delta>std::min(.5,.04*size.nominal_diameter);
+            });
+        }
+        size_->clear();int selected=-1;
         for (const auto& value : sizes_) {
             if (value.designation.toStdString()==pending_.shaft_thread.designation) selected=size_->count();
             size_->addItem(value.designation);
         }
+        if (selected<0&&select&&!sizes_.empty()) selected=0;
+        size_->setPlaceholderText(tr("Select a thread size."));
         size_->setCurrentIndex(selected);
-        if (select) select_size();
+        if (select&&selected>=0) select_size();
+        else if(bore)root_->setValue(2.*surface->radius);
+        else if(!surface)root_->setValue(p.root_diameter);
     }
     void select_size() {
         const int index=size_->currentIndex();
@@ -184,7 +230,7 @@ private:
         document::select_shaft_thread_size(pending_,static_cast<document::ThreadStandard>(standard_->currentIndex()),
             {value.designation.toStdString(),value.nominal_diameter,value.pitch,value.internal_root_diameter,value.external_root_diameter,value.preferred});
         const QSignalBlocker blocker(root_);
-        root_->setValue(pending_.shaft_thread.root_diameter);
+        root_->setValue(internal()?2.*pending_.shaft_thread.cylinder.surface->radius:pending_.shaft_thread.root_diameter);
     }
     void refresh_fields() {
         const bool up_to=end_->currentData().toInt()==static_cast<int>(document::EndCondition::UpTo);
@@ -199,7 +245,7 @@ private:
             const auto ref=reference(row);
             auto* indicator=ui::build_reference_row_indicator([this,row] {
                 auto& p=pending_.shaft_thread;
-                if(row==0)p.cylinder={};else if(row==1)p.start={};
+                if(row==0){p.cylinder={};refill(false);}else if(row==1)p.start={};
                 else if(row==2)p.chamfer.reset();else p.end.reset();
                 inspected_[row]=false;labels_[row].clear();active_=row;refresh_fields();notify();
             });
@@ -216,6 +262,8 @@ private:
     }
     void notify() { if (changed) changed(); }
     Container pending_;std::function<void(Container)> commit_;
+    QLabel *root_label_{},*side_{};
+    QCheckBox* all_sizes_{};
     QLineEdit* name_{};QTableWidget* refs_{};
     std::array<ui::ReferenceCellItem*,4> fields_{};
     std::array<QToolButton*,4> eyes_{};

@@ -23,6 +23,12 @@ void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
         const auto role=item?item->data(0,Qt::UserRole+3).toString():QString{};
         if(!role.startsWith("body-properties")&&role!="document-measurement")return;
     }
+    if(item&&item->data(0,Qt::UserRole+3)=="assembly-frame") {
+        if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
+           item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
+            show_frame_layout(item->data(0,Qt::UserRole).toString().toStdString());
+        return;
+    }
     if(item&&item->data(0,Qt::UserRole+3)=="assembly-weld") {
         if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id()&&
            item->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path())
@@ -352,6 +358,7 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
             if(!retain()||!activation_uses_published_material(workspace_,path))return false;
             kernel::ViewerMesh origins;
             if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+                if(!part->session.document().body_properties.empty())return false;
                 origins=active_part_origins(part->session.document());
                 const auto top=workspace_.displayed_document_id();
                 const auto transform=[&](auto point){return workspace_.occurrence_point_to_scene(top,path,point);};

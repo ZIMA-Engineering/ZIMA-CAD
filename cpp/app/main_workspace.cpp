@@ -640,6 +640,39 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
     assembly_table.instances={{"Assembly variant",{{"Block","yes"}}}};static_cast<void>(workspace::set_family_table(drawing_models,assembly_id,assembly_table));
     const auto assembly_variant=workspace::open_family_instance(drawing_models,kernel,assembly_id,"Assembly variant");
     const auto assembly_saved=workspace::prepare_document_save(drawing_models,assembly_variant,assembly_path).write();static_cast<void>(workspace::complete_document_save(drawing_models,assembly_saved));
+    {
+        app::AssemblyWorkspaceWindow picked;
+        picked.setAttribute(Qt::WA_DontShowOnScreen);
+        picked.resize(1280,800);picked.show();flush();
+        auto* tabs=picked.findChild<QTabBar*>("documentTabs");
+        const auto choose=[&](int row){
+            bool shown=false;
+            QTimer tick;tick.setInterval(20);
+            QObject::connect(&tick,&QTimer::timeout,&picked,[&]{
+                auto* dialog=picked.findChild<QDialog*>("componentFamilyDialog");
+                if(!dialog||!dialog->isVisible())return;
+                tick.stop();
+                auto* grid=dialog->findChild<QTableWidget*>("componentFamilyTable");
+                shown=grid&&grid->rowCount()==2&&assembly_variant==assembly_id+":family:"+
+                    grid->item(1,0)->data(Qt::UserRole).toString().toStdString();
+                if(!shown||row<0){dialog->reject();return;}
+                grid->selectRow(row);
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            });
+            tick.start();
+            return picked.open_document_path(QString::fromStdWString(assembly_path.wstring()),true)&&shown;
+        };
+        const auto active=[&]{return tabs->tabData(tabs->currentIndex()).toString().toStdString();};
+        if(!verify(tabs&&choose(-1)&&tabs->count()==0&&picked.execute_console_command("documents").data.empty(),
+            "Cancelling the Assembly chooser opened a model"))return 1;
+        if(!verify(choose(1)&&tabs->count()==1&&active()==assembly_variant&&choose(-1)&&active()==assembly_variant&&
+            choose(1)&&tabs->count()==1,"Assembly variant tab was duplicated or lost"))return 1;
+        tabs->tabCloseRequested(0);flush();
+        if(!verify(!tabs->count()&&picked.execute_console_command("documents").data.empty(),
+            "Closing the last Assembly member retained the hidden source"))return 1;
+        if(!verify(choose(1)&&choose(0)&&tabs->count()==2&&active()==assembly_id,
+            "Assembly original could not be opened alongside its variant"))return 1;
+    }
     auto empty_drawing=drawing::DrawingDocument::create_default();empty_drawing.add_data_source({assembly_id,assembly_path,"Assembly"});drawing_models.add_drawing(empty_drawing);
     drawing_window.edit_workspace_document(empty_drawing.document_id);drawing_window.resize(1200,900);drawing_window.show();flush();
     variants=drawing_window.findChild<QComboBox*>("drawingSourceVariant");const int assembly_index=variants->findData(QString::fromStdString(assembly_variant));
@@ -3475,10 +3508,14 @@ int verify_shaft_thread_command(QApplication& application,zima::app::AssemblyWor
     if (!verify(std::abs(inline_edited.history.back().shaft_thread.root_diameter-8.03)<1e-8 &&
             inline_edited.history.back().shaft_thread.designation=="M10" && view->camera_state()==camera,
             "Closed View edit lost its numeric diameter, catalog designation or camera")) return 1;
-    auto missing=inline_edited;
-    missing.document_id=zima::document::PartDocument::create_default().document_id;
-    missing.history={missing.history.back()};missing.history_order.clear();missing.history_cursor=0;
-    missing.sketches.clear();
+    // Keep an ordinary editable Body with the thread in its active history.
+    // Dropping only the flat history list leaves stale Body entries behind.
+    auto missing=zima::document::PartDocument::create_default();
+    missing.history.push_back(inline_edited.history.back());
+    zima::document::BodyHistoryGraph repair_history;
+    static_cast<void>(repair_history.create_body("Repair"));
+    repair_history.insert({zima::document::PartHistoryKind::Feature,feature_id});
+    missing.set_body_history(std::move(repair_history));
     const auto missing_path=directory/"shaft-thread-missing-ui.prtz";
     missing.save(missing_path,kernel.evaluate_history(missing.kernel_operations()));
     if (!verify(window.open_document_path(QString::fromStdString(missing_path.string())),
@@ -8445,7 +8482,10 @@ int verify_standalone_trim_preview(QApplication& application, const std::filesys
         const double x=circular?10.:5.;const auto line=source.add_segment(x,-10,x,30);
         auto reference=zima::sketcher::Sketch::create_external_reference(zima::sketcher::ExternalReferenceKind::Edge);
         reference.source_document_id=document.document_id;reference.source_owner_id=source.id;reference.source_semantic_key="segment:"+line;
-        reference.cached_points={{x,-10},{x,30}};sketch.add_external_reference(reference);
+        reference.cached_points={{x,-10},{x,30}};
+        zima::kernel::BSplineGeometry exact;
+        exact.degree=1;exact.knots={0,0,1,1};exact.weights={1,1};exact.poles={{x,-10,0},{x,30,0}};
+        reference.exact_spline=exact;sketch.add_external_reference(reference);
         document.history.insert(document.history.begin(),owner);document.sketches={source,sketch};graph.insert({PartHistoryKind::Feature,owner.id});
     }
     graph.insert({PartHistoryKind::Feature,feature.id});
@@ -8486,11 +8526,19 @@ int verify_standalone_trim_preview(QApplication& application, const std::filesys
     trim->trigger();flush();if(!cut())return 1;
     trim->trigger();flush();if(!verify(count()==1,"Restarting Trim lost or doubled the previous gesture") || !cut() || !verify(count()==0,"Second trim gesture was not immediately visible"))return 1;
     window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+    auto* properties=window.findChild<QPushButton*>("sketchOpenButton");
+    if(!verify(properties&&properties->isVisible(),"Trim did not return to Sketch Properties"))return 1;
+    auto* owner=properties->parentWidget();
+    while(owner&&!qobject_cast<QDialog*>(owner))owner=owner->parentWidget();
+    if(!verify(owner&&owner->findChild<QDialogButtonBox*>(),"Missing Sketch confirmation"))return 1;
+    owner->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     if(!verify(target().segments.empty()&&target().circles.empty()&&target().arcs.empty(),"Finishing Sketch missed its pending trim"))return 1;
     if(external) {
         const auto saved=PartDocument::load(path);
-        if(!verify(saved.sketches.front().serialized()==document.sketches.front().serialized()&&target().external_references==sketch.external_references,
+        const auto& original=document.sketches.front();
+        const auto source=std::ranges::find(saved.sketches,original.id,&zima::sketcher::Sketch::id);
+        if(!verify(source!=saved.sketches.end()&&source->serialized()==original.serialized()&&target().external_references==sketch.external_references,
             "Mouse trim changed its external source or reference identity"))return 1;
     }
     std::cout << "Standalone trim preview contracts passed\n";return 0;
@@ -10776,12 +10824,56 @@ int verify_nested_body_sketch_ui(QApplication& application, const std::filesyste
         QMouseEvent event(type,position,QPointF(view->mapToGlobal(position.toPoint())),button,buttons,Qt::NoModifier);
         QApplication::sendEvent(view,&event);flush();
     };
-    send(QEvent::MouseMove,*picked,Qt::NoButton,Qt::NoButton);
-    send(QEvent::MouseButtonPress,*picked,Qt::LeftButton,Qt::LeftButton);
-    send(QEvent::MouseMove,*picked+QPointF(18,12),Qt::NoButton,Qt::LeftButton);
-    if (!verify(!has_later(active_path) && has_later(passive_path),
-            "Dragging a nested Sketch point discarded Assembly context or restored later Body history")) return 1;
-    send(QEvent::MouseButtonRelease,*picked+QPointF(18,12),Qt::LeftButton,Qt::NoButton);
+    // The Sketcher owns a private draft. Verify coordinates against the
+    // world ray and the known fixture transforms before testing persistence.
+    const auto drag_twice=[&](const auto& source,const std::string& path,bool in_part){
+        const auto& id=source.points[1].id;
+        const auto at_target=[&](const auto& target){
+            const auto* draft=window.active_sketch_for_test();
+            const auto* point=draft?draft->find_point(id):nullptr;
+            return point&&draft->id==source.id&&std::hypot(point->x-target.x,point->y-target.y)<1.e-6&&
+                window.active_occurrence_path_for_test()==path&&has_later(passive_path)&&(!in_part||!has_later(path));
+        };
+        auto previous=source.points[1];
+        for(auto delta:{QPointF(18,12),QPointF(-25,7)}){
+            const auto here=*picked;
+            const auto target=here+delta;
+            const auto ray=view->ray_at(target);
+            if(!verify(ray.has_value(),"Missing drag ray"))return false;
+            const auto& [o,d]=*ray;
+            // Placed Part sketch (-30,25+u,80-v), subassembly sketch (3+u,45,4+v).
+            const auto t=in_part?(-30-o.x)/d.x:(45-o.y)/d.y;
+            auto expected=previous;
+            expected.x=in_part?o.y+t*d.y-25:o.x+t*d.x-3;
+            expected.y=in_part?80-o.z-t*d.z:o.z+t*d.z-4;
+            if(!verify(std::hypot(previous.x-expected.x,previous.y-expected.y)>1.e-4,"Drag target did not move"))return false;
+            send(QEvent::MouseMove,here,Qt::NoButton,Qt::NoButton);
+            send(QEvent::MouseButtonPress,here,Qt::LeftButton,Qt::LeftButton);
+            send(QEvent::MouseMove,target,Qt::NoButton,Qt::LeftButton);
+            if(!verify(has_later(passive_path)&&(!in_part||!has_later(path)),
+                    "Nested drag preview lost passive geometry or rollback"))return false;
+            send(QEvent::MouseButtonRelease,target,Qt::LeftButton,Qt::NoButton);
+            if(!verify(at_target(expected),"Wrong Sketch coordinates or occurrence after point release"))return false;
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+            if(!verify(at_target(previous),"Nested draft drag Undo failed"))return false;
+            window.findChild<QAction*>("redoAction")->trigger();flush();
+            if(!verify(at_target(expected),"Nested draft drag Redo failed"))return false;
+            previous=expected;
+            picked=target;
+        }
+        return true;
+    };
+    const auto confirm_sketch=[&]{
+        window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+        for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible()&&dialog->findChild<QPushButton*>("sketchOpenButton")){
+            QPointer<QDialog> guard=dialog;
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            return !guard||!guard->isVisible();
+        }
+        return false;
+    };
+    if(!drag_twice(sketch,active_path,true))return 1;
+    const auto part_draft=*window.active_sketch_for_test();
     const auto save_camera=view->camera_state();const auto save_size=view->size();
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     if(!verify(view->camera_state()==save_camera&&view->size()==save_size,"Saving active Sketch moved Assembly View"))return 1;
@@ -10790,10 +10882,8 @@ int verify_nested_body_sketch_ui(QApplication& application, const std::filesyste
     const auto edited=PartDocument::load(part_path);
     const auto edited_sketch_it=std::ranges::find(edited.sketches,sketch.id,&zima::sketcher::Sketch::id);
     const auto* edited_sketch=edited_sketch_it==edited.sketches.end()?nullptr:&*edited_sketch_it;
-    const auto* moved=edited_sketch ? edited_sketch->find_point(sketch.points[1].id) : nullptr;
-    if (!verify(moved && std::hypot(moved->x-sketch.points[1].x,moved->y-sketch.points[1].y)>1e-4 &&
-            window.active_occurrence_path_for_test()==active_path && has_later(passive_path),
-            "Nested Sketch drag did not persist into its source Part or changed occurrence ownership")) return 1;
+    if(!verify(edited_sketch&&edited_sketch->points==sketch.points,
+            "Save exposed an unconfirmed Part Sketch draft"))return 1;
     window.findChild<QAction*>("sketchTrimAction")->trigger();flush();
     bool has_trim_piece=false;
     for (const auto& edge : view->mesh().edges) {
@@ -10831,15 +10921,15 @@ int verify_nested_body_sketch_ui(QApplication& application, const std::filesyste
     if (!verify(canceled_sketch!=canceled_trim.sketches.end() && edited_sketch &&
             canceled_sketch->serialized()==edited_sketch->serialized(),
             "Cancel committed the pending nested Sketch trim")) return 1;
-    window.findChild<QAction*>("finishSketchAction")->trigger();flush();
-    const auto close_returned_sketch_properties=[&] {
-        for(auto* dialog:window.findChildren<QDialog*>())if(dialog->isVisible() &&
-            dialog->findChild<QPushButton*>("sketchOpenButton")) {
-            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();return true;
-        }
-        return false;
-    };
-    if(!verify(close_returned_sketch_properties(),"Finished Part Sketch did not return to Properties"))return 1;
+    if(!verify(window.active_sketch_for_test()&&window.active_sketch_for_test()->serialized()==part_draft.serialized(),
+            "Cancel trim lost the point edits or kept a trim"))return 1;
+    if(!verify(confirm_sketch(),"Cannot confirm nested Part Sketch"))return 1;
+    window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+    const auto saved_part=PartDocument::load(part_path);
+    const auto saved_sketch=std::ranges::find(saved_part.sketches,sketch.id,&zima::sketcher::Sketch::id);
+    if(!verify(saved_sketch!=saved_part.sketches.end()&&saved_sketch->points==part_draft.points&&
+            window.active_occurrence_path_for_test()==active_path&&has_later(passive_path),
+            "Confirmed nested point drag did not persist in its Part or changed ownership"))return 1;
     const auto assembly_path=zima::assembly::InstancePath{{outer}}.encoded();
     if(!verify(window.activate_occurrence_for_test(assembly_path),"Cannot activate the nested Assembly Sketch owner"))return 1;
     flush();row=nullptr;
@@ -10866,22 +10956,18 @@ int verify_nested_body_sketch_ui(QApplication& application, const std::filesyste
                 candidates.front().semantic_key=="point:"+assembly_sketch.points[1].id) picked=QPointF(x,y);
         }
     if(!verify(picked.has_value(),"Nested Assembly Sketch point is not offered in its exact occurrence"))return 1;
-    send(QEvent::MouseMove,*picked,Qt::NoButton,Qt::NoButton);
-    send(QEvent::MouseButtonPress,*picked,Qt::LeftButton,Qt::LeftButton);
-    send(QEvent::MouseMove,*picked+QPointF(18,12),Qt::NoButton,Qt::LeftButton);
-    if(!verify(has_later(passive_path),"Nested Assembly Sketch drag lost passive top-level context"))return 1;
-    send(QEvent::MouseButtonRelease,*picked+QPointF(18,12),Qt::LeftButton,Qt::NoButton);
-    window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-    const auto edited_assembly=zima::assembly::AssemblyDocument::load(sub_path);
-    const auto* assembly_moved=edited_assembly.sketches.front().find_point(assembly_sketch.points[1].id);
-    if(!verify(assembly_moved && std::hypot(assembly_moved->x-20,assembly_moved->y)>1e-4 &&
-        window.active_occurrence_path_for_test()==assembly_path && has_later(passive_path),
-        "Nested Assembly Sketch drag changed ownership or did not persist local coordinates"))return 1;
+    if(!drag_twice(assembly_sketch,assembly_path,false))return 1;
+    const auto assembly_draft=*window.active_sketch_for_test();
     for(const auto& point:view->mesh().points)if(point.reference.owner_id==assembly_sketch.id)
         if(!verify(point.reference.instance_path==assembly_path && std::abs(point.position.y-45)<1e-6,
             "Nested Assembly Sketch drag escaped its local plane"))return 1;
-    window.findChild<QAction*>("finishSketchAction")->trigger();flush();
-    if(!verify(close_returned_sketch_properties(),"Finished Assembly Sketch did not return to Properties"))return 1;
+    if(!verify(confirm_sketch(),"Cannot confirm nested Assembly Sketch"))return 1;
+    window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+    const auto edited_assembly=zima::assembly::AssemblyDocument::load(sub_path);
+    if(!verify(edited_assembly.sketches.front().id==assembly_sketch.id&&
+        edited_assembly.sketches.front().points==assembly_draft.points&&
+        window.active_occurrence_path_for_test()==assembly_path&&has_later(passive_path),
+        "Nested Assembly Sketch drag changed ownership or did not persist local coordinates"))return 1;
     const auto exit_camera=view->camera_state();
     auto* root=zima::app::model_tree_root(tree);tree->scrollToItem(root);flush();
     bool root_activation_offered=false;
@@ -12431,6 +12517,8 @@ int verify_startup_contract(
                 window.resize(size);
                 for(int i=0;i<5;++i)application.processEvents();
                 auto* tools=window.findChild<QToolBar*>("toolsToolbar");
+                if(window.size()!=size)std::cerr<<kind<<" requested "<<size.width()<<"x"<<size.height()
+                    <<", actual "<<window.width()<<"x"<<window.height()<<'\n';
                 if(!verify(window.size()==size,"Workspace grew beyond the requested laptop size"))return 1;
                 if(!verify(document_toolbar->isVisible()&&window.rect().contains(
                         QRect(document_toolbar->mapTo(&window,QPoint()),document_toolbar->size())),
@@ -12441,6 +12529,10 @@ int verify_startup_contract(
         auto* scroll=window.findChild<QScrollArea*>("drawingSheetControlsScroll");
         if(!verify(scroll&&scroll->horizontalScrollBar()->maximum()>0,"Compact drawing controls cannot be scrolled"))return 1;
         scroll->horizontalScrollBar()->setValue(scroll->horizontalScrollBar()->maximum());
+        std::cout<<"Compact Part/Assembly/Drawing layout passed\n";
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPACT_WINDOW_ONLY")||qEnvironmentVariableIsSet("ZIMA_VERIFY_VIEW_THEME_ONLY")) {
+        window.show();
         if(!verify(window.execute_console_command("new part compact-theme").ok,"Cannot open theme fixture"))return 1;
         application.processEvents();
         auto* view=dynamic_cast<zima::viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
@@ -12458,11 +12550,11 @@ int verify_startup_contract(
             const auto theme=zima::viewer::view_theme(palette);
             view->update();application.processEvents();
             const auto image=view->grabFramebuffer();
-            if(!verify(!image.isNull()&&(image.pixelColor(8,8).lightness()<128)==dark,"Rendered view background does not follow theme"))return 1;
+            if(!verify(!image.isNull()&&image.pixelColor(8,8).lightness()<128,"Rendered modeling background must stay dark"))return 1;
             if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW"))image.save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+(dark?"-dark.png":"-light.png"));
-            if(!verify((theme.top.lightness()<128)==dark,"View theme does not follow desktop palette"))return 1;
+            if(!verify(theme.foreground==QColor(Qt::white),"Model strokes must stay white across palettes"))return 1;
             if(!verify(std::abs(theme.foreground.lightness()-theme.bottom.lightness())>140,"View neutral strokes lack contrast"))return 1;
-            if(dark&&!verify(theme.bottom==QColor(23,27,33)&&theme.top==QColor(59,70,84),"Dark view gradient changed"))return 1;
+            if(!verify(theme.bottom==QColor(23,27,33)&&theme.top==QColor(59,70,84),"Dark view gradient changed"))return 1;
             const auto icon=zima::app::application_icon().pixmap(64,64).toImage();
             std::size_t neutral{},cyan{};
             for(int y=0;y<icon.height();++y)
@@ -12484,7 +12576,7 @@ int verify_startup_contract(
             const auto icon=zima::app::application_icon().pixmap(256,256).toImage();
             if(!verify(icon.save(qEnvironmentVariable("ZIMA_ICON_PREVIEW")),"Cannot save icon preview"))return 1;
         }
-        std::cout<<"Compact Part/Assembly/Drawing layout and live view theme passed\n";
+        std::cout<<"Live view theme passed\n";
         return 0;
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SYMBOLS_ONLY"))return verify_symbol_ui(application,window,test_directory);

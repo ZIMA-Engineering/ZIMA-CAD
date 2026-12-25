@@ -54,7 +54,8 @@ public:
             if (notice_) notice_->setParent(view);
             if (view_) view_->installEventFilter(this);
         }
-        place();
+        // Canvas and header can share a Qt palette but have different backgrounds.
+        rebuild_text();
     }
     void set_guidance_enabled(bool enabled) {
         enabled_ = enabled;
@@ -96,8 +97,11 @@ protected:
 private:
     void rebuild_text() {
         document_.setDefaultFont(font());
-        const bool dark = palette().color(QPalette::Window).lightness() < 128;
-        const auto text_color = zima::viewer::view_theme(palette()).foreground.name();
+        const bool canvas = view_ && (view_->inherits("QOpenGLWidget") ||
+            view_->objectName()==QStringLiteral("drawingCanvas"));
+        const bool dark = canvas || palette().color(QPalette::Window).lightness() < 128;
+        const auto text_color = (canvas ? zima::viewer::view_theme(palette()).foreground
+                                        : palette().color(QPalette::WindowText)).name();
         document_.setHtml(QStringLiteral("<span style=\"color:%1\"><b>Vladimír:</b></span> "
             "<span style=\"color:%2\">%3</span>")
             .arg(dark ? "#4dd811" : "#28730a", text_color,

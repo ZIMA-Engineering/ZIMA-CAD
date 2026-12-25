@@ -1,0 +1,101 @@
+#pragma once
+#include <zima/workspace/sketch_truss.hpp>
+#include <optional>
+
+namespace zima::assembly {class AssemblyDocument;}
+namespace zima::workspace::frame {
+using truss::Point;
+using truss::Line;
+// Read-only layout geometry in the active Assembly's coordinate system.
+struct SketchSource {
+    std::string id, name; // Persistent frame key and display label.
+    std::string sketch, occurrence; // Native Sketch ID and path relative to the active Assembly.
+    std::vector<Line> lines;
+};
+std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root,
+                                         const assembly::AssemblyDocument* refreshed=nullptr);
+enum class Joint { Free, Mitre, Tee, Cross, Radial, Manual };
+struct Node {
+    Point location;
+    Joint kind{Joint::Free};
+    std::vector<std::size_t> sources; // Inside brace last. Interior junctions use circular order.
+    std::optional<std::size_t> through;
+    double gap_mm{};
+    std::optional<std::size_t> brace; // Third end inside an outer corner.
+    double brace_gap_mm{};
+    std::optional<std::size_t> extended; // At a two-end corner, this source reaches the outside of its peer.
+    std::size_t station{}; // Two complementary arcs can share both endpoints.
+};
+struct Section {
+    std::string stock; // Profile and material identity.
+    double width_mm{}, height_mm{};
+    bool tube()const{
+        return stock.starts_with("CHS-EN10219 ")||stock.starts_with("PT-EN10216-1 ")||stock.starts_with("PT-EN10217-1 ");
+    }
+};
+struct Position {
+    std::size_t source, first, last;
+    auto operator<=>(const Position&) const = default;
+};
+struct Settings {
+    Section section;
+    std::array<double,2> correction_mm{}; // Positive extends that end.
+    bool quarter_turn{};
+    double height_offset_mm{};
+};
+struct Layout {
+    std::vector<Line> lines;
+    std::vector<Node> nodes;
+    std::vector<std::vector<std::size_t>> stations;
+    Point normal;
+    bool spatial{}; // Disconnected from-to members in different planes.
+    bool independent{};
+};
+struct Member {
+    Position position;
+    Settings settings;
+    Point midpoint, tangent, transverse;
+    std::vector<Point> outline; // Nominal envelope clipped by both end planes.
+    std::array<double,2> reach_mm; // From midpoint to cut on the centre line.
+    std::array<double,2> slope; // Signed outward reach per unit of transverse displacement.
+    bool manual{};
+    struct EndPlane {double reach, slope;bool operator==(const EndPlane&) const = default;};
+    std::array<std::optional<EndPlane>,2> second_cut;
+    double bend_radius_mm{}; // Positive towards transverse, zero for straight stock.
+    double endpoint_reach_mm{}; // Uncorrected half length to the authored end station.
+    // Circle centre in (outward reach, transverse) coordinates of a post.
+    // The branch selects the side facing the post, independent of line order.
+    struct EndCircle {
+        double axial,across,radius,branch;
+        double reach(double y) const;
+        bool operator==(const EndCircle&) const = default;
+    };
+    std::array<std::optional<EndCircle>,2> circular_cut;
+    // Straight tube stock ends on the plane through the mating axis.
+    // The following native cuts remove the section inside each cylinder.
+    struct Saddle {
+        double radius,slope;
+        bool operator==(const Saddle&) const = default;
+    };
+    std::array<std::vector<Saddle>,2> saddles;
+    double rim_reach(int end,double across,double depth) const;
+    double span_mm() const { return reach_mm[0]+reach_mm[1]; }
+    double blank_mm() const;
+};
+double path_length(const Line&);
+Point path_tangent(const Line&,double fraction);
+Layout prepare(std::span<const Line>);
+bool can_extend(const Layout&,const Node&);
+std::vector<Member> solve(const Layout&, const Settings& defaults,
+                          const std::map<Position,Settings>& overrides={});
+// Signed normal distances from the common mitre plane, in Node::sources order.
+std::array<double,2> mitre_gaps(const Node&,std::span<const Member>);
+void set_mitre_gaps(Node&,std::span<const Member>,std::map<Position,Settings>&,
+                    std::array<double,2> distances);
+struct Match {
+    bool reverse_ends{}, reverse_width{};
+};
+// Nominal hollow stock with plane cuts only. No inference about drilled Parts.
+std::optional<Match> match(const Member&,const Member&);
+std::vector<std::size_t> find_matches(std::span<const Member>);
+} // namespace zima::workspace::frame
