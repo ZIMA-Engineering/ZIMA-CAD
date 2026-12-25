@@ -3573,7 +3573,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     }
     // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
     // 78 -> 79. Earlier Assemblies have no frame associations.
-    if(conversion.source_version>=79&&root.contains("frames"))document.frames=detail::read_frames(root.at("frames"));
+    if(conversion.source_version>=79&&root.contains("frames"))document.frames=detail::read_frames(root.at("frames"),conversion.source_version);
     if(conversion.source_version>=65)document.sketch_trusses=document::read_truss_studies(root.at("sketch_truss"),true,conversion.source_version);
     else document.sketch_trusses.clear();
     // Older Assemblies have no deposits. Retain the entire authored history.
@@ -3989,7 +3989,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 79},
+        {"format", "zima-cad-cpp"}, {"format_version", 80},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4038,7 +4038,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "65"},
+        {"format_version", "66"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

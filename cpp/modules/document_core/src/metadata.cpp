@@ -74,7 +74,7 @@ UserParameterData read_native_user_parameters(const std::filesystem::path& path)
         catch(const std::runtime_error&){return false;}
     };
     if(version==header.end()||type==header.end()||
-        (type->second=="assembly"?(version->second!="39"&&version->second!="42"&&version->second!="43"&&version->second!="44"&&version->second!="45"&&version->second!="46"&&version->second!="47"&&version->second!="48"&&version->second!="49"&&version->second!="50"&&version->second!="51"&&version->second!="52"&&version->second!="53"&&version->second!="54"&&version->second!="55"&&version->second!="56"&&version->second!="57"&&version->second!="58"&&version->second!="59"&&version->second!="60"&&version->second!="61"&&version->second!="62"&&version->second!="63"&&version->second!="64"&&version->second!="65"):
+        (type->second=="assembly"?(version->second!="39"&&version->second!="42"&&version->second!="43"&&version->second!="44"&&version->second!="45"&&version->second!="46"&&version->second!="47"&&version->second!="48"&&version->second!="49"&&version->second!="50"&&version->second!="51"&&version->second!="52"&&version->second!="53"&&version->second!="54"&&version->second!="55"&&version->second!="56"&&version->second!="57"&&version->second!="58"&&version->second!="59"&&version->second!="60"&&version->second!="61"&&version->second!="62"&&version->second!="63"&&version->second!="64"&&version->second!="65"&&version->second!="66"):
             type->second!="part"||!supported_part()))
         throw std::runtime_error(type!=header.end()&&type->second=="assembly"?"Unsupported ZIMA-CAD Assembly document format":"Unsupported ZIMA-CAD Part document format");
     UserParameterData result;

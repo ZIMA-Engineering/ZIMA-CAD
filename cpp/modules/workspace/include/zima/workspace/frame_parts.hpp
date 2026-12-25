@@ -1,5 +1,5 @@
 #pragma once
-#include <zima/workspace/frame_layout.hpp>
+#include <zima/workspace/frame_draft.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
@@ -25,7 +25,7 @@ inline std::string source_stamp(const fs::path& path){
 }
 inline assembly::ComponentPlacement member_placement(const Member& source,const Member& site,Match fit){
     using namespace kernel;
-    const auto offset=[](const Member& m){return (m.reach_mm[1]-m.reach_mm[0])*.5;};
+    const auto offset=[](const Member& m){return m.bend_radius_mm?0.:(m.reach_mm[1]-m.reach_mm[0])*.5;};
     const auto z=dimension_scale(site.tangent,fit.reverse_ends?-1.:1.);
     const auto origin=dimension_sub(dimension_add(site.midpoint,dimension_scale(site.tangent,offset(site))),
                                      dimension_scale(z,offset(source)));
@@ -57,10 +57,25 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     graph.activate(body->scope.id);
     graph.set_history_cursor(graph.active_body_id(),0);
     const bool angled=m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1];
+    if(const auto radius=m.bend_radius_mm){
+        // The middle section stays at the stock Sketch origin. Local +Z
+        // follows the tangent. The signed path is carried by the placement.
+        auto& sketch=part.sketches.front();
+        const auto half=m.settings.quarter_turn?m.settings.section.width_mm:m.settings.section.height_mm;
+        feature.axis_segment_id=m.settings.quarter_turn?sketch.add_segment(radius,-half,radius,half):
+            sketch.add_segment(-half,radius,half,radius);
+        sketch.set_segment_centerline(feature.axis_segment_id,true);
+    }
     for(int end:{0,1}){
         auto& side=feature.sides[1-end];
         if(side.operation!=FeatureSideOperation::Extrusion||side.extrusion_extent!=EndCondition::Length)
             throw std::invalid_argument("Invalid planar frame layout");
+        if(m.bend_radius_mm){
+            side.operation=FeatureSideOperation::Revolution;
+            side.rotation_extent=FeatureRotationExtent::Angle;
+            side.angle_degrees=m.reach_mm[end]/m.bend_radius_mm*180./std::numbers::pi;
+            continue;
+        }
         side.length=angled?std::max(1.e-5,m.reach_mm[end]):m.reach_mm[end];
         if(!angled)continue;
         // z = sign * (reach + slope * transverse). An inside brace uses
@@ -90,10 +105,10 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.up_to.set_retained_side(b,a,end==0);
         }
     }
-    if(angled){
+    if(angled||m.bend_radius_mm){
         feature.centroid_centerline=false;
-        // A mitred blank includes the two long corners. The original L
-        // formula refers to blind distances which vanish for Up To.
+        // L uses the mitred blank or the arc length on the centre line.
+        // Neither operation exposes the original two blind distances.
         const auto start=part.relations.find("L = ");
         if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
         std::ostringstream value;value.imbue(std::locale::classic());
@@ -151,7 +166,8 @@ inline std::map<std::string,std::array<std::optional<Member::EndPlane>,2>>
 previous_secondary_cuts(const assembly::FrameDefinition& frame){
     std::vector<Line> lines;
     for(const auto& p:frame.positions)
-        lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point});
+        lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point,
+            {p.arc.center,p.arc.normal,p.arc.sweep}});
     auto layout=prepare(lines);
     std::map<std::string,std::array<std::optional<Member::EndPlane>,2>> result;
     if(std::ranges::none_of(layout.nodes,[](const auto& n){return n.brace||n.kind==Joint::Radial;}))return result;
@@ -178,10 +194,10 @@ previous_secondary_cuts(const assembly::FrameDefinition& frame){
     return result;
 }
 
-inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,
-        assembly::FrameDefinition frame,const StockPaths& paths,std::span<const Member> members){
+inline void prepare_members(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
+        assembly::AssemblyDocument& next,assembly::FrameDefinition frame,const StockPaths& paths,
+        std::span<const Member> members,Output& output){
     using namespace assembly;
-    auto next=state.session.document();
     auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
     std::map<std::string,FramePosition> previous;
     decltype(previous_secondary_cuts(frame)) secondary;
@@ -190,7 +206,6 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
         secondary=previous_secondary_cuts(*saved);
     }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
-    Output output;
     std::map<std::string,std::size_t> masters;
     std::map<std::string,document::PartDocument> definitions;
     std::map<fs::path,std::string> stamps;
@@ -212,7 +227,7 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
             if(stamp->second.empty()||stamp->second!=before.source_stamp||(open&&open->session.is_dirty())||
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
             reuse=before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
-                before.reach==p.reach&&before.slope==p.slope;
+                before.reach==p.reach&&before.slope==p.slope&&before.arc==p.arc;
             if(reuse){
                 const auto it=secondary.find(p.occurrence);
                 reuse=it==secondary.end()?(!m.second_cut[0]&&!m.second_cut[1]):it->second==m.second_cut;
@@ -227,10 +242,11 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
             masters.emplace(p.occurrence,i);
             if(reuse){item=*current;p.source_stamp=old->second.source_stamp;}
             else{
+                if(!paths.contains(p.section))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
                 const auto& path=paths.at(p.section);
                 auto [def,added]=definitions.try_emplace(p.section);
                 if(added)def->second=document::PartDocument::load(path);
-                item=make_member(engine,def->second,path,output.next(state.path,i),m);
+                item=make_member(engine,def->second,path,output.next(assembly_path,i),m);
                 p.source_stamp=source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
@@ -251,6 +267,55 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
     // Deselected sketches release their occurrences as ordinary Parts.
     if(saved==next.frames.end())next.frames.push_back(std::move(frame));
     else *saved=std::move(frame);
+}
+
+// Preserve the identities and order of existing positions. The user must
+// review topology changes in Properties before binding any new segments.
+using SourceLines=std::map<Draft::SourceKey,const Line*>;
+inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
+        assembly::AssemblyDocument& next,const assembly::FrameDefinition& saved,const SourceLines& sources,
+        const std::function<const StockPaths&()>& catalogue,Output& output){
+    std::vector<Line> lines;
+    bool changed=false;
+    for(const auto& p:saved.positions){
+        const auto it=sources.find({p.sketch,p.segment});
+        if(it==sources.end())throw std::runtime_error("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.");
+        const auto& l=*it->second;
+        if(p.arc!=assembly::FrameArc{l.arc.center,l.arc.normal,l.arc.sweep})changed=true;
+        // A sketch may rotate about the selected line without moving its ends.
+        if(l.a!=p.first||l.b!=p.last||l.first_point!=p.first_point||l.second_point!=p.last_point||
+                p.height_offset_mm!=0.)changed=true;
+        lines.push_back(l);
+    }
+    if(!changed)return false;
+    Draft draft(saved);
+    auto layout=prepare(lines);
+    draft.restore(layout);
+    auto members=solve(layout,draft.defaults,draft.edits);
+    draft.remember(layout);
+    int errors=0;
+    auto frame=draft.definition(layout,members,errors);
+    if(errors)throw std::runtime_error("Frame source changed.");
+    if(frame==saved){
+        bool moved=false;
+        for(const auto& m:members)if(m.settings.height_offset_mm!=0.){
+            const auto& p=frame.positions[m.position.source];
+            const auto* part=next.find_occurrence(p.occurrence);
+            const auto& master=draft.pairs.contains(m.position)?members.at(draft.pairs.at(m.position).source):m;
+            if(!part||part->placement!=member_placement(master,m,*match(master,m)))moved=true;
+        }
+        if(!moved)return false;
+    }
+    if(assembly_path.empty()||!fs::is_regular_file(assembly_path))throw std::runtime_error("Save the assembly first.");
+    prepare_members(live,assembly_path,engine,next,std::move(frame),catalogue(),members,output);
+    return true;
+}
+
+inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,
+        assembly::FrameDefinition frame,const StockPaths& paths,std::span<const Member> members){
+    auto next=state.session.document();
+    Output output;
+    prepare_members(live,state.path,engine,next,std::move(frame),paths,members,output);
     state.session.commit(std::move(next));
     output.committed=true;
 }

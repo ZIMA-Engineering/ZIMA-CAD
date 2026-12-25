@@ -19,7 +19,7 @@ namespace {
 template<class Accept>
 std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
     const std::vector<document::HistoryContainer>& owners, const Occurrence& source,
-    const std::vector<kernel::KernelRigidPlacement>& frames, double mm, Accept accept) {
+    const std::vector<kernel::KernelRigidPlacement>& frames, double mm, bool frame_normals, Accept accept) {
     std::vector<SketchInput> result;
     std::vector<kernel::ModelEnvelope> transforms;
     for(auto it=frames.rbegin();it!=frames.rend();++it)
@@ -34,6 +34,17 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
         auto body=kernel::annotation_frame({},{});
         SketchInput input{sketch.name,sketch.id,{},sketch.owner_container_id,{},{},{}};
         if(!accept(sketch,body,input))continue;
+        // Transform directions without subtracting large world coordinates.
+        const auto rotate=[](const auto& frame,Point p){
+            using namespace kernel;
+            return dimension_add(dimension_add(dimension_scale(frame.axes[0],p.x),
+                dimension_scale(frame.axes[1],p.y)),dimension_scale(frame.axes[2],p.z));
+        };
+        Point section_normal{};
+        if(frame_normals){
+            section_normal=rotate(body,sketch.normal());
+            for(const auto& frame:transforms)section_normal=rotate(frame,section_normal);
+        }
         std::map<std::string,Point> points;
         for(const auto& p:sketch.points){
             auto placed=body.world(sketch.world_point(p.x,p.y));
@@ -42,7 +53,7 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
         }
         for(const auto& edge:sketch.segments)if(!edge.construction&&!edge.centerline) {
             input.lines.push_back({{source.path,source.document,sketch.id,edge.id},
-                points.at(edge.first_point_id),points.at(edge.second_point_id),edge.first_point_id,edge.second_point_id});
+                points.at(edge.first_point_id),points.at(edge.second_point_id),edge.first_point_id,edge.second_point_id,{},section_normal});
         }
         for(const auto& arc:sketch.arcs)if(!arc.construction&&!arc.centerline){
             using namespace kernel;
@@ -59,7 +70,7 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
             if(std::abs(std::hypot(r.x,r.y,r.z)-mm*arc.radius)>tolerance_mm||arc.end_angle==arc.start_angle)unavailable();
             input.lines.push_back({{source.path,source.document,sketch.id,arc.id},
                 a,points.at(arc.end_point_id),arc.start_point_id,arc.end_point_id,
-                {center,normal,arc.end_angle-arc.start_angle}});
+                {center,normal,arc.end_angle-arc.start_angle},section_normal});
         }
         if(!input.lines.empty())result.push_back(std::move(input));
     }
@@ -154,15 +165,15 @@ std::optional<MaterialInput> member_material(const document::MaterialData& data,
 }
 
 static std::vector<SketchInput> collect_sketches(const Workspace& live,const std::string& root,
-        const Occurrence& source,SourceScope scope){
+        const Occurrence& source,SourceScope scope,const assembly::AssemblyDocument* refreshed=nullptr){
     std::vector<kernel::KernelRigidPlacement> frames;
     const auto* assembly=live.open_assembly(root);
     if(source.path.empty()){
         if(source.document!=root)unavailable();
         if(assembly){
-            const auto& top=assembly->session.document();
+            const auto& top=refreshed?*refreshed:assembly->session.document();
             return extract(top.sketches,top.sketch_containers,source,frames,
-                document::length_unit_mm(top.document_units.at("Length")),[&](const auto& sketch,auto&,SketchInput& input){
+                document::length_unit_mm(top.document_units.at("Length")),scope==SourceScope::Frame,[&](const auto& sketch,auto&,SketchInput& input){
                     if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
                         const auto owner=std::ranges::find(top.sketch_containers,sketch.owner_container_id,&document::HistoryContainer::id);
                         if(owner!=top.sketch_containers.end()&&!owner->name.empty())input.name=owner->name;
@@ -193,7 +204,7 @@ static std::vector<SketchInput> collect_sketches(const Workspace& live,const std
     if(!part||part->document_id!=source.document)unavailable();
     const auto mm=document::length_unit_mm(part->document_units.at("Length"));
     if(assembly&&document::length_unit_mm(assembly->session.document().document_units.at("Length"))!=mm)unavailable();
-    auto choices=extract(part->sketches,part->history,source,frames,mm,[&](const auto& sketch,auto& frame,SketchInput& input){
+    auto choices=extract(part->sketches,part->history,source,frames,mm,scope==SourceScope::Frame,[&](const auto& sketch,auto& frame,SketchInput& input){
         const auto& owner=sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id;
         if(part->reference_errors.contains(owner)||part->reference_errors.contains(sketch.id))return false;
         if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
@@ -308,12 +319,12 @@ bool commit(Workspace& live,const Edit& edit,const std::optional<Definition>& va
 } // namespace zima::workspace::truss
 
 namespace zima::workspace::frame {
-std::vector<SketchSource> sketch_sources(const Workspace& live,const std::string& root){
+std::vector<SketchSource> sketch_sources(const Workspace& live,const std::string& root,const assembly::AssemblyDocument* refreshed){
     const auto* assembly=live.open_assembly(root);
     if(!assembly)throw std::invalid_argument("Invalid planar frame layout");
     std::vector<SketchSource> result;
     for(const auto& source:truss::collect_occurrences(live,root,truss::SourceScope::Frame)){
-        auto inputs=truss::collect_sketches(live,root,source,truss::SourceScope::Frame);
+        auto inputs=truss::collect_sketches(live,root,source,truss::SourceScope::Frame,refreshed);
         for(auto& input:inputs){
             const auto label=source.path.empty()&&!assembly->path.empty()
                 ? document::path_to_utf8(assembly->path.filename()):source.name;

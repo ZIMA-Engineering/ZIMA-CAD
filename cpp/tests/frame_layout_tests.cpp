@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 #include <source_location>
 using namespace zima::workspace::frame;
@@ -212,6 +213,87 @@ void junctions(){
         check(m.slope[0]==0&&m.slope[1]==0&&!m.manual);
     }
 }
+void heights(){
+    // A tilted roof, a tall outer rail and a smaller transverse beam.
+    const Point normal{0.,-.6,.8};
+    for(bool reverse:{false,true}){
+        auto rail=segment(1,{-400,0,0},{400,0,0});
+        auto brace=segment(2,{0,0,0},{0,400,300});
+        if(reverse)std::swap(brace.a,brace.b);
+        rail.sketch_normal=brace.sketch_normal=normal;
+        const auto g=prepare(std::array{rail,brace});
+        const auto base=solve(g,shs);
+        const auto key=base[1].position;
+        const Settings outer{{"SHS80",80,80}};
+        const auto flat=solve(g,outer,{{key,shs}});
+        for(double dz:{20.,-20.,0.}){
+            auto raised=shs;raised.height_offset_mm=dz;
+            const auto result=solve(g,outer,{{key,raised}});
+            check(result[1].reach_mm==flat[1].reach_mm&&result[1].slope==flat[1].slope);
+            check(result[0].outline==flat[0].outline&&match(flat[1],result[1]).has_value());
+            near(result[1].blank_mm(),460.);
+            for(std::size_t j=0;j<result[1].outline.size();++j){
+                const auto p=result[1].outline[j];
+                const auto d=dimension_sub(p,flat[1].outline[j]);
+                near(d.x,0.);near(d.y,-.6*dz);near(d.z,.8*dz);
+                if(dz==20.)near(dimension_dot(p,normal)+20.,40.);
+            }
+        }
+    }
+}
+void circular_members(){
+    constexpr double pi=std::numbers::pi;
+    for(double sweep:{pi*.5,-pi*.5,pi*1.5,-pi*1.5}){
+        auto arc=segment(1,{300,0,0},{300*std::cos(sweep),300*std::sin(sweep),0});
+        arc.arc={{},{0,0,1},sweep};arc.sketch_normal={0,0,1};
+        Settings settings{{"RHS",60,40},{-8.,12.},false,15.};
+        const auto g=prepare(std::array{arc});
+        const auto m=solve(g,settings).front();
+        near(m.bend_radius_mm,300);
+        near(m.blank_mm(),300*std::abs(sweep)+4.);
+        near(m.midpoint.x,300*std::cos(.5*sweep));
+        near(m.midpoint.y,300*std::sin(.5*sweep));near(m.midpoint.z,15.);
+        near(m.tangent.x,-std::sin(.5*sweep)*std::copysign(1.,sweep));
+        near(m.tangent.y,std::cos(.5*sweep)*std::copysign(1.,sweep));
+        check(!m.manual&&m.outline.size()>4&&match(m,m).has_value());
+        const auto n=m.outline.size()/2;
+        for(std::size_t i=0;i<2*n;++i){
+            const auto v=m.outline[i];
+            near(std::hypot(v.x,v.y),i<n?330.:270.);near(v.z,15.);
+        }
+        const auto start=std::copysign(8./300,sweep),end=sweep+std::copysign(12./300,sweep);
+        near(m.outline[0].x,330*std::cos(start));near(m.outline[0].y,330*std::sin(start));
+        near(m.outline[n-1].x,330*std::cos(end));near(m.outline[n-1].y,330*std::sin(end));
+        settings.quarter_turn=true;
+        const auto rolled=solve(g,settings).front();
+        near(std::hypot(rolled.outline[0].x,rolled.outline[0].y),320.);
+        check(!match(m,rolled));
+        auto straight=m;straight.bend_radius_mm=0.;check(!match(m,straight));
+        settings.correction_mm[1]=2000.;check(solve(g,settings).front().manual);
+    }
+    auto arc=segment(1,{300,0,0},{-300,0,0});
+    arc.arc={{},{0,0,1},pi};
+    auto uprights=prepare(std::array{segment(2,{300,-400,0},arc.a),arc,segment(3,arc.b,{-300,-400,0})});
+    auto& joint=node(uprights,Joint::Mitre);
+    check(!can_extend(uprights,joint));
+    joint.gap_mm=4.;
+    const auto parts=solve(uprights,shs);
+    for(const auto& part:parts)check(!part.manual);
+    near(parts[1].blank_mm(),300*pi-2.);
+    near(parts[0].blank_mm(),398.);
+    auto second=segment(2,arc.b,arc.a);second.arc=arc.arc;
+    auto ring=prepare(std::array{arc,second});
+    check(ring.nodes.size()==2);
+    ring.nodes[1].gap_mm=6.;
+    const auto halves=solve(ring,shs);
+    near(halves[0].reach_mm[1],150*pi-3.);
+    near(halves[1].reach_mm[0],150*pi-3.);
+    near(mitre_gaps(ring.nodes[1],halves)[0],3.);
+    check(!solve(prepare(std::array{arc}),shs).front().manual);
+    check(solve(prepare(std::array{arc}),Settings{{"oversize",610,40}}).front().manual);
+    auto angle=prepare(std::array{arc,segment(2,arc.a,{450,0,0})});
+    check(solve(angle,shs).front().manual);
+}
 void many(){
     std::vector<Line> lines;
     for(int i=0;i<1000;++i)lines.push_back(segment(i,{0.,i*60.,0},{i%2?450.:620.,i*60.,0}));
@@ -223,4 +305,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{corners();branches();grouping();brace();junctions();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{corners();branches();grouping();brace();junctions();heights();circular_members();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

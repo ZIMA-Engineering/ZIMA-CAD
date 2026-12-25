@@ -2,6 +2,7 @@
 #include <zima/workspace/sketch_truss.hpp>
 #include <optional>
 
+namespace zima::assembly {class AssemblyDocument;}
 namespace zima::workspace::frame {
 using truss::Point;
 using truss::Line;
@@ -11,7 +12,8 @@ struct SketchSource {
     std::string sketch, occurrence; // Native Sketch ID and path relative to the active Assembly.
     std::vector<Line> lines;
 };
-std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root);
+std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root,
+                                         const assembly::AssemblyDocument* refreshed=nullptr);
 enum class Joint { Free, Mitre, Tee, Cross, Radial, Manual };
 struct Node {
     Point location;
@@ -22,6 +24,7 @@ struct Node {
     std::optional<std::size_t> brace; // Third end inside an outer corner.
     double brace_gap_mm{};
     std::optional<std::size_t> extended; // At a two-end corner, this source reaches the outside of its peer.
+    std::size_t station{}; // Two complementary arcs can share both endpoints.
 };
 struct Section {
     std::string stock; // Profile and material identity.
@@ -35,6 +38,7 @@ struct Settings {
     Section section;
     std::array<double,2> correction_mm{}; // Positive extends that end.
     bool quarter_turn{};
+    double height_offset_mm{};
 };
 struct Layout {
     std::vector<Line> lines;
@@ -54,9 +58,12 @@ struct Member {
     bool manual{};
     struct EndPlane {double reach, slope;bool operator==(const EndPlane&) const = default;};
     std::array<std::optional<EndPlane>,2> second_cut;
+    double bend_radius_mm{}; // Positive towards transverse, zero for straight stock.
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;
 };
+double path_length(const Line&);
+Point path_tangent(const Line&,double fraction);
 Layout prepare(std::span<const Line>);
 bool can_extend(const Layout&,const Node&);
 std::vector<Member> solve(const Layout&, const Settings& defaults,

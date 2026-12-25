@@ -1,4 +1,5 @@
 #include <zima/assembly/assembly_session.hpp>
+#include <zima/assembly/assembly_format_conversion.hpp>
 #include <zima/document/metadata.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <nlohmann/json.hpp>
@@ -30,7 +31,41 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==79&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    check(empty.at("format_version")==80&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    for(int version=56;version<=80;++version){
+        check(assembly::AssemblyFormatConversion::payload_version(std::to_string(version-14))==version,
+            "Missing Assembly format transition");
+        auto prior=empty;prior["format_version"]=version;
+        if(version<58)prior.erase("fem_studies");
+        if(version<65)prior.erase("sketch_truss");
+        if(version<66)prior.erase("welds");
+        check(assembly::AssemblyDocument::from_serialized(prior).serialized()==empty,"Template conversion changed a property");
+    }
+    auto framed=document;
+    assembly::FramePosition position;
+    position.sketch="layout";position.segment="beam";position.occurrence="member";
+    position.first_point="start";position.last_point="end";position.last={400,0,0};
+    position.section="SHS 40×40×3";position.width=40.;position.height=40.;position.reach={200.,200.};
+    framed.frames.push_back({"structure",{"layout"},{position},{}});
+    auto cached=framed.serialized();cached["format_version"]=79;
+    check(!cached["frames"][0]["positions"][0].contains("height_offset_mm"),"Zero offset should be optional");
+    auto previous_frame=assembly::AssemblyDocument::from_serialized(cached);
+    check(previous_frame.frames==framed.frames,"79 -> 80 changed a frame");
+    cached["frames"][0]["positions"][0]["height_offset_mm"]=12.5;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(cached);});
+    cached["format_version"]=80;
+    const auto elevated=assembly::AssemblyDocument::from_serialized(cached);
+    check(elevated.frames[0].positions[0].height_offset_mm==12.5&&elevated.serialized()==cached,"80 lost the height");
+    auto curved=cached;
+    auto& rail=curved["frames"][0]["positions"][0];
+    rail["arc"]={{"center",{200.,0.,0.}},{"normal",{0.,0.,1.}},{"sweep",std::acos(-1.)}};
+    check(assembly::AssemblyDocument::from_serialized(curved).serialized()==curved,"80 lost a circular path");
+    rail.erase("height_offset_mm");curved["format_version"]=79;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(curved);});
+    curved["format_version"]=80;rail["arc"]["sweep"]=1.;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(curved);});
+    rail["arc"]["normal"]={0.,0.,0.};
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(curved);});
     auto old=empty;old["format_version"]=56;old.erase("fem_studies");old.erase("sketch_truss");old.erase("welds");
     const auto converted=assembly::AssemblyDocument::from_serialized(old).serialized();
     check(converted==empty,"Legacy conversion changed authored assembly definitions");

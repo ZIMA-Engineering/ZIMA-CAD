@@ -1,5 +1,7 @@
 #pragma once
 #include <zima/assembly/frame_definition.hpp>
+#include <zima/kernel/dimension_layout.hpp>
+#include <numbers>
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -19,8 +21,20 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             require(sketches.contains(p.sketch)&&!p.segment.empty()&&lines.emplace(p.sketch,p.segment).second);
             require(!p.occurrence.empty()&&occurrences.insert(p.occurrence).second&&
                 !p.section.empty()&&p.width>0&&p.height>0);
-            for(double d:{p.width,p.height,p.corrections[0],p.corrections[1],p.first.x,p.first.y,p.first.z,
+            for(double d:{p.width,p.height,p.height_offset_mm,p.corrections[0],p.corrections[1],p.first.x,p.first.y,p.first.z,
                     p.last.x,p.last.y,p.last.z,p.reach[0],p.reach[1],p.slope[0],p.slope[1]})require(std::isfinite(d));
+            if(p.arc.sweep!=0.){
+                using namespace kernel;
+                const auto& [center,n,angle]=p.arc;
+                const auto v=dimension_sub(p.first,center);
+                constexpr double tolerance_mm=1.e-6;
+                require(std::abs(angle)<2.*std::numbers::pi&&std::abs(dimension_dot(n,n)-1.)<2.e-10&&
+                    std::abs(dimension_dot(n,v))<=tolerance_mm&&dimension_dot(v,v)>tolerance_mm*tolerance_mm);
+                const auto rotated=dimension_add(dimension_scale(v,std::cos(angle)),
+                    dimension_scale(dimension_cross(n,v),std::sin(angle)));
+                const auto error=dimension_sub(dimension_add(center,rotated),p.last);
+                require(std::hypot(error.x,error.y,error.z)<=tolerance_mm);
+            }else require(p.arc==FrameArc{});
             if(p.master.empty())masters.insert(p.occurrence);
             else require(masters.contains(p.master));
         }
@@ -36,17 +50,22 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
     auto xyz=[](kernel::Vec3 p){return J::array({p.x,p.y,p.z});};
     for(const auto& f:frames){
         J positions=J::array(),gaps=J::array();
-        for(const auto& p:f.positions)positions.push_back({
-            {"sketch",p.sketch},{"segment",p.segment},{"first_point",p.first_point},{"last_point",p.last_point},
-            {"occurrence",p.occurrence},{"master",p.master},{"section",p.section},{"width",p.width},{"height",p.height},
-            {"corrections",p.corrections},{"quarter_turn",p.quarter_turn},{"first",xyz(p.first)},{"last",xyz(p.last)},
-            {"source_stamp",p.source_stamp},{"reach",p.reach},{"slope",p.slope}});
+        for(const auto& p:f.positions){
+            positions.push_back({
+                {"sketch",p.sketch},{"segment",p.segment},{"first_point",p.first_point},{"last_point",p.last_point},
+                {"occurrence",p.occurrence},{"master",p.master},{"section",p.section},{"width",p.width},{"height",p.height},
+                {"corrections",p.corrections},{"quarter_turn",p.quarter_turn},{"first",xyz(p.first)},{"last",xyz(p.last)},
+                {"source_stamp",p.source_stamp},{"reach",p.reach},{"slope",p.slope}});
+            if(p.height_offset_mm!=0.)positions.back()["height_offset_mm"]=p.height_offset_mm;
+            if(p.arc.sweep!=0.)positions.back()["arc"]={{"center",xyz(p.arc.center)},
+                {"normal",xyz(p.arc.normal)},{"sweep",p.arc.sweep}};
+        }
         for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
         result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",positions},{"gaps",gaps}});
     }
     return result;
 }
-inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data){
+inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int version){
     using J=nlohmann::json;
     auto list=[](const J& j)->const J&{
         if(!j.is_array())throw std::runtime_error("Invalid Assembly Container data");
@@ -63,10 +82,20 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data){
         f.at("sketches").get_to(frame.sketches);
         for(const auto& r:list(f.at("positions"))){
             if(list(r.at("corrections")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
+            // 79 -> 80. Legacy members are straight and centred on the sketch.
+            if(version<80&&(r.contains("height_offset_mm")||r.contains("arc")))
+                throw std::runtime_error("Invalid Assembly Container data");
+            FrameArc arc;
+            if(r.contains("arc")){
+                const auto& a=r.at("arc");
+                arc={xyz(a.at("center")),xyz(a.at("normal")),a.at("sweep")};
+                if(arc.sweep==0.)throw std::runtime_error("Invalid Assembly Container data");
+            }
+            const auto height=version<80?0.:r.value("height_offset_mm",0.);
             frame.positions.push_back(FramePosition{r.at("sketch"),r.at("segment"),r.at("first_point"),r.at("last_point"),
                 r.at("occurrence"),r.at("master"),r.at("section"),r.at("width"),r.at("height"),
                 r.at("corrections").get<std::array<double,2>>(),r.at("quarter_turn"),xyz(r.at("first")),xyz(r.at("last")),r.at("source_stamp"),
-                r.at("reach").get<std::array<double,2>>(),r.at("slope").get<std::array<double,2>>()});
+                r.at("reach").get<std::array<double,2>>(),r.at("slope").get<std::array<double,2>>(),height,arc});
         }
         for(const auto& g:list(f.at("gaps")))frame.gaps.push_back({g.at("supports").get<std::vector<std::string>>(),g.at("distance")});
     }

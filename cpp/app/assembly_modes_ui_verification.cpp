@@ -1,5 +1,7 @@
 #include "assembly_workspace_window.hpp"
 #include "file_manager_tab.hpp"
+#include "component_file_dialog.hpp"
+#include "frame_regeneration.hpp"
 #include <zima/assembly/gear_alignment.hpp>
 #include "../tests/gear_alignment_fixture.hpp"
 #include <zima/document/component_source.hpp>

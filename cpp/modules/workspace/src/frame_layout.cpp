@@ -2,6 +2,7 @@
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
 
@@ -23,10 +24,21 @@ double width(const Settings& s){return s.quarter_turn?s.section.height_mm:s.sect
 void validate(const Settings& s){
     require(!s.section.stock.empty());
     for(double d:{s.section.width_mm,s.section.height_mm})require(std::isfinite(d)&&d>tolerance_mm);
+    require(std::isfinite(s.height_offset_mm));
     for(double d:s.correction_mm)require(std::isfinite(d));
 }
 }
+double path_length(const Line& line){
+    return line.arc.sweep?norm(dimension_sub(line.a,line.arc.center))*std::abs(line.arc.sweep):
+        norm(dimension_sub(line.b,line.a));
+}
+Point path_tangent(const Line& line,double fraction){
+    if(!line.arc.sweep)return direction(line);
+    const auto radial=dimension_sub(truss::on_path(line.a,line.b,line.arc,fraction),line.arc.center);
+    return dimension_scale(dimension_unit(dimension_cross(line.arc.normal,radial)),std::copysign(1.,line.arc.sweep));
+}
 double Member::blank_mm() const {
+    if(bend_radius_mm)return span_mm();
     if(outline.empty())return 0.;
     double lo=dimension_dot(dimension_sub(outline.front(),midpoint),tangent),hi=lo;
     for(Point p:outline){
@@ -38,8 +50,7 @@ double Member::blank_mm() const {
 
 Layout prepare(std::span<const Line> lines){
     require(!lines.empty());
-    for(const auto& l:lines)require(l.arc.sweep==0.);
-    const auto mesh=truss::split(lines,true);
+    const auto mesh=truss::split_frame_paths(lines);
     Layout g;
     g.lines.assign(lines.begin(),lines.end());
     g.stations.resize(lines.size());
@@ -53,6 +64,8 @@ Layout prepare(std::span<const Line> lines){
             if(norm(v)>norm(best))best=v;
         }
     }
+    // A single arc (including a semicircle) defines its plane exactly.
+    for(const auto& l:lines)if(l.arc.sweep){best=l.arc.normal;break;}
     // Prefer +Z for XY, then +Y for a vertical plane. Collinear inputs
     // have no unique working plane, so project the default up direction.
     if(norm(best)<=tolerance_mm){
@@ -64,6 +77,7 @@ Layout prepare(std::span<const Line> lines){
         g.normal=dimension_scale(g.normal,-1.);
     for(const auto& l:lines)for(Point p:{l.a,l.b})
         if(std::abs(dimension_dot(dimension_sub(p,origin),g.normal))>tolerance_mm)g.spatial=true;
+    for(const auto& l:lines)if(l.arc.sweep&&norm(dimension_cross(g.normal,l.arc.normal))>angular)g.spatial=true;
     for(Point p:mesh.nodes)g.nodes.push_back(Node{p});
     for(const auto& edge:mesh.members){
         auto& stops=g.stations[ids.at(edge.source)];
@@ -87,7 +101,21 @@ Layout prepare(std::span<const Line> lines){
     require(!g.spatial||g.independent);
     for(std::size_t i=0;i<g.nodes.size();++i){
         auto& n=g.nodes[i];
+        n.station=i;
         if(n.sources.size()==1)continue;
+        if(std::ranges::any_of(n.sources,[&](auto j){return lines[j].arc.sweep!=0.;})){
+            // Square, radial end faces meet exactly at a tangent transition.
+            // Never silently cut an oblique intersection on a chord.
+            n.kind=Joint::Manual;n.through.reset();
+            if(n.sources.size()==2&&!continuous[i]){
+                const auto ray=[&](auto j){
+                    const bool first=g.stations[j].front()==i;
+                    return dimension_scale(path_tangent(lines[j],first?0.:1.),first?1.:-1.);
+                };
+                if(norm(dimension_add(ray(n.sources[0]),ray(n.sources[1])))<=angular)n.kind=Joint::Mitre;
+            }else if(continuous[i]==int(n.sources.size()))n.kind=Joint::Free;
+            continue;
+        }
         if(continuous[i]==1&&n.sources.size()==2)n.kind=Joint::Tee;
         else if(continuous[i]==1&&n.sources.size()==3){
             // The through member is one authored segment. Only the two
@@ -129,6 +157,7 @@ Layout prepare(std::span<const Line> lines){
 
 bool can_extend(const Layout& g,const Node& n){
     if(n.kind!=Joint::Mitre||n.sources.size()!=(n.brace?3u:2u))return false;
+    if(g.lines[n.sources[0]].arc.sweep||g.lines[n.sources[1]].arc.sweep)return false;
     return norm(dimension_cross(direction(g.lines.at(n.sources[0])),direction(g.lines.at(n.sources[1]))))>angular;
 }
 
@@ -143,13 +172,25 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
         const auto& s=it==overrides.end()?defaults:it->second;
         validate(s);
         const auto a=g.nodes[key.first].location,b=g.nodes[key.last].location;
-        const auto t=direction(g.lines[i]);
-        const auto h=dimension_dot(dimension_sub(b,a),t)*.5;
+        const auto& line=g.lines[i];
+        const auto t=path_tangent(line,.5);
+        const auto h=line.arc.sweep?path_length(line)*.5:dimension_dot(dimension_sub(b,a),t)*.5;
         require(h>tolerance_mm*.5);
         // For independent spatial members a section needs a stable roll
         // direction independent of all other lines and the order of selection.
         const auto up=!g.spatial?g.normal:std::abs(t.z)<1.-angular?Point{0,0,1}:Point{0,1,0};
-        members.push_back({key,s,shift(a,t,h),t,dimension_unit(dimension_cross(up,t)),{},{h,h},{0.,0.}});
+        // Keep incidence, mitres and the cutting list on the authored axes.
+        // A height correction translates only this position, including both ends.
+        auto midpoint=line.arc.sweep?truss::on_path(line.a,line.b,line.arc,.5):shift(a,t,h);
+        auto across=dimension_unit(dimension_cross(line.arc.sweep?line.arc.normal:up,t));
+        if(line.arc.sweep)across=dimension_unit(dimension_sub(line.arc.center,midpoint));
+        if(s.height_offset_mm!=0.){
+            const auto normal=g.lines[i].sketch_normal;
+            require(std::abs(norm(normal)-1.)<angular&&std::abs(dimension_dot(normal,t))<angular);
+            midpoint=shift(midpoint,normal,s.height_offset_mm);
+        }
+        members.push_back({key,s,midpoint,t,across,{},{h,h},{0.,0.}});
+        if(line.arc.sweep)members.back().bend_radius_mm=norm(dimension_sub(line.a,line.arc.center));
     }
     // Resolve the frame before any inside ends. Neither Sketch selection
     // order nor reversal of a segment changes which faces support a brace.
@@ -201,6 +242,10 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }
             const auto other=node.through.value_or(node.sources[node.sources[0]==key.source?1:0]);
             const auto& peer=members.at(other);
+            if(m.bend_radius_mm||peer.bend_radius_mm){
+                m.reach_mm[end]-=.5*node.gap_mm;
+                continue;
+            }
             Point plane{};
             double clearance{};
             if(node.extended){
@@ -244,6 +289,21 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
            (square&&std::min(m.reach_mm[0],m.reach_mm[1])<=tolerance_mm)){
             m.manual=true;continue;
         }
+        if(const double radius=m.bend_radius_mm){
+            if(radius<=half+tolerance_mm||m.span_mm()>=2.*std::numbers::pi*radius-tolerance_mm){
+                m.manual=true;continue;
+            }
+            // Display only. The actual Part revolves by each exact centre-line
+            // reach divided by the radius, including the two end corrections.
+            const auto center=shift(m.midpoint,m.transverse,radius);
+            const auto steps=std::max(2,int(std::ceil(m.span_mm()/radius*90./std::numbers::pi)));
+            for(double r:{radius+half,radius-half})for(int j=0;j<=steps;++j){
+                const auto u=double(r>radius?j:steps-j)/steps;
+                const auto angle=std::lerp(-m.reach_mm[0],m.reach_mm[1],u)/radius;
+                m.outline.push_back(shift(shift(center,m.transverse,-r*std::cos(angle)),m.tangent,r*std::sin(angle)));
+            }
+            continue;
+        }
         auto corner=[&](int side,double y){
             const double x=m.reach_mm[side]+y*m.slope[side];
             m.outline.push_back(shift(shift(m.midpoint,m.transverse,y),m.tangent,side?x:-x));
@@ -284,9 +344,8 @@ struct MitreEnd {
 MitreEnd mitre_end(const Node& n,std::span<const Member> members,int i){
     require(n.kind==Joint::Mitre&&!n.extended&&n.sources.size()==(n.brace?3u:2u)&&n.sources[0]<members.size()&&n.sources[1]<members.size());
     const auto& m=members[n.sources[i]];
-    const auto& peer=members[n.sources[1-i]];
-    const int end=m.position.first==peer.position.first||m.position.first==peer.position.last?0:1;
-    require(!end||m.position.last==peer.position.first||m.position.last==peer.position.last);
+    const int end=m.position.first==n.station?0:1;
+    require(!end||m.position.last==n.station);
     return {m,end,std::hypot(1.,m.slope[end])};
 }
 }
@@ -317,6 +376,12 @@ std::optional<Match> match(const Member& a,const Member& b){
        a.settings.section.width_mm!=b.settings.section.width_mm||
        a.settings.section.height_mm!=b.settings.section.height_mm||
        std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
+    if(a.bend_radius_mm||b.bend_radius_mm){
+        // Reuse only identical revolutions about the same local axis.
+        if(a.bend_radius_mm!=b.bend_radius_mm||a.settings.quarter_turn!=b.settings.quarter_turn||
+           a.reach_mm!=b.reach_mm)return {};
+        return Match{};
+    }
     // All transforms are proper rotations in 3D. A width flip also flips
     // the height direction. Different roll is harmless for square cuts.
     const bool turn=a.settings.quarter_turn!=b.settings.quarter_turn &&

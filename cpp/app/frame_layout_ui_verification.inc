@@ -45,6 +45,30 @@
             const auto pick_both=[&]{
                 for(const auto& sk:assembly_doc.sketches)pick(sk.id);
             };
+            auto choose40=[&](QDialog* dialog,bool browser=false){
+                auto* whole=dialog->findChild<QComboBox*>("frameAllSection");
+                auto* button=dialog->findChild<QToolButton*>("frameBrowseAll");
+                check(whole&&whole->currentIndex()==-1&&button&&button->isVisible()&&button->isEnabled(),
+                    "A new frame preselected stock or hid the File Manager");
+                if(browser){
+                    button->click();flush();
+                    auto* picker=dynamic_cast<ComponentFileDialog*>(window.findChild<QDialog*>("frameStockPicker"));
+                    check(picker,"No file manager before first profile");
+                    for(const auto& source:window.application_settings_.file_manager.sources)
+                        if(source.enabled&&source.id=="engineering_tables")
+                            picker->browser()->navigate(QDir(source.resolved_path).filePath("15-SEMI-FINISHED/16-HOLLOW-SECTIONS/01-SHS"),false);
+                    flush();
+                    auto* files=picker->findChild<QTreeWidget*>("fileManagerFiles");
+                    check(files,"No stock list");
+                    for(int i=0;i<files->topLevelItemCount();++i)
+                        if(files->topLevelItem(i)->text(0).startsWith("SHS-EN10219-2-040x040x003-L200")){
+                            files->setCurrentItem(files->topLevelItem(i));flush();break;
+                        }
+                    picker->buttons()->button(QDialogButtonBox::Ok)->click();
+                }else whole->setCurrentIndex(whole->findText("SHS 40×40×3"));
+                flush();
+                check(dialog->isEnabled()&&whole->currentText()=="SHS 40×40×3","Explicit section selection failed");
+            };
             const auto revision=owner->session.revision();
             const auto calls=kernel::body_calculation_count.load();
             for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
@@ -71,8 +95,28 @@
                     const auto value=settings.qt_translations.value(QString::fromUtf8(label));
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated frame removal");
                 }
-                pick_both();
-                flush();
+                for(const char* label:{"Arc %1","Tangent joint",
+                        "Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end.",
+                        "Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height.",
+                        "Click a line or arc in the 3D view to select its sketch."}){
+                    const auto value=settings.qt_translations.value(QString::fromUtf8(label));
+                    check(!value.isEmpty()&&window.tr(label)==value,"Untranslated circular member");
+                }
+                auto* choose=dialog->findChild<QToolButton*>("frameBrowseAll");
+                check(choose&&choose->text()==settings.qt_translations.value("Choose profile…"),"Missing localized stock selector");
+                pick_both();flush();
+                check(rows->rowCount()==0&&!modes->isTabEnabled(1),"Profiles created without choosing a section");
+                if(std::string_view(language)=="cs"){
+                    dialog->grab().save(QString::fromStdWString((directory/"cs-empty.png").wstring()));
+                    choose->click();flush();
+                    auto* picker=window.findChild<QDialog*>("frameStockPicker");
+                    check(picker,"Empty stock browser unavailable");
+                    picker->reject();flush();
+                }
+                tree->setCurrentItem(tree->topLevelItem(0)->child(1));flush();
+                check(view->transient_edges().size()==1&&view->transient_edges()[0].points.front().y==300.,
+                    "Missing line preview before section selection");
+                choose40(dialog,std::string_view(language)=="cs");
                 check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&rows->rowCount()==4,"Network mismatch");
                 auto* plan=dialog->findChild<QWidget*>("framePlan");
                 auto* section=dialog->findChild<QComboBox*>("frameSection");
@@ -106,6 +150,17 @@
                 check(modes->count()==2&&modes->currentIndex()==1&&!rows->isVisible()&&fields->rowCount()==1&&
                     fields->item(0,0)->text()=="02"&&section->isVisible(),"Network number missed its profile editor");
                 check(detail->isVisible()&&back->isVisible()&&!all->isVisible(),"Individual editor still offers global tools");
+                check(view->transient_edges().size()==12,"Missing member wire after number click");
+                auto* height=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,7));
+                check(height&&fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Height offset")&&
+                    height->toolTip()==settings.qt_translations.value("Move the entire profile along the sketch normal"),
+                    "Missing localized profile height");
+                for(double dz:{20.,-12.5,0.}){
+                    height->setValue(dz);flush();
+                    for(const auto& edge:view->transient_edges())for(const auto& pt:edge.points)
+                        check(std::abs(std::abs(pt.z-dz)-20.)<1.e-7&&std::abs(pt.y-300.)<=20.000001,
+                            "Incorrect live height or selected position");
+                }
                 snapshot("-profile");
                 const int start=section->currentIndex();
                 const auto other=rows->item(0,1)->text();
@@ -113,6 +168,7 @@
                 const auto changed=section->currentText();
                 check(fields->item(0,1)->text()==changed,"Wrong profile updated");
                 back->click();flush();
+                check(view->transient_edges().empty(),"Overview retained a profile");
                 check(rows->item(0,1)->text()==other&&rows->item(1,1)->text()==changed,"Wrong network row updated");
                 rows->cellClicked(1,1);flush();section->setCurrentIndex(start);flush();
                 plan_click({200*scale(40),0});
@@ -127,6 +183,13 @@
                 check(side_a&&side_b&&box(0,5)&&box(1,5)&&box(0,3)&&
                     box(0,5)->itemText(1)==settings.qt_translations.value("Extend to outer face")&&
                     fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Axial offset"),"Missing localized node fields");
+                auto* raise=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,8));
+                check(raise&&view->transient_edges().size()==12,"No selected joint row");
+                const auto first_wire=view->transient_edges()[0].reference.owner_id;
+                raise->setValue(10.);
+                check(view->transient_edges().size()==12&&view->transient_edges()[0].reference.owner_id!=first_wire&&
+                    fields->currentRow()==1,"Joint row did not change the highlighted profile");
+                raise->setValue(0.);
                 side_a->setValue(.75);
                 check(side_b->value()==0.,"First gap moved second profile");
                 side_b->setValue(2.25);
@@ -186,7 +249,7 @@
                     check(picker&&!dialog->isEnabled(),"Missing stock selector");
                     picker->reject();flush();
                     check(dialog->isEnabled()&&whole->currentIndex()==start,"Cancel changed global section");
-                    auto* open=qobject_cast<QToolButton*>(rows->cellWidget(2,8));
+                    auto* open=qobject_cast<QToolButton*>(rows->cellWidget(2,9));
                     check(open&&!open->icon().isNull(),"Missing row browser");
                     open->click();flush();
                     picker=window.findChild<QDialog*>("frameStockPicker");
@@ -210,6 +273,7 @@
                 window.show_frame_layout(id);flush();
                 auto* dialog=window.findChild<QDialog*>("frameLayoutDialog");
                 check(dialog,"Frame editor did not open");
+                if(id.empty())choose40(dialog);
                 return dialog;
             };
             auto save_frame=[&](QDialog* dialog){
@@ -217,7 +281,10 @@
                 dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
                 check(!alive||!alive->isVisible(),"Frame confirmation failed");
             };
-            auto* dialog=open_frame({});
+            window.show_frame_layout({});flush();
+            auto* dialog=window.findChild<QDialog*>("frameLayoutDialog");
+            check(dialog,"Missing new frame");
+            choose40(dialog,true);
             pick_both();
             dialog->findChild<QPushButton*>("frameFind")->click();
             dialog->findChild<QPushButton*>("frameUse")->click();
@@ -321,6 +388,22 @@
             const auto before=session.revision(),count=kernel::body_calculation_count.load();
             save_frame(open_frame(frame.id));
             check(session.revision()==before&&kernel::body_calculation_count.load()==count,"Unchanged OK recalculated a frame");
+            dialog=open_frame(frame.id);
+            dialog->findChild<QTableWidget*>("framePositions")->cellClicked(1,0);flush();
+            dialog->findChild<QDoubleSpinBox*>("frameHeight")->setValue(-12.5);
+            save_frame(dialog);
+            check(view->transient_edges().empty()&&view->extent_manipulators().empty(),"Closed editor retained its wire or grip");
+            const auto shifted=session.document().frames.front();
+            check(shifted.positions[1].height_offset_mm==-12.5&&shifted.positions[1].master==shifted.positions[0].occurrence&&
+                session.document().components[1].placement.z==-12.5&&session.document().components[0].placement.z==0.&&
+                session.document().components[1].source_path==file01&&kernel::body_calculation_count.load()==count,
+                "Height changed Part geometry, pairing or another position");
+            const auto raised_file=directory/"shifted.asmz";
+            session.document().save(raised_file);
+            check(assembly::AssemblyDocument::load(raised_file).frames.front()==shifted,"Height save/reopen failed");
+            check(session.undo()&&session.document().frames.front()==frame&&session.redo()&&session.document().frames.front()==shifted&&
+                session.undo(),"Height edit did not use one Undo step");
+            window.refresh_scene();flush();
             dialog=open_frame(frame.id);
             dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(1);
             dialog->findChild<QTreeWidget*>("frameSources")->setCurrentItem(
@@ -539,6 +622,58 @@
             pick(sketches[1]);
             check(tree->topLevelItem(0)->childCount()==1&&kernel::body_calculation_count.load()==preview_calls,
                 "Skeleton selection did not produce a lightweight layout");
+            tree->setCurrentItem(tree->topLevelItem(0)->child(0));flush();
+            auto* plan_height=dialog->findChild<QDoubleSpinBox*>("frameHeight");
+            check(plan_height,"Missing normal offset for Skeleton sketch");
+            const auto draft_revision=layout->session.revision();
+            check(view->extent_manipulators().size()==1,"Missing frame height arrow");
+            const auto move_profile=[&](int dy,bool tip,bool cancel,bool perspective=false){
+                const auto before=plan_height->value();
+                view->set_camera_frame({-765,220,before},{1,0,0},{0,0,1},
+                    perspective?viewer::ProjectionMode::Perspective:viewer::ProjectionMode::Orthographic,
+                    view->height()*.5,45.);flush();
+                const auto& arrow=view->extent_manipulators().front();
+                check(std::hypot(arrow.origin.x-35,arrow.origin.y-220,arrow.origin.z-before)<1.e-6&&
+                    std::abs(arrow.direction.z-1.)<1.e-7,"Wrong Skeleton grip frame");
+                const auto mm=perspective?view->world_length_for_pixels_at(arrow.origin,1.):.5;
+                const auto tolerance=perspective?.1:.01;
+                const QPointF at(view->width()/2+2,view->height()/2-std::round(tip?arrow.length/mm:0.)+2);
+                const auto mouse=[&](QEvent::Type type,int delta){
+                    const QPointF p=at-QPointF(0,delta);
+                    QMouseEvent event(type,p,view->mapToGlobal(p),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);
+                };
+                mouse(QEvent::MouseButtonPress,0);
+                QElapsedTimer timer;timer.start();
+                for(int step=1;step<=8;++step){
+                    const int pixels=dy*step/8;
+                    mouse(QEvent::MouseMove,pixels);
+                    flush();
+                    const auto value=before+pixels*mm;
+                    check(std::abs(plan_height->value()-value)<tolerance&&view->transient_edges().size()==12&&
+                        std::abs(view->extent_manipulators().front().origin.z-value)<tolerance,"Mouse did not move height and wire together");
+                    for(const auto& e:view->transient_edges())for(const auto& p:e.points)
+                        check(std::abs(std::abs(p.z-value)-20.)<tolerance,"Frame drag moved the wrong extent");
+                }
+                std::cout<<"Height drag, eight updates: "<<timer.elapsed()<<" ms\n";
+                if(cancel){
+                    QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+                    QApplication::sendEvent(view,&esc);
+                    mouse(QEvent::MouseMove,dy+5);
+                }
+                mouse(QEvent::MouseButtonRelease,dy);flush();
+                check(!dialog->isHidden()&&std::abs(plan_height->value()-before-(cancel?0.:dy*mm))<tolerance&&
+                    layout->session.revision()==draft_revision&&kernel::body_calculation_count.load()==preview_calls,
+                    "Height gesture leaked into the document, calculated a solid or ignored Escape");
+            };
+            move_profile(48,false,false);
+            move_profile(-16,true,false);
+            move_profile(56,false,true);
+            view->grab().save(QString::fromStdWString((directory/"height-drag.png").wstring()));
+            move_profile(-24,false,true,true);
+            plan_height->setValue(20.);flush();
+            check(view->transient_edges().size()==12,"Missing Skeleton frame preview");
             save_frame(dialog);
             auto& history=layout->session;
             const auto plan=history.document().frames.at(0);
@@ -563,6 +698,9 @@
             auto* positions=dialog->findChild<QTableWidget*>("framePositions");
             check(positions->rowCount()==4,"Post list missing");
             positions->cellClicked(1,1);flush();
+            check(view->transient_edges().size()==12&&view->extent_manipulators().empty(),"Invalid post wire or grip");
+            const auto wire_id=view->transient_edges().front().reference.owner_id;
+            const auto post_wire=view->transient_edges();
             edit=dialog->findChild<QTableWidget*>("frameEditorRows");
             qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,4))->setValue(8.);
             qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,5))->setValue(-3.);
@@ -570,12 +708,26 @@
             dialog->grab().save(QString::fromStdWString((directory/"posts.png").wstring()));
             save_frame(dialog);
             const auto posts=history.document().frames.back();
-            check(posts.positions.size()==4&&posts.positions[1].reach[0]==208.&&posts.positions[1].reach[1]==197.&&
+            check(posts.positions.size()==4&&posts.positions[1].occurrence==wire_id&&posts.positions[1].reach[0]==208.&&posts.positions[1].reach[1]==197.&&
                 std::hypot(posts.positions[0].first.x+45,posts.positions[0].first.y-100,posts.positions[0].first.z)<1.e-7&&
                 std::hypot(posts.positions[0].last.x+45,posts.positions[0].last.y-100,posts.positions[0].last.z-400)<1.e-7,
                 "Wrong post length, origin or end corrections");
+            for(const auto& edge:post_wire)for(const auto& pt:edge.points)
+                check(std::abs(std::abs(pt.x-posts.positions[1].first.x)-20.)<1.e-7&&
+                    std::abs(std::abs(pt.y-posts.positions[1].first.y)-20.)<1.e-7,
+                    "Post preview ignored the Skeleton occurrence");
             const auto post_revision=history.revision();
-            save_frame(open_frame(posts.id));
+            dialog=open_frame(posts.id);
+            view->set_camera_frame({645,-830,800},{-8,10,-6},{0,0,1},viewer::ProjectionMode::Orthographic,850.,45.);flush();
+            const auto prior_wire=view->grabFramebuffer();
+            tree=dialog->findChild<QTreeWidget*>("frameSources");
+            tree->setCurrentItem(tree->topLevelItem(0)->child(1));flush();
+            const auto lit=view->grabFramebuffer();
+            check(!lit.isNull()&&prior_wire!=lit&&view->transient_edges().size()==12&&
+                view->transient_edges().front().reference.owner_id==posts.positions[1].occurrence,
+                "Selected post did not change the main View");
+            check(lit.save(QString::fromStdWString((directory/"selected-post.png").wstring())),"Cannot save selected post preview");
+            save_frame(dialog);
             check(post_revision==history.revision()&&history.undo()&&history.redo()&&history.document().frames.back()==posts,
                 "Post identity or history changed");
             auto dependent=history.document();
@@ -595,6 +747,75 @@
                 "Deleting posts removed another frame, the Skeleton or an unrelated component");
             check(history.undo()&&history.document().frames.back()==posts&&history.document().components.size()==7,
                 "Missing posts after Undo");
+            // An unsaved edit of an active Skeleton must leave its dependent
+            // frames as published until the owning Assembly requests Regenerate.
+            const auto& skeleton=fixture.components[1];
+            const auto skeleton_path=assembly::InstancePath{{skeleton.occurrence_id}}.encoded();
+            const auto current_layout=[&]() -> assembly::AssemblySession& {
+                return window.workspace_.open_assembly(fixture.document_id)->session;
+            };
+            const auto old_file=current_layout().document().find_occurrence(member.occurrence)->source_path;
+            check(window.activate_occurrence_for_test(skeleton_path),"Cannot activate Skeleton for frame edit");flush();
+            auto* part_state=window.workspace_.open_part(skeleton.source_document_id);
+            check(part_state,"Missing active Skeleton");
+            auto changed_sketch=part_state->session.document();
+            changed_sketch.sketches.front().points.back().x=520.;
+            auto updated_body=window.kernel_.evaluate_history(changed_sketch.kernel_operations());
+            part_state->session.commit(std::move(changed_sketch),std::move(updated_body));
+            window.deactivate_active_occurrence_for_test();flush();
+            check(window.workspace_.active_document_id()==fixture.document_id&&current_layout().document().frames.front()==plan&&
+                current_layout().document().find_occurrence(member.occurrence)->source_path==old_file,
+                "Activation prematurely rebuilt the frame");
+            // If the second frame has a missing source the whole operation
+            // must roll back, including temporary files for the first frame.
+            {
+                auto invalid=window.workspace_;
+                auto& broken=invalid.open_assembly(fixture.document_id)->session;
+                auto doc=broken.document();
+                doc.frames.back().positions[0].segment="removed-source";
+                broken.commit(std::move(doc));
+                const auto before_failure=broken.revision();
+                const auto output_dirs=[&]{
+                    return QDir(QString::fromStdWString(directory.wstring())).entryList({"Frame-*"},QDir::Dirs,QDir::Name);
+                };
+                const auto created=output_dirs();
+                bool failed=false;
+                try{regenerate_with_frames(invalid,window.kernel_,fixture.document_id,{},window.application_settings_.file_manager);}
+                catch(const std::exception& e){failed=std::string_view(e.what()).starts_with("Missing sketch geometry.");}
+                const auto& retained=invalid.open_assembly(fixture.document_id)->session;
+                check(failed&&retained.revision()==before_failure&&retained.document().frames.front()==plan&&
+                    output_dirs()==created,"Failed regeneration partially published a frame");
+            }
+            QElapsedTimer timer;timer.start();
+            window.regenerate_active_document();flush();
+            const auto regen_ms=timer.elapsed();
+            const auto regenerated=current_layout().document().frames.front();
+            const auto& updated=regenerated.positions.front();
+            const auto* changed_part=current_layout().document().find_occurrence(member.occurrence);
+            check(changed_part&&changed_part->source_path!=old_file&&std::filesystem::exists(old_file)&&
+                updated.occurrence==member.occurrence&&updated.section==member.section&&updated.height_offset_mm==20.&&
+                std::abs(updated.last.y-540.)<1.e-7&&std::abs(updated.reach[0]-260.)<1.e-7&&
+                std::abs(changed_part->placement.z-20.)<1.e-7&&current_layout().document().frames.back()==posts,
+                "Explicit regeneration missed the unsaved Skeleton, position or height");
+            const auto actual_file=changed_part->source_path;
+            const auto generated_part=document::PartDocument::load(actual_file);
+            check(generated_part.history.at(0).feature.sides[0].length==260.&&generated_part.history.at(0).feature.sides[1].length==260.,
+                "Regeneration only updated the preview");
+            const auto refreshed=directory/"regenerated.asmz";
+            current_layout().document().save(refreshed);
+            const auto reloaded=assembly::AssemblyDocument::load(refreshed);
+            check(reloaded.frames.front()==regenerated&&reloaded.frames.back()==posts&&
+                std::abs(reloaded.find_occurrence(member.occurrence)->placement.z-20.)<1.e-7,"Regenerated frame lost on reopen");
+            check(current_layout().undo()&&current_layout().document().frames.front()==plan&&
+                current_layout().document().find_occurrence(member.occurrence)->source_path==old_file&&
+                current_layout().redo()&&current_layout().document().frames.front()==regenerated,
+                "Frame regeneration Undo/Redo failed");
+            const auto steady=current_layout().revision();
+            timer.restart();window.regenerate_active_document();flush();
+            check(current_layout().revision()==steady&&current_layout().document().frames.front()==regenerated&&
+                current_layout().document().find_occurrence(member.occurrence)->source_path==actual_file,
+                "Repeating Regenerate rewrote the frame");
+            std::cout<<"Explicit frame regeneration "<<regen_ms<<" ms, unchanged "<<timer.elapsed()<<" ms\n";
             // Four explicitly picked Assembly Sketches on two parallel
             // vertical planes must also retain four independent identities.
             auto upright=assembly::AssemblyDocument::create_default();
@@ -626,7 +847,14 @@
                     "Independent pick lost a row or introduced a joint");
             }
             check(kernel::body_calculation_count.load()==idle,"Post preview calculated a solid");
+            tree->setCurrentItem(tree->topLevelItem(0)->child(2));flush();
+            auto* offset_xz=dialog->findChild<QDoubleSpinBox*>("frameHeight");
+            check(offset_xz,"Missing vertical sketch height");
+            offset_xz->setValue(-7.5);flush();
             save_frame(dialog);
+            check(std::abs(uprights.document().components[2].placement.y+7.5)<1.e-7&&
+                std::abs(uprights.document().components[2].placement.z-200.)<1.e-7,
+                "Height ignored the XZ Sketch normal");
             const auto independent=uprights.document().frames.at(0);
             check(independent.positions.size()==4,"Lost independent posts");
             for(int i=0;i<4;++i){
@@ -637,5 +865,99 @@
             }
             uprights.document().save(upright_file);
             check(assembly::AssemblyDocument::load(upright_file).frames.at(0)==independent,"Post round trip failed");
+            // The curved rail and both legs share a single Assembly Sketch.
+            // Clicking its crown must select the arc even before choosing stock.
+            auto arch=assembly::AssemblyDocument::create_default();
+            auto bow=sketcher::Sketch::create_default();bow.plane_auto=false;
+            auto arch_feature=document::PartDocument::create_sketch_container();
+            bow.owner_container_id=arch_feature.id;
+            // The Sketch stores clockwise input by swapping the two points
+            // and retaining the positive sweep. Follow those authored IDs.
+            const auto arc_id=bow.add_arc(0,0,-200,0,200,0,false,1.e-6,true);
+            (void)bow.add_segment(-200,-240,-200,0);
+            (void)bow.add_segment(200,0,200,-240);
+            arch.sketches={bow};arch.sketch_containers={arch_feature};
+            arch.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,arch_feature.id});
+            const auto arch_file=directory/"arch.asmz";
+            arch.save(arch_file);
+            check(window.open_document_path(QString::fromStdWString(arch_file.wstring())),"Cannot open arch");flush();
+            auto arch_session=[&]() -> assembly::AssemblySession& {
+                return window.workspace_.open_assembly(arch.document_id)->session;
+            };
+            window.show_frame_layout({});flush();
+            dialog=window.findChild<QDialog*>("frameLayoutDialog");
+            view->set_camera_frame({0,0,800},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,640.,45.);flush();
+            click({view->width()*.5,view->height()*(.5-200./640.)},Qt::LeftButton);
+            tree=dialog->findChild<QTreeWidget*>("frameSources");
+            check(tree->topLevelItem(0)->childCount()==3,"Cannot pick a circular frame source");
+            auto* arc_row=tree->topLevelItem(0)->child(2);
+            check(arc_row->text(0).startsWith(window.tr("Arc %1").arg("03")),"Missing arc label");
+            tree->setCurrentItem(arc_row);flush();
+            check(view->transient_edges().size()==1&&view->transient_edges().front().points.size()>2,
+                "Empty-stock arc displayed a chord");
+            choose40(dialog);
+            tree->setCurrentItem(tree->topLevelItem(0)->child(2));flush();
+            check(view->transient_edges().size()==12&&view->transient_edges().front().points.size()>2,
+                "Selected arc missing its curved outline");
+            dialog->findChild<QDoubleSpinBox*>("frameHeight")->setValue(12.5);
+            dialog->findChild<QDoubleSpinBox*>("frameFirst")->setValue(-10.);
+            dialog->findChild<QDoubleSpinBox*>("frameLast")->setValue(5.);
+            flush();dialog->grab().save(QString::fromStdWString((directory/"cs-arch.png").wstring()));
+            save_frame(dialog);
+            const auto verify_arch=[&](double radius){
+                const auto& doc=arch_session().document();
+                const auto& f=doc.frames.at(0);const auto& beam=f.positions.at(2);
+                check(f.positions.size()==3&&beam.segment==arc_id&&beam.height_offset_mm==12.5&&
+                    beam.first_point==bow.arcs.front().start_point_id&&beam.last_point==bow.arcs.front().end_point_id&&
+                    std::abs(beam.arc.sweep-std::acos(-1.))<1.e-9&&beam.arc.normal.z==1.,
+                    "Lost the signed angle, source or elevation of the arch");
+                const auto& rail=*doc.find_occurrence(beam.occurrence);
+                check(std::hypot(rail.placement.x,rail.placement.y-radius,rail.placement.z-12.5)<1.e-6,
+                    "Arc placement moved off its exact midpoint");
+                std::vector<kernel::BodyResult> solid,leg;
+                const auto bent=document::PartDocument::load(rail.source_path,&solid);
+                (void)document::PartDocument::load(doc.components.front().source_path,&leg);
+                const auto& op=bent.history.at(0).feature;
+                for(int i:{0,1}){
+                    const auto& side=op.sides[1-i];
+                    check(side.operation==document::FeatureSideOperation::Revolution&&
+                        std::abs(side.angle_degrees*std::acos(-1.)/180.*radius-beam.reach[i])<1.e-6,
+                        "Wrong revolution side or length");
+                }
+                const auto expected=(radius*std::acos(-1.)-5.)*leg.back().volume/240.;
+                const auto recalculated=window.kernel_.evaluate_history(bent.kernel_operations());
+                check(std::abs(solid.back().volume-expected)<expected*1.e-6&&
+                    std::abs(solid.back().volume-recalculated.back().volume)<1.e-4,"Wrong revolved stock volume");
+                const auto& mesh=solid.back().mesh;
+                double min_angle=10.,max_angle=-10.;
+                for(auto j:mesh.triangles){
+                    const auto& v=mesh.vertices.at(j);
+                    const auto transverse=beam.quarter_turn?v.x:v.y;
+                    const auto angle=std::atan2(v.z,radius-transverse);
+                    min_angle=std::min(min_angle,angle);max_angle=std::max(max_angle,angle);
+                }
+                check(std::abs(min_angle*radius+beam.reach[0])<.001&&std::abs(max_angle*radius-beam.reach[1])<.001,
+                    "Revolution reversed the axial corrections");
+            };
+            verify_arch(200.);
+            const auto original_arch=arch_session().document().frames.at(0);
+            arch_session().document().save(arch_file);
+            check(assembly::AssemblyDocument::load(arch_file).frames.front()==original_arch&&arch_session().undo()&&
+                arch_session().document().frames.empty()&&arch_session().redo(),"Arch round trip or Undo failed");
+            const auto arch_unchanged=arch_session().revision(),arch_calls=kernel::body_calculation_count.load();
+            save_frame(open_frame(original_arch.id));
+            check(arch_session().revision()==arch_unchanged&&kernel::body_calculation_count.load()==arch_calls,"Unchanged arch recalculated");
+            auto expanded=arch_session().document();
+            auto& profile_sketch=expanded.sketches.at(0);
+            for(auto& p:profile_sketch.points)p.x*=1.25;
+            profile_sketch.arcs.at(0).radius=250.;
+            arch_session().commit(std::move(expanded));
+            window.regenerate_active_document();flush();
+            verify_arch(250.);
+            const auto expanded_arch=arch_session().document().frames.at(0);
+            check(expanded_arch.positions.at(2).occurrence==original_arch.positions.at(2).occurrence&&
+                arch_session().undo()&&arch_session().document().frames.front()==original_arch&&
+                arch_session().redo()&&arch_session().document().frames.front()==expanded_arch,"Arch regeneration lost its identity");
+            std::cout<<"Curved frame: circular pick, tangent legs, corrections, volume, save, regeneration and undo passed\n";
             std::cout<<"Frame preview, matching, corrections, persistence, changes, undo, dissolve and translations passed\n";
             return 0;

@@ -135,8 +135,7 @@ void intersect(Cuts& u,Cuts& v,bool join) {
         u.stops.push_back(t);v.stops.push_back(s);
     }
 }
-}
-Mesh split(std::span<const Line> lines,bool join) {
+Mesh split_paths(std::span<const Line> lines,bool join,bool frame) {
     require(!lines.empty());
     std::vector<Cuts> cuts;
     std::set<Source> ids;
@@ -188,7 +187,8 @@ Mesh split(std::span<const Line> lines,bool join) {
         for(auto t:c.stops){
             if(t<1. && ((t-start)*c.size<=tolerance_mm || (1.-t)*c.size<=tolerance_mm))continue;
             const auto b=node(interpolate(c.line,t));
-            require(a!=b&&edges.emplace(std::min(a,b),std::max(a,b)).second);
+            // Circle overlap is rejected on the exact swept domains above.
+            require(a!=b&&((frame&&c.line.arc.sweep)||edges.emplace(std::min(a,b),std::max(a,b)).second));
             auto arc=c.line.arc;arc.sweep*=t-start;
             mesh.members.push_back({c.line.source,a,b,start,t,arc});
             a=b;start=t;
@@ -196,6 +196,10 @@ Mesh split(std::span<const Line> lines,bool join) {
     }
     return mesh;
 }
+
+}
+Mesh split(std::span<const Line> lines,bool join){return split_paths(lines,join,false);}
+Mesh split_frame_paths(std::span<const Line> lines){return split_paths(lines,true,true);}
 
 namespace {
 using SymmetricRows=std::vector<std::map<std::size_t,double>>;

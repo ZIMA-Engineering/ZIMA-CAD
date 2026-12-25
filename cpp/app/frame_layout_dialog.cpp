@@ -1,4 +1,5 @@
 #include "assembly_workspace_window.hpp"
+#include "frame_regeneration.hpp"
 #include "resource_icon.hpp"
 #include "component_file_dialog.hpp"
 #include <zima/ui/properties_subwindow.hpp>
@@ -13,10 +14,14 @@
 #include <QDoubleSpinBox>
 #include <QHeaderView>
 #include <QLabel>
+#include <QApplication>
+#include <QKeyEvent>
+#include <QPointer>
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
@@ -32,6 +37,15 @@ namespace fr=workspace::frame;
 using fr::Joint;
 QString position_number(int i){return QString::number(i+1).rightJustified(2,'0');}
 QString stock_name(const fr::Settings& s){return QString::fromStdString(s.section.stock);}
+std::vector<fr::Point> preview_axis(const fr::Line& line){
+    if(!line.arc.sweep)return {line.a,line.b};
+    const int steps=std::max(2,int(std::ceil(std::abs(line.arc.sweep)*90./std::numbers::pi)));
+    std::vector<fr::Point> result;
+    result.reserve(steps+1);
+    for(int j=0;j<=steps;++j)
+        result.push_back(workspace::truss::on_path(line.a,line.b,line.arc,double(j)/steps));
+    return result;
+}
 // Both previews use the same solved outlines. Only their viewing frames differ.
 struct PlanProjection {
     fr::Point origin,x,y;
@@ -92,6 +106,8 @@ public:
         QRectF box;
         for(const auto& m:members)for(auto v:m.outline)box|=QRectF(project(v),QSizeF(.01,.01));
         for(auto& n:graph.nodes)box|=QRectF(project(n.location),QSizeF(.01,.01));
+        if(members.empty())for(const auto& l:graph.lines)if(l.arc.sweep)
+            for(auto v:preview_axis(l))box|=QRectF(project(v),QSizeF(.01,.01));
         double factor=std::min((width()-48.)/box.width(),(height()-48.)/box.height());
         auto map=[&](Vec3 v){return QPointF(rect().center())+(project(v)-box.center())*factor;};
         const auto color=palette().highlight().color();
@@ -111,15 +127,17 @@ public:
         if(members.empty()){
             for(int i=0;i<int(graph.lines.size());++i){
                 const auto& line=graph.lines[i];
-                const QLineF axis(map(line.a),map(line.b));
+                QPainterPath path(map(line.a));
+                for(auto v:preview_axis(line))path.lineTo(map(v));
                 p.setPen(QPen(i==emphasized?color:palette().text().color(),i==emphasized?2.:1.));
-                p.drawLine(axis);
+                p.drawPath(path);
                 const auto text=position_number(i);
-                const auto at=label_point(i,axis.center())+QPointF(5,-5);
+                const auto middle=workspace::truss::on_path(line.a,line.b,line.arc,.5);
+                const auto at=label_point(i,map(middle))+QPointF(5,-5);
                 p.drawText(at,text);
-                QPainterPath path(axis.p1());path.lineTo(axis.p2());
+                QPainterPathStroker stroke;stroke.setWidth(2.);
                 picks.push_back({QRectF(p.fontMetrics().boundingRect(text)).translated(at).adjusted(-3,-3,3,3),
-                    path});
+                    stroke.createStroke(path)});
             }
         }
         for(int i=0;i<int(members.size());++i){
@@ -181,8 +199,9 @@ public:
                 p.setPen(QPen(ink,1.5));
                 p.drawPolygon(shape);
                 const auto& line=plan.graph.lines[i];
-                const auto a=project(line.a),b=project(line.b);
-                auto dir=m.position.last==std::size_t(plan.active)?a-b:b-a;
+                const bool last=m.position.last==std::size_t(plan.active);
+                const auto ray=fr::path_tangent(line,last?1.:0.);
+                auto dir=project(kernel::dimension_add(node.location,kernel::dimension_scale(ray,last?-1.:1.)));
                 dir/=std::hypot(dir.x(),dir.y());
                 const auto at=centre+dir*(radius*scale*.72);
                 const QRectF label(at-QPointF(15,10),QSizeF(30,20));
@@ -194,24 +213,106 @@ public:
         }else{
             const auto& m=plan.members[plan.selected];
             PlanProjection project(plan.graph,m.midpoint);
-            project.x=m.tangent;project.y=m.transverse;
+            if(!m.bend_radius_mm){project.x=m.tangent;project.y=m.transverse;}
             QPolygonF outline;
             for(auto v:m.outline)outline<<project(v);
             const auto box=outline.boundingRect();
             if(box.isEmpty())return;
-            const auto factor=std::min((width()-56.)/box.width(),(height()-24.)/box.height());
+            const auto factor=std::min((width()-56.)/box.width(),(height()-(m.bend_radius_mm?56.:24.))/box.height());
             for(auto& q:outline)q=centre+(q-box.center())*factor;
             p.setPen(QPen(color,1.5));
             p.drawPolygon(outline);
             const auto bounds=outline.boundingRect();
             p.setPen(palette().text().color());
+            if(m.bend_radius_mm){
+                // Keep the overview orientation and follow the actual cut ends,
+                // including clockwise input and arcs greater than a half-turn.
+                const int n=int(outline.size()/2);
+                for(int end:{0,1}){
+                    const int j=end?n-1:0;
+                    const auto mid=[&](int i){return (outline[i]+outline[2*n-1-i])*.5;};
+                    auto out=mid(j)-mid(end?j-1:j+1);
+                    const auto length=std::hypot(out.x(),out.y());
+                    if(length>1.e-9)out*=15./length;
+                    const QRectF label(mid(j)+out-QPointF(9,10),QSizeF(18,20));
+                    p.fillRect(label,palette().base());
+                    p.drawText(label,Qt::AlignCenter,QString::number(end+1));
+                }
+                return;
+            }
             p.drawText(QRectF(bounds.left()-26,centre.y()-10,22,20),Qt::AlignCenter,"1");
             p.drawText(QRectF(bounds.right()+4,centre.y()-10,22,20),Qt::AlignCenter,"2");
         }
     }
 };
 
-class FrameDialog final : public ui::PropertiesSubWindow {
+void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& paths,std::vector<fr::Section>* choices=nullptr){
+    const QRegularExpression pattern("^(SHS|RHS)-EN10219-2-([0-9.]+)x([0-9.]+)x([0-9.]+)-L200[.]prtz$");
+    for(const auto& source:preferences.sources)if(source.enabled&&source.id=="engineering_tables"&&!source.resolved_path.isEmpty()){
+        for(const auto& folder:{"01-SHS","02-RHS"}){
+            QDir dir(QDir(source.resolved_path).filePath(QString("15-SEMI-FINISHED/16-HOLLOW-SECTIONS/")+folder));
+            for(const auto& name:dir.entryList({"*.prtz"},QDir::Files,QDir::Name)){
+                auto m=pattern.match(name);
+                if(!m.hasMatch())continue;
+                const double h=m.captured(2).toDouble(),b=m.captured(3).toDouble(),t=m.captured(4).toDouble();
+                if(std::min(h,b)<=2*t||t<=0.)continue;
+                const auto label=QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t);
+                paths[label.toStdString()]=std::filesystem::path(dir.absoluteFilePath(name).toStdU16String());
+                if(choices)choices->push_back({label.toStdString(),h,b});
+            }
+        }
+    }
+}
+
+// Use the View's standard purple arrow. A frozen press ray keeps either
+// grip under the pointer without snapping the profile to its centre.
+struct HeightDrag final : QObject {
+    QPointer<QDoubleSpinBox> field;
+    fr::Member original;
+    fr::Point origin,axis;
+    double initial{};
+    bool cancelled{};
+
+    explicit HeightDrag(QObject* parent):QObject(parent){}
+    std::optional<double> coordinate(const viewer::MeshView& scene)const{
+        using namespace kernel;
+        const auto ray=scene.ray_at(scene.last_pointer_position());
+        if(!ray)return {};
+        const auto d=dimension_unit(ray->second);
+        const auto projected=dimension_sub(axis,dimension_scale(d,dimension_dot(axis,d)));
+        const auto denominator=dimension_dot(projected,projected);
+        if(denominator<1.e-4)return {}; // No reliable depth motion looking along the normal.
+        return dimension_dot(dimension_sub(ray->first,origin),projected)/denominator;
+    }
+    void begin(const viewer::MeshView& scene,QDoubleSpinBox* input,const fr::Member& member){
+        if(!input||scene.extent_manipulators().empty())return;
+        const auto& handle=scene.extent_manipulators().front();
+        origin=handle.origin;axis=kernel::dimension_unit(handle.direction);
+        const auto start=coordinate(scene);
+        if(!start)return;
+        field=input;original=member;initial=*start;cancelled=false;
+        qApp->installEventFilter(this);
+    }
+    void move(const viewer::MeshView& scene){
+        if(!field||cancelled)return;
+        if(const auto current=coordinate(scene);current&&std::isfinite(*current))
+            field->setValue(original.settings.height_offset_mm+(*current-initial));
+    }
+    bool eventFilter(QObject*,QEvent* event)override{
+        if(field&&event->type()==QEvent::KeyPress&&static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape){
+            cancelled=true;
+            field->setValue(original.settings.height_offset_mm);
+            event->accept();
+            return true;
+        }
+        return false;
+    }
+    void end(){
+        qApp->removeEventFilter(this);
+        field.clear();
+    }
+};
+class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     const ApplicationSettings& settings;
     std::function<FileManagerNativeParameters(const QString&)> parameters;
     std::map<std::string,fr::SketchSource> inputs;
@@ -222,10 +323,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
     QTableWidget* references=new QTableWidget(0,4);
     QLabel* mixed=new QLabel;
     std::vector<fr::Section> stock;
-    std::map<fr::Position,fr::Settings> edits;
-    std::map<fr::Position,fr::Position> pairs;
     std::vector<std::size_t> suggestions;
-    fr::Settings defaults;
     QTreeWidget* tree=new QTreeWidget;
     QTreeWidgetItem *segments=new QTreeWidgetItem(tree),*nodes=new QTreeWidgetItem(tree);
     PlanView* view=new PlanView;
@@ -241,131 +339,25 @@ class FrameDialog final : public ui::PropertiesSubWindow {
     QCheckBox* whole_turn=new QCheckBox(tr("Rotate 90°"));
     QPushButton* all=new QPushButton(tr("Assign to all"));
     QPushButton* back=new QPushButton(tr("Back to overview"));
+    QPushButton* find_matches=new QPushButton(tr("Find matches"));
     QPushButton* accept_pairs=new QPushButton(tr("Use matches"));
+    HeightDrag* drag=new HeightDrag(this);
     bool busy{};
-    using SourceKey=std::pair<std::string,std::string>;
     using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&)>;
-    assembly::FrameDefinition original;
     Commit commit;
     fr::StockPaths paths;
-    std::map<SourceKey,assembly::FramePosition> cached;
-    std::map<std::vector<std::string>,double> gaps;
-    std::map<std::vector<std::string>,std::string> extensions;
-    std::vector<std::string> selected;
     bool missing{};
-    static SourceKey key(const fr::Line& l){return {l.source.sketch,l.source.segment};}
-    std::vector<std::string> supports(std::size_t node,bool include_brace=false) const{
-        const auto& g=view->graph;
-        std::vector<std::string> ids;
-        for(auto i:g.nodes[node].sources){
-            if(!include_brace&&g.nodes[node].brace==i)continue;
-            const auto& p=cached.at(key(g.lines[i]));
-            const auto& stops=g.stations[i];
-            ids.push_back(p.occurrence+"/"+(stops.front()==node?p.first_point:stops.back()==node?p.last_point:"through"));
-        }
-        std::ranges::sort(ids);
-        return ids;
-    }
-    void remember(){
-        const auto& g=view->graph;
-        for(std::size_t i=0;i<g.lines.size();++i){
-            auto& p=cached.at(key(g.lines[i]));
-            const fr::Position pos{i,g.stations[i].front(),g.stations[i].back()};
-            const auto& s=edits.contains(pos)?edits.at(pos):defaults;
-            p.section=s.section.stock;p.width=s.section.width_mm;p.height=s.section.height_mm;
-            p.quarter_turn=s.quarter_turn;p.corrections=s.correction_mm;
-            p.master=pairs.contains(pos)?cached.at(key(g.lines.at(pairs.at(pos).source))).occurrence:"";
-        }
-        for(std::size_t i=0;i<g.nodes.size();++i)if(g.nodes[i].kind!=Joint::Free){
-            const auto ids=supports(i);
-            const auto& n=g.nodes[i];
-            gaps[ids]=n.gap_mm;
-            if(n.brace)gaps[supports(i,true)]=n.brace_gap_mm;
-            if(n.kind==Joint::Mitre)extensions[ids]=n.extended?cached.at(key(g.lines[*n.extended])).occurrence:"";
-        }
-    }
-    // Persisted cuts store the exact centre-line reach and slope before
-    // display sampling. Remove the axial correction to identify a long end.
-    // Check both original ends, even if a Sketch has moved or reversed.
-    void restore_corner(fr::Node& node,const std::vector<std::string>& ids,
-                        const std::map<SourceKey,const assembly::FramePosition*>& saved){
-        if(!fr::can_extend(view->graph,node))return;
-        if(auto it=extensions.find(ids);it!=extensions.end()){
-            for(auto i:node.sources)if(cached.at(key(view->graph.lines[i])).occurrence==it->second)node.extended=i;
-            return;
-        }
-        std::array<double,2> offsets{},half{};
-        std::array<fr::Point,2> ends{};
-        for(int j:{0,1}){
-            const auto it=saved.find(key(view->graph.lines[node.sources[j]]));
-            if(it==saved.end())return;
-            const auto& p=*it->second;
-            const int end=std::ranges::find(ids,p.occurrence+"/"+p.first_point)!=ids.end()?0:1;
-            if(end&&std::ranges::find(ids,p.occurrence+"/"+p.last_point)==ids.end())return;
-            ends[j]=end?p.last:p.first;
-            const auto v=kernel::dimension_sub(p.last,p.first);
-            const auto h=.5*std::hypot(v.x,v.y,v.z);
-            offsets[j]=(p.reach[end]-p.corrections[end]-h)/std::hypot(1.,p.slope[end]);
-            half[j]=.5*(p.quarter_turn?p.height:p.width);
-        }
-        const auto d=kernel::dimension_sub(ends[0],ends[1]);
-        constexpr double tol=workspace::truss::tolerance_mm;
-        if(std::hypot(d.x,d.y,d.z)>tol)return;
-        for(int j:{0,1})if(std::abs(offsets[j]-half[1-j])<=tol&&
-                std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol)node.extended=node.sources[j];
-    }
-    void restore(){
-        auto& g=view->graph;
-        std::map<std::string,fr::Position> ids;
-        for(std::size_t i=0;i<g.lines.size();++i){
-            const auto& l=g.lines[i];
-            auto& p=cached[key(l)];
-            const fr::Position pos{i,g.stations[i].front(),g.stations[i].back()};
-            if(p.occurrence.empty())p.occurrence=kernel::make_stable_id();
-            if(p.first_point==l.second_point&&p.last_point==l.first_point)std::swap(p.corrections[0],p.corrections[1]);
-            p.sketch=l.source.sketch;p.segment=l.source.segment;
-            p.first_point=l.first_point;p.last_point=l.second_point;
-            p.first=l.a;p.last=l.b;
-            if(!p.section.empty())edits[pos]={{p.section,p.width,p.height},p.corrections,p.quarter_turn};
-            if(!p.master.empty()&&ids.contains(p.master))pairs[pos]=ids.at(p.master);
-            ids.emplace(p.occurrence,pos);
-        }
-        std::map<SourceKey,const assembly::FramePosition*> saved;
-        for(const auto& p:original.positions)saved[{p.sketch,p.segment}]=&p;
-        for(std::size_t i=0;i<g.nodes.size();++i)if(g.nodes[i].kind!=Joint::Free){
-            const auto support=supports(i);
-            const auto it=gaps.find(support);
-            if(it!=gaps.end())g.nodes[i].gap_mm=it->second;
-            if(g.nodes[i].brace){
-                const auto tip=gaps.find(supports(i,true));
-                if(tip!=gaps.end())g.nodes[i].brace_gap_mm=tip->second;
-            }
-            restore_corner(g.nodes[i],support,saved);
-        }
-    }
     bool submit() override{
         if(missing){show_submission_error(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));return false;}
         if(view->graph.lines.empty()||stock.empty()){show_submission_error(status->text());return false;}
-        remember();
+        if(defaults.section.stock.empty()){show_submission_error(tr("Choose a section from Engineering Tables"));return false;}
+        remember(view->graph);
         if(view->members.empty())view->members=fr::solve(view->graph,defaults,edits);
         const auto& members=view->members;
-        assembly::FrameDefinition frame;
-        frame.id=original.id;frame.sketches=selected;
         int errors=0;
-        for(const auto& m:members){
-            const auto pos=m.position;
-            auto p=cached.at(key(view->graph.lines[pos.source]));
-            if(m.manual||!paths.contains(p.section)||(pairs.contains(pos)&&
-                    (pairs.contains(pairs.at(pos))||!fr::match(members[pairs.at(pos).source],m))))++errors;
-            p.reach=m.reach_mm;p.slope=m.slope;
-            frame.positions.push_back(std::move(p));
-        }
+        auto frame=definition(view->graph,members,errors);
+        for(const auto& p:frame.positions)if(!paths.contains(p.section))++errors;
         if(errors){show_submission_error(tr("Positions to review: %1").arg(errors));return false;}
-        for(std::size_t i=0;i<view->graph.nodes.size();++i){
-            const auto& n=view->graph.nodes[i];
-            if(n.gap_mm>0)frame.gaps.push_back({supports(i),n.gap_mm});
-            if(n.brace&&n.brace_gap_mm>0)frame.gaps.push_back({supports(i,true),n.brace_gap_mm});
-        }
         if(frame==original)return true;
         try{commit(std::move(frame),members,paths);return true;}
         catch(const std::exception& e){
@@ -381,11 +373,10 @@ class FrameDialog final : public ui::PropertiesSubWindow {
     // Accept only the actual factory stock paths loaded by this frame.
     void browse_section(QComboBox* target,int row=-1){
         if(!isEnabled()||paths.empty())return;
-        finish_input();
         const auto initial=row<0?target->currentText():stock_name(view->members.at(row).settings);
         const auto it=paths.find(initial.toStdString());
-        const auto& file=it==paths.end()?paths.begin()->second:it->second;
-        const auto folder=QString::fromStdU16String(file.parent_path().u16string());
+        const auto start=it==paths.end()?paths.begin()->second.parent_path().parent_path():it->second.parent_path();
+        const auto folder=QString::fromStdU16String(start.u16string());
         auto* picker=ComponentFileDialog::source_picker(settings,folder,parentWidget(),
             tr("Choose a section from Engineering Tables"),parameters);
         picker->setObjectName("frameStockPicker");
@@ -418,25 +409,6 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         auto s=m.settings;s.section=stock.at(index);
         edits[m.position]=std::move(s);
         calculate();
-    }
-    void load_sections(const FileManagerPreferences& preferences){
-        const QRegularExpression pattern("^(SHS|RHS)-EN10219-2-([0-9.]+)x([0-9.]+)x([0-9.]+)-L200[.]prtz$");
-        for(const auto& source:preferences.sources)if(source.enabled&&source.id=="engineering_tables"&&!source.resolved_path.isEmpty()){
-            for(const auto& folder:{"01-SHS","02-RHS"}){
-                QDir dir(QDir(source.resolved_path).filePath(QString("15-SEMI-FINISHED/16-HOLLOW-SECTIONS/")+folder));
-                for(const auto& name:dir.entryList({"*.prtz"},QDir::Files,QDir::Name)){
-                    auto m=pattern.match(name);
-                    if(!m.hasMatch())continue;
-                    const double h=m.captured(2).toDouble(),b=m.captured(3).toDouble(),t=m.captured(4).toDouble();
-                    if(std::min(h,b)<=2*t||t<=0.)continue;
-                    const auto label=QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t);
-                    paths[label.toStdString()]=std::filesystem::path(dir.absoluteFilePath(name).toStdU16String());
-                    stock.push_back({label.toStdString(),h,b});profile->addItem(label);
-                    if(h==40&&b==40&&t==3)defaults.section=stock.back();
-                }
-            }
-        }
-        if(!stock.empty()&&defaults.section.stock.empty())defaults.section=stock.front();
     }
     void fit_reference_rows(){
         // Let PropertiesSubWindow fit the dialog to its parent. Reserve the existing
@@ -504,19 +476,19 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         QScopedValueRollback guard(busy,true);
         const QSignalBlocker block(tree);
         qDeleteAll(segments->takeChildren());qDeleteAll(nodes->takeChildren());
-        remember();missing=false;
+        remember(view->graph);missing=false;
         edits.clear();pairs.clear();suggestions.clear();
         view->selected=-1;view->node_mode=false;modes->setCurrentIndex(0);rows->setRowCount(0);
         view->marks.clear();view->picks.clear();
         view->graph={};view->members.clear();view->active=-1;
         std::vector<fr::Line> lines;
-        bool arcs=false,local=false,skeleton=false;
+        bool local=false,skeleton=false;
         for(const auto& id:selected){
             const auto found=inputs.find(id);
             if(found==inputs.end()){missing=true;continue;}
             const auto& sk=found->second;
             if(sk.lines.front().source.occurrence.empty())local=true;else skeleton=true;
-            for(const auto& line:sk.lines)if(line.arc.sweep)arcs=true;else lines.push_back(line);
+            lines.insert(lines.end(),sk.lines.begin(),sk.lines.end());
         }
         mixed->setVisible(local&&skeleton);
         update_references();
@@ -528,18 +500,18 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         for(const auto& l:lines)present.insert(key(l));
         for(const auto& p:original.positions)
             if(std::ranges::find(selected,p.sketch)!=selected.end()&&!present.contains({p.sketch,p.segment}))missing=true;
-        if(!lines.empty()&&!arcs){
+        if(!lines.empty()){
             try{view->graph=fr::prepare(lines);}
             catch(const std::invalid_argument&){}
         }
         for(int i=0;i<int(view->graph.lines.size());++i){
             const auto& line=view->graph.lines[i];
-            const auto delta=kernel::dimension_sub(line.a,line.b);
-            auto* item=new QTreeWidgetItem(segments,{tr("Line %1").arg(position_number(i))+"  ·  "+
-                QLocale().toString(std::hypot(delta.x,delta.y,delta.z),'f',2)+" mm"});
+            const auto name=line.arc.sweep?tr("Arc %1"):tr("Line %1");
+            auto* item=new QTreeWidgetItem(segments,{name.arg(position_number(i))+"  ·  "+
+                QLocale().toString(fr::path_length(line),'f',2)+" mm"});
             item->setToolTip(0,QString::fromStdString(inputs.at(line.source.sketch).name));
         }
-        restore();
+        restore(view->graph);
         int number=0;
         nodes->setHidden(view->graph.independent);
         if(!view->graph.independent)for(int i=0;i<int(view->graph.nodes.size());++i){
@@ -552,24 +524,30 @@ class FrameDialog final : public ui::PropertiesSubWindow {
             item->setToolTip(0,QString("(%1, %2, %3) mm").arg(v.x).arg(v.y).arg(v.z));
         }
         const bool ok=!view->graph.lines.empty();
-        all->setEnabled(ok&&!stock.empty());
+        const bool ready=ok&&!stock.empty()&&!defaults.section.stock.empty();
+        all->setEnabled(ready);
+        find_matches->setEnabled(ready);
+        accept_pairs->setEnabled(false);
         back->hide();rows->hide();editor_rows->hide();
         segments->setExpanded(true);nodes->setExpanded(true);
-        modes->setTabEnabled(1,ok&&!stock.empty());
+        modes->setTabEnabled(1,ready);
         if(ok){
-            if(!stock.empty())calculate();
+            if(ready)calculate();
+            else status->setText(tr("Choose a section from Engineering Tables"));
             network();
         }
         else{
             rows->setRowCount(0);
-            status->setText(arcs?tr("Choose sketches with straight segments only."):
-                lines.empty()?tr("Pick in the 3D view. Click a line to select its sketch."):tr("Connected members must share a plane. Check for overlapping segments."));
+            status->setText(lines.empty()?tr("Click a line or arc in the 3D view to select its sketch."):tr("Connected members must share a plane. Check for overlapping segments."));
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
     }
+    bool tangent_joint(const fr::Node& n)const{
+        return n.kind==Joint::Mitre&&std::ranges::any_of(n.sources,[&](auto i){return view->graph.lines[i].arc.sweep!=0.;});
+    }
     QString node_title(int number,const fr::Node& n)const{
-        auto label=n.extended?tr("Butt joint"):n.kind==Joint::Free?tr("Endpoint"):
+        auto label=tangent_joint(n)?tr("Tangent joint"):n.extended?tr("Butt joint"):n.kind==Joint::Free?tr("Endpoint"):
             n.kind==Joint::Mitre?tr("Mitre"):n.kind==Joint::Tee?tr("T joint"):
             n.kind==Joint::Cross?tr("Cross joint"):n.kind==Joint::Radial?tr("Angle bisectors"):tr("Manual trim");
         if(n.through)label+=" · "+tr("Through line %1").arg(position_number(int(*n.through)));
@@ -584,6 +562,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         editor_rows->hide();back->hide();rows->clearSelection();
         rows->setVisible(!view->members.empty());
         if(stock.empty())status->setText(tr("No SHS or RHS stock in Engineering Tables."));
+        if(selection_changed)selection_changed();
         view->update();
     }
     void calculate(){
@@ -613,13 +592,14 @@ class FrameDialog final : public ui::PropertiesSubWindow {
                 !suggestions.empty()&&suggestions[i]!=std::size_t(i)?key(int(suggestions[i])):
                 target!=i?tr("Paired"):QString("—");
             const QStringList cells{position_number(i),stock_name(m.settings),m.settings.quarter_turn?"90°":"0°",
-                fmt(m.blank_mm()),fmt(m.reach_mm[0]),fmt(m.reach_mm[1]),key(target),state};
+                fmt(m.blank_mm()),fmt(m.reach_mm[0]),fmt(m.reach_mm[1]),key(target),state,
+                view->graph.lines[i].sketch_normal==fr::Point{}?QString("—"):QLocale().toString(m.settings.height_offset_mm,'f',4)+" mm"};
             for(int j=0;j<cells.size();++j){
                 auto* item=new QTableWidgetItem(cells[j]);
                 if(bad)item->setForeground(QColor("#e87447"));
                 rows->setItem(i,j,item);
             }
-            if(!rows->cellWidget(i,8)){
+            if(!rows->cellWidget(i,9)){
                 auto* open=new QToolButton;
                 open->setIcon(resource_icon("open"));
                 open->setToolTip(tr("Choose a section from Engineering Tables"));
@@ -627,12 +607,15 @@ class FrameDialog final : public ui::PropertiesSubWindow {
                 connect(open,&QToolButton::clicked,this,[this,i]{
                     browse_section(profile,i);
                 });
-                rows->setCellWidget(i,8,open);
+                rows->setCellWidget(i,9,open);
             }
         }
         status->setText(errors?tr("Positions to review: %1").arg(errors):
             tr("%1 positions · %2 distinct parts").arg(members.size()).arg(unique));
-        if(!overview)update_editor();
+        if(!overview){
+            update_editor();
+            if(selection_changed)selection_changed();
+        }
         view->update();
     }
     // A row addresses a source, never a global display ordinal after filtering.
@@ -702,10 +685,11 @@ class FrameDialog final : public ui::PropertiesSubWindow {
     void build_editor(){
         editor_rows->setRowCount(0);
         const bool joint=view->node_mode;
-        editor_rows->setColumnCount(joint?8:7);
+        editor_rows->setColumnCount(joint?9:8);
         QStringList labels{tr("Position"),tr("Section"),tr("Blank [mm]"),tr("Profile rotation")};
         if(joint)labels<<tr("Profile end")<<tr("End cut")<<tr("Weld gap")<<tr("Axial offset");
         else labels<<tr("Correction 1")<<tr("Correction 2")<<tr("Assigned part");
+        labels<<tr("Height offset");
         editor_rows->setHorizontalHeaderLabels(labels);
         auto* header=editor_rows->horizontalHeader();
         header->setSectionResizeMode(QHeaderView::Stretch);
@@ -728,6 +712,32 @@ class FrameDialog final : public ui::PropertiesSubWindow {
                 auto s=m.settings;s.quarter_turn=index==1;edits[m.position]=std::move(s);
                 calculate();
             });
+            if(view->graph.lines[m.position.source].sketch_normal!=fr::Point{}){
+                auto* height=distance_field(row,joint?8:7,"frameHeight");
+                height->setToolTip(tr("Move the entire profile along the sketch normal"));
+                connect(height,&QDoubleSpinBox::valueChanged,this,[this,row,height](double v){
+                    if(busy)return;
+                    auto& member=view->members.at(source_at(row));
+                    if(drag->field==height){
+                        // Height is a rigid translation. Reuse the clipped envelope
+                        // from the press, independent of the number of mouse events.
+                        const auto& base=drag->original;
+                        const auto delta=kernel::dimension_scale(view->graph.lines[member.position.source].sketch_normal,
+                            v-base.settings.height_offset_mm);
+                        member.midpoint=kernel::dimension_add(base.midpoint,delta);
+                        for(std::size_t i=0;i<base.outline.size();++i)
+                            member.outline[i]=kernel::dimension_add(base.outline[i],delta);
+                        member.settings.height_offset_mm=v;
+                        edits[member.position]=member.settings;
+                        if(selection_changed)selection_changed();
+                        return;
+                    }
+                    focus_row(row);
+                    auto s=member.settings;s.height_offset_mm=v;
+                    edits[member.position]=std::move(s);
+                    calculate();
+                });
+            }else editor_rows->setItem(row,joint?8:7,new QTableWidgetItem("—"));
             if(!joint){
                 for(int end:{0,1}){
                     auto* value=distance_field(row,4+end,end?"frameLast":"frameFirst");
@@ -760,7 +770,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
                 connect(combo,&QComboBox::currentIndexChanged,this,[this,row](int index){treatment(row,index);});
             }else{
                 auto text=end<0?tr("Through profile"):n.through?tr("Trim to profile"):
-                    n.kind==Joint::Free?tr("Endpoint"):n.kind==Joint::Manual?tr("Manual trim"):tr("Mitre");
+                    n.kind==Joint::Free?tr("Endpoint"):n.kind==Joint::Manual?tr("Manual trim"):tangent_joint(n)?tr("Tangent joint"):tr("Mitre");
                 editor_rows->setItem(row,5,new QTableWidgetItem(text));
             }
             if(end<0)continue;
@@ -791,6 +801,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
             auto combo=[&](int col){return qobject_cast<QComboBox*>(editor_rows->cellWidget(row,col));};
             auto distance=[&](int col){return qobject_cast<QDoubleSpinBox*>(editor_rows->cellWidget(row,col));};
             combo(3)->setCurrentIndex(int(s.quarter_turn));
+            if(auto* height=distance(node?8:7))height->setValue(s.height_offset_mm);
             if(!node){
                 selection_title->setText(label);
                 profile->setCurrentIndex(profile->findText(stock_name(s)));
@@ -827,10 +838,19 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         detail->update();
     }
     void inspect(QTreeWidgetItem* item){
-        if(busy||!item||!item->parent()||!modes->isTabEnabled(1))return;
+        if(busy||!item||!item->parent())return;
+        if(!modes->isTabEnabled(1)){
+            if(item->parent()!=segments)return;
+            const QSignalBlocker block(tree);
+            tree->setCurrentItem(item);
+            view->selected=segments->indexOfChild(item);
+            last_pick.clear();
+            if(selection_changed)selection_changed();
+            view->update();
+            return;
+        }
         QScopedValueRollback guard(busy,true);
         const QSignalBlocker block(tree);
-        finish_input();
         item->parent()->setExpanded(true);
         tree->setCurrentItem(item);tree->scrollToItem(item);
         view->node_mode=item->parent()==nodes;
@@ -841,6 +861,7 @@ class FrameDialog final : public ui::PropertiesSubWindow {
         build_editor();
         update_editor();
         editor_rows->show();editor_rows->selectRow(0);
+        finish_input();
         view->update();
     }
 public:
@@ -869,6 +890,77 @@ public:
         active=int(selected.size());
         rebuild();
     }
+    std::optional<viewer::ExtentManipulator> height_handle()const{
+        if(active>=0||view->selected<0||view->selected>=int(view->members.size()))return {};
+        const auto& m=view->members[view->selected];
+        const auto normal=view->graph.lines[m.position.source].sketch_normal;
+        if(normal==fr::Point{}||m.outline.empty())return {};
+        return viewer::ExtentManipulator{"frame_height","frame_height",m.midpoint,normal,0.};
+    }
+    void connect_height_drag(viewer::MeshView* scene){
+        scene->set_extent_manipulator_callbacks(
+            [this,scene](const std::string&){
+                if(!height_handle())return;
+                const int row=view->node_mode?editor_rows->currentRow():0;
+                if(row<0||source_at(row)!=std::size_t(view->selected))return;
+                auto* field=qobject_cast<QDoubleSpinBox*>(editor_rows->cellWidget(row,view->node_mode?8:7));
+                drag->begin(*scene,field,view->members[view->selected]);
+            },
+            [this,scene](const std::string&,double){drag->move(*scene);},
+            [this]{
+                const bool changed=drag->field&&drag->field->value()!=drag->original.settings.height_offset_mm;
+                drag->end();
+                if(changed)calculate();
+            });
+    }
+    // Draw the same clipped outside envelope as the solver, including both
+    // cut ends. This also works for a new member with no generated Part yet.
+    std::vector<kernel::ViewerEdge> selected_wire()const{
+        using namespace kernel;
+        std::vector<ViewerEdge> edges;
+        if(view->selected<0||view->selected>=int(view->graph.lines.size()))return edges;
+        const auto& line=view->graph.lines[view->selected];
+        const auto& occurrence=cached.at(key(line)).occurrence;
+        auto stroke=[&](Vec3 a,Vec3 b){
+            auto& e=edges.emplace_back();
+            e.reference.owner_id=occurrence;
+            e.reference.semantic_key="frame:preview:"+std::to_string(edges.size());
+            e.points={a,b};
+        };
+        if(view->members.empty()||view->members[view->selected].outline.empty()){
+            stroke(line.a,line.b);edges.back().points=preview_axis(line);return edges;
+        }
+        const auto& m=view->members[view->selected];
+        const auto& s=m.settings;
+        const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),
+            .5*(s.quarter_turn?s.section.width_mm:s.section.height_mm));
+        if(m.bend_radius_mm){
+            // Two curved edges and two radial ends per face. The intermediate
+            // display samples are not separate profiles or transverse ribs.
+            const auto count=m.outline.size()/2;
+            for(const auto offset:{half,dimension_scale(half,-1.)}){
+                for(auto start:{std::size_t(0),count}){
+                    stroke({},{});
+                    auto& points=edges.back().points;
+                    points.clear();points.reserve(count);
+                    for(std::size_t i=start;i<start+count;++i)points.push_back(dimension_add(m.outline[i],offset));
+                }
+                stroke(dimension_add(m.outline.front(),offset),dimension_add(m.outline.back(),offset));
+                stroke(dimension_add(m.outline[count-1],offset),dimension_add(m.outline[count],offset));
+            }
+            for(const auto i:{std::size_t(0),count-1,count,2*count-1})
+                stroke(dimension_sub(m.outline[i],half),dimension_add(m.outline[i],half));
+            return edges;
+        }
+        auto prev=m.outline.back();
+        for(const auto& p:m.outline){
+            stroke(dimension_sub(prev,half),dimension_sub(p,half));
+            stroke(dimension_add(prev,half),dimension_add(p,half));
+            stroke(dimension_sub(p,half),dimension_add(p,half));
+            prev=p;
+        }
+        return edges;
+    }
     std::set<viewer::EdgeKey> highlights()const{
         std::set<viewer::EdgeKey> keys;
         for(const auto& id:selected)if(inspected.contains(id)||id==last_pick){
@@ -890,18 +982,17 @@ public:
             std::function<FileManagerNativeParameters(const QString&)> metadata,std::vector<fr::SketchSource> sources,
             const std::string& prefix,
             assembly::FrameDefinition saved,Commit callback)
-        :PropertiesSubWindow(tr("Frame structure"),parent),settings(config),parameters(std::move(metadata)),original(std::move(saved)),commit(std::move(callback)),selected(original.sketches){
+        :PropertiesSubWindow(tr("Frame structure"),parent),Draft(std::move(saved)),settings(config),parameters(std::move(metadata)),commit(std::move(callback)){
         for(auto& sk:sources){
             sk.occurrence=prefix+sk.occurrence;
             pick_ids.emplace(SourceKey{sk.occurrence,sk.sketch},sk.id);
             inputs.emplace(sk.id,std::move(sk));
         }
         active=selected.empty()?0:-1;
-        for(const auto& p:original.positions)cached.emplace(SourceKey{p.sketch,p.segment},p);
-        for(const auto& g:original.gaps)gaps[g.supports]=g.distance;
         setObjectName("frameLayoutDialog");setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
-        load_sections(settings.file_manager);
+        load_sections(settings.file_manager,paths,&stock);
+        for(const auto& s:stock)profile->addItem(QString::fromStdString(s.stock));
         auto* body=content_layout();
         auto* note=new QLabel(tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
         note->setWordWrap(true);body->addWidget(note);
@@ -954,9 +1045,9 @@ public:
         tools_panel->addWidget(section_tools);tools_panel->addStretch();
         editor->addLayout(tools_panel,1);
         modes->setObjectName("frameModes");
-        auto* help=new QLabel(tr("One sketch segment makes one member. Split a segment in the source sketch to end it at a joint."));
+        auto* help=new QLabel(tr("Each line or arc creates one member. Connect arcs tangentially. Split the sketch geometry where a member should end."));
         help->setWordWrap(true);
-        auto* hint=new QLabel(tr("Click a line to edit a member, a number to change its profile or a point to edit a joint."));
+        auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple arrow in the 3D view to adjust the height."));
         hint->setWordWrap(true);
         auto* overview=new QWidget;
         auto* global=new QVBoxLayout(overview);
@@ -967,26 +1058,35 @@ public:
         tools->addWidget(new QLabel(tr("All members")));
         whole_section->setObjectName("frameAllSection");
         whole_section->setModel(profile->model());
+        whole_section->setPlaceholderText(tr("Choose profile…"));
+        whole_section->setMinimumContentsLength(12);
+        whole_section->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         const auto& initial=original.positions.empty()?defaults.section.stock:original.positions.front().section;
         whole_section->setCurrentIndex(whole_section->findText(QString::fromStdString(initial)));
         whole_turn->setChecked(!original.positions.empty()&&original.positions.front().quarter_turn);
         all->setObjectName("frameAssignAll");
-        tools->addWidget(whole_section,1);tools->addWidget(browse(whole_section,"frameBrowseAll"));
+        auto* choose=browse(whole_section,"frameBrowseAll");
+        choose->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        choose->setText(tr("Choose profile…"));
+        tools->addWidget(whole_section,1);tools->addWidget(choose);
         tools->addWidget(whole_turn);tools->addWidget(all);
         modes->addTab(overview,tr("Network"));
         back->setObjectName("frameBack");
         modes->setCornerWidget(back,Qt::TopRightCorner);
-        view->overview=[this]{modes->setCurrentIndex(0);};
+        view->overview=[this]{
+            if(modes->currentIndex()==0)network();
+            else modes->setCurrentIndex(0);
+        };
         connect(back,&QPushButton::clicked,this,view->overview);
-        auto* find=new QPushButton(tr("Find matches"));find->setObjectName("frameFind");
+        find_matches->setObjectName("frameFind");
         accept_pairs->setObjectName("frameUse");
-        tools->addWidget(find);tools->addWidget(accept_pairs);
+        tools->addWidget(find_matches);tools->addWidget(accept_pairs);
         modes->addTab(solver,tr("Properties"));
         body->addWidget(modes);
         rows->setObjectName("framePositions");
-        rows->setColumnCount(9);
+        rows->setColumnCount(10);
         rows->setHorizontalHeaderLabels({tr("Position"),tr("Section"),tr("Profile rotation"),tr("Blank [mm]"),
-            tr("Side 1 [mm]"),tr("Side 2 [mm]"),tr("Assigned part"),tr("Match"),{}});
+            tr("Side 1 [mm]"),tr("Side 2 [mm]"),tr("Assigned part"),tr("Match"),tr("Height offset"),{}});
         editor_rows->setObjectName("frameEditorRows");
         for(auto* table:{rows,editor_rows}){
             table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -1001,8 +1101,8 @@ public:
         }
         auto* header=rows->horizontalHeader();
         header->setMinimumSectionSize(34);
-        header->setSectionResizeMode(8,QHeaderView::Fixed);header->resizeSection(8,34);
-        for(int col:{0,2,3,4,5,6})header->setSectionResizeMode(col,QHeaderView::ResizeToContents);
+        header->setSectionResizeMode(9,QHeaderView::Fixed);header->resizeSection(9,34);
+        for(int col:{0,2,3,4,5,6,8})header->setSectionResizeMode(col,QHeaderView::ResizeToContents);
         body->addWidget(status);
         connect(tree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){inspect(item);});
         connect(rows,&QTableWidget::cellClicked,this,[this](int row,int){inspect(segments->child(row));});
@@ -1010,6 +1110,7 @@ public:
         connect(editor_rows,&QTableWidget::currentCellChanged,this,[this](int row){
             if(busy||row<0||!view->node_mode)return;
             view->selected=int(source_at(row));view->update();detail->update();
+            if(selection_changed)selection_changed();
         });
         connect(modes,&QTabWidget::currentChanged,this,[this](int tab){
             if(busy)return;
@@ -1025,13 +1126,25 @@ public:
             if(busy||view->node_mode||view->selected<0||index<0)return;
             assign_section(view->selected,index);
         });
+        connect(whole_section,&QComboBox::currentIndexChanged,this,[this](int index){
+            if(index<0||!view->members.empty())return;
+            defaults.section=stock.at(index);
+            defaults.quarter_turn=whole_turn->isChecked();
+            if(view->graph.lines.empty())return;
+            all->setEnabled(true);find_matches->setEnabled(true);
+            modes->setTabEnabled(1,true);
+            calculate();network();
+        });
+        connect(whole_turn,&QCheckBox::toggled,this,[this](bool on){
+            if(view->members.empty())defaults.quarter_turn=on;
+        });
         connect(all,&QPushButton::clicked,this,[this]{
             if(whole_section->currentIndex()<0)return;
             defaults.section=stock.at(whole_section->currentIndex());defaults.quarter_turn=whole_turn->isChecked();
             for(auto& [key,s]:edits){s.section=defaults.section;s.quarter_turn=defaults.quarter_turn;}
             calculate();network();
         });
-        connect(find,&QPushButton::clicked,this,[this]{
+        connect(find_matches,&QPushButton::clicked,this,[this]{
             suggestions=fr::find_matches(view->members);accept_pairs->setEnabled(true);refresh();
         });
         connect(accept_pairs,&QPushButton::clicked,this,[this]{
@@ -1044,6 +1157,38 @@ public:
         rebuild();
     }
 };
+}
+
+void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel& engine,const std::string& id,
+        const workspace::PartCalculationPolicy& policy,const FileManagerPreferences& preferences){
+    std::vector<std::unique_ptr<fr::Output>> pending;
+    workspace::regenerate_assembly(live,engine,id,policy,[&](workspace::Workspace& staged,assembly::AssemblyDocument& next){
+        try{
+            const auto sources=fr::sketch_sources(staged,id,&next);
+            fr::SourceLines lines;
+            for(const auto& sk:sources)for(const auto& line:sk.lines)lines.emplace(fr::Draft::key(line),&line);
+            std::optional<fr::StockPaths> paths;
+            const auto catalogue=[&]() -> const fr::StockPaths& {
+                if(!paths)load_sections(preferences,paths.emplace());
+                return *paths;
+            };
+            const auto path=staged.open_assembly(id)->path;
+            for(const auto& saved:next.frames){
+                auto files=std::make_unique<fr::Output>();
+                if(fr::refresh_frame(staged,path,engine,next,saved,lines,catalogue,*files))
+                    pending.push_back(std::move(files));
+            }
+            return !pending.empty();
+        }catch(const std::exception& e){
+            const std::string_view why=e.what();
+            if(why=="Frame source changed."||why=="Save the assembly first."||
+               why.starts_with("Missing sketch geometry."))throw;
+            qWarning()<<"Frame regeneration:"<<e.what();
+            throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
+        }
+    });
+    // The full Assembly calculation has succeeded, including cuts and welds.
+    for(auto& output:pending)output->committed=true;
 }
 
 void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
@@ -1079,15 +1224,36 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
     viewer_->clear_selection();
     viewer_->set_selection_contract({viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve,viewer::CandidateKind::Edge});
     viewer_->set_candidate_filter([dialog](const auto& c){return dialog->offer(c)!=nullptr;},false);
-    dialog->selection_changed=[this,dialog]{
+    dialog->connect_height_drag(viewer_);
+    dialog->selection_changed=[this,dialog,prefix]{
         viewer_->clear_selection();
         viewer_->set_constraint_reference_highlights({},dialog->highlights());
+        auto edges=dialog->selected_wire();
+        auto handle=dialog->height_handle();
+        if(!prefix.empty()&&!edges.empty()){
+            const auto path=assembly::InstancePath::decode(prefix);
+            const auto to_scene=[&](auto p){
+                return workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);
+            };
+            for(auto& e:edges)for(auto& p:e.points)p=to_scene(p);
+            if(handle){
+                const auto tip=to_scene(kernel::dimension_add(handle->origin,handle->direction));
+                handle->origin=to_scene(handle->origin);
+                handle->direction=kernel::dimension_unit(kernel::dimension_sub(tip,handle->origin));
+            }
+        }
+        if(handle)handle->length=viewer_->world_length_for_pixels_at(handle->origin,68.);
+        viewer_->set_extent_manipulator(std::move(handle));
+        viewer_->set_transient_edges(std::move(edges));
     };
     feature_reference_pick_=[this,dialog](const auto& c){dialog->pick(c);viewer_->clear_selection();};
     feature_reference_end_=[dialog]{dialog->finish_input();};
     connect(dialog,&QDialog::finished,this,[this,dialog](int result){
         dialog->selection_changed={};feature_reference_pick_={};feature_reference_end_={};
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
+        viewer_->set_extent_manipulator_callbacks({},{},{});
+        viewer_->set_extent_manipulator(std::nullopt);
+        viewer_->set_transient_edges({});
         viewer_->set_constraint_reference_highlights({},{});viewer_->set_candidate_filter({});
         viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
         if(result==QDialog::Accepted)refresh_tabs();
