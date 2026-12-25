@@ -39,6 +39,16 @@ a preview to `0000-index`. For example, use `01.jpg` for all languages or
 `01_cs.png` for Czech. Localized images take precedence over the shared image.
 The supported preview extensions are `.jpg`, `.jpeg`, `.png` and `.gif`.
 
+Open **Directory Properties → Appearance → Main image → Browse** to pick an
+image. The picker starts in `0000-index/thumbnails` for new Engineering
+projects. In older projects it falls back to the index folder or the project
+itself. Browsing elsewhere is also possible. A small preview shows the Tree
+logo and a larger one shows the pending project image. Cancel leaves both
+files untouched. OK copies the selected image in its original format to
+`0000-index/01.<extension>`, or replaces the active language-specific image
+when present. Other extensions for that same image are retired so an older
+file cannot mask the new one. Other languages keep their own images.
+
 Choose **Global Settings → File Manager → Company logo** to select an SVG,
 PNG, JPG, JPEG or WebP file. **Open folder** opens the containing directory.
 Clearing the field selects the shared default at `config/branding/company-logo.svg`.
@@ -55,9 +65,14 @@ The supplied `project.js` loads the matching file type.
 
 ### Editing templates
 
-Open **ZIMA-CAD → Folder templates** to edit the configured prototypes.
-Use **New folder** there to create a template from scratch or copy an existing
-one. Changes affect future projects only. Global Settings offers **Open folder**
+Open **ZIMA-CAD → Folder templates → Files → New folder**. Choose an empty
+directory or select an existing prototype such as **Engineering project**.
+Give the copy its own name, create subfolders and edit Directory Properties.
+Each direct child of the template folder becomes a choice the next time you
+create a folder. The initial choice remains an empty directory. A template
+with `CreateThumbnails=true` under `[Template]` creates a thumbnails folder
+even when it contains no files. Changes affect future projects only.
+Global Settings offers **Open folder**
 beside each path. Portable installations seed the editable directory in shared
 configuration once and retain edits across version changes. Keep private
 templates in a separate location outside the source checkout.
@@ -69,6 +84,10 @@ Directory Properties lists `.ini` metadata templates from the configured path.
 OK uses the existing atomic metadata save. Parameter definitions merge by their
 stable IDs, retaining existing columns and their order while appending new IDs.
 The destination directory ID and per-file/native parameter values are preserved.
+In **Parameters**, enter a new definition in the last row with the green
+arrow. The red cross removes that definition and all its translated labels.
+Check one row to reorder it using **Up** and **Down**. Editing a cell leaves
+the ordering selection intact. Confirm with OK or discard changes with Cancel.
 A template may additionally provide the existing editable directory labels,
 visibility/protection settings, logo and source-directory inclusions. Relative
 template inclusion and logo paths resolve from the template file location.

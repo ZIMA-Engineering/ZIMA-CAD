@@ -5227,6 +5227,7 @@
   "Show external files. Use the arrow to choose file types.": "Показать внешние файлы. Нажмите стрелку, чтобы выбрать типы файлов.",
   "Other CAD files": "Другие файлы САПР",
   "Images": "Изображения",
+  "Choose a valid JPEG, PNG or GIF image.": "Выберите корректное изображение в формате JPEG, PNG или GIF.",
   "Documents": "Документы",
   "Archives": "Архивы",
   "Other files": "Прочие файлы",

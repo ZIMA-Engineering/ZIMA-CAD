@@ -59,6 +59,9 @@ void verify_directory_prototypes(QApplication& application) {
     const QString project="ZE-Žluťoučký 01";
     zima::app::create_directory_from_prototype(root,project,factory);
     const auto clone=root+"/"+project;
+    check(QFileInfo(clone+"/0000-index/thumbnails").isDir()&&
+          QDir(clone+"/0000-index/thumbnails").entryList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden).isEmpty(),
+          "New project should have an empty thumbnails folder");
     check(QDir(clone).entryList(QDir::Dirs|QDir::NoDotAndDotDot,QDir::Name)==
         QStringList{"0000-index","doc","export","import","pdf"},"Engineering project directory layout changed");
     for(const auto& lang:languages)
@@ -193,14 +196,49 @@ void verify_directory_prototypes(QApplication& application) {
     check(collision&&QFileInfo::exists(root+"/New project/Parts/example.prtz"),"Collision changed an existing folder");
     bool recursive=false;try{zima::app::create_directory_from_prototype(prototype,"recursive",prototype);}catch(const std::exception&){recursive=true;}
     check(recursive&&!QFileInfo::exists(prototype+"/recursive"),"Prototype copied into itself");
-    const auto open=[&] {
-        auto* sources=open_source_group(manager);
-        QTimer::singleShot(0,[&]{auto* menu=manager.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Prototype source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
+    const auto properties=[&](zima::app::FileManagerTab& owner) {
+        auto* sources=open_source_group(owner);
+        QTimer::singleShot(0,[&]{auto* menu=owner.findChild<QMenu*>("fileManagerSourceMenu");check(menu,"Prototype source menu missing");menu->findChild<QAction*>("fileManagerSourceProperties")->trigger();menu->close();});
         sources->customContextMenuRequested(source_point(sources,0));flush();
-        auto* d=manager.findChild<QDialog*>("fileManagerDirectoryEditor");check(d,"Directory Properties missing");return d;
+        auto* d=owner.findChild<QDialog*>("fileManagerDirectoryEditor");check(d,"Directory Properties missing");return d;
     };
+    const auto open=[&]{return properties(manager);};
     auto* dialog=open();dialog->findChild<QPushButton*>("fileManagerLoadMetadataTemplate")->click();
-    auto* table=dialog->findChild<QTableWidget*>("fileManagerDirectoryParameters");check(table&&table->rowCount()==2,"Template did not merge parameter definitions");
+    auto* table=dialog->findChild<QTableWidget*>("fileManagerDirectoryParameters");
+    check(table&&table->rowCount()==3&&table->item(1,2)->text()=="material"&&table->item(2,2)->text().isEmpty(),
+          "Template did not merge definitions before the insertion row");
+    dialog->findChild<QTabWidget*>("fileManagerDirectoryPropertiesTabs")->setCurrentIndex(2);flush();
+    auto* up=dialog->findChild<QPushButton*>("fileManagerDirectoryParameterUp");
+    auto* down=dialog->findChild<QPushButton*>("fileManagerDirectoryParameterDown");
+    auto order=[&](int row){return table->cellWidget(row,0)->findChild<QCheckBox*>();};
+    auto remove=[&](int row){return table->cellWidget(row,1)->findChild<QPushButton*>();};
+    check(up&&down&&!up->isEnabled()&&!down->isEnabled()&&!table->cellWidget(2,0)&&
+          remove(0)->isVisible()&&!remove(2)->isVisible(),"Prompt and move control state");
+    const auto edit=[&](int row,int column,const QString& text){
+        const auto point=table->visualRect(table->model()->index(row,column)).center();
+        QTest::mouseClick(table->viewport(),Qt::LeftButton,Qt::NoModifier,point);application.processEvents();
+        auto* editor=table->findChild<QLineEdit*>();
+        check(editor&&editor->isVisible(),"One click did not open a parameter editor");
+        editor->selectAll();QTest::keyClicks(editor,text);QTest::keyClick(editor,Qt::Key_Return);flush();
+    };
+    edit(2,1,"finish");
+    check(table->item(2,2)->text()=="finish","Editing the insertion row did not commit the ID");
+    check(table->rowCount()==4,"Green arrow did not create exactly one new row");
+    check(remove(2)->isVisible()&&!remove(3)->isVisible(),"New row has incorrect remove control");
+    order(2)->click();
+    check(up->isEnabled()&&!down->isEnabled(),"Last row ordering");
+    up->click();flush();
+    check(order(1)->isChecked()&&!order(2)->isChecked()&&table->item(1,2)->text()=="finish"&&
+          table->item(2,4)->text()=="Material-en","Moving the row lost a label or selection");
+    order(0)->click();
+    check(!order(1)->isChecked()&&!up->isEnabled()&&down->isEnabled(),"Ordering must select only one row");
+    edit(1,4,"Finish");
+    check(order(0)->isChecked(),"Editing selected a row for ordering");
+    down->click();flush();remove(0)->click();flush();
+    check(table->rowCount()==3&&table->item(0,2)->text()=="note"&&order(0)->isChecked()&&
+          !up->isEnabled(),"Removing a preceding row lost the selected identity");
+    remove(0)->click();flush();
+    check(!up->isEnabled()&&!down->isEnabled(),"Removing the ordered row left stale controls");
     check(bytes(root+"/0000-index/metadata.ini")==original_metadata,"Loading template wrote before OK");
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
     check(bytes(root+"/0000-index/metadata.ini")==original_metadata,"Cancel changed metadata");
@@ -211,5 +249,116 @@ void verify_directory_prototypes(QApplication& application) {
         check(m.value("Directory/Parameters").toString()=="note,material","Template parameter merge not persisted");
         for(const auto& lang:{"cs","en","de","fr","ru"})check(m.value(QString("Parameters/material/Label/%1").arg(lang))==QString("Material-%1").arg(lang),"Localized metadata lost");}
     check(bytes(template_file)==original_template,"Source template was modified");
+    const auto index=personal+"/0000-index", thumbs=index+"/thumbnails";
+    const auto photo=thumbs+"/Náhled 1.jpg", other=thumbs+"/Preview.png", replacement=thumbs+"/New.png";
+    QImage sample(320,180,QImage::Format_RGB32);sample.fill(Qt::darkCyan);
+    check(sample.save(photo,"JPEG")&&sample.save(other,"PNG"),"Image fixtures missing");
+    QImage portrait(120,240,QImage::Format_RGB32);portrait.fill(Qt::darkYellow);
+    check(portrait.save(replacement,"PNG"),"Portrait fixture missing");
+    const auto capture=qEnvironmentVariable("ZIMA_VERIFY_DIRECTORY_CAPTURE");
+    const auto real_image=qEnvironmentVariable("ZIMA_TEST_PROJECT_THUMBNAIL");
+    if(!real_image.isEmpty())check(QFile::copy(real_image,thumbs+"/Sample.jpg"),"Cannot copy sample");
+    const auto original_sheet=bytes(index+"/index_cs.html"),original_data=bytes(index+"/metadata.ini");
+    auto options=settings;options.language="cs";options.theme="dark";
+    options.file_manager.default_view="overview";
+    options.file_manager.sources={{"custom-test","Personal",personal,personal,true,false,false}};
+    {QSettings ini(temp.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language","cs");ini.sync();}
+    zima::app::apply_application_translations(application,zima::app::ApplicationSettings::load(temp.path()));
+    zima::app::apply_application_appearance(application,options);
+    zima::app::FileManagerTab page(options,personal,personal);page.resize(1320,940);page.show();flush();
+    auto* web=page.findChild<QWebEngineView*>("fileManagerOverviewWeb");
+    check(web&&wait([&]{return web->title()=="Personal";}),"Personal project sheet missing");
+    const auto displayed=[&](int width) {
+        return wait([&]{
+            auto ready=std::make_shared<QVariant>();
+            web->page()->runJavaScript(QString("document.querySelector('#preview')?.naturalWidth===%1").arg(width),
+                                       [ready](const QVariant& data){*ready=data;});
+            return wait([&]{return ready->isValid();})&&ready->toBool();
+        });
+    };
+    const auto appearance=[&]{
+        auto* d=properties(page);
+        auto* tabs=d->findChild<QTabWidget*>("fileManagerDirectoryPropertiesTabs");
+        tabs->setCurrentIndex(1);flush();
+        check(!d->findChild<QLabel*>("fileManagerDirectoryLogoPreview")->pixmap().isNull(),"Tree icon not previewed");
+        return d;
+    };
+    const auto browse=[&](QDialog* d,const QString& path,const QString& start) {
+        bool opened=false,correct=false;
+        int ticks=0;
+        QTimer timer;timer.setInterval(25);
+        QObject::connect(&timer,&QTimer::timeout,d,[&]{
+            auto* picker=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            if(!picker)return;
+            if(++ticks>80){picker->reject();return;}
+            if(opened)return;
+            auto* list=picker->findChild<QListView*>("listView");
+            if(ticks<7)return;
+            opened=true;
+            correct=picker->directory().absolutePath()==start && list && list->isVisible() &&
+                list->viewMode()==QListView::IconMode && list->iconSize().width()>=100;
+            if(!capture.isEmpty()&&path==photo)picker->grab().save(capture+"/chooser.png");
+            if(path.isEmpty()){picker->reject();return;}
+            const auto rootIndex=list->rootIndex();
+            const auto hit=list->model()->match(list->model()->index(0,0,rootIndex),
+                Qt::DisplayRole,QFileInfo(path).fileName(),1,Qt::MatchExactly);
+            if(hit.isEmpty()){opened=false;return;}
+            list->scrollTo(hit.front());
+            QTest::mouseClick(list->viewport(),Qt::LeftButton,Qt::NoModifier,list->visualRect(hit.front()).center());
+            QMetaObject::invokeMethod(picker,"accept",Qt::QueuedConnection);
+        });
+        timer.start();d->findChild<QPushButton*>("fileManagerDirectoryPreviewBrowse")->click();timer.stop();flush();
+        check(opened&&correct,"Image grid did not start in the project thumbnail folder");
+        if(!path.isEmpty())check(d->findChild<QLineEdit*>("fileManagerDirectoryPreview")->text()==path,
+                                  "Image selection failed");
+    };
+    const auto close=[&](QDialog* d,QDialogButtonBox::StandardButton button) {
+        QPointer<QDialog> alive=d;d->findChild<QDialogButtonBox*>()->button(button)->click();flush();
+        check(!alive||!alive->isVisible(),"Directory dialog unexpectedly stayed open");
+    };
+    auto* cover=appearance();
+    auto* picture=cover->findChild<QLabel*>("fileManagerDirectoryImagePreview");
+    auto* mode=cover->findChild<QComboBox*>("fileManagerDirectoryLogoMode");
+    check(picture&&picture->pixmap().isNull(),"New project has an unexpected cover");
+    mode->setCurrentIndex(0);
+    check(cover->findChild<QLabel*>("fileManagerDirectoryLogoPreview")->pixmap().isNull()&&
+          cover->findChild<QPushButton*>("fileManagerDirectoryPreviewBrowse")->isEnabled(),"Cover tied to tree logo");
+    mode->setCurrentIndex(2);
+    browse(cover,photo,thumbs);
+    check(picture->pixmap().height()>46&&std::abs(picture->pixmap().width()*9-picture->pixmap().height()*16)<20,
+          "Project preview is missing or distorted");
+    if(!real_image.isEmpty())browse(cover,thumbs+"/Sample.jpg",thumbs);
+    if(!capture.isEmpty()){
+        cover->grab().save(capture+"/appearance.png");
+        auto* tabs=cover->findChild<QTabWidget*>("fileManagerDirectoryPropertiesTabs");
+        tabs->setCurrentIndex(2);flush();cover->grab().save(capture+"/parameters.png");tabs->setCurrentIndex(1);
+    }
+    for(const auto* theme:{"light","dark","light"}) {
+        options.theme=theme;zima::app::apply_application_appearance(application,options);flush();
+        check(!picture->pixmap().isNull()&&!cover->findChild<QLabel*>("fileManagerDirectoryLogoPreview")->pixmap().isNull(),
+              "Changing theme lost the image preview");
+    }
+    close(cover,QDialogButtonBox::Cancel);
+    check(!QFileInfo::exists(index+"/01.jpg")&&bytes(index+"/metadata.ini")==original_data,"Cancel wrote project data");
+    for(const auto& path:{photo,other,replacement}) {
+        auto* d=appearance();browse(d,path,thumbs);close(d,QDialogButtonBox::Ok);
+        const auto target=index+"/01."+QFileInfo(path).suffix();
+        check(bytes(target)==bytes(path)&&displayed(QImageReader(path).size().width()),
+              "OK did not update the HTML image with the original file bytes");
+        if(path!=photo)check(!QFileInfo::exists(index+"/01.jpg"),"Prior JPEG masks the selected PNG");
+    }
+    check(bytes(index+"/index_cs.html")==original_sheet&&bytes(index+"/metadata.ini")==original_data&&
+          bytes(personal+sheet_logo)==custom,"Cover-only edit changed HTML, metadata or company logo");
+    check(QFile::copy(photo,index+"/01_cs.jpg")&&QFile::copy(photo,index+"/01_de.jpg"),"Localized fixture");
+    cover=appearance();browse(cover,other,thumbs);close(cover,QDialogButtonBox::Ok);
+    check(bytes(index+"/01_cs.png")==bytes(other)&&bytes(index+"/01_de.jpg")==bytes(photo)&&
+          bytes(index+"/01.png")==bytes(replacement),"Localized cover edit escaped its language");
+    cover=appearance();browse(cover,replacement,thumbs);
+    check(QFile::remove(replacement),"Missing-source fixture");
+    cover->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    check(cover->isVisible()&&bytes(index+"/01_cs.png")==bytes(other),"Failed replacement lost old cover");
+    close(cover,QDialogButtonBox::Cancel);
+    check(QDir(index).rename("thumbnails","saved-thumbnails"),"Cannot test fallback");
+    cover=appearance();browse(cover,{},index);close(cover,QDialogButtonBox::Cancel);
     std::cout<<"Directory prototype copy/collision/identity and metadata merge/Cancel/OK/localization passed\n";
 }

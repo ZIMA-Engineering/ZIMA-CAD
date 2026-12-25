@@ -5227,6 +5227,7 @@
   "Show external files. Use the arrow to choose file types.": "Afficher les fichiers externes. Utilisez la flèche pour choisir les types de fichiers.",
   "Other CAD files": "Autres fichiers CAO",
   "Images": "Images",
+  "Choose a valid JPEG, PNG or GIF image.": "Choisissez une image JPEG, PNG ou GIF valide.",
   "Documents": "Documents",
   "Archives": "Archives",
   "Other files": "Autres fichiers",

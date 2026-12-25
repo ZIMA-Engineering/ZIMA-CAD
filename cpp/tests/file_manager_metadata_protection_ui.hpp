@@ -77,10 +77,14 @@ static void verify_metadata_protection(QApplication& application) {
         const auto translated=localized.qt_translations.value("The folder is protected. Unlock it before editing metadata.");
         check(notice&&!translated.isEmpty()&&notice->text()==translated,"Protected metadata notice was not localized");
         for(const char* name:{"fileManagerDirectoryLabel_en","fileManagerDirectoryLogo","fileManagerDirectoryLogoBrowse",
-                "fileManagerDirectoryLogoMode","fileManagerDirectoryParameters"}) {
+                "fileManagerDirectoryLogoMode","fileManagerDirectoryParameters","fileManagerDirectoryPreview",
+                "fileManagerDirectoryPreviewBrowse","fileManagerDirectoryParameterUp","fileManagerDirectoryParameterDown"}) {
             const auto* field=dialog->findChild<QWidget*>(name);
             check(field&&!field->isEnabled(),"Protected metadata control remains editable");
         }
+        const auto label_text=localized.qt_translations.value("Hlavní obrázek");
+        check(!label_text.isEmpty()&&std::ranges::any_of(dialog->findChildren<QLabel*>(),
+            [&](const auto* label){return label->text()==label_text;}),"Main image label missing");
         auto* lock=dialog->findChild<QCheckBox*>("fileManagerDirectoryPreventRemoval");
         check(lock&&lock->isEnabled()==(protection==1),"Own lock and inherited/source lock are not distinguished");
         dialog->findChild<QLineEdit*>("fileManagerDirectoryLabel_en")->setText("Forbidden");

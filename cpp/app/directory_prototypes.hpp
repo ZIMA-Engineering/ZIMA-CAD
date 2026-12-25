@@ -62,6 +62,7 @@ inline void create_directory_from_prototype(const QString& parent,const QString&
     const auto copy=[&](auto&& self,const QString& from,const QString& to)->void {
         for(const auto& item:QDir(from).entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System,QDir::Name)) {
             if(item.isSymLink())fail();
+            if(item.fileName()==".gitkeep"&&item.isFile())continue;
             const auto path=QDir(to).filePath(item.fileName());
             if(item.isDir()) {if(!QDir().mkdir(path))fail();self(self,item.absoluteFilePath(),path);}
             else if(!logo.isEmpty() && item.absoluteFilePath()==slot) {
@@ -78,6 +79,8 @@ inline void create_directory_from_prototype(const QString& parent,const QString&
             if(!has_metadata&&!QDir(to).mkpath("0000-index"))fail();
             QSettings data(metadata,QSettings::IniFormat);data.setAtomicSyncRequired(true);
             if(root) {
+                // Portable archives may omit the template's empty directories.
+                if(data.value("Template/CreateThumbnails").toBool()&&!QDir(to).mkpath("0000-index/thumbnails"))fail();
                 // The prototype describes a project type. The user names this
                 // particular project once, regardless of the current UI language.
                 if(!has_metadata) {

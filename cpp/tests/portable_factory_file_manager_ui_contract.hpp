@@ -33,7 +33,10 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     const QString prototype=prototypePath+"/Engineering project/0000-index/metadata.ini";
     const QByteArray prototypeData="[Directory]\nLabel\\en=Engineering project\n";
     write_file(runtime+prototype,prototypeData);
-    write_file(runtime+prototypePath+"/0000-index/metadata.ini","[Directory]\nLabel\\en=Folder templates\nLabel\\cs=Šablony adresářů\nLogoMode=logo-text\nLogo=logo-text.svg\n");
+    QFile template_root(QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath(
+        "../.."+prototypePath+"/0000-index/metadata.ini"));
+    check(template_root.open(QIODevice::ReadOnly),"Cannot read actual folder template root");
+    write_file(runtime+prototypePath+"/0000-index/metadata.ini",template_root.readAll());
     write_file(runtime+prototypePath+"/0000-index/logo-text.svg","<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24' fill='#428BCC'/></svg>");
     QJsonArray previous{QJsonObject{{"id","formats"},{"name","formats"},{"path","formats"},{"factory",true},{"enabled",false}}};
     {QSettings shared(root+"/config/config.ini",QSettings::IniFormat);shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact)));shared.sync();}
@@ -96,6 +99,21 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
           settings.resolved_paths.value("DirectoryPrototypes")==root+prototypePath&&
           QFileInfo::exists(root+prototype)&&zima::app::file_manager_can_write(settings,root+"/Projects",root+prototypePath),
           "Missing editable folder templates after document templates");
+    combined->scrollToItem(folders.front());
+    QTest::mouseClick(combined->viewport(),Qt::LeftButton,Qt::NoModifier,combined->visualItemRect(folders.front()).center());
+    application.processEvents();
+    auto* add_template=tab.findChild<QPushButton*>("fileManagerNewDirectory");
+    check(tab.current_directory()==root+prototypePath&&add_template&&add_template->isEnabled(),"New folder unavailable in templates");
+    add_template->click();application.processEvents();
+    auto* naming=tab.findChild<QDialog*>("pathNameDialog");
+    check(naming,"Cannot start a user template");
+    auto* models=naming->findChild<QComboBox*>("fileManagerDirectoryPrototype");
+    check(models&&models->findText("Engineering project")>0,"Cannot use the factory template as a base");
+    models->setCurrentIndex(models->findText("Engineering project"));
+    naming->findChild<QLineEdit*>("pathName")->setText("Custom project");
+    naming->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();
+    check(QFileInfo(root+prototypePath+"/Custom project/0000-index/metadata.ini").isFile(),"Missing cloned prototype");
     write_file(root+prototype,"[Directory]\nLabel\\en=My project\n");
     auto* manufacturers=tab.findChild<QToolButton*>("fileManagerManufacturerCatalogues");
     check(manufacturers&&manufacturers->text()=="Manufacturers"&&manufacturers->isVisible()&&
@@ -116,6 +134,8 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     create->click();application.processEvents();
     auto* dialog=tab.findChild<QDialog*>("pathNameDialog");
     check(dialog,"Folder naming missing");
+    check(dialog->findChild<QComboBox*>("fileManagerDirectoryPrototype")->findText("Custom project")>0,
+          "Newly created template not available in the next folder dialog");
     dialog->findChild<QLineEdit*>("pathName")->setText("My supplier");
     dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
     application.processEvents();

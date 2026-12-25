@@ -4,12 +4,17 @@
 #include <QMap>
 
 class QWidget;
+class QImage;
+class QSize;
 
 namespace zima::app {
 
 QString open_file(QWidget* parent, const QString& caption,
                   const QString& initial_path, const QString& name_filter,
                   const QMap<QString, QString>& translations = {});
+QString open_project_image(QWidget* parent, const QString& initial_path,
+                           const QMap<QString, QString>& translations);
+QImage project_image_preview(const QString& path, QSize bounds);
 QString save_file(QWidget* parent, const QString& caption,
                   const QString& initial_path, const QString& name_filter,
                   const QString& default_suffix = {},
