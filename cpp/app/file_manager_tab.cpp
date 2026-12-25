@@ -2470,6 +2470,7 @@ static void prepare_manufacturer_library(const ApplicationSettings& settings,con
 }
 
 void FileManagerTab::rebuild_sources(){
+    prepare_company_logo(settings_.default_company_logo());
     navigation_->initialized.clear();
     current_source_=-1;
     select_catalogue(nullptr);
@@ -3733,7 +3734,8 @@ void FileManagerTab::create_directory(const QString& directory) {
             QFileInfo::exists(QDir(directory).filePath(name)))
           throw std::runtime_error(
               tr("The folder cannot be created.").toStdString());
-        create_directory_from_prototype(directory,name,*prototype);
+        create_directory_from_prototype(directory,name,*prototype,PrototypeCopy::NewFolder,
+                                       {settings_.file_manager.company_logo,settings_.default_company_logo()});
         for(const auto& source:sources_)
             if(path_belongs_to(directory,source.source.resolved_path))
                 static_cast<DirectoryTreeFilter*>(source.proxy)->clear_label_cache();

@@ -2,7 +2,6 @@
 
 const lang = document.documentElement.lang;
 const heading = document.querySelector("h1");
-const preview = document.getElementById("preview");
 
 // Local browsers may deny file reads. Keep the actual directory name as a fallback.
 function setTitle(text) {
@@ -10,21 +9,19 @@ function setTitle(text) {
 }
 setTitle(decodeURIComponent(location.pathname.split("/").at(-3) || ""));
 
-function loadPreview() {
-  const sources = ["01_" + lang, "01"].flatMap(stem =>
-    ["jpg", "jpeg", "png", "gif"].map(extension => stem + "." + extension));
+function loadImage(id, stems, extensions) {
+  const image = document.getElementById(id);
+  const sources = stems.flatMap(stem => extensions.map(extension => stem + "." + extension));
   const next = () => {
-    if (sources.length) preview.src = sources.shift();
-    else {
-      preview.removeAttribute("src");
-      document.querySelector("main p").hidden = false;
-    }
+    if (sources.length) image.src = sources.shift();
+    else image.removeAttribute("src");
   };
-  preview.onload = () => { preview.hidden = false; };
-  preview.onerror = next;
+  image.onload = () => { image.hidden = false; };
+  image.onerror = next;
   next();
 }
-loadPreview();
+loadImage("logo", ["company-logo"], ["svg", "png", "jpg", "jpeg", "webp"]);
+loadImage("preview", ["01_" + lang, "01"], ["jpg", "jpeg", "png", "gif"]);
 
 // Read only directory labels. Project names are plain text, including quotes and '&'.
 const request = new XMLHttpRequest();

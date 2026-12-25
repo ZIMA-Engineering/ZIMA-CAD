@@ -71,6 +71,7 @@ screenshots/
 /config/linux/file-manager-layout.ini
 
 # Personal directory templates and installation-specific project settings.
+/config/branding/
 /config/file-manager/directory-prototypes/*
 !/config/file-manager/directory-prototypes/0000-index/
 /config/file-manager/directory-prototypes/0000-index/*

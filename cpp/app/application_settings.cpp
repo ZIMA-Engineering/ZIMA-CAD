@@ -123,6 +123,13 @@ QString resolved_path(const QString& config_path, const QString& value) {
 
 }  // namespace
 
+QString ApplicationSettings::default_company_logo() const {
+    if (installation_root.isEmpty() && base_config_path.isEmpty()) return {};
+    const QDir shared = installation_root.isEmpty() ? QFileInfo(base_config_path).dir()
+                                                   : QDir(installation_root + "/config");
+    return shared.filePath("branding/company-logo.svg");
+}
+
 ApplicationSettings ApplicationSettings::load(const QString& working_directory, const QString& executable) {
     ApplicationSettings result;
     const auto qpath = [](const std::filesystem::path& p) {
@@ -419,9 +426,9 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     }
     result.file_manager.company_name = value("FileManager/CompanyName", "ZIMA-Engineering");
     result.file_manager.backup_targets = value("FileManager/BackupTargets", QString{});
-    result.file_manager.company_logo = value("FileManager/CompanyLogo", QString{});
-    if (!result.file_manager.company_logo.isEmpty() && !QDir::isAbsolutePath(result.file_manager.company_logo))
-        result.file_manager.company_logo = QDir(config_directory).absoluteFilePath(result.file_manager.company_logo);
+    QString logo_origin;
+    const auto logo = value("FileManager/CompanyLogo", QString{}, &logo_origin);
+    if (!logo.isEmpty()) result.file_manager.company_logo = resolved_path(logo_origin, logo);
     result.file_manager.company_website = value("FileManager/CompanyWebsite", "https://zima-engineering.cz");
     result.file_manager.default_view = value("FileManager/DefaultView", "files").toLower();
     if (!QStringList{"overview", "files"}.contains(result.file_manager.default_view))

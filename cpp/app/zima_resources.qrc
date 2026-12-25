@@ -109,6 +109,7 @@
     <file alias="branding/windows-app-icon.ico">windows/app-icon.ico</file>
     <file alias="branding/zc-dark.svg">../../resources/branding/zc-dark.svg</file>
     <file alias="branding/zc-light.svg">../../resources/branding/zc-light.svg</file>
+    <file alias="branding/lockup-light.svg">../../resources/branding/lockup-light.svg</file>
     <file alias="branding/zc-title.svg">../../resources/branding/zc-title.svg</file>
     <file alias="branding/wordmark-dark.svg">../../resources/branding/wordmark-dark.svg</file>
     <file alias="branding/wordmark-nine.svg">../../resources/branding/wordmark-nine.svg</file>

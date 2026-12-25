@@ -24,19 +24,24 @@ void verify_directory_prototypes(QApplication& application) {
     const auto original_template=bytes(template_file),original_metadata=bytes(root+"/0000-index/metadata.ini");
     const auto original_header=bytes(header);
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";
+    settings.base_config_path=temp.filePath("config/config.ini");
+    const QString sheet_logo="/0000-index/company-logo.svg";
+    touch(prototype+sheet_logo);
     settings.file_manager.sources.push_back({"custom-test","Work",root,root,true,false,false});
     settings.resolved_paths["DirectoryPrototypes"]=prototypes;settings.resolved_paths["MetadataPrototypes"]=templates;
     zima::app::FileManagerTab manager(settings,root);manager.resize(1200,850);manager.show();application.processEvents();
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     auto* create=manager.findChild<QPushButton*>("fileManagerNewDirectory");check(create&&create->isEnabled(),"Prototype creation unavailable");
     create->click();flush();auto* naming=manager.findChild<QDialog*>("pathNameDialog");check(naming,"Prototype naming missing");
-    auto* choices=naming->findChild<QComboBox*>("fileManagerDirectoryPrototype");check(choices&&choices->count()==2,"Prototype list missing");
+    auto* choices=naming->findChild<QComboBox*>("fileManagerDirectoryPrototype");
+    check(choices&&choices->count()==2&&choices->currentData().toString().isEmpty(),"Empty folder is not the default");
     choices->setCurrentIndex(1);naming->findChild<QLineEdit*>("pathName")->setText("New project");
     naming->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
     check(bytes(root+"/New project/Parts/example.prtz")==bytes(prototype+"/Parts/example.prtz"),"Native prototype bytes changed");
     {QSettings m(root+"/New project/Parts/0000-index/metadata.ini",QSettings::IniFormat);check(m.value("Directory/Id")!="prototype-child","Cloned directory reused prototype identity");}
     const QStringList languages{"cs","en","de","fr","ru","pl","it"};
     const auto created=root+"/New project";
+    check(bytes(created+sheet_logo)==bytes(prototype+sheet_logo),"Unrelated template logo changed");
     {QSettings m(created+"/0000-index/metadata.ini",QSettings::IniFormat);
         check(!m.value("Directory/Id").toString().isEmpty()&&m.value("Directory/Id")!="prototype-root"&&
             m.value("Directory/AutoIndex").toBool(),"Prototype identity or options lost");
@@ -88,6 +93,49 @@ void verify_directory_prototypes(QApplication& application) {
     }
     const auto logo="/0000-index/logo-text.png";
     check(!QImage(clone+logo).isNull()&&bytes(clone+logo)==bytes(factory+logo),"Missing project logo");
+    const auto shared=settings.default_company_logo();
+    const auto stock=bytes(":/zima/branding/lockup-light.svg");
+    check(shared==temp.filePath("config/branding/company-logo.svg")&&bytes(shared)==stock&&
+          bytes(clone+sheet_logo).replace("\r\n","\n")==QByteArray(stock).replace("\r\n","\n"),
+          "Fresh installation or template lost the ZIMA-CAD logo");
+    const auto custom=bytes(":/zima/branding/ZIMA-Engineering.svg");
+    {QFile file(shared);check(file.open(QIODevice::WriteOnly)&&file.write(custom)==custom.size(),"Default logo is not editable");}
+    auto branded=settings;
+    branded.resolved_paths["DirectoryPrototypes"]=QFileInfo(factory).absolutePath();
+    const auto make_project=[&](const QString& name,const QString& selected){
+        branded.file_manager.company_logo=selected;
+        zima::app::FileManagerTab files(branded,root);files.resize(1120,760);files.show();flush();
+        files.findChild<QPushButton*>("fileManagerNewDirectory")->click();flush();
+        auto* dialog=files.findChild<QDialog*>("pathNameDialog");check(dialog,"New project dialog missing");
+        auto* box=dialog->findChild<QComboBox*>("fileManagerDirectoryPrototype");
+        const int row=box->findText("Engineering project");check(row>0,"Factory project is unavailable or preselected");
+        box->setCurrentIndex(row);dialog->findChild<QLineEdit*>("pathName")->setText(name);
+        dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        return root+"/"+name;
+    };
+    const auto personal=make_project("Personal",{});
+    check(bytes(personal+sheet_logo)==custom&&bytes(shared)==custom,"User logo was reset or not copied");
+    const auto selected=temp.filePath("Žluté logo.PNG");
+    check(QFile::copy(factory+logo,selected),"Cannot create custom logo fixture");
+    const auto raster=make_project("Raster",selected);
+    check(bytes(raster+"/0000-index/company-logo.png")==bytes(selected)&&!QFileInfo::exists(raster+sheet_logo)&&
+          bytes(raster+logo)==bytes(factory+logo)&&QFile::remove(selected),"Explicit PNG did not override the shared SVG");
+    check(bytes(make_project("Unavailable",selected)+sheet_logo)==custom,"Missing logo bypassed the default");
+    const auto webp=temp.filePath("logo.webp");
+    {QFile file(webp);const auto pixel=QByteArray::fromBase64("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA");
+        check(file.open(QIODevice::WriteOnly)&&file.write(pixel)==pixel.size(),"Cannot create WebP fixture");}
+    const auto web_project=make_project("WebP",webp);
+    check(bytes(web_project+"/0000-index/company-logo.webp")==bytes(webp),"WebP was not copied");
+    for(const auto& ext:QStringList{"jpg","jpeg"}){
+        const auto jpeg=temp.filePath("company."+ext);
+        check(QImage(factory+logo).save(jpeg,"JPEG")&&
+              bytes(make_project(ext,jpeg)+"/0000-index/company-logo."+ext)==bytes(jpeg),"JPEG logo changed");
+    }
+    {QFile file(shared);check(file.open(QIODevice::WriteOnly)&&file.write(stock)==stock.size(),"Cannot change shared logo");}
+    const auto explicit_svg=temp.filePath("Chosen.SVG");
+    check(QFile::copy(personal+sheet_logo,explicit_svg)&&bytes(make_project("Chosen",explicit_svg)+sheet_logo)==custom&&
+          bytes(personal+sheet_logo)==custom&&bytes(factory+sheet_logo)==bytes(clone+sheet_logo),
+          "Changing the logo affected another project or its template");
     const auto wait=[&](auto ready){
         QElapsedTimer timer;timer.start();
         while(!ready()&&timer.elapsed()<10000){application.processEvents();QThread::msleep(10);}
@@ -106,15 +154,35 @@ void verify_directory_prototypes(QApplication& application) {
               "The overview did not load the localized project name");
         const QString ready=QStringLiteral(
             "document.querySelector('h1').textContent===document.title && "
-            "document.querySelector('header img').naturalWidth>0 && "
+            "getComputedStyle(document.body).backgroundColor==='rgb(255, 255, 255)' && "
+            "getComputedStyle(document.querySelector('h1')).fontSize==='30px' && "
+            "document.querySelector('#logo').currentSrc.endsWith('/company-logo.svg') && "
+            "document.querySelector('#logo').naturalWidth>0 && document.querySelector('#logo').height===40 && "
             "document.body.scrollWidth<=innerWidth && "
-            "(document.documentElement.lang==='cs' ? !document.querySelector('main p').hidden : "
+            "(document.documentElement.lang==='cs' ? (document.querySelector('#preview').hidden && "
+            "!document.querySelector('#preview').hasAttribute('src') && !document.querySelector('main').textContent.trim()) : "
             "document.querySelector('#preview').naturalWidth>0)");
-        check(wait([&]{
+        const auto inspect=[&](const QString& script){
             auto result=std::make_shared<QVariant>();
-            web->page()->runJavaScript(ready,[result](const QVariant& value){*result=value;});
+            web->page()->runJavaScript(script,[result](const QVariant& value){*result=value;});
             return wait([&]{return result->isValid();})&&result->toBool();
-        }),"Missing project branding, preview or empty state");
+        };
+        check(wait([&]{return inspect(ready);}),"Missing project branding, preview or empty state");
+        if(lang=="cs"){
+            for(const auto* theme:{"light","dark","light"}){
+                local.theme=theme;zima::app::apply_application_appearance(application,local);
+                check(wait([&]{return inspect(ready+" && document.documentElement.dataset.zimaTheme==='"+
+                                              local.theme+"'");}),"Project sheet changed contrast on theme switch");
+            }
+            browser.navigate(raster);
+            check(wait([&]{return web->title()=="Raster"&&inspect(
+                "document.querySelector('#logo').currentSrc.endsWith('/company-logo.png') && "
+                "document.querySelector('#logo').naturalWidth===32");}),"Project retained an external logo dependency");
+            browser.navigate(web_project);
+            check(wait([&]{return web->title()=="WebP"&&inspect(
+                "document.querySelector('#logo').currentSrc.endsWith('/company-logo.webp') && "
+                "document.querySelector('#logo').naturalWidth===1");}),"WebEngine did not display the WebP logo");
+        }
     }
     zima::app::create_directory_from_prototype(root,"Plain",{});
     check(!QFileInfo::exists(root+"/Plain/0000-index"),"Empty directory creation now adds metadata");

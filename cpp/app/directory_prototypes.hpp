@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImageReader>
+#include <QMimeDatabase>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QUuid>
@@ -10,11 +12,38 @@
 #include <stdexcept>
 
 namespace zima::app {
+// The editable default belongs to the installation, never a version or a project.
+inline void prepare_company_logo(const QString& path) {
+    if(path.isEmpty() || QFileInfo::exists(path))return;
+    if(QDir().mkpath(QFileInfo(path).absolutePath()) &&
+       QFile::copy(":/zima/branding/lockup-light.svg",path))
+        QFile::setPermissions(path,QFile::permissions(path)|QFileDevice::WriteOwner);
+}
+
+inline QString prototype_company_logo(const QDir& index, const QStringList& candidates) {
+    if (candidates.isEmpty() || !QFileInfo(index.filePath("company-logo.svg")).isFile() ||
+        !QSettings(index.filePath("metadata.ini"), QSettings::IniFormat).value("Template/UseCompanyLogo").toBool())
+        return {};
+    for (const auto& path : candidates) {
+        if (path.isEmpty()) continue;
+        const QFileInfo file(path);
+        const auto suffix = file.suffix().toLower();
+        if (!file.isFile() || !file.isReadable()) continue;
+        // WebEngine supports WebP even on installations without Qt's WebP image plugin.
+        if (suffix == "webp" && QMimeDatabase().mimeTypeForFile(file, QMimeDatabase::MatchContent).name() == "image/webp")
+            return path;
+        if (QStringList{"svg","png","jpg","jpeg"}.contains(suffix) && QImageReader(path).canRead())
+            return path;
+    }
+    return {};
+}
+
 // Copy into a private sibling first. A failed copy never exposes a partial
 // directory or overwrites an existing destination; the prototype is read-only.
 enum class PrototypeCopy { NewFolder, StarterLibrary };
 inline void create_directory_from_prototype(const QString& parent,const QString& name,const QString& source,
-                                            PrototypeCopy purpose=PrototypeCopy::NewFolder) {
+                                            PrototypeCopy purpose=PrototypeCopy::NewFolder,
+                                            const QStringList& company_logos={}) {
     const auto fail=[] {throw std::runtime_error(QObject::tr("The folder cannot be created from this prototype.").toStdString());};
     const QDir destination(parent);
     if(name.isEmpty()||QFileInfo(name).fileName()!=name||name=="."||name==".."||QFileInfo::exists(destination.filePath(name)))fail();
@@ -25,11 +54,19 @@ inline void create_directory_from_prototype(const QString& parent,const QString&
     const auto target_parent=QFileInfo(parent).canonicalFilePath();
     if(target_parent==canonical||target_parent.startsWith(canonical+'/',Qt::CaseInsensitive))fail();
     QTemporaryDir stage(destination.filePath(".zima-prototype-XXXXXX"));if(!stage.isValid())fail();
+    // Only the root overview of an opted-in template has a company logo slot.
+    // Copy the original bytes with their actual extension before publishing.
+    const QDir index(QDir(canonical).filePath("0000-index"));
+    const auto slot=index.filePath("company-logo.svg");
+    const auto logo=purpose==PrototypeCopy::NewFolder ? prototype_company_logo(index,company_logos) : QString{};
     const auto copy=[&](auto&& self,const QString& from,const QString& to)->void {
         for(const auto& item:QDir(from).entryInfoList(QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System,QDir::Name)) {
             if(item.isSymLink())fail();
             const auto path=QDir(to).filePath(item.fileName());
             if(item.isDir()) {if(!QDir().mkdir(path))fail();self(self,item.absoluteFilePath(),path);}
+            else if(!logo.isEmpty() && item.absoluteFilePath()==slot) {
+                if(!QFile::copy(logo,QDir(to).filePath("company-logo."+QFileInfo(logo).suffix().toLower())))fail();
+            }
             else if(!item.isFile()||!QFile::copy(item.absoluteFilePath(),path))fail();
         }
         // Installing the library must preserve the localized prototype names.
