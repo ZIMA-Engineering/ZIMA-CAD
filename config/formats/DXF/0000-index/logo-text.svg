@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <title>DXF</title>
+  <path d="M3 11V2h12l6 6v3m-6-9v6h6M3 21v1h18v-1"/>
+  <path stroke="#0799C5" stroke-width="2" d="M6 9l4-4 3 3"/>
+  <path stroke-width="2" d="M3 13v6h2a3 3 0 0 0 0-6zM10.5 13l4 6m0-6-4 6m7 0v-6H22m-4.5 3H21"/>
+</svg>

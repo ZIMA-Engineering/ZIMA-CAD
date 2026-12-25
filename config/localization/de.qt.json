@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "ZIMA-CAD-Werkstoff (*.matz)",
   "Select the two bevel faces of the V groove.": "Wählen Sie beide Fasenflächen der V-Fuge aus.",
   "Select the straight end first, then the bevel face.": "Wählen Sie zuerst die gerade Stirnfläche und danach die Fasenfläche aus.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Direkte Verbindungen, größeres Maximum beider Seiten: %1 MPa (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Direkte Verbindungen, größeres Maximum beider Seiten: %1 MPa (%2)",
+  "Split": "Teilen",
+  "Split point": "Teilungspunkt",
+  "Select a curve. On a closed curve this sets the first split point.": "Wählen Sie eine Kurve. Bei einer geschlossenen Kurve legen Sie damit den ersten Teilungspunkt fest.",
+  "Pick a split point on the selected curve.": "Wählen Sie einen Teilungspunkt auf der gewählten Kurve.",
+  "Choose a different point. Both pieces must have length.": "Wählen Sie einen anderen Punkt. Beide Teile müssen länger als null sein.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Vorlagen unter Zeichnungsformate → DXF bearbeiten. Rahmen und Schriftfeld an der rechten unteren Blattecke platzieren."
 }

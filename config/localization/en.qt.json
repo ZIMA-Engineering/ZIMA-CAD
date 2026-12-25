@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "ZIMA-CAD material (*.matz)",
   "Select the two bevel faces of the V groove.": "Select the two bevel faces of the V groove.",
   "Select the straight end first, then the bevel face.": "Select the straight end first, then the bevel face.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Direct contacts, higher side maximum: %1 MPa (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Direct contacts, higher side maximum: %1 MPa (%2)",
+  "Split": "Split",
+  "Split point": "Split point",
+  "Select a curve. On a closed curve this sets the first split point.": "Select a curve. On a closed curve this sets the first split point.",
+  "Pick a split point on the selected curve.": "Pick a split point on the selected curve.",
+  "Choose a different point. Both pieces must have length.": "Choose a different point. Both pieces must have length.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner."
 }

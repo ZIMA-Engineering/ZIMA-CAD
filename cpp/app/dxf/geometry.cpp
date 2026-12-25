@@ -1018,6 +1018,89 @@ Shape trimInterval(const Shape& s,double begin,double end){
     return part;
 }
 
+bool splitLoop(const Shape& s){
+    return s.kind==Kind::Circle||(s.kind==Kind::Ellipse&&s.span==360.)||
+           (s.kind==Kind::Polyline&&s.closed);
+}
+namespace {
+double ellipsePick(const Shape& s,QPointF p){
+    const auto u=s.points[1]-s.points[0],d=p-s.points[0];
+    const double a=length(u),b=s.radius,x=QPointF::dotProduct(d,u)/a,y=cross(u,d)/a;
+    // In the first quadrant the normal equation divided by sin(t) cos(t)
+    // is monotone. Bracket the closest point without sampling a display path.
+    double lo=0.,hi=std::numbers::pi/2;
+    for(int k=0;k<56;++k){
+        const auto mid=(lo+hi)*.5,c=std::cos(mid),v=std::sin(mid);
+        if(a*std::abs(x)*v-b*std::abs(y)*c<(a*a-b*b)*v*c)lo=mid;
+        else hi=mid;
+    }
+    const auto theta=std::atan2(std::copysign(std::sin(hi),y),std::copysign(std::cos(hi),x));
+    const auto arc=positive(theta/rad-s.start);
+    if(arc<=s.span)return arc/s.span;
+    return length(s.at(0)-p)<length(s.at(1)-p)?0.:1.;
+}
+Shape splitInterval(const Shape& s,double a,double b){
+    if(s.kind==Kind::Ellipse){
+        auto out=s;out.start=positive(s.start+a*s.span);out.span=(b-a)*s.span;return out;
+    }
+    if(s.kind!=Kind::Polyline)return trimInterval(s,a,b);
+    Shape out=s;out.closed=false;out.points.clear();out.bulges.clear();
+    const int n=int(s.points.size());
+    const auto parts=primitives(s);
+    for(int k=int(a);k<b;++k){
+        const int i=k%n;
+        const double begin=std::max(0.,a-k),end=std::min(1.,b-k),bulge=s.bulges.value(i);
+        const auto at=[&](double t){
+            if(t==0.)return s.points[i];
+            if(t==1.)return s.points[(i+1)%n];
+            return parts[i].at(bulge<0.?1.-t:t);
+        };
+        if(out.points.empty())out.points<<at(begin);
+        out.points<<at(end);
+        out.bulges<<(end-begin==1.?bulge:std::tan(std::atan(bulge)*(end-begin)));
+    }
+    out.bulges<<0.;
+    return out;
+}
+}
+std::optional<SplitPick> splitPick(const Shape& s,QPointF p,double tolerance){
+    if(s.kind!=Kind::Line&&s.kind!=Kind::Arc&&s.kind!=Kind::Circle&&s.kind!=Kind::Ellipse&&
+       s.kind!=Kind::Polyline&&s.kind!=Kind::Spline)return {};
+    const auto parts=primitives(s);
+    if(s.kind==Kind::Polyline&&parts.size()!=s.points.size()-!s.closed)return {};
+    std::optional<SplitPick> result;
+    for(int i=0;i<parts.size();++i){
+        const auto& edge=parts[i];
+        if(edge.kind==Kind::Line&&std::abs(s.bulges.value(i))>1.e-12)return {};
+        const double t=edge.kind==Kind::Ellipse?ellipsePick(edge,p):trimParameter(edge,p);
+        const auto q=edge.at(t);
+        const double distance=length(q-p);
+        if(distance<=tolerance){
+            double f=s.bulges.value(i)<0.?1.-t:t;
+            if(f<1.e-12)f=0.;
+            if(1.-f<1.e-12)f=1.;
+            result=SplitPick{q,i+f};
+            tolerance=distance;
+        }
+    }
+    return result;
+}
+std::optional<std::pair<Shape,Shape>> splitCurve(const Shape& s,SplitPick first,SplitPick second){
+    const bool loop=splitLoop(s);
+    const double end=s.kind==Kind::Polyline?double(s.points.size()-!s.closed):1.;
+    const double a=loop?first.parameter:0.,b=second.parameter;
+    if(loop){
+        if(length(first.point-second.point)<=eps)return {};
+    }else{
+        const auto startPoint=s.kind==Kind::Polyline?s.points.first():s.at(0);
+        const auto endPoint=s.kind==Kind::Polyline?s.points.last():s.at(1);
+        if(length(second.point-startPoint)<=eps||length(second.point-endPoint)<=eps)return {};
+    }
+    const double mid=loop&&b<a?b+end:b;
+    if(!(mid-a>1.e-10&&a+end-mid>1.e-10))return {};
+    return std::pair{splitInterval(s,a,mid),splitInterval(s,mid,a+end)};
+}
+
 QTransform Shape::blockTransform(QPointF base) const{
     QTransform map;map.translate(points[0].x(),points[0].y());map.rotate(start);
     map.scale(radius,span);map.translate(-base.x(),-base.y());

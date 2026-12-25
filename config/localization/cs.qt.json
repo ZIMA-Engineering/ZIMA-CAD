@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "Materiál ZIMA-CAD (*.matz)",
   "Select the two bevel faces of the V groove.": "Vyberte obě zkosené plochy V drážky.",
   "Select the straight end first, then the bevel face.": "Vyberte nejprve rovné čelo a potom plochu úkosu.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Přímé spoje, vyšší z maxim obou stran: %1 MPa (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Přímé spoje, vyšší z maxim obou stran: %1 MPa (%2)",
+  "Split": "Rozdělit",
+  "Split point": "Bod dělení",
+  "Select a curve. On a closed curve this sets the first split point.": "Vyberte křivku. U uzavřené křivky tím určíte první bod dělení.",
+  "Pick a split point on the selected curve.": "Vyberte bod dělení na zvolené křivce.",
+  "Choose a different point. Both pieces must have length.": "Vyberte jiný bod. Obě části musí mít nenulovou délku.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Předlohy upravíte ve Formátech výkresů → DXF. Rámeček i razítko vložte do pravého dolního rohu papíru."
 }

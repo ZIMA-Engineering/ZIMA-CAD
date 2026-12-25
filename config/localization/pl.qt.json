@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "Materiał ZIMA-CAD (*.matz)",
   "Select the two bevel faces of the V groove.": "Wybierz obie powierzchnie ukosowane rowka V.",
   "Select the straight end first, then the bevel face.": "Najpierw wybierz proste czoło, potem powierzchnię ukosowaną.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Połączenia bezpośrednie, większe z maksimów obu stron: %1 MPa (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Połączenia bezpośrednie, większe z maksimów obu stron: %1 MPa (%2)",
+  "Split": "Podziel",
+  "Split point": "Punkt podziału",
+  "Select a curve. On a closed curve this sets the first split point.": "Wybierz krzywą. Na krzywej zamkniętej wybór wyznacza pierwszy punkt podziału.",
+  "Pick a split point on the selected curve.": "Wskaż punkt podziału na wybranej krzywej.",
+  "Choose a different point. Both pieces must have length.": "Wybierz inny punkt. Obie części muszą mieć niezerową długość.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Edytuj szablony w sekcji Formaty rysunków → DXF. Wstaw ramkę i tabliczkę w prawym dolnym rogu arkusza."
 }

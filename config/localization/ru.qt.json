@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "Материал ZIMA-CAD (*.matz)",
   "Select the two bevel faces of the V groove.": "Выберите обе поверхности скосов V-образной разделки.",
   "Select the straight end first, then the bevel face.": "Выберите сначала прямой торец, затем поверхность скоса.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Прямые соединения, больший из максимумов двух сторон: %1 МПа (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Прямые соединения, больший из максимумов двух сторон: %1 МПа (%2)",
+  "Split": "Разделить",
+  "Split point": "Точка разделения",
+  "Select a curve. On a closed curve this sets the first split point.": "Выберите кривую. На замкнутой кривой этот выбор задаёт первую точку разделения.",
+  "Pick a split point on the selected curve.": "Укажите точку разделения на выбранной кривой.",
+  "Choose a different point. Both pieces must have length.": "Выберите другую точку. Длина обеих частей должна быть больше нуля.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Редактируйте шаблоны в разделе «Форматы чертежей → DXF». Вставьте рамку и основную надпись в правый нижний угол листа."
 }

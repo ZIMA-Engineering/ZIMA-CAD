@@ -2,6 +2,7 @@
 #include <numbers>
 #include "drawing.hpp"
 #include "mechanical_blocks.hpp"
+#include "template_blocks.hpp"
 #include "text_fields.hpp"
 #include <QScrollBar>
 #include <QRawFont>
@@ -63,6 +64,55 @@ int verify_dxf(QApplication& application) {
         config.setValue("Paths/Formats",QDir(config.value("Paths/Templates").toString()).absoluteFilePath("../formats"));
         config.setValue("Paths/Symbols",QDir(config.value("Paths/Templates").toString()).absoluteFilePath("../symbols"));
         config.sync();
+        // Developer-only export to a new directory. Never refresh a user's
+        // editable templates on startup or overwrite a previous export.
+        if(const auto destination=qEnvironmentVariable("ZIMA_VERIFY_DXF_FORMAT_OUTPUT");!destination.isEmpty()){
+            check(!QFileInfo::exists(destination)&&QDir().mkpath(destination),"use a new DXF format directory");
+            QFile base(QDir(config.value("Paths/Templates").toString()).filePath("START_2D_mm.dxf"));
+            check(base.open(QIODevice::ReadOnly),"read blank DXF");
+            const auto bytes=base.readAll().replace("\r\n","\n");
+            const auto emitFile=[&](const QString& name,const Block& block){
+                Drawing sheet;
+                check(sheet.read(bytes)&&sheet.shapes.empty()&&sheet.units==4&&!block.members.empty(),"empty millimetre sheet");
+                for(auto s:block.members){
+                    if(!s.attributeTag.isEmpty()){
+                        s.name="{"+s.attributeTag+"}";
+                        s.attributeTag.clear();
+                    }
+                    s.layer=layerForRole(sheet.layers,s.layer);
+                    check(!s.layer.isEmpty(),"missing format layer");
+                    sheet.shapes.insert(sheet.next++,s);
+                }
+                auto result=sheet.write();
+                if(!block.base.isNull()){
+                    // Store the repeat row's independent insertion origin, in
+                    // paper coordinates, using the ordinary DXF header.
+                    const auto begin=result.indexOf("$INSBASE");
+                    const auto end=result.indexOf("ENDSEC",begin);
+                    check(begin>=0&&end>begin,"missing insertion base");
+                    for(auto [code,value]:{std::pair{10,block.base.x()},std::pair{20,block.base.y()}}){
+                        const auto pos=result.indexOf(QByteArray::number(code)+"\n",begin);
+                        check(pos>begin&&pos<end,"insertion axis");
+                        const auto first=pos+3;
+                        result.replace(first,result.indexOf('\n',first)-first,QByteArray::number(value,'g',17));
+                    }
+                }
+                Drawing saved;
+                check(saved.read(result)&&saved.completeModel&&saved.shapes.size()==block.members.size()&&
+                    length(saved.insertionBase-block.base)<1.e-9,"DXF format round trip");
+                QFile file(QDir(destination).filePath(name+".dxf"));
+                check(file.open(QIODevice::WriteOnly|QIODevice::NewOnly)&&file.write(result)==result.size()&&file.flush(),"export DXF format");
+            };
+            const QDir formats(config.value("Paths/Formats").toString());
+            for(const auto& size:QStringList{"A4","A3","A2","A1","A0"})
+                emitFile("ZE-FRAME-"+size,convertTemplate(formats.filePath("ZE-DRAWING-FRAME.frmz"),"ze-frame-variant-"+size,false).geometry);
+            for(const auto& lang:QStringList{"CS","EN","DE","FR","RU","PL","IT"}){
+                const auto block=convertTemplate(formats.filePath("ZE-TITLE-BLOCK.tblz"),"ze-title-block-variant-"+lang,true);
+                emitFile("ZE-TITLE-"+lang,block.geometry);
+                emitFile("ZE-BOM-"+lang,block.row);
+            }
+            return 0;
+        }
         QTimer dialogs;
         QObject::connect(&dialogs,&QTimer::timeout,[]{
             if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
@@ -205,7 +255,7 @@ int verify_dxf(QApplication& application) {
                 application.sendEvent(canvas,&wheel);
             });
             page->fit();flush();
-            for(const auto name:{"Measure","Dimension","Trim","Delete","Fillet","Extend"}){
+            for(const auto name:{"Measure","Dimension","Trim","Split","Delete","Fillet","Extend"}){
                 auto* action=page->findChild<QToolButton*>("dxf"+QString::fromLatin1(name));
                 check(action&&action->isEnabled(),"Sample command");
                 timer.restart();action->click();flush();
@@ -618,6 +668,40 @@ int verify_dxf(QApplication& application) {
             tool("Line");point(QString("15;")+y);point(QString("95;")+y);confirmTool("Line");
         }
         const auto uncut=read();
+        {
+            auto* splitButton=page->findChild<QToolButton*>("dxfSplit");
+            check(splitButton&&!splitButton->icon().isNull(),"split icon");
+            tool("Split");click({25,20});click({60,20});key(Qt::Key_Escape);flush();
+            check(!page->dirty()&&read().shapes==uncut.shapes,"split cancel");
+            point("SPLIT");click({25,20});
+            auto* splitDialog=window.findChild<QDialog*>("dxfSplitDialog");
+            check(splitDialog,"split dialog");
+            auto* refs=splitDialog->findChild<QTableWidget*>();
+            check(refs&&refs->rowCount()==2,"split reference inputs");
+            auto armed=[&](int i){return static_cast<ui::ReferenceCellItem*>(refs->item(i,3))->is_active_input();};
+            check(armed(1),"split point follows geometry");
+            click({15,20});check(armed(1)&&!page->dirty(),"split endpoint rejected");
+            click({60,40});check(armed(1),"split rejects off-curve hit");
+            click({60,20});check(!armed(1),"split intersection pick");
+            refs->cellWidget(1,1)->findChild<QPushButton*>()->click();
+            check(armed(1),"replace split point");
+            refs->cellWidget(0,1)->findChild<QPushButton*>()->click();
+            check(armed(0),"replace split geometry");
+            click({25,40});point("63;40");
+            if(!capture.isEmpty())check(splitDialog->grab().save(capture+".split.png"),"capture split");
+            confirmTool("Split");
+            const auto halves=read().shapes.values();
+            check(halves.size()==4&&halves[2].points==QList<QPointF>{{15,40},{63,40}}&&
+                halves[3].points==QList<QPointF>{{63,40},{95,40}}&&halves[3].layer==halves[2].layer,"split and reopen");
+            page->undo();check(read().shapes==uncut.shapes,"undo both pieces");
+            page->redo();check(read().shapes.values()==halves,"redo both pieces");page->undo();
+            tool("Split");click({25,20});click({60,20});confirmTool("Split");
+            const auto crossing=read().shapes.values();
+            check(crossing.size()==4&&length(crossing[1].points.last()-QPointF(60,20))<1.e-7&&
+                crossing.last().points.first()==crossing[1].points.last(),"split snapped crossing");
+            page->undo();
+            check(read().shapes==uncut.shapes,"restore trim fixture after split");
+        }
         tool("Trim");click({25,20});key(Qt::Key_Escape);
         check(!page->dirty()&&read().shapes==uncut.shapes,"cancel trim");
         tool("Trim");mouse({25,8},{25,60});confirmTool("Trim");
@@ -657,6 +741,39 @@ int verify_dxf(QApplication& application) {
         {
             Shape weighted{Kind::Spline,{{10,0},{10,10},{0,10}}};
             weighted.degree=2;weighted.weights={1.,std::sqrt(.5),1.};
+            const auto division=[&](const Shape& s,QPointF a,QPointF b){
+                auto p=splitPick(s,a,1.e-6),q=splitPick(s,b,1.e-6);
+                check(p&&q,"split pick on analytic curve");
+                auto result=splitCurve(s,*p,*q);
+                check(result.has_value(),"split native intervals");
+                return *result;
+            };
+            const auto rational=division(weighted,weighted.at(.2),weighted.at(.6));
+            for(int i=0;i<=10;++i){
+                check(length(rational.first.at(i*.1)-weighted.at(.06*i))<1.e-7&&
+                    length(rational.second.at(i*.1)-weighted.at(.6+.04*i))<1.e-7,"split weighted spline without refit");
+            }
+            Shape ellipse{Kind::Ellipse,{{1,2},{13,11}}};ellipse.radius=4;ellipse.span=360;
+            Shape disk{Kind::Circle,{{3,7}}};disk.radius=2;
+            for(const auto& oval:{disk,ellipse}){
+                const auto pair=division(oval,oval.at(.83),oval.at(.23));
+                check(std::abs(pair.first.span-144.)<1.e-7&&std::abs(pair.second.span-216.)<1.e-7&&
+                    length(pair.first.at(1)-pair.second.at(0))<1.e-7&&length(pair.first.at(0)-pair.second.at(1))<1.e-7,"split wrapped loop");
+                const auto arcPair=division(pair.first,pair.first.at(.2),pair.first.at(.7));
+                check(length(arcPair.first.at(1)-pair.first.at(.7))<1.e-7,"split partial arc");
+            }
+            for(double bulge:{-.8,.8}){
+                Shape poly{Kind::Polyline,{{0,0},{10,0},{20,0},{20,10}}};poly.bulges={0.,bulge,0.,0.};
+                const auto middle=primitives(poly)[1].at(.5);
+                const auto halves=division(poly,{2,0},middle);
+                check(halves.first.points.size()==3&&halves.second.points.size()==3&&
+                    length(halves.first.points.back()-middle)<1.e-7&&
+                    std::abs(halves.second.bulges[0]-std::tan(.5*std::atan(bulge)))<1.e-9,"split signed polyline bulge");
+                poly.closed=true;
+                const auto sides=division(poly,{20,5},{10,0});
+                check(!sides.first.closed&&!sides.second.closed&&sides.first.points.size()==4&&
+                    sides.second.bulges.first()==bulge,"split closed polyline at vertex");
+            }
             Shape arc{Kind::Arc,{{10,0}}};arc.span=150;arc.radius=10;
             const auto contacts=intersections(weighted,arc);
             check(contacts.size()==1&&length(contacts.first()-QPointF(5,std::sqrt(75.)))<1.e-7,"rational spline against bounded arc");

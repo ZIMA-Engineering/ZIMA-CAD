@@ -5810,5 +5810,11 @@
   "Materiál ZIMA-CAD (*.matz)": "Materiale ZIMA-CAD (*.matz)",
   "Select the two bevel faces of the V groove.": "Seleziona le due facce smussate del cianfrino a V.",
   "Select the straight end first, then the bevel face.": "Seleziona prima la faccia di testa diritta, poi lo smusso.",
-  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Contatti diretti, massimo tra i due lati: %1 MPa (%2)"
+  " · Direct contacts, higher side maximum: %1 MPa (%2)": " · Contatti diretti, massimo tra i due lati: %1 MPa (%2)",
+  "Split": "Dividi",
+  "Split point": "Punto di divisione",
+  "Select a curve. On a closed curve this sets the first split point.": "Selezionare una curva. Su una curva chiusa questa scelta definisce il primo punto di divisione.",
+  "Pick a split point on the selected curve.": "Scegliere un punto di divisione sulla curva selezionata.",
+  "Choose a different point. Both pieces must have length.": "Scegliere un altro punto. Entrambe le parti devono avere lunghezza maggiore di zero.",
+  "Edit templates in Drawing formats → DXF. Place both at the lower right paper corner.": "Modificare i modelli in Formati di disegno → DXF. Posizionare cornice e cartiglio nell’angolo inferiore destro del foglio."
 }
