@@ -166,11 +166,11 @@ def main():
         'Nennmaße nach der angegebenen EN-Norm.',
         'Dimensions nominales selon la norme EN indiquée.',
         'Номинальные размеры по указанному стандарту EN.']
-    labels['stock_native'] = ['Nativní modely: S235, délka L = 1000 mm, rozměry řízené relacemi. Délku lze změnit; název souboru zůstává původní.',
-        'Native models: S235, length L = 1000 mm, dimensions driven by Relations. Length is editable; the filename retains its initial size.',
-        'Native Modelle: S235, Länge L = 1000 mm, Maße durch Relationen gesteuert. Die Länge ist änderbar; der Dateiname behält die Ausgangsgröße.',
-        'Modèles natifs : S235, longueur L = 1000 mm, cotes pilotées par relations. La longueur est modifiable ; le nom du fichier conserve les dimensions initiales.',
-        'Нативные модели: S235, длина L = 1000 мм, размеры управляются зависимостями. Длина изменяется; имя файла сохраняет исходный размер.']
+    labels['stock_native'] = ['S235 · Obě větve vysunutí lze měnit samostatně. Relace sečte jejich délky, výchozí L = 100 + 100 = 200 mm.',
+        'S235 · Edit the two extrusion lengths independently. A relation adds them, giving L = 100 + 100 = 200 mm by default.',
+        'S235 · Beide Extrusionslängen sind einzeln änderbar. Eine Beziehung addiert sie. Vorgabe L = 100 + 100 = 200 mm.',
+        'S235 · Chaque côté de l’extrusion est réglable séparément. Une relation additionne les longueurs. Par défaut, L = 100 + 100 = 200 mm.',
+        'S235 · Длины выдавливания в обе стороны меняются независимо. Зависимость суммирует их. По умолчанию L = 100 + 100 = 200 мм.']
     labels['stock_nominal_radii'] = ['Poloměry jsou jmenovité hodnoty pro výpočet průřezu; skutečný výrobek podléhá výrobním tolerancím.',
         'Radii are nominal values for section-property calculations; the actual product is subject to manufacturing tolerances.',
         'Radien sind Nennwerte zur Berechnung der Querschnittswerte; das tatsächliche Produkt unterliegt Fertigungstoleranzen.',

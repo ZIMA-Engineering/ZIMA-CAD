@@ -229,6 +229,9 @@ def render(data, page, language, illustrations_only=False):
              f'<title>{tr(page["title"])} · ZIMA-CAD</title>',
              f'<link rel="stylesheet" href="{css}"><script defer src="{script}"></script></head><body>', '<main>',
              '<header class="reference-header">' + f'<h1>{tr(page["title"])}</h1>' + '<nav aria-label="' + tr("section") + '">' + ' '.join(navigation) + '</nav>' + brand + '</header>']
+    if page.get('stock_catalogue') and not illustrations_only:
+        from stock_catalogues import catalogue
+        parts.append(catalogue(root, page, language, tr, script))
     if page.get('review'):
         parts.append('<p class="review-status">' + tr(page['review']) + '</p>')
     if page["rows"]:
@@ -340,7 +343,7 @@ def render(data, page, language, illustrations_only=False):
         for child in data['pages']:
             if not child['path'] or str(Path(child['path']).parent).replace('\\', '/') != (parent or '.'):
                 continue
-            if child['rows']:
+            if child['rows'] or child.get('stock_catalogue'):
                 href = os.path.relpath(root / child['path'] / '0000-index' / f'index_{language}.html',
                                        root / page['path'] / '0000-index').replace('\\', '/')
                 links.append(f'<li><a href="{html.escape(href, quote=True)}">{tr(child["title"])}</a></li>')
@@ -413,7 +416,7 @@ def main():
             continue
         for language in data["languages"]:
             path = index / f'index_{language}.html'
-            if page['rows']:
+            if page['rows'] or page.get('stock_catalogue'):
                 outputs[path] = render(data, page, language)
             elif path.exists():
                 if args.check:

@@ -47,6 +47,7 @@ def main():
                     edits.append(dict(row, **{key: row[key]+direction*min(.1, row[key]*.01)}))
             edits.append(row)
             for changed in edits:
+                stock.angles.api.extent(native, ids['feature'], 0, changed['L']-row['L']/2)
                 stock.set_parameters(native, changed)
                 native.run('regenerate')
                 assert stock.verify(native, changed, ids)['axes'] == axes

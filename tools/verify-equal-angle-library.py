@@ -36,7 +36,7 @@ def main():
     for row in json.loads((stage/'manifest.json').read_text(encoding='utf-8')):
         source = stage/row['filename']
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
-        base = dict(a=row['a'], t=row['t'], r1=row['r1'], L=1000)
+        base = dict(a=row['a'], t=row['t'], r1=row['r1'], L=200)
         native = angles.api.Native(args.cli.resolve(), output/'evidence'/source.stem, keep_going=True)
         expected_rejection = False
         try:
@@ -49,6 +49,7 @@ def main():
                      dict(base, a=base['a']+1), dict(base, t=base['t']+.2),
                      dict(base, r1=base['r1']+.2), base]
             for values in edits:
+                angles.api.extent(native, angles.FEATURE, 1, values['L']-base['L']/2)
                 angles.parameters(native, values)
                 native.run('regenerate')
                 result = angles.verify(native, values)
