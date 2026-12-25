@@ -12,13 +12,16 @@ struct SketchSource {
     std::vector<Line> lines;
 };
 std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root);
-enum class Joint { Free, Mitre, Tee, Cross, Manual };
+enum class Joint { Free, Mitre, Tee, Cross, Radial, Manual };
 struct Node {
     Point location;
     Joint kind{Joint::Free};
-    std::vector<std::size_t> sources; // Unique authored lines, in selection order.
+    std::vector<std::size_t> sources; // Inside brace last. Interior junctions use circular order.
     std::optional<std::size_t> through;
     double gap_mm{};
+    std::optional<std::size_t> brace; // Third end inside an outer corner.
+    double brace_gap_mm{};
+    std::optional<std::size_t> extended; // At a two-end corner, this source reaches the outside of its peer.
 };
 struct Section {
     std::string stock; // Profile and material identity.
@@ -38,6 +41,8 @@ struct Layout {
     std::vector<Node> nodes;
     std::vector<std::vector<std::size_t>> stations;
     Point normal;
+    bool spatial{}; // Disconnected from-to members in different planes.
+    bool independent{};
 };
 struct Member {
     Position position;
@@ -47,10 +52,13 @@ struct Member {
     std::array<double,2> reach_mm; // From midpoint to cut on the centre line.
     std::array<double,2> slope; // Signed outward reach per unit of transverse displacement.
     bool manual{};
+    struct EndPlane {double reach, slope;bool operator==(const EndPlane&) const = default;};
+    std::array<std::optional<EndPlane>,2> second_cut;
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;
 };
 Layout prepare(std::span<const Line>);
+bool can_extend(const Layout&,const Node&);
 std::vector<Member> solve(const Layout&, const Settings& defaults,
                           const std::map<Position,Settings>& overrides={});
 // Signed normal distances from the common mitre plane, in Node::sources order.

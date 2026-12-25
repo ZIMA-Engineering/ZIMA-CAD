@@ -217,7 +217,45 @@ static std::vector<SketchInput> collect_sketches(const Workspace& live,const std
         }
         return true;
     });
-    if(scope==SourceScope::Frame)return choices;
+    if(scope==SourceScope::Frame){
+        // A Skeleton point extrusion authors one straight rail per native
+        // point. Use the exact linear reference and its two logical ends.
+        std::vector<kernel::ModelEnvelope> transforms;
+        for(auto it=frames.rbegin();it!=frames.rend();++it)
+            transforms.push_back(kernel::annotation_frame(it->translation,it->rotation_degrees));
+        for(const auto& feature:part->history){
+            if(feature.feature_kind!=document::FeatureKind::Feature||feature.suppressed||
+               !feature.feature.point_curves()||part->reference_errors.contains(feature.id)||
+               part->reference_errors.contains(feature.feature.sketch_id))continue;
+            auto body=kernel::annotation_frame({},{});
+            if(const auto* owner=part->body_owner_for_object(feature.id)){
+                const auto row=std::ranges::find(owner->entries,feature.id,&document::PartHistoryEntry::id);
+                if(owner->suppressed||!owner->scope.placement.reference_valid||
+                    row==owner->entries.end()||std::size_t(row-owner->entries.begin())>=owner->cursor)continue;
+                body=kernel::annotation_frame(owner->scope.translation(),owner->scope.rotation_degrees());
+            }else{
+                const auto row=std::ranges::find(part->history_order,feature.id,&document::PartHistoryEntry::id);
+                if(row!=part->history_order.end()&&std::size_t(row-part->history_order.begin())>=part->effective_history_cursor())continue;
+            }
+            const auto place=[&](Point p){
+                p=body.world(p);
+                for(const auto& frame:transforms)p=frame.world(p);
+                return kernel::dimension_scale(p,mm);
+            };
+            SketchInput rails{feature.name,feature.id,{},feature.id};
+            const auto mesh=part->feature_result_mesh(feature);
+            for(const auto& edge:mesh.original_references.edges){
+                const auto& exact=edge.exact_spline;
+                if(!exact||exact->degree!=1||exact->poles.size()!=2||
+                        !edge.reference.semantic_key.starts_with("curve:from:"))continue;
+                const auto& ends=edge.edge_treatment_endpoint_references;
+                rails.lines.push_back({{source.path,source.document,feature.id,edge.reference.semantic_key},
+                    place(exact->poles.front()),place(exact->poles.back()),ends.at(0).semantic_key,ends.at(1).semantic_key});
+            }
+            if(!rails.lines.empty())choices.push_back(std::move(rails));
+        }
+        return choices;
+    }
     const document::MaterialData data{part->physical_parameters,part->physical_parameter_units,{}};
     for(unsigned axis=1;axis<=3;++axis)if(auto material=member_material(data,true,axis)){
         for(auto& sk:choices)sk.materials[axis-1]=material;

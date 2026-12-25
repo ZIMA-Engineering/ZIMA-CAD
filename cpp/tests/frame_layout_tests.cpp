@@ -5,10 +5,13 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <source_location>
 using namespace zima::workspace::frame;
 using namespace zima::kernel;
 namespace {
-void check(bool valid){if(!valid)throw std::runtime_error("frame check failed");}
+void check(bool valid,std::source_location at=std::source_location::current()){
+    if(!valid)throw std::runtime_error("frame check failed at "+std::to_string(at.line()));
+}
 void near(double a,double b){if(!(std::abs(a-b)<1.e-7))throw std::runtime_error(std::to_string(a)+" vs "+std::to_string(b));}
 Line segment(int i,Point a,Point b){return {{"","assembly","sketch"+std::to_string(i%2),std::to_string(i)},a,b,"a","b"};}
 Settings shs{{"SHS40",40,40}};
@@ -50,6 +53,25 @@ void corners(){
         set_mitre_gaps(n,m,settings,{1.,1.});
         m=solve(g,shs,settings);
         near(m[0].settings.correction_mm[i],0.);near(m[1].settings.correction_mm[0],0.);
+        check(can_extend(g,n));
+        for(int extended:{0,1})for(bool turn:{false,true}){
+            n.extended=extended;
+            settings.at(m[1].position).quarter_turn=turn;
+            auto butt=solve(g,shs,settings);
+            for(int j:{0,1}){
+                const int end=j?0:i;
+                const double half=j?20.:(turn?40.:w)*.5;
+                const double offset=j==extended?-half:half+n.gap_mm;
+                check(!butt[j].manual&&butt[j].outline.size()==4);
+                for(auto p:{butt[j].outline[end],butt[j].outline[3-end]}){
+                    // Independent signed distances to the two authored axes.
+                    const auto d=j?p.y:p.x*std::sin(angle)-p.y*std::cos(angle);
+                    near(angle>0?d:-d,offset);
+                }
+                near(butt[j].reach_mm[end],300.-offset/std::abs(std::sin(angle)));
+                near(butt[j].reach_mm[1-end],300.);
+            }
+        }
     }
 }
 void branches(){
@@ -78,6 +100,7 @@ void branches(){
         check(find_matches(m)[2]==1);
     }
     auto straight=prepare(std::array{segment(1,{-60,0,0},{}),segment(2,{},{60,0,0})});
+    check(!can_extend(straight,node(straight,Joint::Mitre)));
     node(straight,Joint::Mitre).gap_mm=2.;
     auto m=solve(straight,shs);near(m[0].span_mm(),59.);near(m[1].span_mm(),59.);
 }
@@ -103,7 +126,7 @@ void grouping(){
     check(!match(m[0],m[1]));
     g.nodes.front().gap_mm=-1;
     try{solve(g,shs);check(false);}catch(const std::invalid_argument&){}
-    try{prepare(std::array{segment(1,{},{10,0,0}),segment(2,{0,10,1},{0,0,2})});check(false);}
+    try{prepare(std::array{segment(1,{},{10,0,0}),segment(2,{0,10,1},{0,0,2}),segment(3,{},{0,10,0})});check(false);}
     catch(const std::invalid_argument&){}
     auto v=prepare(std::array{segment(1,{},{0,0,200}),segment(2,{},{0,200,0})});
     near(solve(v,shs)[0].blank_mm(),220);
@@ -122,6 +145,73 @@ void brace(){
     }
     near(m.blank_mm(),40.-20.*std::sqrt(2.));
 }
+void junctions(){
+    for(double angle:{.96,1.5707963267948966,2.1})for(bool flip:{false,true})for(bool short_tip:{false,true}){
+        const auto ray=[](double a){return Point{800*std::cos(a),800*std::sin(a),0};};
+        const auto inside=ray(angle*(short_tip?.15:.5));
+        auto g=prepare(std::array{segment(0,flip?inside:Point{},flip?Point{}:inside),
+            segment(1,{},ray(0)),segment(2,ray(angle),{})});
+        auto& n=node(g,Joint::Mitre);
+        check(n.brace==0&&n.sources.back()==0);
+        n.brace_gap_mm=1.5;
+        const auto ends=g.stations[0];
+        const std::map<Position,Settings> settings{{{0,ends.front(),ends.back()},{{"RHS",20.,40.}}}};
+        auto members=solve(g,shs,settings);
+        const auto& brace=members[0];
+        check(!brace.manual&&brace.second_cut[flip].has_value()!=short_tip);
+        for(auto p:brace.outline){
+            check(p.y>=21.5-1.e-7&&p.x*std::sin(angle)-p.y*std::cos(angle)>=21.5-1.e-7);
+        }
+        if(!short_tip){
+            const auto tip=Point{21.5/std::tan(angle*.5),21.5,0};
+            check(std::ranges::any_of(brace.outline,[&](Point p){return std::hypot(p.x-tip.x,p.y-tip.y)<1.e-7;}));
+        }
+        n.extended=1;
+        const auto changed=solve(g,shs,settings);
+        check(changed[0].outline==brace.outline&&changed[1].slope!=members[1].slope);
+    }
+    for(bool reverse:{false,true}){
+        const std::array angles{2.1,4.0,0.};
+        std::vector<Line> lines;
+        for(double a:angles){
+            Point p{500*std::cos(a),500*std::sin(a),0};
+            lines.push_back(segment(int(lines.size()),reverse?p:Point{},reverse?Point{}:p));
+        }
+        auto g=prepare(lines);
+        auto& n=node(g,Joint::Radial);
+        for(double gap:{0.,2.}){
+            n.gap_mm=gap;
+            const auto result=solve(g,shs);
+            for(int i=0;i<3;++i){
+                const auto& m=result[i];
+                check(!m.manual&&m.second_cut[reverse]);
+                for(int j=0;j<3;++j)if(i!=j){
+                    const double x=std::cos(angles[i])-std::cos(angles[j]),y=std::sin(angles[i])-std::sin(angles[j]);
+                    int contacts=0;
+                    for(auto p:m.outline){
+                        double distance=(x*p.x+y*p.y)/std::hypot(x,y);
+                        check(distance>=gap*.5-1.e-7);
+                        if(std::abs(distance-gap*.5)<1.e-7)++contacts;
+                    }
+                    check(contacts==2);
+                }
+            }
+        }
+    }
+    std::vector<Line> posts;
+    for(double x:{0.,600.})for(double y:{0.,400.})posts.push_back(segment(int(posts.size()),{x,y,10},{x,y,1010}));
+    auto g=prepare(posts);
+    check(g.spatial&&g.independent);
+    const auto members=solve(g,shs);
+    auto adjusted=solve(g,shs,{{members[1].position,{shs.section,{10.,-5.},true}}});
+    for(int i=0;i<4;++i){
+        const auto& m=adjusted[i];
+        near(m.midpoint.x,posts[i].a.x);near(m.midpoint.y,posts[i].a.y);
+        near(m.midpoint.z-m.reach_mm[0],i==1?0.:10.);
+        near(m.midpoint.z+m.reach_mm[1],i==1?1005.:1010.);
+        check(m.slope[0]==0&&m.slope[1]==0&&!m.manual);
+    }
+}
 void many(){
     std::vector<Line> lines;
     for(int i=0;i<1000;++i)lines.push_back(segment(i,{0.,i*60.,0},{i%2?450.:620.,i*60.,0}));
@@ -133,4 +223,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{corners();branches();grouping();brace();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{corners();branches();grouping();brace();junctions();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

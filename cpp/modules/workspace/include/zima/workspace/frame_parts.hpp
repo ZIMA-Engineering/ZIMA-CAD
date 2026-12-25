@@ -56,27 +56,39 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         throw std::invalid_argument("Invalid planar frame layout");
     graph.activate(body->scope.id);
     graph.set_history_cursor(graph.active_body_id(),0);
-    const bool angled=m.slope[0]!=0.||m.slope[1]!=0.;
+    const bool angled=m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1];
     for(int end:{0,1}){
         auto& side=feature.sides[1-end];
         if(side.operation!=FeatureSideOperation::Extrusion||side.extrusion_extent!=EndCondition::Length)
             throw std::invalid_argument("Invalid planar frame layout");
         side.length=angled?std::max(1.e-5,m.reach_mm[end]):m.reach_mm[end];
         if(!angled)continue;
-        // z = sign * (reach + slope * transverse). Persist two ordinary
-        // datum planes so the cut stays editable even after dissolution.
+        // z = sign * (reach + slope * transverse). An inside brace uses
+        // the nearer patch of each of two intersecting datum planes.
         const double sign=end?1.:-1.;
-        auto plane=PartDocument::create_construction(ConstructionKind::Plane);
-        plane.base_plane=LocalDatumPlane::XY;plane.base_plane_auto=false;
-        plane.origin=plane.entity_origin={0,0,sign*m.reach_mm[end]};
-        const auto angle=std::atan(sign*m.slope[end])*180./std::numbers::pi;
-        if(m.settings.quarter_turn)plane.rotation.y=-angle;
-        else plane.rotation.x=angle;
-        plane.absolute_rotation=plane.rotation;
-        graph.insert({PartHistoryKind::Construction,plane.id});
         side.extrusion_extent=EndCondition::UpTo;
-        side.targets={{EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name}};
-        part.constructions.push_back(std::move(plane));
+        side.targets.clear();
+        const auto add_limit=[&](Member::EndPlane limit){
+            auto plane=PartDocument::create_construction(ConstructionKind::Plane);
+            plane.base_plane=LocalDatumPlane::XY;plane.base_plane_auto=false;
+            plane.origin=plane.entity_origin={0,0,sign*limit.reach};
+            const auto angle=std::atan(sign*limit.slope)*180./std::numbers::pi;
+            if(m.settings.quarter_turn)plane.rotation.y=-angle;
+            else plane.rotation.x=angle;
+            plane.absolute_rotation=plane.rotation;
+            graph.insert({PartHistoryKind::Construction,plane.id});
+            side.targets.push_back({EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name});
+            part.constructions.push_back(std::move(plane));
+        };
+        add_limit({m.reach_mm[end],m.slope[end]});
+        if(m.second_cut[end]){
+            add_limit(*m.second_cut[end]);
+            const auto& a=side.targets[0].reference;
+            const auto& b=side.targets[1].reference;
+            side.up_to.primary_cap_source=a;
+            side.up_to.set_retained_side(a,b,end==0);
+            side.up_to.set_retained_side(b,a,end==0);
+        }
     }
     if(angled){
         feature.centroid_centerline=false;
@@ -87,7 +99,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         std::ostringstream value;value.imbue(std::locale::classic());
         value<<"L = "<<std::setprecision(15)<<m.blank_mm();
         part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
-        graph.set_history_cursor(graph.active_body_id(),3);
+        graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+1);
         part.set_body_history(std::move(graph));
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
@@ -132,13 +144,51 @@ struct Output {
         return file;
     }
 };
+// The Assembly stores the primary cut and the authored support parameters.
+// A secondary cut is derived from the neighbouring rails. Compare it too
+// before reusing a generated Part when only the other support has changed.
+inline std::map<std::string,std::array<std::optional<Member::EndPlane>,2>>
+previous_secondary_cuts(const assembly::FrameDefinition& frame){
+    std::vector<Line> lines;
+    for(const auto& p:frame.positions)
+        lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point});
+    auto layout=prepare(lines);
+    std::map<std::string,std::array<std::optional<Member::EndPlane>,2>> result;
+    if(std::ranges::none_of(layout.nodes,[](const auto& n){return n.brace||n.kind==Joint::Radial;}))return result;
+    std::map<Position,Settings> settings;
+    for(std::size_t i=0;i<lines.size();++i){
+        const auto& p=frame.positions[i];
+        settings[{i,layout.stations[i].front(),layout.stations[i].back()}]={{p.section,p.width,p.height},p.corrections,p.quarter_turn};
+    }
+    std::map<std::vector<std::string>,double> gaps;
+    for(const auto& gap:frame.gaps)gaps[gap.supports]=gap.distance;
+    for(std::size_t i=0;i<layout.nodes.size();++i){
+        auto& n=layout.nodes[i];
+        if(!n.brace&&n.kind!=Joint::Radial)continue;
+        std::vector<std::string> supports;
+        for(auto j:n.sources){
+            const auto& p=frame.positions[j];
+            supports.push_back(p.occurrence+"/"+(layout.stations[j].front()==i?p.first_point:p.last_point));
+        }
+        std::ranges::sort(supports);
+        if(n.brace)n.brace_gap_mm=gaps[supports];else n.gap_mm=gaps[supports];
+    }
+    for(const auto& m:solve(layout,settings.begin()->second,settings))
+        if(m.second_cut[0]||m.second_cut[1])result.emplace(frame.positions[m.position.source].occurrence,m.second_cut);
+    return result;
+}
+
 inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,
         assembly::FrameDefinition frame,const StockPaths& paths,std::span<const Member> members){
     using namespace assembly;
     auto next=state.session.document();
     auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
     std::map<std::string,FramePosition> previous;
-    if(saved!=next.frames.end())for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
+    decltype(previous_secondary_cuts(frame)) secondary;
+    if(saved!=next.frames.end()){
+        for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
+        secondary=previous_secondary_cuts(*saved);
+    }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
     Output output;
     std::map<std::string,std::size_t> masters;
@@ -163,6 +213,10 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
             reuse=before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
                 before.reach==p.reach&&before.slope==p.slope;
+            if(reuse){
+                const auto it=secondary.find(p.occurrence);
+                reuse=it==secondary.end()?(!m.second_cut[0]&&!m.second_cut[1]):it->second==m.second_cut;
+            }
         }
         PartOccurrence item;
         if(master!=i){

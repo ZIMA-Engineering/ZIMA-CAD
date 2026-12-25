@@ -47,7 +47,7 @@
             };
             const auto revision=owner->session.revision();
             const auto calls=kernel::body_calculation_count.load();
-            for(const auto* language:{"cs","en","de","fr","ru","it","pl"}){
+            for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
                 QTemporaryDir dir;check(dir.isValid(),"Missing isolated language settings");
                 QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
                 ini.setValue("Application/Language",QString::fromLatin1(language));
@@ -62,25 +62,21 @@
                 auto* tree=dialog->findChild<QTreeWidget*>("frameSources");
                 auto* modes=dialog->findChild<QTabWidget*>("frameModes");
                 auto* rows=dialog->findChild<QTableWidget*>("framePositions");
-                check(tree&&modes&&rows&&tree->topLevelItemCount()==3&&tree->topLevelItem(1)->text(0)==settings.qt_translations.value("Profiles"),"Missing frame controls");
+                check(tree&&modes&&rows&&tree->topLevelItemCount()==2&&tree->topLevelItem(1)->text(0)==settings.qt_translations.value("Nodes"),"Missing frame controls");
                 check(modes->tabText(0)==settings.qt_translations.value("Network"),"Untranslated frame tab");
                 check(dialog->findChild<QLabel*>("frameMixedSources")->text()==settings.qt_translations.value(
-                    "This frame combines assembly and skeleton sketches. Check that they lie in the same plane."),"Untranslated mixed-source notice");
+                    "This frame combines assembly and skeleton sketches. Only connected members need a common plane."),"Untranslated mixed-source notice");
                 pick_both();
                 flush();
-                check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&tree->topLevelItem(2)->childCount()==4&&rows->rowCount()==0,"Network mismatch");
+                check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&rows->rowCount()==4,"Network mismatch");
                 auto* plan=dialog->findChild<QWidget*>("framePlan");
                 auto* section=dialog->findChild<QComboBox*>("frameSection");
-                auto* joints=dialog->findChild<QComboBox*>("frameJoint");
-                auto* correction=dialog->findChild<QDoubleSpinBox*>("frameFirst");
+                auto* fields=dialog->findChild<QTableWidget*>("frameEditorRows");
                 auto* whole=dialog->findChild<QComboBox*>("frameAllSection");
                 auto* all=dialog->findChild<QPushButton*>("frameAssignAll");
                 auto* back=dialog->findChild<QPushButton*>("frameBack");
                 auto* detail=dialog->findChild<QWidget*>("frameDetail");
-                auto* gap=dialog->findChild<QDoubleSpinBox*>("frameGap");
-                auto* side_a=dialog->findChild<QDoubleSpinBox*>("frameGapA");
-                auto* side_b=dialog->findChild<QDoubleSpinBox*>("frameGapB");
-                check(plan&&section&&joints&&correction&&section->count()>1&&whole&&all&&back&&detail&&gap&&side_a&&side_b,
+                check(plan&&section&&fields&&section->count()>1&&whole&&all&&back&&detail,
                     "Missing frame editors");
                 check(whole->isVisible()&&all->isVisible()&&!back->isVisible()&&!detail->isVisible()&&
                     back->text()==settings.qt_translations.value("Back to overview"),"Missing localized overview");
@@ -101,61 +97,107 @@
                 const auto scale=[&](int extra){
                     return std::min((plan->width()-48.)/(400+extra),(plan->height()-48.)/(300+extra));
                 };
-                plan_click({11,-150*scale(0)-11});
-                check(modes->currentIndex()==1&&rows->currentRow()==1&&section->isVisible()&&
-                    !joints->isVisible()&&!correction->isVisible(),"Network number missed its profile editor");
+                plan_click({0,-150*scale(40)});
+                check(modes->count()==2&&modes->currentIndex()==1&&!rows->isVisible()&&fields->rowCount()==1&&
+                    fields->item(0,0)->text()=="02"&&section->isVisible(),"Network number missed its profile editor");
                 check(detail->isVisible()&&back->isVisible()&&!all->isVisible(),"Individual editor still offers global tools");
                 snapshot("-profile");
                 const int start=section->currentIndex();
                 const auto other=rows->item(0,1)->text();
                 section->setCurrentIndex((start+1)%section->count());flush();
-                check(rows->item(0,1)->text()==other&&rows->item(1,1)->text()==section->currentText()&&
-                    tree->topLevelItem(1)->child(1)->text(0).contains(section->currentText()),"Wrong profile updated");
-                section->setCurrentIndex(start);flush();
+                const auto changed=section->currentText();
+                check(fields->item(0,1)->text()==changed,"Wrong profile updated");
+                back->click();flush();
+                check(rows->item(0,1)->text()==other&&rows->item(1,1)->text()==changed,"Wrong network row updated");
+                rows->cellClicked(1,1);flush();section->setCurrentIndex(start);flush();
                 plan_click({200*scale(40),0});
-                check(rows->currentRow()==3&&tree->currentItem()==tree->topLevelItem(1)->child(3),"Solved profile missed");
+                check(fields->item(0,0)->text()=="04"&&tree->currentItem()==tree->topLevelItem(0)->child(3),"Solved profile missed");
                 plan_click({-200*scale(40),-150*scale(40)});
-                check(joints->isVisible()&&!section->isVisible()&&!correction->isVisible()&&
-                    tree->currentItem()->parent()==tree->topLevelItem(2)&&tree->currentItem()->data(0,Qt::UserRole)==joints->currentData(),
-                    "Node selection lost");
-                check(gap->isVisible()&&side_a->isVisible()&&side_b->isVisible(),"Missing mitre fields");
-                gap->setValue(4.);
-                check(side_a->value()==2.&&side_b->value()==2.,"Mitre did not split evenly");
+                check(!section->isVisible()&&fields->isVisible()&&fields->rowCount()==2&&
+                    fields->item(0,0)->text()=="02"&&fields->item(1,0)->text()=="03"&&
+                    tree->currentItem()->parent()==tree->topLevelItem(1),"Node selection lost");
+                const auto box=[&](int row,int col){return qobject_cast<QComboBox*>(fields->cellWidget(row,col));};
+                auto* side_a=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,6));
+                auto* side_b=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,6));
+                check(side_a&&side_b&&box(0,5)&&box(1,5)&&box(0,3)&&
+                    box(0,5)->itemText(1)==settings.qt_translations.value("Extend to outer face")&&
+                    fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Axial offset"),"Missing localized node fields");
                 side_a->setValue(.75);
-                check(gap->value()==2.75&&side_b->value()==2.,"First gap moved second profile");
+                check(side_b->value()==0.,"First gap moved second profile");
                 side_b->setValue(2.25);
-                check(gap->value()==3.&&side_a->value()==.75,"Second gap moved first profile");
+                check(side_a->value()==.75,"Second gap moved first profile");
                 snapshot("-node");
-                gap->setValue(0.);
+                side_a->setValue(0.);side_b->setValue(0.);
+                box(0,5)->setCurrentIndex(1);
+                check(box(1,5)->currentIndex()==2&&!side_a->isEnabled()&&side_b->isEnabled(),"Extend failed");
+                side_b->setValue(2.);
+                auto* offset=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,7));
+                offset->setValue(1.25);
+                box(0,3)->setCurrentIndex(1);
+                check(fields->currentRow()==0&&box(1,3)->currentIndex()==0,"Wrong profile rotated");
+                snapshot("-butt");
+                box(1,5)->setCurrentIndex(1);
+                check(box(0,5)->currentIndex()==2&&fields->currentRow()==1,"Cannot swap outer end");
+                box(1,5)->setCurrentIndex(2);
+                check(box(0,5)->currentIndex()==1&&side_b->value()==2.,"Trim did not restore partner");
+                box(0,3)->setCurrentIndex(0);offset->setValue(0.);side_b->setValue(0.);
+                box(0,5)->setCurrentIndex(0);
+                check(box(1,5)->currentIndex()==0&&side_a->isEnabled(),"Cannot restore mitre");
                 plan_click({-90*scale(40),-150*scale(40)});
-                check(rows->rowCount()==4&&rows->currentRow()==1&&correction->isVisible()&&!section->isVisible()&&
-                    !joints->isVisible(),"Member editor lost");
+                auto correction=[&]{return qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,4));};
+                check(fields->rowCount()==1&&fields->item(0,0)->text()=="02"&&correction(),"Member editor lost");
                 snapshot("-member");
-                correction->setValue(3.125);
+                correction()->setValue(3.125);
                 back->click();flush();
                 check(modes->currentIndex()==0&&whole->isVisible()&&!back->isVisible()&&!tree->currentItem(),
                     "Back did not clear the selection");
                 whole->setCurrentIndex((start+1)%whole->count());all->click();flush();
-                for(int i=0;i<4;++i)check(tree->topLevelItem(1)->child(i)->text(0).contains(whole->currentText()),"Global profile skipped a member");
+                for(int i=0;i<4;++i)check(rows->item(i,1)->text()==whole->currentText(),"Global profile skipped a member");
                 whole->setCurrentIndex(start);all->click();flush();
                 plan_click({-90*scale(40),-150*scale(40)});
-                check(correction->isVisible()&&correction->value()==3.125,"Global assignment lost an end correction");
-                correction->setValue(0.);
+                check(correction()&&correction()->value()==3.125,"Global assignment lost an end correction");
+                correction()->setValue(0.);
                 plan_click({0,0});
                 check(modes->currentIndex()==0&&all->isVisible(),"Empty space did not restore overview");
-                tree->setCurrentItem(tree->topLevelItem(0)->child(1));flush();
-                modes->setCurrentIndex(2);
                 dialog->findChild<QPushButton*>("frameFind")->click();
                 dialog->findChild<QPushButton*>("frameUse")->click();
-                check(rows->item(0,3)->text()==rows->item(1,3)->text()&&
-                      rows->item(2,3)->text()==rows->item(3,3)->text()&&rows->item(0,3)->text()!=rows->item(3,3)->text(),"Pair assignment lost");
+                check(rows->item(0,6)->text()==rows->item(1,6)->text()&&
+                      rows->item(2,6)->text()==rows->item(3,6)->text()&&rows->item(0,6)->text()!=rows->item(3,6)->text(),"Pair assignment lost");
                 snapshot("-pairs");
-                modes->setCurrentIndex(1);dialog->findChild<QDoubleSpinBox*>("frameFirst")->setValue(10.);
-                modes->setCurrentIndex(2);
-                check(rows->item(1,4)->text()==settings.qt_translations.value("Mismatch"),"Changed leg still matched");
-                auto* master=dialog->findChild<QComboBox*>("frameMaster");
+                tree->setCurrentItem(tree->topLevelItem(0)->child(1));flush();
+                correction()->setValue(10.);
+                back->click();flush();
+                check(rows->item(1,7)->text()==settings.qt_translations.value("Mismatch"),"Changed leg still matched");
+                rows->cellClicked(1,0);flush();
+                auto* master=box(0,6);
                 master->setCurrentIndex(0);master->activated(0);
-                check(rows->item(1,3)->text()!=rows->item(0,3)->text(),"Unpair failed");
+                back->click();flush();
+                check(rows->item(1,6)->text()!=rows->item(0,6)->text(),"Unpair failed");
+                if(std::string_view(language)=="cs"){
+                    auto* browse=dialog->findChild<QToolButton*>("frameBrowseAll");
+                    check(browse&&!browse->icon().isNull(),"Missing global browser");
+                    browse->click();flush();
+                    auto* picker=window.findChild<QDialog*>("frameStockPicker");
+                    check(picker&&!dialog->isEnabled(),"Missing stock selector");
+                    picker->reject();flush();
+                    check(dialog->isEnabled()&&whole->currentIndex()==start,"Cancel changed global section");
+                    auto* open=qobject_cast<QToolButton*>(rows->cellWidget(2,8));
+                    check(open&&!open->icon().isNull(),"Missing row browser");
+                    open->click();flush();
+                    picker=window.findChild<QDialog*>("frameStockPicker");
+                    auto* files=picker?picker->findChild<QTreeWidget*>("fileManagerFiles"):nullptr;
+                    check(files,"Engineering Tables unavailable");
+                    for(int i=0;i<files->topLevelItemCount();++i){
+                        auto* item=files->topLevelItem(i);
+                        if(item->text(0).startsWith("SHS-")&&!item->text(0).contains("040x040x003")){
+                            files->setCurrentItem(item);flush();break;
+                        }
+                    }
+                    auto* ok=picker->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+                    check(ok->isEnabled(),"Engineering stock selection rejected");ok->click();flush();
+                    check(dialog->isEnabled()&&rows->item(2,1)->text()!=other&&rows->item(0,1)->text()==other,
+                        "Stock browser edited wrong profile");
+                }
                 dialog->reject();flush();
                 check(owner->session.revision()==revision&&kernel::body_calculation_count.load()==calls,"Frame preview modified the document");
             }
@@ -172,7 +214,6 @@
             };
             auto* dialog=open_frame({});
             pick_both();
-            dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(2);
             dialog->findChild<QPushButton*>("frameFind")->click();
             dialog->findChild<QPushButton*>("frameUse")->click();
             save_frame(dialog);
@@ -219,10 +260,10 @@
             dialog=open_frame(frame.id);
             dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(1);
             dialog->findChild<QTreeWidget*>("frameSources")->setCurrentItem(
-                dialog->findChild<QTreeWidget*>("frameSources")->topLevelItem(2)->child(0));
-            dialog->findChild<QDoubleSpinBox*>("frameGap")->setValue(2.);
+                dialog->findChild<QTreeWidget*>("frameSources")->topLevelItem(1)->child(0));
+            dialog->findChild<QDoubleSpinBox*>("frameGapB")->setValue(1.);
             dialog->findChild<QDoubleSpinBox*>("frameGapA")->setValue(.5);
-            dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(2);
+            dialog->findChild<QTabWidget*>("frameModes")->setCurrentIndex(0);
             dialog->findChild<QPushButton*>("frameFind")->click();
             dialog->findChild<QPushButton*>("frameUse")->click();
             save_frame(dialog);
@@ -235,7 +276,7 @@
             check(assembly::AssemblyDocument::load(split_file).frames.front()==asymmetric,"Asymmetric gap lost after save");
             dialog=open_frame(frame.id);
             auto* source=dialog->findChild<QTreeWidget*>("frameSources");
-            source->setCurrentItem(source->topLevelItem(2)->child(0));flush();
+            source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
             check(dialog->findChild<QDoubleSpinBox*>("frameGapA")->value()==.5&&
                 dialog->findChild<QDoubleSpinBox*>("frameGapB")->value()==1.,"Reopened gap switched profiles");
             const auto edited_revision=session.revision();
@@ -243,6 +284,62 @@
             check(session.revision()==edited_revision,"Asymmetric gap caused unchanged confirmation to rewrite frame");
             check(session.undo()&&session.document().frames.front()==frame,"Frame edit undo failed");
             check(session.redo()&&session.document().frames.front()==asymmetric&&session.undo(),"Frame edit redo failed");
+            // The first corner joins positions 01 and 03. Retain the selected
+            // long profile independently of the order of the Sketch list.
+            dialog=open_frame(frame.id);
+            source=dialog->findChild<QTreeWidget*>("frameSources");
+            source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
+            auto* edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+            qobject_cast<QComboBox*>(edit->cellWidget(0,5))->setCurrentIndex(1);
+            qobject_cast<QDoubleSpinBox*>(edit->cellWidget(1,6))->setValue(1.25);
+            dialog->findChild<QPushButton*>("frameBack")->click();
+            dialog->findChild<QPushButton*>("frameFind")->click();
+            dialog->findChild<QPushButton*>("frameUse")->click();
+            save_frame(dialog);
+            const auto joined=session.document().frames.front();
+            check(joined.positions[0].reach[0]==220.&&joined.positions[2].reach[0]==128.75,
+                "Incorrect butt joint reaches");
+            session.document().save(directory/"butt.asmz");
+            check(assembly::AssemblyDocument::load(directory/"butt.asmz").frames.front()==joined,"Butt frame round trip failed");
+            const auto joined_revision=session.revision(),joined_calls=kernel::body_calculation_count.load();
+            dialog=open_frame(frame.id);
+            source=dialog->findChild<QTreeWidget*>("frameSources");
+            source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
+            edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+            check(qobject_cast<QComboBox*>(edit->cellWidget(0,5))->currentIndex()==1&&
+                qobject_cast<QComboBox*>(edit->cellWidget(1,5))->currentIndex()==2&&
+                qobject_cast<QDoubleSpinBox*>(edit->cellWidget(1,6))->value()==1.25,"Lost long profile");
+            save_frame(dialog);
+            check(session.revision()==joined_revision&&kernel::body_calculation_count.load()==joined_calls&&
+                session.undo()&&session.document().frames.front()==frame&&session.redo()&&
+                session.document().frames.front()==joined&&session.undo(),"Butt frame repeat or history failed");
+            auto braced=session.document();
+            (void)braced.sketches[0].add_segment(0,0,180,180);
+            session.commit(std::move(braced));
+            dialog=open_frame(frame.id);
+            source=dialog->findChild<QTreeWidget*>("frameSources");
+            source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
+            edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+            check(edit->rowCount()==3&&edit->item(2,5)&&edit->item(2,0)->text()=="05","Missing third profile");
+            qobject_cast<QDoubleSpinBox*>(edit->cellWidget(2,6))->setValue(.75);
+            qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,6))->setValue(.5);
+            check(dialog->grab().save(QString::fromStdWString((directory/"corner-brace.png").wstring())),"Missing brace detail");
+            dialog->findChild<QPushButton*>("frameBack")->click();
+            dialog->findChild<QPushButton*>("frameFind")->click();
+            dialog->findChild<QPushButton*>("frameUse")->click();
+            save_frame(dialog);
+            const auto tip=session.document().frames.front();
+            check(tip.gaps.size()==2&&tip.positions.size()==5,"Brace changed frame supports");
+            const auto tip_revision=session.revision(),tip_calls=kernel::body_calculation_count.load();
+            dialog=open_frame(frame.id);
+            source=dialog->findChild<QTreeWidget*>("frameSources");
+            source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
+            edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+            check(qobject_cast<QDoubleSpinBox*>(edit->cellWidget(2,6))->value()==.75&&
+                qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,6))->value()==.5,"Brace gap lost on reopen");
+            save_frame(dialog);
+            check(session.revision()==tip_revision&&kernel::body_calculation_count.load()==tip_calls&&
+                session.undo()&&session.undo()&&session.document().frames.front()==frame,"Brace repeat or undo failed");
             window.dissolve_frame(frame.id);flush();
             check(session.document().frames.empty()&&session.document().components.size()==4,"Dissolve removed components");
             check_frame_tree(false);
@@ -283,6 +380,7 @@
                 fixture.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,owner.id});
                 extras.push_back(extra.id);
             }
+            std::string posts_id;
             std::vector<std::string> sketches;
             for(bool skeleton:{false,true}){
                 auto part=document::PartDocument::create_default();
@@ -295,6 +393,14 @@
                 part.history={feature};part.sketches={sketch};
                 document::BodyHistoryGraph graph;(void)graph.create_body("Layout");
                 graph.insert({document::PartHistoryKind::Feature,feature.id});
+                if(skeleton){
+                    auto points=sketcher::Sketch::create_default();points.plane_auto=false;
+                    for(double x:{80.,300.})for(double y:{80.,300.})(void)points.add_point(x,y);
+                    auto posts=document::PartDocument::create_feature_container(points.id);points.owner_container_id=posts.id;
+                    posts.feature.result_type=document::ProfileResultType::Curves;posts.feature.sides[0].length=400.;
+                    posts_id=posts.id;part.sketches.push_back(points);part.history.push_back(posts);
+                    graph.insert({document::PartHistoryKind::Feature,posts.id});
+                }
                 part.set_body_history(graph);part.resolve_constructions();
                 const auto path=directory/(skeleton?"00_SKELETON.prtz":"ordinary.prtz");
                 const auto calculated=window.kernel_.evaluate_history(part.kernel_operations());
@@ -383,5 +489,72 @@
             save_frame(open_frame(plan.id));
             check(history.revision()==unchanged&&kernel::body_calculation_count.load()==unchanged_calls,
                 "Skeleton re-selection recalculated an unchanged frame");
+            // One explicit pick of a four-point extrusion supplies four
+            // independent from-to members. Check the rotated Skeleton path.
+            dialog=open_frame({});
+            view->set_camera_frame({-45,-800,200},{0,1,0},{0,0,1},viewer::ProjectionMode::Orthographic,400.,45.);flush();
+            clicks.clear();pick(posts_id);
+            tree=dialog->findChild<QTreeWidget*>("frameSources");
+            check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->isHidden(),"Posts introduced joints");
+            auto* positions=dialog->findChild<QTableWidget*>("framePositions");
+            check(positions->rowCount()==4,"Post list missing");
+            positions->cellClicked(1,1);flush();
+            edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+            qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,4))->setValue(8.);
+            qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,5))->setValue(-3.);
+            dialog->findChild<QPushButton*>("frameBack")->click();flush();
+            dialog->grab().save(QString::fromStdWString((directory/"posts.png").wstring()));
+            save_frame(dialog);
+            const auto posts=history.document().frames.back();
+            check(posts.positions.size()==4&&posts.positions[1].reach[0]==208.&&posts.positions[1].reach[1]==197.&&
+                std::hypot(posts.positions[0].first.x+45,posts.positions[0].first.y-100,posts.positions[0].first.z)<1.e-7&&
+                std::hypot(posts.positions[0].last.x+45,posts.positions[0].last.y-100,posts.positions[0].last.z-400)<1.e-7,
+                "Wrong post length, origin or end corrections");
+            const auto post_revision=history.revision();
+            save_frame(open_frame(posts.id));
+            check(post_revision==history.revision()&&history.undo()&&history.redo()&&history.document().frames.back()==posts,
+                "Post identity or history changed");
+            // Four explicitly picked Assembly Sketches on two parallel
+            // vertical planes must also retain four independent identities.
+            auto upright=assembly::AssemblyDocument::create_default();
+            for(int i=0;i<4;++i){
+                auto sk=sketcher::Sketch::create_default();
+                auto container=document::PartDocument::create_sketch_container();
+                sk.owner_container_id=container.id;
+                sk.plane_auto=false;sk.plane=sketcher::SketchPlane::XZ;
+                sk.plane_offset=i%2?200.:0.;sk.refresh_default_frame();
+                const double x=150.*i-225.;
+                // Local +Y on XZ points along world -Z.
+                (void)sk.add_segment(x,0,x,-400);
+                upright.sketches.push_back(sk);upright.sketch_containers.push_back(container);
+                upright.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,container.id});
+            }
+            const auto upright_file=directory/"four-sketches.asmz";
+            upright.save(upright_file);
+            check(window.open_document_path(QString::fromStdWString(upright_file.wstring())),"Missing upright example");flush();
+            auto& uprights=window.workspace_.open_assembly(upright.document_id)->session;
+            dialog=open_frame({});
+            view->set_camera_frame({0,-800,200},{0,1,0},{0,0,1},viewer::ProjectionMode::Orthographic,550.,45.);flush();
+            clicks.clear();
+            const auto idle=kernel::body_calculation_count.load();
+            refs=dialog->findChild<QTableWidget*>("frameSketchReferences");
+            tree=dialog->findChild<QTreeWidget*>("frameSources");
+            for(int i=0;i<4;++i){
+                pick(upright.sketches[i].id);
+                check(refs->rowCount()==i+2&&tree->topLevelItem(0)->childCount()==i+1&&tree->topLevelItem(1)->isHidden(),
+                    "Independent pick lost a row or introduced a joint");
+            }
+            check(kernel::body_calculation_count.load()==idle,"Post preview calculated a solid");
+            save_frame(dialog);
+            const auto independent=uprights.document().frames.at(0);
+            check(independent.positions.size()==4,"Lost independent posts");
+            for(int i=0;i<4;++i){
+                const auto& p=independent.positions.at(i);
+                check(p.sketch==upright.sketches[i].id&&std::abs(p.first.x-(150.*i-225.))<1.e-7&&
+                    std::abs(p.first.y-(i%2?200.:0.))<1.e-7&&std::abs(p.first.z)<1.e-7&&
+                    std::hypot(p.last.x-p.first.x,p.last.y-p.first.y,p.last.z-400.)<1.e-7,"Wrong vertical Sketch frame");
+            }
+            uprights.document().save(upright_file);
+            check(assembly::AssemblyDocument::load(upright_file).frames.at(0)==independent,"Post round trip failed");
             std::cout<<"Frame preview, matching, corrections, persistence, changes, undo, dissolve and translations passed\n";
             return 0;
