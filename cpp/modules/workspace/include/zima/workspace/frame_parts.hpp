@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/frame_draft.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
@@ -95,27 +96,65 @@ inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
     part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
+// The cutter is solid, even though its supporting tube is hollow. Its
+// local Z axis lies along the peer. The rough end stops on the axis plane,
+// so no material survives on the far side of the cutter.
+inline void cope_tube(document::PartDocument& part,const Member& m,int end,Member::Saddle cut){
+    using namespace document;
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=owner.id;
+    owner.combine_mode=CombineMode::Subtract;
+    const auto sign=end?1.:-1.;
+    auto& p=owner.placement;
+    p.z=sign*m.reach_mm[end];
+    const double angle=std::atan2(1.,sign*cut.slope)*180./std::numbers::pi;
+    if(m.settings.quarter_turn)p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=angle;
+    else p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=-angle;
+    (void)sketch.add_circle(0.,0.,cut.radius);
+    for(auto& side:owner.feature.sides){
+        side.operation=FeatureSideOperation::Extrusion;
+        side.length=.5*m.settings.section.width_mm*std::hypot(1.,cut.slope)+
+            cut.radius*std::abs(cut.slope)+1.;
+    }
+    part.history.push_back(std::move(owner));
+    part.sketches.push_back(std::move(sketch));
+    part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
+}
+
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m){
     using namespace document;
     auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
-    if(part.history.size()!=1||part.sketches.size()!=1||m.manual)
+    const auto& section=m.settings.section;
+    const std::size_t stock_index=section.tube()?1:0;
+    if(part.history.size()!=stock_index+1||part.sketches.size()!=stock_index+1||m.manual)
         throw std::invalid_argument("Invalid planar frame layout");
+    if(section.tube()){
+        const auto table=parse_family_table(part.family_table);
+        const auto row=std::ranges::find(table.instances,section.stock.substr(section.stock.find(' ')+1),&FamilyInstance::name);
+        if(row==table.instances.end())throw std::invalid_argument("Invalid planar frame layout");
+        apply_family_variant(part,table,*row);
+        apply_relation_dimensions(part,document::physical_values(part,{}));
+        // Keep the family's driving sketch and its relations. Frame Parts
+        // use local Z for length, whereas the tube catalogue uses local X.
+        part.sketches.back().plane=sketcher::SketchPlane::XY;
+    }
     part.name=path.stem().string();
-    auto& feature=part.history.front().feature;
+    auto& feature=part.history.at(stock_index).feature;
     auto graph=part.body_history;
-    const auto* body=graph.owner(part.history.front().id);
-    if(!body||body->entries.size()!=1||feature.reversed_sides||feature.symmetric)
+    const auto* body=graph.owner(part.history.at(stock_index).id);
+    if(!body||body->entries.size()!=stock_index+1||feature.reversed_sides||feature.symmetric)
         throw std::invalid_argument("Invalid planar frame layout");
     graph.activate(body->scope.id);
-    graph.set_history_cursor(graph.active_body_id(),0);
+    graph.set_history_cursor(graph.active_body_id(),stock_index);
     const auto center=section_center(m.settings.section);
-    const bool limits=m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
+    const bool limits=!m.saddles[0].empty()||!m.saddles[1].empty()||m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
         m.reach_mm[0]!=m.endpoint_reach_mm||m.reach_mm[1]!=m.endpoint_reach_mm;
     if(const auto radius=m.bend_radius_mm){
         // The middle section stays at the stock Sketch origin. Local +Z
         // follows the tangent. The signed path is carried by the placement.
-        auto& sketch=part.sketches.front();
+        auto& sketch=part.sketches.at(stock_index);
         const auto half=m.settings.quarter_turn?m.settings.section.width_mm:m.settings.section.height_mm;
         feature.axis_segment_id=m.settings.quarter_turn?
             sketch.add_segment(center.x+radius,center.y-half,center.x+radius,center.y+half):
@@ -179,9 +218,10 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         std::ostringstream value;value.imbue(std::locale::classic());
         value<<"L = "<<std::setprecision(15)<<m.blank_mm();
         part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
-        graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+1);
+        graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);
         part.set_body_history(std::move(graph));
         for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
+        for(int e:{0,1})for(const auto& cut:m.saddles[e])cope_tube(part,m,e,cut);
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
     }
@@ -227,7 +267,7 @@ struct Output {
 };
 // Compare cuts derived from neighbouring members as well as the primary
 // reach and slope. Reconstruct the old layout from its authored inputs.
-using DerivedCuts=std::pair<decltype(Member::second_cut),decltype(Member::circular_cut)>;
+using DerivedCuts=std::tuple<decltype(Member::second_cut),decltype(Member::circular_cut),decltype(Member::saddles)>;
 inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly::FrameDefinition& frame){
     std::vector<Line> lines;
     for(const auto& p:frame.positions)
@@ -235,7 +275,8 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
             {p.arc.center,p.arc.normal,p.arc.sweep}});
     auto layout=prepare(lines);
     std::map<std::string,DerivedCuts> result;
-    if(std::ranges::none_of(layout.nodes,[&](const auto& n){
+    if(std::ranges::none_of(frame.positions,[](const auto& p){return Section{p.section}.tube();})&&
+       std::ranges::none_of(layout.nodes,[&](const auto& n){
         return n.brace||n.kind==Joint::Radial||(n.through&&lines[*n.through].arc.sweep);
     }))return result;
     Draft previous(frame);
@@ -244,7 +285,7 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
     // Sketch plane and the original source normal is not required here.
     for(auto& [key,setting]:previous.edits)setting.height_offset_mm=0.;
     for(const auto& m:solve(layout,previous.defaults,previous.edits))
-        result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut});
+        result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut,m.saddles});
     return result;
 }
 
@@ -291,7 +332,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             }
             if(reuse){
                 const auto it=secondary.find(p.occurrence);
-                reuse=(it==secondary.end()?DerivedCuts{}:it->second)==DerivedCuts{m.second_cut,m.circular_cut};
+                reuse=(it==secondary.end()?DerivedCuts{}:it->second)==DerivedCuts{m.second_cut,m.circular_cut,m.saddles};
             }
         }
         PartOccurrence item;

@@ -8,6 +8,10 @@ The sources are Sketches of the active Assembly and independent Sketches in its 
 
 For independent posts, select each Sketch in the View or click a straight line from a Skeleton point extrusion to select that feature's set of lines. This uses the two exact poles of each native degree-one edge with the point reference and logical end identities. The extrusion and its parent Sketch are separate picks. The spatial overview uses an oblique projection and omits the joint markers. Each post runs from its authored first endpoint to its last. The two axial corrections extend a positive distance or shorten a negative distance. Create the posts separately from a connected planar frame.
 
+For independent straight members, **Up to nearest face** copies distances to the two end corrections. Run it on the network or on one selected member. Each ray starts at the member midpoint and follows its axis towards one end. The query checks bounded, facing planar walls of other resolved frames in the same Assembly. Only square ends are adjusted. An end without a suitable target retains its correction. Review the wire preview before confirming. The distances are a snapshot. Repeat the command after moving a neighbour.
+
+Round tube stock comes from the structural CHS, seamless PT and welded PT Family tables. Choose the template first, then its size. Each member receives a local copy with the selected diameter and wall. A right-angle corner of equal tubes can use a 45° mitre. In a butt joint or tee the incoming tube can instead end on the axis plane and receive a subtractive extrusion with the outside radius of its support plus the weld clearance. An inside brace receives two such cuts. The cutters are ordinary editable features after dissolving the frame. The cylindrical treatment applies to straight tube pairs. Mixed sections retain the existing envelope rules.
+
 Each authored straight segment or circular arc supplies exactly one position. Split the Sketch to terminate a member. Intersections between two continuous segments do not split either. For a cross, draw one continuous segment and two incoming branches. The command does not edit Sketch connectivity.
 
 The **Network** tab lists all numbered positions, sections, orientations, blank lengths, axial distances, height offsets, assigned Parts and matching proposals. Open the Engineering Tables picker from a row's folder icon to change just that section. The folder beside **All members** sets the common choice. **Assign to all** applies the section and quarter turn while preserving end corrections. The command uses individual factory Parts for SHS, RHS, IPN, IPE, HEA, HEB, HEM, UPN, UPE, equal and unequal angles and tees. The member axis passes through the centre of the nominal outer rectangle. This can differ from the centroid for channels, angles and tees. Quarter turns rotate the section about this axis.
@@ -22,7 +26,7 @@ Free ends and tangent transitions between lines and circular arcs or between arc
 
 ## Joint geometry
 
-The solver uses the nominal outside dimensions. It leaves the Sketch axes fixed. The native Part calculation uses the stock's rounded section and wall. Internal coping is outside the automatic joint model.
+The solver uses the nominal outside dimensions. It leaves the Sketch axes fixed. The native Part calculation uses the stock's rounded section and wall. Apart from round tube joints, internal coping is outside the automatic joint model.
 
 - At a corner, choose a mitre or extend either profile to the outside face of the other. The companion row updates to the complementary trim. Normal clearance and axial correction apply to the selected end. A quarter turn changes the entire member, including the opposite joint.
 - A tee keeps the continuous profile. A cross keeps the continuous profile and trims the incoming branches independently.

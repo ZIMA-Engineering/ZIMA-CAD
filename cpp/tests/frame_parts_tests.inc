@@ -7,6 +7,71 @@ void member_parts(const std::filesystem::path& directory){
     kernel::OcctKernel engine;
     const Line lines[]={{{"","","s","a"},{0,0,0},{100,0,0}},{{"","","s","b"},{0,0,0},{0,100,0}},
                         {{"","","s","c"},{100,0,0},{100,100,0}}};
+    const auto tube_path=src.parent_path().parent_path().parent_path()/"08-TUBES/01-STRUCTURAL/CHS-EN10219-generated.prtz";
+    for(const auto& [folder,code]:std::array{
+            std::pair{"02-SEAMLESS","PT-EN10216-1"},std::pair{"03-WELDED","PT-EN10217-1"}}){
+        const auto path=tube_path.parent_path().parent_path()/folder/(std::string(code)+"-generated.prtz");
+        const auto stock_tube=document::PartDocument::load(path);
+        const auto m=solve(prepare(std::span(lines,1)),{{std::string(code)+" 48.3x3.2",48.3,48.3}}).front();
+        const auto item=make_member(engine,stock_tube,path,directory/(std::string(code)+".prtz"),m);
+        near(item.calculated_source->volume,std::numbers::pi*3.2*(48.3-3.2)*100.);
+    }
+    const auto tube=document::PartDocument::load(tube_path);
+    for(int test:{0,1,2,3,4,5,6,7}){
+        const bool corner=test==0,brace=test==2||test==4;
+        const double a=test==4?.52:test==3?1.12:std::numbers::pi/(brace?4.:2.);
+        const Point start{},far{400.*std::cos(a),400.*std::sin(a),0};
+        const bool reverse=test==3||test==4;
+        std::vector<Line> axes{{{"","","s","bar"},reverse?far:start,reverse?start:far},
+            {{"","","s","rail"},corner||brace?start:Point{-500,0,0},{500,0,0}}};
+        if(test==6){
+            axes[1].a=start;
+            axes.push_back({{"","","s","rail2"},start,{-500,0,0}});
+        }
+        if(test==7)axes[1].a=start;
+        if(brace)axes.push_back({{"","","s","rail2"},start,{0,500,0}});
+        auto g=prepare(axes);
+        if(test==7)for(auto& node:g.nodes)if(node.sources.size()==2)node.extended=1;
+        const double gap=test==5?1.5:0.;
+        for(auto& n:g.nodes)if(n.through)n.gap_mm=gap;
+        const Settings base{{"CHS-EN10219 42.4x2.5",42.4,42.4},{},reverse};
+        const auto initial=solve(g,base);
+        const bool small=test>=3&&test<=5;
+        const auto result=small?solve(g,base,{{initial[0].position,{{"CHS-EN10219 33.7x2.5",33.7,33.7},{},reverse}}}):initial;
+        const auto& m=result[0];
+        const int cuts=corner?0:brace?2:1;
+        check(!m.manual&&m.saddles[reverse].size()==cuts,"Incorrect tube cutters");
+        if(test==6)for(int j:{1,2})check(result[j].slope[0]==0.&&result[j].saddles[0].empty(),"Split rail was cut");
+        const auto item=make_member(engine,tube,tube_path,directory/("tube-"+std::to_string(test)+".prtz"),m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto native=document::PartDocument::load(item.source_path,&boundaries);
+        check(native.history.size()==2+cuts&&native.family_table==document::serialize_family_table({}),"Tube history");
+        for(int i=0;i<cuts;++i)check(native.history[2+i].combine_mode==document::CombineMode::Subtract&&
+            native.sketches[2+i].circles.size()==1,"Missing editable tube cutter");
+        const auto regenerated=engine.evaluate_history(native.kernel_operations());
+        near(boundaries.back().volume,regenerated.back().volume);
+        bool first=false,second=false,outside=false,inside=false;
+        const double radius=small?16.85:21.2;
+        for(const auto& v:regenerated.back().mesh.vertices){
+            const auto across=reverse?v.x:v.y;
+            const auto depth=reverse?v.y:v.x;
+            const double r=std::hypot(across,depth);
+            check(r<=radius+1.e-5&&r>=radius-2.5-1.e-5,"Wrong generated tube size");
+            outside|=std::abs(r-radius)<1.e-5;
+            inside|=std::abs(r-radius+2.5)<1.e-5;
+            const auto run=200.+(reverse?-v.z:v.z);
+            const auto x=run*std::cos(a)-(reverse?-across:across)*std::sin(a);
+            const auto y=run*std::sin(a)+(reverse?-across:across)*std::cos(a);
+            const double d=corner?y-x:std::hypot(y,depth)-21.2-gap;
+            const double d2=std::hypot(x,depth)-21.2;
+            check(d>=-1.e-5&&(!brace||d2>=-1.e-5),"Tube penetrates a support");
+            first|=std::abs(d)<1.e-5;second|=std::abs(d2)<1.e-5;
+        }
+        check(outside&&inside,"Wrong tube wall");
+        check(first&&(!brace||second),"Tube did not meet both supports");
+    }
+
+    std::cout<<"Tube families, mitre, butt, full and split tee, brace, gap and regeneration passed"<<std::endl;
     double baseline{};
     for(int i:{0,1,2,3}){
         auto g=prepare(std::span(lines,i==0?1:3));

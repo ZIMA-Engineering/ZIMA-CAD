@@ -29,6 +29,9 @@ struct Node {
 struct Section {
     std::string stock; // Profile and material identity.
     double width_mm{}, height_mm{};
+    bool tube()const{
+        return stock.starts_with("CHS-EN10219 ")||stock.starts_with("PT-EN10216-1 ")||stock.starts_with("PT-EN10217-1 ");
+    }
 };
 struct Position {
     std::size_t source, first, last;
@@ -68,6 +71,14 @@ struct Member {
         bool operator==(const EndCircle&) const = default;
     };
     std::array<std::optional<EndCircle>,2> circular_cut;
+    // Straight tube stock ends on the plane through the mating axis.
+    // The following native cuts remove the section inside each cylinder.
+    struct Saddle {
+        double radius,slope;
+        bool operator==(const Saddle&) const = default;
+    };
+    std::array<std::vector<Saddle>,2> saddles;
+    double rim_reach(int end,double across,double depth) const;
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;
 };

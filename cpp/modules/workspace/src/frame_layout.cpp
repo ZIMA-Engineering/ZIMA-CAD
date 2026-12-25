@@ -41,6 +41,17 @@ double Member::EndCircle::reach(double y) const {
     const double d=std::abs(y-across);
     return axial+branch*std::sqrt((radius-d)*(radius+d));
 }
+double Member::rim_reach(int end,double across,double depth) const {
+    double reach=reach_mm[end]+slope[end]*across;
+    if(const auto& plane=second_cut[end])reach=std::min(reach,plane->reach+plane->slope*across);
+    if(circular_cut[end])return circular_cut[end]->reach(across);
+    for(const auto& cut:saddles[end]){
+        const double square=(cut.radius-depth)*(cut.radius+depth);
+        if(square>=0.)reach=std::min(reach,reach_mm[end]+cut.slope*across-
+            std::sqrt(square*(1.+cut.slope*cut.slope)));
+    }
+    return reach;
+}
 double Member::blank_mm() const {
     if(bend_radius_mm)return span_mm();
     if(outline.empty())return 0.;
@@ -226,9 +237,34 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 m.reach_mm[end]=a.reach;m.slope[end]=a.slope;
                 if(b.reach-a.reach<half*std::abs(b.slope-a.slope)-tolerance_mm)m.second_cut[end]=b;
             };
+            const auto tube_contact=[&](std::size_t source,double gap){
+                const auto& rail=members[source];
+                if(!m.settings.section.tube()||!rail.settings.section.tube()||rail.bend_radius_mm)return false;
+                const auto c=dimension_dot(inward,rail.transverse);
+                if(std::abs(c)<=angular)return false;
+                m.saddles[end].push_back({.5*width(rail.settings)+gap,dimension_dot(m.transverse,rail.transverse)/c});
+                return true;
+            };
             if(node.kind==Joint::Radial){
                 const auto count=node.sources.size();
                 const auto j=std::size_t(std::ranges::find(node.sources,key.source)-node.sources.begin());
+                // Two collinear half-rails of the same diameter share one
+                // cylindrical support. Keep the two original square ends.
+                if(count==3&&std::ranges::all_of(node.sources,[&](auto i){return members[i].settings.section.tube();})){
+                    const auto opposite=[&](std::size_t a,std::size_t b){
+                        return norm(dimension_cross(members[a].tangent,members[b].tangent))<=angular&&
+                            std::abs(width(members[a].settings)-width(members[b].settings))<=tolerance_mm;
+                    };
+                    const auto a=node.sources[(j+1)%count],b=node.sources[(j+2)%count];
+                    if(opposite(key.source,a)||opposite(key.source,b)){
+                        m.reach_mm[end]-=.5*node.gap_mm;
+                        continue;
+                    }
+                    if(opposite(a,b)&&tube_contact(a,node.gap_mm)){
+                        m.slope[end]=m.saddles[end].front().slope;
+                        continue;
+                    }
+                }
                 auto bisector=[&](std::size_t neighbor){
                     const auto& peer=members.at(node.sources[neighbor]);
                     const auto ray=dimension_scale(peer.tangent,peer.position.first==id?1.:-1.);
@@ -243,6 +279,15 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }
             if(node.brace==key.source){
                 require(std::isfinite(node.brace_gap_mm)&&node.brace_gap_mm>=0.);
+                if(m.settings.section.tube()&&members[node.sources[0]].settings.section.tube()&&
+                   members[node.sources[1]].settings.section.tube()){
+                    if(!tube_contact(node.sources[0],node.brace_gap_mm)||!tube_contact(node.sources[1],node.brace_gap_mm)){
+                        m.manual=true;continue;
+                    }
+                    const auto h=m.reach_mm[end];
+                    clip_end({h,m.saddles[end][0].slope},{h,m.saddles[end][1].slope});
+                    continue;
+                }
                 // The brace is the intersection of two half-spaces. Both
                 // clearances are measured normally to the stock envelopes.
                 auto limit=[&](std::size_t source){
@@ -313,6 +358,8 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             double cosine=dimension_dot(inward,plane);
             if(std::abs(cosine)<=angular){m.manual=true;continue;}
             if(cosine<0.){plane=dimension_scale(plane,-1.);cosine=-cosine;}
+            if((node.through||(node.extended&&*node.extended!=key.source))&&tube_contact(other,node.gap_mm))
+                clearance=0.;
             m.reach_mm[end]-=clearance/cosine;
             m.slope[end]=dimension_dot(plane,m.transverse)/cosine;
         }
@@ -439,7 +486,9 @@ std::optional<Match> match(const Member& a,const Member& b){
        a.settings.section.width_mm!=b.settings.section.width_mm||
        a.settings.section.height_mm!=b.settings.section.height_mm||
        std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
-    if(a.circular_cut[0]||a.circular_cut[1]||b.circular_cut[0]||b.circular_cut[1]){
+    if(a.saddles!=b.saddles)return {};
+    if(!a.saddles[0].empty()||!a.saddles[1].empty()||
+       a.circular_cut[0]||a.circular_cut[1]||b.circular_cut[0]||b.circular_cut[1]){
         if(a.circular_cut!=b.circular_cut||a.reach_mm!=b.reach_mm||a.slope!=b.slope||
            a.settings.quarter_turn!=b.settings.quarter_turn)return {};
         return Match{};

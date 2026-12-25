@@ -45,7 +45,7 @@
             const auto pick_both=[&]{
                 for(const auto& sk:assembly_doc.sketches)pick(sk.id);
             };
-            auto choose40=[&](QDialog* dialog,bool rhs=false){
+            auto choose40=[&](QDialog* dialog,bool rhs=false,bool tube=false){
                 auto* whole=dialog->findChild<QComboBox*>("frameAllSection");
                 auto* button=dialog->findChild<QToolButton*>("frameBrowseAll");
                 check(whole&&whole->count()==0&&whole->currentIndex()==-1&&button&&button->isVisible()&&button->isEnabled(),
@@ -56,17 +56,22 @@
                     check(picker,"No file manager before first profile");
                     for(const auto& source:window.application_settings_.file_manager.sources)
                         if(source.enabled&&source.id=="engineering_tables")
-                            picker->browser()->navigate(QDir(source.resolved_path).filePath(rhs?"15-SEMI-FINISHED/16-HOLLOW-SECTIONS/02-RHS":"15-SEMI-FINISHED/16-HOLLOW-SECTIONS/01-SHS"),false);
+                            picker->browser()->navigate(QDir(source.resolved_path).filePath(tube?"15-SEMI-FINISHED/08-TUBES/01-STRUCTURAL":rhs?"15-SEMI-FINISHED/16-HOLLOW-SECTIONS/02-RHS":"15-SEMI-FINISHED/16-HOLLOW-SECTIONS/01-SHS"),false);
                     flush();
                     auto* files=picker->findChild<QTreeWidget*>("fileManagerFiles");
                     check(files,"No stock list");
                     for(int i=0;i<files->topLevelItemCount();++i)
-                        if(files->topLevelItem(i)->text(0).startsWith(rhs?"RHS-EN10219-2-050x020x001.5-L200":"SHS-EN10219-2-040x040x003-L200")){
+                        if(files->topLevelItem(i)->text(0).startsWith(tube?"CHS-EN10219-generated":rhs?"RHS-EN10219-2-050x020x001.5-L200":"SHS-EN10219-2-040x040x003-L200")){
                             files->setCurrentItem(files->topLevelItem(i));flush();break;
                         }
                     picker->buttons()->button(QDialogButtonBox::Ok)->click();
                 }
                 flush();
+                if(tube){
+                    check(whole->count()==7&&whole->findText("CHS-EN10219 42.4x2.5")>=0,"Missing tube variants");
+                    whole->setCurrentText("CHS-EN10219 42.4x2.5");flush();
+                    return;
+                }
                 for(int i=0;i<whole->count();++i)check(whole->itemText(i).startsWith(rhs?"RHS ":"SHS "),"Mixed series");
                 check(dialog->isEnabled()&&whole->currentText()==(rhs?"RHS 50×20×1.5":"SHS 40×40×3"),"Explicit section selection failed");
             };
@@ -122,6 +127,53 @@
                 std::cout<<"Roof: 6 wires, a rotated arc, 4 curved cuts, save and regeneration passed"<<std::endl;
                 return 0;
             }
+            {
+                auto create=[&](bool tube=false){
+                    window.show_frame_layout({});flush();
+                    auto* d=window.findChild<QDialog*>("frameLayoutDialog");
+                    check(d,"Missing frame dialog");choose40(d,false,tube);return d;
+                };
+                auto confirm=[&](QDialog* d){
+                    QPointer<QDialog> alive=d;
+                    d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!alive||!alive->isVisible(),"Test frame not committed");
+                };
+                auto* rails=create();pick(assembly_doc.sketches.at(0).id);confirm(rails);
+                auto* legs=create();clicks.clear();pick(assembly_doc.sketches.at(1).id);
+                auto* fit=legs->findChild<QPushButton*>("frameFitAll");
+                check(fit&&fit->isVisible(),"Independent end adjustment unavailable");
+                const auto before=kernel::body_calculation_count.load();
+                auto* list=legs->findChild<QTableWidget*>("framePositions");
+                list->cellClicked(0,1);flush();
+                auto* one=legs->findChild<QPushButton*>("frameFitOne");
+                check(one&&one->isVisible(),"Single-member end adjustment unavailable");
+                one->click();flush();
+                auto* fields=legs->findChild<QTableWidget*>("frameEditorRows");
+                for(int col:{4,5})check(std::abs(qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,col))->value()+20.)<1.e-6,
+                    "Preview did not adjust both ends");
+                legs->findChild<QPushButton*>("frameBack")->click();flush();
+                fit->click();flush();
+                check(kernel::body_calculation_count.load()==before,"End adjustment calculated geometry");
+                confirm(legs);
+                for(const auto& p:owner->session.document().frames.back().positions)
+                    for(double x:p.corrections)check(std::abs(x+20.)<1.e-6,"Wrong frame face");
+                check(owner->session.undo()&&owner->session.undo(),"Undo independent frames");
+                window.refresh_scene();flush();clicks.clear();
+                auto* pipes=create(true);pick_both();flush();
+                check(!pipes->findChild<QPushButton*>("frameFitAll")->isVisible()&&
+                      view->transient_edges().size()==24,"Unexpected tube network preview");
+                confirm(pipes);
+                const auto& tubes=owner->session.document().frames.back();
+                check(tubes.positions.size()==4&&tubes.positions[0].section=="CHS-EN10219 42.4x2.5","Wrong stock after OK");
+                const auto version=owner->session.revision(),calls_before=kernel::body_calculation_count.load();
+                window.show_frame_layout(tubes.id);flush();
+                confirm(window.findChild<QDialog*>("frameLayoutDialog"));
+                check(owner->session.revision()==version&&kernel::body_calculation_count.load()==calls_before,
+                    "Unchanged tube frame was rebuilt");
+                check(owner->session.undo()&&owner->session.document().frames.empty(),"Undo tubes");
+                window.refresh_scene();flush();clicks.clear();
+                std::cout<<"Independent ends and round tube variants passed"<<std::endl;
+            }
             const auto revision=owner->session.revision();
             const auto calls=kernel::body_calculation_count.load();
             for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
@@ -152,6 +204,9 @@
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated frame removal");
                 }
                 for(const char* label:{"Arc %1","Tangent joint",
+                        "Up to nearest face",
+                        "Ends with a matching face: %1",
+                        "Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames.",
                         "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
                         "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
                         "Click a line or arc in the 3D view to select its sketch."}){

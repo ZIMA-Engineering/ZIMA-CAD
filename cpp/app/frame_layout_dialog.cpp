@@ -7,6 +7,7 @@
 #include <zima/viewer/mesh_view.hpp>
 #include <QToolButton>
 #include <zima/workspace/frame_parts.hpp>
+#include <zima/workspace/frame_neighbours.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <QCheckBox>
@@ -308,6 +309,20 @@ void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& pat
                 add(QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t),dir.absoluteFilePath(name),h,b);
             }
         }
+        for(const auto* tube:{"01-STRUCTURAL/CHS-EN10219","02-SEAMLESS/PT-EN10216-1","03-WELDED/PT-EN10217-1"}){
+            const auto code=QString::fromLatin1(tube);
+            const auto path=root.filePath("08-TUBES/"+code+"-generated.prtz");
+            if(!QFileInfo::exists(path))continue;
+            try{
+                const auto part=document::PartDocument::load(std::filesystem::path(path.toStdU16String()));
+                const auto table=document::parse_family_table(part.family_table);
+                for(const auto& row:table.instances){
+                    const auto name=QString::fromStdString(row.name);
+                    const double d=name.section('x',0,0).toDouble(),t=name.section('x',1,1).toDouble();
+                    if(t>0.&&d>2.*t)add(code.section('/',1)+" "+name,path,d,d);
+                }
+            }catch(const std::exception&){continue;} // Unavailable families do not disable unrelated stock.
+        }
         for(const auto& series:rolled){
             QDir dir(root.filePath(series.path));
             const auto files=dir.entryList({"*.prtz"},QDir::Files);
@@ -394,6 +409,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QCheckBox* whole_turn=new QCheckBox(tr("Rotate 90°"));
     QPushButton* all=new QPushButton(tr("Assign to all"));
     QPushButton* back=new QPushButton(tr("Back to overview"));
+    QPushButton* fit_all=new QPushButton(tr("Up to nearest face"));
+    QPushButton* fit_one=new QPushButton(tr("Up to nearest face"));
     QPushButton* find_matches=new QPushButton(tr("Find matches"));
     QPushButton* accept_pairs=new QPushButton(tr("Use matches"));
     HeightDrag* drag=new HeightDrag(this);
@@ -560,6 +577,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         edits.clear();pairs.clear();suggestions.clear();
         view->selected=-1;view->node_mode=false;modes->setCurrentIndex(0);rows->setRowCount(0);
         view->marks.clear();view->picks.clear();
+        fit_all->hide();fit_one->hide();
         view->graph={};view->members.clear();view->active=-1;
         std::vector<fr::Line> lines;
         bool local=false,skeleton=false;
@@ -652,6 +670,30 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(selection_changed)selection_changed();
         view->update();
     }
+    void fit_ends(bool all_members){
+        if(!neighbours||!view->graph.independent)return;
+        const auto targets=neighbours();
+        int hits=0;
+        bool changed=false;
+        for(const auto& m:view->members){
+            if(!all_members&&int(m.position.source)!=view->selected)continue;
+            const auto offsets=targets.corrections(m);
+            auto settings=m.settings;
+            for(int end:{0,1})if(offsets[end]){
+                ++hits;
+                settings.correction_mm[end]=*offsets[end];
+            }
+            if(settings.correction_mm!=m.settings.correction_mm){
+                edits[m.position]=settings;
+                changed=true;
+            }
+        }
+        if(changed){
+            calculate();
+            if(modes->currentIndex()==0&&selection_changed)selection_changed();
+        }else refresh();
+        status->setText(tr("Ends with a matching face: %1").arg(hits)+" · "+status->text());
+    }
     void calculate(){
         confirmation.clear();show_submission_error({});
         suggestions.clear();accept_pairs->setEnabled(false);
@@ -667,6 +709,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         QScopedValueRollback guard(busy,true);
         const auto& members=view->members;
         if(members.empty())return;
+        fit_all->setVisible(view->graph.independent);
+        fit_one->setVisible(view->graph.independent);
         const bool overview=modes->currentIndex()==0;
         if(overview)rows->setRowCount(int(members.size()));
         int unique=0,errors=0;
@@ -960,6 +1004,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         view->update();
     }
 public:
+    std::function<fr::NeighbourPlanes()> neighbours;
     std::function<void()> selection_changed;
     void finish_input(){
         active=-1;last_pick.clear();
@@ -1027,6 +1072,23 @@ public:
         const auto& s=m.settings;
         const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),
             .5*(s.quarter_turn?s.section.width_mm:s.section.height_mm));
+        if(s.section.tube()&&!m.bend_radius_mm){
+            const double r=.5*s.section.width_mm;
+            const auto normal=dimension_cross(m.tangent,m.transverse);
+            const auto rim=[&](int end,int i){
+                const double angle=std::numbers::pi*(i%64)/32.;
+                const double across=r*std::cos(angle),depth=r*std::sin(angle);
+                const auto offset=dimension_add(dimension_scale(m.transverse,across),dimension_scale(normal,depth));
+                return dimension_add(dimension_add(m.midpoint,offset),
+                    dimension_scale(m.tangent,(end?1.:-1.)*m.rim_reach(end,across,depth)));
+            };
+            for(int end:{0,1}){
+                stroke(rim(end,0),rim(end,1));
+                for(int i=2;i<=64;++i)edges.back().points.push_back(rim(end,i));
+            }
+            for(int i:{0,16,32,48})stroke(rim(0,i),rim(1,i));
+            return;
+        }
         if(m.bend_radius_mm){
             // Two curved edges and two radial ends per face. The intermediate
             // display samples are not separate profiles or transverse ribs.
@@ -1169,6 +1231,13 @@ public:
         auto* single=new QHBoxLayout;
         single->addWidget(profile,1);single->addWidget(browse(profile,"frameBrowseSection"));
         chooser->addLayout(single);
+        fit_one->setObjectName("frameFitOne");
+        fit_all->setObjectName("frameFitAll");
+        for(auto* button:{fit_all,fit_one}){
+            button->setToolTip(tr("Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames."));
+            connect(button,&QPushButton::clicked,this,[this,button]{fit_ends(button==fit_all);});
+        }
+        chooser->addWidget(fit_one);
         tools_panel->addWidget(section_tools);tools_panel->addStretch();
         editor->addLayout(tools_panel,1);
         modes->setObjectName("frameModes");
@@ -1206,6 +1275,7 @@ public:
         connect(back,&QPushButton::clicked,this,view->overview);
         find_matches->setObjectName("frameFind");
         accept_pairs->setObjectName("frameUse");
+        tools->addWidget(fit_all);
         tools->addWidget(find_matches);tools->addWidget(accept_pairs);
         modes->addTab(solver,tr("Properties"));
         body->addWidget(modes);
@@ -1364,6 +1434,9 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
     const auto prefix=workspace_.active_occurrence_path();
     auto* dialog=new FrameDialog(this,application_settings_,
         [this](const QString& path){return file_manager_native_parameters(path);},std::move(sources),prefix,std::move(saved),publish);
+    dialog->neighbours=[this,id,frame_id]{
+        return fr::NeighbourPlanes(workspace_,workspace_.open_assembly(id)->session.document(),frame_id);
+    };
     properties_dialog_=dialog;properties_dialog_instance_path_=prefix;
     tree_->setProperty("commandSelectionActive",true);
     viewer_->clear_selection();
