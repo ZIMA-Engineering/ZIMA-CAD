@@ -3511,10 +3511,14 @@ int verify_shaft_thread_command(QApplication& application,zima::app::AssemblyWor
     if (!verify(std::abs(inline_edited.history.back().shaft_thread.root_diameter-8.03)<1e-8 &&
             inline_edited.history.back().shaft_thread.designation=="M10" && view->camera_state()==camera,
             "Closed View edit lost its numeric diameter, catalog designation or camera")) return 1;
-    auto missing=inline_edited;
-    missing.document_id=zima::document::PartDocument::create_default().document_id;
-    missing.history={missing.history.back()};missing.history_order.clear();missing.history_cursor=0;
-    missing.sketches.clear();
+    // Keep an ordinary editable Body with the thread in its active history.
+    // Dropping only the flat history list leaves stale Body entries behind.
+    auto missing=zima::document::PartDocument::create_default();
+    missing.history.push_back(inline_edited.history.back());
+    zima::document::BodyHistoryGraph repair_history;
+    static_cast<void>(repair_history.create_body("Repair"));
+    repair_history.insert({zima::document::PartHistoryKind::Feature,feature_id});
+    missing.set_body_history(std::move(repair_history));
     const auto missing_path=directory/"shaft-thread-missing-ui.prtz";
     missing.save(missing_path,kernel.evaluate_history(missing.kernel_operations()));
     if (!verify(window.open_document_path(QString::fromStdString(missing_path.string())),
@@ -12467,6 +12471,8 @@ int verify_startup_contract(
                 window.resize(size);
                 for(int i=0;i<5;++i)application.processEvents();
                 auto* tools=window.findChild<QToolBar*>("toolsToolbar");
+                if(window.size()!=size)std::cerr<<kind<<" requested "<<size.width()<<"x"<<size.height()
+                    <<", actual "<<window.width()<<"x"<<window.height()<<'\n';
                 if(!verify(window.size()==size,"Workspace grew beyond the requested laptop size"))return 1;
                 if(!verify(document_toolbar->isVisible()&&window.rect().contains(
                         QRect(document_toolbar->mapTo(&window,QPoint()),document_toolbar->size())),
@@ -12477,6 +12483,10 @@ int verify_startup_contract(
         auto* scroll=window.findChild<QScrollArea*>("drawingSheetControlsScroll");
         if(!verify(scroll&&scroll->horizontalScrollBar()->maximum()>0,"Compact drawing controls cannot be scrolled"))return 1;
         scroll->horizontalScrollBar()->setValue(scroll->horizontalScrollBar()->maximum());
+        std::cout<<"Compact Part/Assembly/Drawing layout passed\n";
+    }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPACT_WINDOW_ONLY")||qEnvironmentVariableIsSet("ZIMA_VERIFY_VIEW_THEME_ONLY")) {
+        window.show();
         if(!verify(window.execute_console_command("new part compact-theme").ok,"Cannot open theme fixture"))return 1;
         application.processEvents();
         auto* view=dynamic_cast<zima::viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
@@ -12494,11 +12504,11 @@ int verify_startup_contract(
             const auto theme=zima::viewer::view_theme(palette);
             view->update();application.processEvents();
             const auto image=view->grabFramebuffer();
-            if(!verify(!image.isNull()&&(image.pixelColor(8,8).lightness()<128)==dark,"Rendered view background does not follow theme"))return 1;
+            if(!verify(!image.isNull()&&image.pixelColor(8,8).lightness()<128,"Rendered modeling background must stay dark"))return 1;
             if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW"))image.save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+(dark?"-dark.png":"-light.png"));
-            if(!verify((theme.top.lightness()<128)==dark,"View theme does not follow desktop palette"))return 1;
+            if(!verify(theme.foreground==QColor(Qt::white),"Model strokes must stay white across palettes"))return 1;
             if(!verify(std::abs(theme.foreground.lightness()-theme.bottom.lightness())>140,"View neutral strokes lack contrast"))return 1;
-            if(dark&&!verify(theme.bottom==QColor(23,27,33)&&theme.top==QColor(59,70,84),"Dark view gradient changed"))return 1;
+            if(!verify(theme.bottom==QColor(23,27,33)&&theme.top==QColor(59,70,84),"Dark view gradient changed"))return 1;
             const auto icon=zima::app::application_icon().pixmap(64,64).toImage();
             std::size_t neutral{},cyan{};
             for(int y=0;y<icon.height();++y)
@@ -12520,7 +12530,7 @@ int verify_startup_contract(
             const auto icon=zima::app::application_icon().pixmap(256,256).toImage();
             if(!verify(icon.save(qEnvironmentVariable("ZIMA_ICON_PREVIEW")),"Cannot save icon preview"))return 1;
         }
-        std::cout<<"Compact Part/Assembly/Drawing layout and live view theme passed\n";
+        std::cout<<"Live view theme passed\n";
         return 0;
     }
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SYMBOLS_ONLY"))return verify_symbol_ui(application,window,test_directory);

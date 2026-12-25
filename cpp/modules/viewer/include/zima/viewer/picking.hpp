@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,7 +20,8 @@ namespace zima::viewer {
 
 // Rendering and picking share the complete persisted 3D route vocabulary.
 [[nodiscard]] inline bool is_curve3d_edge(std::string_view key) {
-    return key.starts_with("curve:segment:") || key.starts_with("curve:rounding:") || key.starts_with("curve:profile:");
+    return key.starts_with("curve:segment:") || key.starts_with("curve:rounding:") ||
+        key.starts_with("curve:profile:") || key.starts_with("curve:from:");
 }
 
 
@@ -107,6 +109,14 @@ enum class CandidateGeometry { Display, OriginalReference };
 // User filtering is independent of, and only narrows, a command's contract.
 enum class SelectionFilter { All, Faces, Points, Axes, Planes, Curves, Origins };
 
+// Ordinary selection only. The existing material face supplies the trimmed
+// footprint and depth, the authored cylinder and end planes supply the limits.
+struct ThreadPickBand {
+    std::string owner, path, support_owner, support_key;
+    kernel::Vec3 origin,axis,end,normal;
+    double radius{},start{};
+};
+
 // Transient command query, never a document/reference definition. Ordinary
 // object selection leaves this absent and retains its whole-to-detail cycle.
 struct ReferencePickQuery {
@@ -159,7 +169,7 @@ private:
     friend std::vector<ViewerCandidate> ordered_viewer_candidates(
         const kernel::ViewerMesh&,const kernel::ViewerMesh&,const kernel::Vec3&,const kernel::Vec3&,
         double,bool,bool,bool,const PickingIndex*,const PickingIndex*,
-        const std::function<bool(const kernel::ViewerEdge&)>&,const PickingMetadata*,const PickingMetadata*,const ReferencePickQuery*);
+        const std::function<bool(const kernel::ViewerEdge&)>&,const PickingMetadata*,const PickingMetadata*,const ReferencePickQuery*,std::span<const ThreadPickBand>);
 };
 
 [[nodiscard]] bool matches_selection_filter(const ViewerCandidate& candidate,
@@ -268,7 +278,8 @@ struct EdgeKey {
     const std::function<bool(const zima::kernel::ViewerEdge&)>& edge_visible = {},
     const PickingMetadata* metadata = nullptr,
     const PickingMetadata* reference_visibility_context = nullptr,
-    const ReferencePickQuery* reference_query = nullptr);
+    const ReferencePickQuery* reference_query = nullptr,
+    std::span<const ThreadPickBand> thread_bands = {});
 
 [[nodiscard]] std::vector<ViewerCandidate> filter_candidates(
     const std::vector<ViewerCandidate>& candidates,

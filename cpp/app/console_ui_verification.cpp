@@ -642,13 +642,80 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
             auto answer=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",std::move(arguments)}}.dump()));
             if(!answer.ok)throw std::runtime_error(answer.message);flush();return answer;
         };
-        window.showMaximized();flush();const auto name="shaft-dialog-"+kernel::make_stable_id();
+        window.showMaximized();flush();
+        {
+            const auto sleeve="thread-bore-"+kernel::make_stable_id();
+            call("new",{{"type","part"},{"name",sleeve}});
+            const auto stock=test::circular_commands(call,{{"radius_mm",12},{"height_mm",30}}).data.at("container").get<std::string>();
+            const auto bore=test::circular_commands([&](const char* command,commands::Json args) {
+                if(std::string_view(command)=="feature.create")args["combine"]="subtract";
+                return call(command,std::move(args));
+            },{{"radius_mm",4.25},{"height_mm",30}}).data.at("container").get<std::string>();
+            call("save");
+            const auto part=zima::test::load_part_with_properties(directory/(sleeve+".prtz"));
+            const auto thread=call("shaft_thread.create",{{"cylinder",{{"owner",bore},{"key",test::profile_key(part,bore,"side")}}},
+                {"start",{{"owner",stock},{"key",test::profile_key(part,stock,"z_min")}}},{"designation","M10"},{"length_mm",15}}).data.at("container").get<std::string>();
+            auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");check(view&&tree,"Bore View or Tree missing");
+            const auto camera=view->camera_state();
+            // The centre ray enters through the opening, then strikes the far wall.
+            view->set_camera_frame({0,-70,-70},{0,1,1},{0,0,1},viewer::ProjectionMode::Orthographic,100.,45.);flush();
+            const auto offers=view->selection_candidates_at(QPointF(view->width()*.5,view->height()*.5));
+            check(!offers.empty()&&offers.front().owner_id==thread,"Internal thread not offered on the bore");
+            view->set_camera_state(camera);
+            QTreeWidgetItem* row{};
+            for(QTreeWidgetItemIterator i(tree);*i;++i)if((*i)->data(0,Qt::UserRole).toString().toStdString()==thread&&(*i)->data(0,Qt::UserRole+3)=="part-container"){row=*i;break;}
+            check(row,"Bore thread Tree row missing");window.show_tree_item_properties(row);flush();
+            auto* dialog=window.findChild<QDialog*>("shaftThreadDialog");check(dialog&&dialog->isVisible(),"Bore thread Properties missing");
+            auto* sizes=dialog->findChild<QComboBox*>("shaftThreadSize");
+            auto* root=dialog->findChild<QDoubleSpinBox*>("shaftThreadRootDiameter");
+            check(root&&!root->isEnabled()&&root->value()==8.5,"Internal thread must use the actual bore");
+            if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW"))
+                dialog->grab().save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+"-bore.png");
+            check(sizes&&sizes->currentText()=="M10"&&sizes->findText("M12")<0,"Pilot diameter filter failed");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();flush();
+            call("save");
+        }
+        const auto name="shaft-dialog-"+kernel::make_stable_id();
         call("new",{{"type","part"},{"name",name}});
-        const auto shaft=test::circular_commands(call,{{"radius_mm",5},{"height_mm",30}}).data.at("container").get<std::string>();call("save");
+        const auto shaft=test::circular_commands(call,{{"radius_mm",4.9},{"height_mm",30}}).data.at("container").get<std::string>();call("save");
         const auto part=zima::test::load_part_with_properties(directory/(name+".prtz"));
         const auto id=call("shaft_thread.create",{{"cylinder",{{"owner",shaft},{"key",test::profile_key(part,shaft,"side")}}},
             {"start",{{"owner",shaft},{"key",test::profile_key(part,shaft,"z_min")}}},{"designation","M10"},{"length_mm",15}}).data.at("container").get<std::string>();
         const auto get=[&]{return call("shaft_thread.get",{{"container",id}}).data;};
+        {
+            auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QWidget*>("modelWorkspace"));
+            auto* rows=window.findChild<QTreeWidget*>("documentTree");check(view&&rows,"Thread View or Tree missing");
+            const auto before=call("documents").data;
+            const auto calculations=kernel::body_calculation_count.load();
+            const auto camera=view->camera_state();
+            const QPointF pixel(view->width()*.5,view->height()*.5);
+            for(double z:{25.,7.}) {
+                view->set_camera_frame({0,-100,z},{0,1,0},{0,0,1},viewer::ProjectionMode::Orthographic,100.,45.);flush();
+                const auto offers=view->selection_candidates_at(pixel);
+                check(!offers.empty()&&offers.front().owner_id==(z>15?shaft:id),z>15?"Thread priority extended beyond the threaded length":"Thread did not take priority on the shaft");
+                check(std::ranges::any_of(offers,[&](const auto& c){return c.owner_id==shaft;}),"Thread removed the stock from the selection cycle");
+            }
+            const auto click=[&](QEvent::Type type) {
+                QMouseEvent event(type,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),Qt::LeftButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);flush();
+            };
+            const auto designation=[&]{return std::ranges::any_of(view->mesh().dimensions,[&](const auto& d) {
+                return d.reference.owner_id==id&&d.kind==kernel::ViewerDimensionKind::Diameter&&
+                    d.display_text_override=="M10"&&d.value==10.;
+            });};
+            click(QEvent::MouseButtonPress);click(QEvent::MouseButtonRelease);
+            check(!designation()&&std::ranges::any_of(rows->selectedItems(),[&](const auto* row) {
+                return row->data(0,Qt::UserRole).toString().toStdString()==id;
+            }),"Thread click lost Tree synchronization or inspected prematurely");
+            click(QEvent::MouseButtonDblClick);click(QEvent::MouseButtonRelease);
+            check(designation(),"Thread double click did not expose M10");
+            if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW"))
+                window.grab().save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+"-thread.png");
+            check(call("documents").data==before&&kernel::body_calculation_count.load()==calculations,"Thread inspection modified geometry");
+            view->set_camera_state(camera);
+        }
         for(const bool commit:{false,true}) {
             QTreeWidgetItem* row{};auto* tree=window.findChild<QTreeWidget*>("documentTree");
             for(QTreeWidgetItemIterator i(tree);*i;++i)if((*i)->data(0,Qt::UserRole).toString().toStdString()==id&&(*i)->data(0,Qt::UserRole+3)=="part-container"){row=*i;break;}
@@ -656,6 +723,9 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
             auto* dialog=window.findChild<QDialog*>("shaftThreadDialog");check(dialog&&dialog->isVisible(),"Shaft thread Properties missing");
             check(!dialog->findChild<QPushButton*>("containerOriginSelectionButton"),"Shaft thread exposes an unused Origin button");
             check(dialog->findChild<QTableWidget*>("shaftThreadReferences")->rowCount()==4,"Shaft thread lost face-reference rows");
+            auto* sizes=dialog->findChild<QComboBox*>("shaftThreadSize");
+            check(sizes&&sizes->count()==5&&sizes->currentText()=="M10","9.8 mm shaft did not retain the five M10 pitches");
+            for(int i=0;i<sizes->count();++i)check(sizes->itemText(i).startsWith("M10"),"Non-M10 designation offered");
             dialog->findChild<QDoubleSpinBox*>("shaftThreadLength")->setValue(20);flush();check(get().at("length_mm")==15,"Shaft thread preview committed early");
             dialog->findChild<QDialogButtonBox*>()->button(commit?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
             check(get().at("length_mm")==(commit?20:15),"Shaft thread OK/Cancel failed");
@@ -786,6 +856,9 @@ Q_NEVER_INLINE static int verify_shaft_thread_dialog(AssemblyWorkspaceWindow& wi
             }
             check(checked,"Displaced face reference has no projected boundary");
         }
+        // The root rim is behind the shaft wall. Reference entry only offers
+        // visible edges, so expose hidden edges before picking this exact rim.
+        view->set_display_mode(viewer::DisplayMode::HiddenEdges);flush();
         pick_reference(viewer::CandidateKind::Edge,"thread:boundary:root:end");
         check(std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.reference.owner_id==sketch&&edge.reference.semantic_key.starts_with("external_edge:");}),"Thread end-rim click failed to create its exact external reference");
         window.findChild<QComboBox*>("selectionFilterCombo")->setCurrentIndex(0);flush();
@@ -4125,6 +4198,8 @@ static int verify_general_command_console(QApplication& application,AssemblyWork
             }
             run("undo");check(get().at("length_mm")==15,"Shaft Properties Undo lost its original length");
             auto* dialog=edit();auto* size=dialog->findChild<QComboBox*>("shaftThreadSize");
+            check(size->findText("M12")<0,"Unrelated thread offered on a 10 mm shaft");
+            dialog->findChild<QCheckBox*>("shaftThreadAllSizes")->click();
             const auto index=size->findText("M12");check(index>=0,"Missing shaft catalog size");
             size->setCurrentIndex(index);QMetaObject::invokeMethod(size,"activated",Qt::DirectConnection,Q_ARG(int,index));flush();
             check(std::abs(dialog->findChild<QDoubleSpinBox*>("shaftThreadRootDiameter")->value()-9.853)<1e-8,"GUI shaft catalog used an internal thread diameter");

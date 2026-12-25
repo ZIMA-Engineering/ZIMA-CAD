@@ -692,6 +692,33 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
     setProperty("zimaDocumentDecimalPlaces",decimal_places);
     update_viewer_numeric_context(*viewer_,*this);
     const auto publish_parameter_inspection=[this](const std::string& path) {
+        if(!properties_dialog_&&active_sketch_id_.empty())if(const auto* part=workspace_.open_part(workspace_.active_document_id())) {
+            std::vector<viewer::ThreadPickBand> bands;
+            for(const auto& feature:part->session.document().history) {
+                if(feature.feature_kind!=document::FeatureKind::ShaftThread||feature.suppressed||feature.shaft_thread.modeled)continue;
+                try {
+                    const auto request=kernel::resolve_shaft_thread(document::PartDocument::shaft_thread_request(feature));
+                    const auto& support=*request.shaft_face;
+                    const auto a=request.axis_direction,p=request.origin;
+                    const double length=request.start_offset+request.length;
+                    const auto end=request.end_plane_origin.value_or(kernel::Vec3{p.x+a.x*length,p.y+a.y*length,p.z+a.z*length});
+                    auto n=request.end_plane_origin?request.end_plane_normal:a;
+                    if(n.x*a.x+n.y*a.y+n.z*a.z<0.)n={-n.x,-n.y,-n.z};
+                    viewer::ThreadPickBand band{feature.id,path,support.owner_id,support.semantic_key,p,a,end,n,
+                        support.surface->radius,request.start_offset};
+                    if(!path.empty()) {
+                        const auto occurrence=assembly::InstancePath::decode(path);
+                        const auto& top=workspace_.displayed_document_id();
+                        band.origin=workspace_.occurrence_point_to_scene(top,occurrence,p);
+                        band.end=workspace_.occurrence_point_to_scene(top,occurrence,end);
+                        band.axis=workspace_.occurrence_direction_to_scene(top,occurrence,a);
+                        band.normal=workspace_.occurrence_direction_to_scene(top,occurrence,n);
+                    }
+                    bands.push_back(std::move(band));
+                } catch(const std::exception&) { /* Unresolved threads have no selection band. */ }
+            }
+            viewer_->set_thread_pick_bands(std::move(bands));
+        }
         viewer_->set_container_inspection(properties_dialog_==nullptr
             ?construction_dimension_object_id_:std::string{},path);
         refresh_edge_treatment_inspection_nodes();
@@ -3420,6 +3447,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             if(editing_sketch&&active_part->session.document().document_id==workspace_.active_document_id()) {
                 boundary.mesh=sketch_input_mesh(active_part->session);
                 append_mesh(boundary.mesh,sketch_viewer_mesh(*editing_sketch));
+            } else if (!sketch_properties_preview_id_.empty() && primitive_origin_preview_mesh_ &&
+                       !primitive_origin_preview_in_overlay_ && workspace_.active_occurrence_path()==part_rollback_->instance_path) {
+                // Earlier Sketches use a real rollback packet. Publish their draft
+                // in Body coordinates before placing the active occurrence.
+                auto preview=*primitive_origin_preview_mesh_;
+                if (!sketch_properties_body_id_.empty())
+                    preview=active_part->session.document().place_body_mesh(std::move(preview),sketch_properties_body_id_);
+                append_mesh(boundary.mesh,std::move(preview));
             }
             publish_mesh(workspace_.build_scene_with_part_override(
                 document.document_id,
@@ -3469,6 +3504,14 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 }
             }
             publish_mesh(std::move(display), fit_assembly_view);
+        }
+        // A Sketch authored through Feature Properties has no separate solid
+        // preview. Keep its draft out of the reusable pre-feature input, even
+        // on return from Sketcher. The transient channel places Body and occurrence.
+        if(owned_profile && primitive_origin_preview_mesh_ && !primitive_origin_preview_in_overlay_) {
+            const auto& owner=active_part->session.document().history[part_rollback_->history_limit];
+            if(owner.feature_kind==document::FeatureKind::Feature && owner.feature.type==document::FeatureType::Sketch)
+                viewer_->set_transient_context_mesh(*primitive_origin_preview_mesh_);
         }
     } else {
         const auto* active_assembly =

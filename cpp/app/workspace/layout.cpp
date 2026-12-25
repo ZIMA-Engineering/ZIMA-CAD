@@ -571,7 +571,7 @@ void AssemblyWorkspaceWindow::create_layout() {
             // Keep the View selection deterministic even when the item was
             // already current and Qt therefore emits no selection signal.
             viewer_->confirm_reference(active_sketch_id_,
-                semantic_key, {},
+                semantic_key, candidate.instance_path,
                 zima::viewer::CandidateKind::Dimension);
             state_->setText(tr("Vybrána kóta skici."));
         } else if (candidate.kind == zima::viewer::CandidateKind::SketchConstraint &&
@@ -594,7 +594,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 ++iterator;
             }
             viewer_->confirm_reference(active_sketch_id_,
-                "constraint:" + constraint_id.toStdString(), {},
+                "constraint:" + constraint_id.toStdString(), candidate.instance_path,
                 zima::viewer::CandidateKind::SketchConstraint);
             state_->setText(tr("Vybrána vazba skici."));
         } else if (candidate.kind ==
@@ -2414,8 +2414,10 @@ void AssemblyWorkspaceWindow::create_layout() {
                     sketch->corner_radii, [&](const auto& corner) { return corner.id == relation_id; });
                 viewer_->confirm_reference(sketch_id,
                     (corner_dimension ? "corner_dimension:" : dimension ? "dimension:" : "constraint:") + relation_id,
-                    {}, dimension ? zima::viewer::CandidateKind::Dimension
-                                  : zima::viewer::CandidateKind::SketchConstraint);
+                    sketch_id==active_sketch_id_ ? workspace_.active_occurrence_path()
+                        : item->data(0,Qt::UserRole+1).toString().toStdString(),
+                    dimension ? zima::viewer::CandidateKind::Dimension
+                              : zima::viewer::CandidateKind::SketchConstraint);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() ==
@@ -2428,7 +2430,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto kind = semantic_key.starts_with("sketch_axis:")
                     ? zima::viewer::CandidateKind::SketchAxis
                     : zima::viewer::CandidateKind::SketchExternalReference;
-                viewer_->confirm_reference(sketch_id, semantic_key, {}, kind);
+                viewer_->confirm_reference(sketch_id, semantic_key, workspace_.active_occurrence_path(), kind);
                 return;
             }
             if (item->data(0, Qt::UserRole + 3).toString() ==
@@ -2514,7 +2516,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                                 : "external_edge:" + geometry_id;
                     if (reference->broken) semantic_key += ":broken";
                 }
-                viewer_->confirm_reference(sketch_id, semantic_key, {}, candidate_kind);
+                viewer_->confirm_reference(sketch_id, semantic_key, workspace_.active_occurrence_path(), candidate_kind);
                 // `confirm_reference()` deliberately does not re-enter the
                 // View confirmation callback. Keep Tree-originated selection
                 // context actions in the same state explicitly.

@@ -12,6 +12,117 @@ static int verify_skeleton_limit_ui(QApplication& application,const std::filesys
             static_cast<void>(graph.create_body("Skeleton limit test"));graph.insert({document::PartHistoryKind::Feature,feature.id});
             part.set_body_history(graph);part.resolve_constructions();return part;
         };
+        for(const bool feature_sketch:{false,true}) {
+            auto part=document::PartDocument::create_default();
+            auto sketch=sketcher::Sketch::create_default();sketch.plane_auto=feature_sketch;
+            static_cast<void>(sketch.add_rectangle(-10,-8,10,8));
+            auto owner=feature_sketch?document::PartDocument::create_feature_container(sketch.id)
+                :document::PartDocument::create_sketch_container();
+            sketch.owner_container_id=owner.id;
+            if(feature_sketch) {
+                owner.feature.type=document::FeatureType::Sketch;
+                auto dimension=sketch.create_segment_dimension(sketch.segments.front().id,sketcher::DimensionKind::DistanceX);
+                sketch.apply_dimension(dimension);
+                check(sketch.set_dimension_placement(dimension.id,0,-12),"Cannot position layout dimension");
+            }
+            auto points=sketcher::Sketch::create_default();points.plane_auto=false;
+            for(double x:{-10.,10.})for(double y:{-8.,8.})static_cast<void>(points.add_point(x,y));
+            auto sweep=document::PartDocument::create_feature_container(points.id);points.owner_container_id=sweep.id;
+            sweep.feature.result_type=document::ProfileResultType::Curves;sweep.feature.sides[0].length=40;
+            part.history={owner,sweep};part.sketches={sketch,points};
+            document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Layout"));
+            for(const auto& item:part.history)graph.insert({document::PartHistoryKind::Feature,item.id});
+            part.set_body_history(graph);part.resolve_constructions();
+            const auto part_file=directory/(feature_sketch?"feature_SKELETON.prtz":"layout_SKELETON.prtz");
+            const auto cache=workspace::calculate_part_with_resolved_references(kernel,part);
+            part.save(part_file,cache);
+            auto top=assembly::AssemblyDocument::create_default();
+            auto source=document::component_source(part,cache);
+            auto occurrence=assembly::AssemblyDocument::create_part_occurrence("Layout",part.document_id,part_file,source);
+            occurrence.placement.x=25;top.components={occurrence};
+            const auto path=assembly::InstancePath{}.child(occurrence.occurrence_id).encoded();
+            const auto file=directory/(feature_sketch?"feature-preview.asmz":"layout-preview.asmz");top.save(file);
+            app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));
+            window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1400,1000);window.show();flush();
+            check(window.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open layout");flush();
+            const auto run=[&](const char* command,commands::Json args=commands::Json::object()) {
+                auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command",command},{"arguments",args}}.dump()));
+                if(!result.ok)throw std::runtime_error(result.message);flush();return result.data;
+            };
+            run("component.activate",{{"instance_path",path}});run("body.activate",{{"body",part.body_history.active_body_id()}});
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");
+            auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>("modelWorkspace"));
+            check(view&&tree,"Layout View or Tree is missing");
+            const auto before=run("documents");const auto calls=kernel::body_calculation_count.load();
+            auto count=[&](const std::string& id,std::string_view key) {
+                return std::ranges::count_if(view->mesh().edges,[&](const auto& edge) {
+                    return edge.reference.instance_path==path&&edge.reference.owner_id==id&&edge.reference.semantic_key.starts_with(key);
+                });
+            };
+            if(qEnvironmentVariableIsSet("ZIMA_THEME_PREVIEW")) {
+                view->set_view_direction({1.,-2.,1.3});view->fit_all();flush();
+                window.grab().save(qEnvironmentVariable("ZIMA_THEME_PREVIEW")+"-skeleton.png");
+            }
+            for(const bool commit:{false,true}) {
+                QTreeWidgetItem* row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==owner.id&&
+                    (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Missing Sketch container");window.show_tree_item_properties(row);flush();
+                if(feature_sketch)static_cast<void>(view->grabFramebuffer());
+                const auto visible=feature_sketch?view->property("paintedTransientSketchEdgeCount").toInt():count(sketch.id,"segment:");
+                check(visible==4&&count(sweep.id,"curve:from:")==0,"Rollback lost Sketch draft or retained downstream curves");
+                for(const auto& edge:view->mesh().edges)if(edge.reference.owner_id==sketch.id&&edge.reference.semantic_key.starts_with("segment:"))
+                    check(std::abs(std::abs(edge.points.front().x-25)-10)<1.e-7,"Sketch draft placed outside its occurrence");
+                auto* open=window.findChild<QPushButton*>(feature_sketch?"featureSketchButton":"sketchOpenButton");
+                check(open,"Missing Sketch Properties");
+                QWidget* dialog=open;while(dialog&&!qobject_cast<QDialog*>(dialog))dialog=dialog->parentWidget();
+                check(dialog,"Missing Sketch Properties window");
+                auto* buttons=dialog->findChild<QDialogButtonBox*>();check(buttons,"Sketch dialog buttons missing");
+                buttons->button(commit?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+                check(count(sweep.id,"curve:from:")==4,"Closing Properties did not restore the trajectories");
+            }
+            const auto it=std::ranges::find_if(view->mesh().edges,[&](const auto& e){return e.reference.owner_id==sweep.id&&e.reference.semantic_key.starts_with("curve:from:");});
+            check(it!=view->mesh().edges.end(),"Missing point extrusion");
+            const auto a=it->points.front(),b=it->points.back();
+            view->set_camera_frame({(a.x+b.x)*.5,(a.y+b.y)*.5-100,(a.z+b.z)*.5},{0,1,0},{0,0,1},viewer::ProjectionMode::Orthographic,100.,45.);flush();
+            const QPointF pixel(view->width()*.5,view->height()*.5);
+            for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease,QEvent::MouseButtonDblClick,QEvent::MouseButtonRelease}) {
+                QMouseEvent event(type,pixel,QPointF(view->mapToGlobal(pixel.toPoint())),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                    type==QEvent::MouseButtonPress||type==QEvent::MouseButtonDblClick?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);flush();
+                if(type==QEvent::MouseButtonRelease)check(std::ranges::any_of(tree->selectedItems(),[&](const auto* item){
+                    return item->data(0,Qt::UserRole).toString().toStdString()==sweep.id;
+                }),"Point extrusion click lost its Tree owner");
+            }
+            check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){return d.reference.owner_id==sweep.id;}),
+                "Point extrusion double click has no dimensions");
+            check(kernel::body_calculation_count.load()==calls&&run("documents")==before,"Layout inspection modified the document");
+            if(feature_sketch) {
+                view->clear_selection();tree->clearSelection();
+                QTreeWidgetItem* row{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==owner.id&&
+                    (*it)->data(0,Qt::UserRole+3)=="part-container"){row=*it;break;}
+                check(row,"Missing feature Sketch");window.show_tree_item_properties(row);flush();
+                auto* open=window.findChild<QPushButton*>("featureSketchButton");check(open,"Feature Sketch editor missing");
+                open->click();flush();
+                view->set_camera_frame({25,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,50.,45.);flush();
+                const auto key="dimension:"+sketch.dimensions.front().id;
+                const auto& dims=view->mesh().dimensions;
+                const auto found=std::ranges::find_if(dims,[&](const auto& d){return d.reference.semantic_key==key&&d.reference.instance_path==path;});
+                check(found!=dims.end(),"Active Sketch dimension missing");
+                const viewer::ViewerCandidate target{viewer::CandidateKind::Dimension,0,std::size_t(found-dims.begin()),sketch.id,key,path};
+                const auto label=view->candidate_dimension_label_position(target);check(label.has_value(),"Sketch label unavailable");
+                for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                    QMouseEvent event(type,QPointF(*label),QPointF(view->mapToGlobal(*label)),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);
+                }
+                flush();const auto hit=view->confirmed_candidate();
+                check(hit&&hit->semantic_key==key&&hit->instance_path==path&&tree->currentItem()&&
+                    tree->currentItem()->data(0,Qt::UserRole).toString().toStdString()==sketch.dimensions.front().id,
+                    "Sketch dimension click lost occurrence or Tree identity");
+            }
+        }
         for(bool skeleton_source:{false,true})for(bool point_target:{false,true}) {
         auto source=make_part(10,10,20),part=make_part(2,3,1),ordinary=make_part(3,3,25);
         const auto source_cache=workspace::calculate_part_with_resolved_references(kernel,source);

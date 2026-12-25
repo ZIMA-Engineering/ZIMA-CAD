@@ -62,7 +62,14 @@ bool commit_shaft_thread(Workspace& live,const kernel::OcctKernel& kernel,const 
         if(!feature.shaft_thread.end)throw ShaftThreadOperationError("missing_reference","Select a shaft thread end face.");
         bind(*feature.shaft_thread.end);
     }
-    static_cast<void>(kernel::resolve_shaft_thread(document::PartDocument::shaft_thread_request(feature,&references)));
+    const auto resolved=kernel::resolve_shaft_thread(document::PartDocument::shaft_thread_request(feature,&references));
+    if(resolved.side==kernel::ThreadSurfaceRequest::Side::Internal) {
+        const double diameter=2.*resolved.root_radius;
+        if(stored&&stored->value_locks.contains("root_diameter")&&feature.value_locks.contains("root_diameter")&&
+            stored->shaft_thread.root_diameter!=diameter)
+            throw ShaftThreadOperationError("value_locked","Unlock the dimension before changing it.");
+        feature.shaft_thread.root_diameter=diameter;
+    }
     if(stored&&*stored==feature)return false;
     auto next=before;
     const auto feature_id=feature.id;

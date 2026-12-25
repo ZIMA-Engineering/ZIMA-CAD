@@ -1,5 +1,6 @@
 #pragma once
 #include "sketch_profile_wire.hpp"
+#include "shaft_thread_preview.hpp"
 #include "workspace/edge_treatment_preview.hpp"
 #include <zima/document/feature_material_wire.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
@@ -71,6 +72,10 @@ inline std::vector<kernel::ViewerEdge> authored_feature_wire(
         if(body&&place_body)mesh=doc.place_body_mesh(std::move(mesh),body->scope.id);
         return std::move(mesh.edges);
     };
+    if(feature->feature_kind==document::FeatureKind::ShaftThread) {
+        // Bound cylinder and end face snapshots already use Part coordinates.
+        return shaft_thread_preview(*feature,{}).edges;
+    }
     if(selected_sketch!=doc.sketches.end()||authored_sketch_profile(*feature)) {
         const auto sketch=selected_sketch!=doc.sketches.end()?selected_sketch:
             std::ranges::find(doc.sketches,feature->id,&sketcher::Sketch::owner_container_id);

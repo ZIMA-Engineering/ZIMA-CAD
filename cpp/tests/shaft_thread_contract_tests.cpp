@@ -40,6 +40,33 @@ int main() {
     try {
         kernel::OcctKernel kernel;
         verify_curved_hole_thread(kernel);
+        {
+            auto sleeve=document::PartDocument::create_default();
+            const auto stock=test::circular_feature(sleeve,12.,10.);
+            auto bore=test::circular_feature(sleeve,4.25,10.);
+            bore.combine_mode=document::CombineMode::Subtract;sleeve.history={stock,bore};
+            const auto plain=kernel.evaluate_history(sleeve.kernel_operations());
+            auto thread=document::PartDocument::create_shaft_thread_container();
+            const auto start=test::profile_key(sleeve,stock,"z_min");
+            for(const auto& ref:plain.back().mesh.original_references.triangle_references)if(ref.surface) {
+                if(ref.owner_id==bore.id&&ref.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder)thread.shaft_thread.cylinder=ref;
+                if(ref.owner_id==stock.id&&ref.semantic_key==start)thread.shaft_thread.start=ref;
+            }
+            thread.shaft_thread.modeled=true;thread.shaft_thread.length=4.;thread.shaft_thread.runout_enabled=false;
+            const auto request=document::PartDocument::shaft_thread_request(thread);
+            const auto resolved=kernel::resolve_shaft_thread(request);
+            require(resolved.side==kernel::ThreadSurfaceRequest::Side::Internal&&
+                std::abs(resolved.root_radius-4.25)<1.e-8&&resolved.nominal_radius==5.,"Wrong internal thread radii");
+            bool rejected=false;
+            try {auto invalid=request;invalid.nominal_radius=4.25;kernel::resolve_shaft_thread(invalid);}
+            catch(const std::runtime_error&){rejected=true;}
+            require(rejected,"Nominal diameter equal to the bore was accepted");
+            sleeve.history.push_back(thread);
+            const auto result=kernel.evaluate_history(sleeve.kernel_operations());
+            require(result.back().calculation_errors.empty()&&result.back().volume<plain.back().volume-1.e-5&&
+                result.back().volume>plain.back().volume-std::acos(-1.)*(25.-4.25*4.25)*10.,
+                "Standalone modeled internal thread did not cut the bore");
+        }
         for(double diameter:{8.,8.5}) {
             auto plain=document::PartDocument::create_default();plain.history.push_back(test::rectangular_feature(plain,{25,25,20}));
             auto hole=document::PartDocument::create_thread_container();hole.thread.enabled=false;hole.thread.nominal_diameter=diameter;
