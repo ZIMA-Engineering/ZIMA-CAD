@@ -760,6 +760,11 @@ void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_i
                 *flat_profile_seeded=true;dialog->set_pending_sketch(resolved_sketch);return;
             }
             *prepared_sketch = resolved_sketch;
+            // The embedded editor opens before OK. Keep its display Origin in
+            // the same resolved frame as the draft, without touching history.
+            if (!sketch_feature && tree_edit_dialog_ == dialog && tree_edit_sketch_container_ &&
+                tree_edit_sketch_container_->id == sketch.owner_container_id)
+                tree_edit_sketch_container_->placement = geometric_placement;
             // A Bend draft has no meaningful wire until its attachment frame
             // is defined. Two independent manual references can fix rotation
             // while leaving the station along the edge available for editing.

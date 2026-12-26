@@ -543,25 +543,29 @@ zima::kernel::ViewerMesh AssemblyWorkspaceWindow::active_part_origins(
     const auto* editing_body = owned_sketch ? sketch_body(*sketch) : nullptr;
     const zima::document::HistoryContainer* sketch_owner = owned_sketch
         ? document.find_container(sketch->owner_container_id) : nullptr;
-    if (!sketch_owner && owned_sketch && pending_profile_feature_ &&
-            pending_profile_feature_->id == sketch->owner_container_id)
-        sketch_owner = &*pending_profile_feature_;
+    const bool draft_origin = owned_sketch && sweep_profile_sketch_draft_ &&
+        sweep_profile_sketch_draft_->id == sketch->id && tree_edit_dialog_ &&
+        tree_edit_sketch_container_ && tree_edit_sketch_container_->id == sketch->owner_container_id &&
+        tree_edit_sketch_container_->feature_kind == zima::document::FeatureKind::Sketch;
+    const bool pending_origin = !sketch_owner && owned_sketch && pending_profile_feature_ &&
+        pending_profile_feature_->id == sketch->owner_container_id;
+    if (draft_origin) sketch_owner = &*tree_edit_sketch_container_;
+    else if (pending_origin) sketch_owner = &*pending_profile_feature_;
     const bool placed_sketch = sketch_owner &&
         !sketch_owner->placement.references.empty();
     if (owned_sketch) {
         const auto& owner_id = sketch->owner_container_id;
-        auto origins = document.history_origin_reference_geometry_before({});
-        if (!document.find_container(owner_id) && pending_profile_feature_ &&
-            pending_profile_feature_->id == owner_id) {
+        if (draft_origin || pending_origin) {
             zima::document::PartDocument carrier;
-            carrier.history.push_back(*pending_profile_feature_);
+            carrier.history.push_back(*sketch_owner);
             auto pending = local_origin_display_mesh(
                 carrier.history_origin_reference_geometry_before({}), {owner_id + ":origin"});
             if (const auto* body = sketch_body(*sketch))
                 pending = document.place_body_mesh(std::move(pending), body->scope.id);
             append_mesh(result, std::move(pending));
         } else {
-            append_mesh(result, local_origin_display_mesh(origins, {owner_id + ":origin"}));
+            append_mesh(result, local_origin_display_mesh(
+                document.history_origin_reference_geometry_before({}), {owner_id + ":origin"}));
         }
     }
     if (!owned_sketch && (active.empty() || section_dialog_ || dynamic_cast<BodyPropertiesDialog*>(primitive_reference_dialog_))) {

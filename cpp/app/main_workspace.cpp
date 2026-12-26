@@ -6399,7 +6399,13 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
     for (auto* dialog : window.findChildren<QDialog*>())
         if (auto* value=dynamic_cast<zima::app::SketchPropertiesDialog*>(dialog);value && value->isVisible())
             sketch_dialog=value;
-    if (!verify(sketch_dialog && sketch_dialog->set_reference(0,
+    if (!verify(sketch_dialog,"Cannot find the Sketch Properties editor"))return 1;
+    open->click();flush();
+    if(!verify(std::ranges::count_if(new_viewer->mesh().axes,[&](const auto& axis){
+            return axis.reference.owner_id==body_id+":origin";
+        })==3,"An unplaced Sketch lost its owning Body Origin"))return 1;
+    window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+    if (!verify(sketch_dialog->isVisible() && sketch_dialog->set_reference(0,
             {{},body.origin().id,"origin:point"},"Počátek tělesa"),
             "Sketch placement does not accept its Body origin")) return 1;
     auto* plane_offset=sketch_dialog->findChild<QDoubleSpinBox*>("sketchPlaneOffset");
@@ -6429,11 +6435,11 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
     if (!verify(viewer && std::ranges::any_of(viewer->mesh().points,[&](const auto& point) {
             return point.reference.owner_id==sketch.id && near(point.position,{80,40,5});
         }),"Body Sketch was not transformed exactly once into document coordinates")) return 1;
-    if (!verify(std::ranges::any_of(viewer->mesh().axes,[&](const auto& axis) {
-            return axis.reference.owner_id==container.id+":origin";
-        }) && std::ranges::none_of(viewer->mesh().axes,[&](const auto& axis) {
+    if (!verify(std::ranges::count_if(viewer->mesh().axes,[&](const auto& axis) {
+            return axis.reference.owner_id==container.id+":origin" && near(axis.point,{80,40,25});
+        })==3 && std::ranges::none_of(viewer->mesh().axes,[&](const auto& axis) {
             return axis.reference.owner_id==body_id+":origin";
-        }),"Sketcher displays Body Origin instead of its container Origin")) return 1;
+        }),"Placed Sketch must show its container Origin without automatic Body axes")) return 1;
     if(perpendicular_junction_only) {
         const auto before=*sketch.find_point(perpendicular_junction);
         std::optional<QPointF> picked;
@@ -6471,7 +6477,7 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
             if(dialog->isVisible()&&
                dialog->findChild<QPushButton*>("sketchOpenButton")) {
                 dialog->findChild<QDialogButtonBox*>()->button(
-                    QDialogButtonBox::Cancel)->click();flush();
+                    QDialogButtonBox::Ok)->click();flush();
                 returned=true;break;
             }
         if(!verify(returned,
@@ -6592,10 +6598,8 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
         const auto draft=sketch_dialog->pending_value().first;
         if(!verify(draft.dimension_layouts.size()==sketch.dimensions.size(),"Draft did not retain all grip changes"))return 1;
         if(!verify(zima::sketcher::Sketch::from_serialized(draft.serialized()).dimension_layouts==draft.dimension_layouts,"Sketch lost presentation on round trip"))return 1;
-        sketch_dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+        sketch_dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-        // Standalone Sketch editing commits its changes before opening a new
-        // Properties transaction. Cancelling that new dialog preserves them.
         if(!verify(PartDocument::load(path).sketches.front().dimension_layouts==draft.dimension_layouts,"Reopening properties lost committed Sketch grips"))return 1;
         std::cout<<"Actual rotated Sketch grips, plane, persistence and property reopen passed\n";
         return 0;
@@ -6618,11 +6622,11 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
             QMouseEvent release(QEvent::MouseButtonRelease,*hit,global,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
             QApplication::sendEvent(viewer,&press);QApplication::sendEvent(viewer,&release);flush();
         }
-        window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-        const auto lower_saved=PartDocument::load(path);
-        if(!verify(lower_saved.sketches.front().segments.size()==sketch.segments.size()+1,
+        // The entire edit stays private until Finish followed by Properties OK.
+        const auto* draft=window.active_sketch_for_test();
+        if(!verify(draft && draft->segments.size()==sketch.segments.size()+1,
             "Segment between circle keypoints was not created"))return 1;
-        const auto& committed=lower_saved.sketches.front();
+        const auto& committed=*draft;
         const auto& line=committed.segments.back();
         for (const auto& curve : {tangent_first,tangent_second}) {
             if(!verify(std::ranges::any_of(committed.constraints,[&](const auto& c) {
@@ -6654,11 +6658,10 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
     if (!verify(std::ranges::any_of(candidates,[&](const auto& candidate) {
             return candidate.owner_id==sketch.id && candidate.kind==zima::viewer::CandidateKind::SketchPoint;
         }),"Point created by a View ray does not return to the same screen position")) return 1;
-    window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
-    const auto saved=PartDocument::load(path);
-    const auto& result=saved.sketches.front();
-    if (!verify(result.points.size()==sketch.points.size()+1 && near(result.resolved_origin,{}),
-            "Body Sketch input was not persisted in local coordinates")) return 1;
+    const auto* result=window.active_sketch_for_test();
+    if (!verify(result && result->points.size()==sketch.points.size()+1 && near(result->resolved_origin,{}),
+            "Body Sketch draft is not in local coordinates")) return 1;
+    const auto edited_points=result->points.size();
     auto* external=window.findChild<QAction*>("sketchExternalReferenceAction");
     if (!verify(external && external->isEnabled(),"External reference command unavailable in Body Sketch")) return 1;
     external->trigger();flush();
@@ -6684,8 +6687,19 @@ int verify_body_sketch_ui(QApplication& application, const std::filesystem::path
     QApplication::sendEvent(viewer,&source_move);QApplication::sendEvent(viewer,&source_press);
     QApplication::sendEvent(viewer,&source_release);flush();
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+    const auto before_ok=PartDocument::load(path);
+    if(!verify(before_ok.sketches.front().segments.size()+2==sketch.segments.size() &&
+        before_ok.sketches.front().external_references.empty(),"Sketch draft escaped Properties"))return 1;
+    window.findChild<QAction*>("finishSketchAction")->trigger();flush();
+    if(!verify(sketch_dialog->isVisible(),"Sketch did not return to Properties"))return 1;
+    sketch_dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+    window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     const auto referenced=PartDocument::load(path);
-    const auto& references=referenced.sketches.front().external_references;
+    const auto& stored=referenced.sketches.front();
+    if(!verify(stored.segments.size()==sketch.segments.size() && stored.points.size()==edited_points &&
+        near(stored.resolved_origin,{}) && stored.constraints==sketch.constraints,
+        "Body Sketch lost local points or tangent contacts on reopen"))return 1;
+    const auto& references=stored.external_references;
     if (!verify(references.size()==1 && references.front().cached_points.size()==1 &&
             std::hypot(references.front().cached_points.front()[0]-10,
                 references.front().cached_points.front()[1]-5)<1e-6,

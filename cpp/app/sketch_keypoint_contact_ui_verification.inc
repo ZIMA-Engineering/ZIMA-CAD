@@ -19,7 +19,10 @@ int verify_sketch_keypoint_contact_ui(QApplication& application,const std::files
             part.history={feature};part.sketches={sketch};document::BodyHistoryGraph graph;const auto body=graph.create_body("C+K");
             graph.insert({document::PartHistoryKind::Feature,feature.id});part.set_body_history(graph);part.resolve_constructions();
             const auto path=directory/("keypoint-contact-"+std::to_string(kind)+"-"+std::to_string(reverse_order)+".prtz");part.save(path);
-            app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));window.resize(1200,900);window.show();
+            app::AssemblyWorkspaceWindow window(QString::fromStdString(directory.string()));
+            // Keep desktop pointer events out of the synthetic hover/cycle sequence.
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HIDDEN_WINDOWS"))window.setAttribute(Qt::WA_DontShowOnScreen);
+            window.resize(1200,900);window.show();
             check(window.open_document_path(QString::fromStdString(path.string())),"C+K fixture did not open");flush();
             check(activate_test_body(application,window,body),"C+K Body cannot activate");flush();
             auto* tree=window.findChild<QTreeWidget*>("documentTree");
