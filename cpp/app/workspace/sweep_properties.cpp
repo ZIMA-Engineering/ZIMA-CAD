@@ -92,8 +92,9 @@ void AssemblyWorkspaceWindow::show_sweep2d_properties(const std::string& id) {
 void AssemblyWorkspaceWindow::show_helical_sweep_properties(const std::string& id) {
     show_sweep_properties(zima::document::FeatureKind::HelicalSweep,id);
 }
-void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind kind,const std::string& id,
+void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind kind,std::string id,
         bool rectangular,bool helical_curve) {
+    if(!enter_property_context(id))return;
     if(properties_dialog_||!active_sketch_id_.empty())return;
     auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
     const auto occurrence=resolve_active_occurrence(part->session.document().document_id);if(!occurrence)return;
@@ -578,7 +579,8 @@ void AssemblyWorkspaceWindow::show_sweep_properties(zima::document::FeatureKind 
 }
 
 void AssemblyWorkspaceWindow::show_sweep3d_properties(
-    const std::string& container_id, bool start_as_curve) {
+    std::string container_id, bool start_as_curve) {
+    if(!enter_property_context(container_id))return;
     if (properties_dialog_ != nullptr) return;
     auto* part = workspace_.open_part(workspace_.active_document_id());
     if (part == nullptr) return;

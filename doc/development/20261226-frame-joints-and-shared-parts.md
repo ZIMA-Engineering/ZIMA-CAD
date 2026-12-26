@@ -8,7 +8,9 @@ An individual position accepts roll in degrees. The common quarter-turn control 
 
 Each frame position retains its design section, corrections and joint solution. An assigned copy substitutes a shared Part at that site. Explicit orientation may deliberately leave a gap or an overlap. Detaching restores the local design with a separate Part. Turning or detaching a copy leaves a subsequently drilled original intact. Other geometric edits retain the existing changed-source guard.
 
-On dissolution the occurrences remain independently placed. Opening a copy's feature or plane properties uses the original occurrence of the shared Part. Removing the original allows editing from the surviving occurrence. Ordinary repeated components keep their previous behavior.
+On dissolution the occurrences remain independently placed. Activating a copy, editing a local feature and changing ordinary dimensions keep the selected occurrence. Opening Properties for a feature with an Assembly reference uses the exact dependent occurrence saved on that feature. This also applies to a repeated Part outside a frame. A second occurrence can own that reference even when another occurrence appears first in the Tree.
+
+The open Assembly is authoritative. When opening Properties from a standalone Part, the desktop can locate a saved Assembly in the Part directory, its parent or the working directory. It verifies the Assembly ID, the occurrence chain and the dependent Part ID. A missing, suppressed or ambiguous context leaves the local definition available for repair. Navigation adds no dependency, changes no native format and does not regenerate the Assembly.
 
 Renaming a generated Part through the normal file rename command updates both occurrence paths and matching frame source stamps. A stamp that was stale before the rename stays stale. A subsequent rebuild preserves the generated member's filename in a new output directory. Previously saved sources remain available for undo.
 

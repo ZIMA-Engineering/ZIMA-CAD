@@ -1,7 +1,40 @@
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/document/linked_sketch_visit.hpp>
+#include <zima/document/placement_reference_visit.hpp>
+#include <algorithm>
 namespace zima::workspace {
+std::optional<PropertyContext> property_context(const document::PartDocument& part,const std::string& id) {
+    if(id.empty())return {};
+    std::optional<PropertyContext> result;
+    bool ambiguous=false;
+    const auto record=[&](const std::string& top,const std::string& path) {
+        if(top.empty()||path.empty())return;
+        if(result&&*result!=PropertyContext{top,path})ambiguous=true;
+        result=PropertyContext{top,path};
+    };
+    const auto reference=[&](const auto& ref) {
+        if(ref.external_source)record(ref.external_source->context_assembly_id,ref.external_source->dependent_instance_path);
+    };
+    const auto* feature=part.find_container(id);
+    for(const auto& sketch:part.sketches)if(sketch.id==id||sketch.owner_container_id==id) {
+        if(!feature)feature=part.find_container(sketch.owner_container_id);
+        for(const auto& ref:sketch.external_references)
+            record(ref.context_assembly_document_id,ref.context_instance_path);
+    }
+    if(feature) {
+        document::placement_reference_visit_detail::feature(*feature,reference);
+        if(feature->feature_kind==document::FeatureKind::Feature)
+            document::visit_feature_targets(feature->feature,reference);
+        document::visit_linked_sketch_definitions(*feature,[&](const auto& item,auto*) {
+            const auto& binding=*item.feature.linked_sketch;
+            if(binding.document_id!=part.document_id)record(binding.context_assembly_id,binding.dependent_instance_path);
+        });
+    }else if(const auto* object=part.find_construction(id))
+        document::placement_reference_visit_detail::construction(*object,reference);
+    return ambiguous?std::nullopt:result;
+}
 void relink_component_source(Workspace& live,const std::string& owner,const std::string& occurrence,
     const std::filesystem::path& requested,const std::function<void(std::function<void()>)>& runner) {
     const auto* state=live.open_assembly(owner);
@@ -82,21 +115,7 @@ std::filesystem::path source_path(const Workspace& workspace,const std::string& 
 ComponentSourceOpen activate_component_source(Workspace& workspace,const std::string& top_id,const assembly::InstancePath& requested,
     const std::function<void(std::function<void()>)>& runner,const std::function<void(const std::filesystem::path&)>& before_read) {
     auto source=open_component_source(workspace,top_id,requested,runner,before_read);
-    // Route editing only. Selection, placement and external reference picking
-    // must keep the actual clicked occurrence and all enclosing instances.
-    auto& path=source.source_instance_path;
-    if(const auto address=workspace.resolve_occurrence(top_id,path);address&&!path.occurrence_ids.empty()){
-        if(const auto* owner=workspace.open_assembly(address->owner_assembly_document_id)){
-            const auto& doc=owner->session.document();
-            const auto it=doc.frame_copy_origins.find(path.occurrence_ids.back());
-            if(it!=doc.frame_copy_origins.end()){
-                const auto* original=doc.find_occurrence(it->second);
-                if(original&&original->source_document_id==source.document_id&&!original->suppressed)
-                    path.occurrence_ids.back()=it->second;
-            }
-        }
-    }
-    if(!workspace.activate_occurrence(top_id,path))
+    if(!workspace.activate_occurrence(top_id,source.source_instance_path))
         throw ComponentOperationError("occurrence_not_found","The requested component occurrence does not exist.");
     return source;
 }

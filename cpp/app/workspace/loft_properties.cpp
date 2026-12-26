@@ -28,7 +28,8 @@ struct LoftEditorCache {
     unsigned preview_builds{},scene_publications{};
 };
 }
-void AssemblyWorkspaceWindow::show_loft_properties(const std::string& id) {
+void AssemblyWorkspaceWindow::show_loft_properties(std::string id) {
+    if(!enter_property_context(id))return;
     if(properties_dialog_||!active_sketch_id_.empty())return;
     auto* part=workspace_.open_part(workspace_.active_document_id());if(!part)return;
     const auto document_id=part->session.document().document_id;

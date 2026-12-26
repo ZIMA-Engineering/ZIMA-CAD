@@ -75,9 +75,10 @@ struct PreparedProfileControls {
 
 void AssemblyWorkspaceWindow::show_primitive_properties(
     zima::document::FeatureKind feature_kind,
-    const std::string& container_id, bool sheet_metal,
+    std::string container_id, bool sheet_metal,
     std::optional<zima::document::FeatureType> feature_preset, bool rotation_preset, bool twist_preset, bool wrap_relief_preset, bool projection_relief_preset, bool planar_surface_preset, bool internal_gear_preset, bool bevel_gear_preset, bool worm_preset, bool worm_wheel_preset, bool herringbone_preset, bool internal_helical_preset, bool rack_preset,
     std::optional<zima::document::gear_geometry::Kind> gear_kind_preset, document::SplineFamily spline_preset, bool straight_relief_preset) {
+    if(!enter_property_context(container_id))return;
     if(workspace_.part_read_only(workspace_.active_document_id()))return;
     QElapsedTimer profile_timer;profile_timer.start();
     const bool profile_command=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");

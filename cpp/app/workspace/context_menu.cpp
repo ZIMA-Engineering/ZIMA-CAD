@@ -13,10 +13,105 @@
 #include "../component_source_file.hpp"
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/sheet_from_body.hpp>
+#include <QDir>
+#include <QFile>
+#include <zima/workspace/native_documents.hpp>
 
 namespace zima::app {
 using namespace workspace_detail;
 
+bool AssemblyWorkspaceWindow::enter_property_context(const std::string& id) {
+    if(id.empty()||properties_dialog_||!active_sketch_id_.empty())return true;
+    const auto part_id=workspace_.active_document_id();
+    const auto* part=workspace_.open_part(part_id);
+    if(!part)return true;
+    const auto context=workspace::property_context(part->session.document(),id);
+    if(!context||(context->top==workspace_.displayed_document_id()&&
+                 context->occurrence==workspace_.active_occurrence_path()))return true;
+    // Missing or conflicting context leaves the local definition available for
+    // repair. Never substitute another instance simply because its file matches.
+    try {
+        const auto path=assembly::InstancePath::decode(context->occurrence);
+        const auto matches=[&](const assembly::AssemblyDocument& doc) {
+            if(doc.document_id!=context->top||path.occurrence_ids.empty())return false;
+            const auto address=workspace::resolve_document_occurrence(doc,path);
+            if(!address||address->source_document_id!=part_id)return false;
+            const auto* item=doc.find_occurrence(path.occurrence_ids.front());
+            if(!item||item->suppressed)return false;
+            auto* children=&item->nested_snapshot;
+            for(std::size_t i=1;i<path.occurrence_ids.size();++i) {
+                const auto found=std::ranges::find(*children,path.occurrence_ids[i],&assembly::OccurrenceSnapshot::occurrence_id);
+                if(found==children->end()||found->manually_suppressed||found->dependency_suppressed)return false;
+                children=&found->children;
+            }
+            return true;
+        };
+        if(auto* top=workspace_.open_assembly(context->top)) {
+            if(!matches(top->session.document())||workspace_.derived_source_path(context->top,path)!=path)return true;
+            if(context->top!=workspace_.displayed_document_id()){
+                remember_document_camera();
+                top->background_import_source=false;
+                workspace_.activate(context->top);
+                workspace_.display_top_level(context->top);
+                finish_document_switch(false);
+            }
+        }else {
+            // Only the context ID is persisted. Probe nearby native headers on
+            // explicit Properties. Nested snapshots require the source Assembly.
+            const auto directory=part->path.parent_path();
+            const auto working=working_directory_;
+            QString candidate;
+            run_background_task([&]{
+                QSet<QString> files;
+                for(const auto& folder:{directory,directory.parent_path(),working}){
+                    if(folder.empty()||folder==folder.root_path())continue;
+                    QDir dir(QString::fromStdString(document::path_to_utf8(folder)));
+                    for(const auto& file:dir.entryInfoList({"*.asmz"},QDir::Files|QDir::NoSymLinks)){
+                        if(files.contains(file.absoluteFilePath()))continue;
+                        files.insert(file.absoluteFilePath());
+                        QFile input(file.absoluteFilePath());
+                        if(!input.open(QIODevice::ReadOnly))continue;
+                        const auto key=QByteArray::fromStdString(context->top);
+                        bool hit=input.read(8192).contains(key);
+                        if(!hit&&input.size()>8192&&input.seek(input.size()-8192))
+                            hit=input.read(8192).contains(key);
+                        if(!hit)continue;
+                        try {
+                            auto doc=assembly::AssemblyDocument::load(std::filesystem::u8path(file.absoluteFilePath().toStdString()),{},false);
+                            if(doc.document_id!=context->top)continue;
+                            // Inspect only the definitions on the requested branch.
+                            // The normal Open below owns loading the actual scene.
+                            bool valid=true;
+                            for(std::size_t depth=0;depth<path.occurrence_ids.size();++depth) {
+                                const auto* node=doc.find_occurrence(path.occurrence_ids[depth]);
+                                if(!node||node->suppressed){valid=false;break;}
+                                if(depth+1==path.occurrence_ids.size()){
+                                    valid=node->source_document_id==part_id;
+                                    break;
+                                }
+                                if(node->source_kind!=assembly::ComponentSourceKind::Assembly){valid=false;break;}
+                                const auto next_id=node->source_document_id;
+                                const auto next=doc.native_source_path.parent_path()/node->source_path;
+                                doc=assembly::AssemblyDocument::load(next,{},false);
+                                if(doc.document_id!=next_id){valid=false;break;}
+                            }
+                            if(!valid)continue;
+                            if(!candidate.isEmpty()){candidate.clear();return;}
+                            candidate=file.absoluteFilePath();
+                        }catch(const std::exception&){continue;}
+                    }
+                }
+            });
+            if(workspace_.active_document_id()!=part_id)return false;
+            if(candidate.isEmpty())return true;
+            if(!open_document_path(candidate)||workspace_.displayed_document_id()!=context->top)
+                return workspace_.active_document_id()==part_id;
+            const auto* loaded=workspace_.open_assembly(context->top);
+            if(!loaded||!matches(loaded->session.document())||workspace_.derived_source_path(context->top,path)!=path)return false;
+        }
+        return activate_occurrence_for_test(context->occurrence)&&workspace_.active_document_id()==part_id;
+    }catch(const std::exception&){return workspace_.active_document_id()==part_id;}
+}
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
     if(workspace_.part_read_only(workspace_.active_document_id())) {

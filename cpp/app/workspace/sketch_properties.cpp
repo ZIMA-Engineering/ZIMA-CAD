@@ -33,9 +33,10 @@ namespace zima::app {
 using namespace workspace_detail;
 
 
-void AssemblyWorkspaceWindow::show_sketch_properties(const std::string& sketch_id,
+void AssemblyWorkspaceWindow::show_sketch_properties(std::string sketch_id,
         bool holes_mode, bool bend_mode, bool flat_mode,
         bool sheet_profile_mode, bool line_bend_mode) {
+    if(!enter_property_context(sketch_id))return;
     if (properties_dialog_ != nullptr) return;
     auto* part = workspace_.open_part(workspace_.active_document_id());
     auto* assembly = workspace_.open_assembly(workspace_.active_document_id());

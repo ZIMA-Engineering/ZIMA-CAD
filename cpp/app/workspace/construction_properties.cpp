@@ -58,7 +58,8 @@ kernel::ViewerReferenceGeometry construction_draft_inputs(
 }
 
 void AssemblyWorkspaceWindow::show_construction_properties(
-    zima::document::ConstructionKind kind, const std::string& object_id) {
+    zima::document::ConstructionKind kind, std::string object_id) {
+    if(!enter_property_context(object_id))return;
     if (properties_dialog_ != nullptr) return;
     auto* part = workspace_.open_part(workspace_.active_document_id());
     auto* assembly = workspace_.open_assembly(workspace_.active_document_id());

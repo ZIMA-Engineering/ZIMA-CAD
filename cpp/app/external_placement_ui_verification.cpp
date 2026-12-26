@@ -165,7 +165,7 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                     chosen_binding.external_source->source_instance_path==source_path.encoded(),
                     "Extrusion fixture changed the injected native source identity");
                 for(int trial=0;trial<3;++trial) {
-                    auto* open=pending->findChild<QPushButton*>("primitiveOwnSketchButton");check(open&&open->isEnabled(),"Owned Sketch unavailable");
+                    auto* open=pending->findChild<QPushButton*>("featureSketchButton");check(open&&open->isEnabled(),"Owned Sketch unavailable");
                     open->click();flush();check(window.active_sketch_for_test(),"Sketch entry failed");
                     if(!trial) {
                         auto* circle=window.findChild<QAction*>("sketchCircleAction");check(circle&&circle->isEnabled(),"Circle tool unavailable");circle->trigger();flush();
@@ -299,6 +299,14 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
                 for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole).toString().toStdString()==feature){item=*it;break;}
                 check(item,"Standalone bound feature missing");current_window->show_tree_item_properties(item);flush();check(dialog(),"Standalone reference Properties missing");return dialog();
             };
+            const auto revision=standalone.workspace_.open_part(dependent.document_id)->session.revision();
+            pending=edit();
+            check(standalone.active_occurrence_path_for_test()==dependent_path.encoded()&&
+                  standalone.workspace_.displayed_document_id()==binding.external_source->context_assembly_id,
+                  "Properties did not open the saved Assembly occurrence");
+            pending->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+            check(standalone.workspace_.open_part(dependent.document_id)->session.revision()==revision,
+                "Entering a reference context changed Part history");
             const auto unchanged=run("documents");const auto unchanged_calculations=kernel::body_calculation_count.load();
             pending=edit();position(pending->pending_value().placement);
             pending->buttons()->button(QDialogButtonBox::Ok)->click();flush();
@@ -320,6 +328,21 @@ int verify_external_placement_ui(QApplication& application,const std::filesystem
             check(saved.find_container(feature)->placement.references.front()==binding,"Undo clear did not restore external binding");
             run("redo");run("save");saved=document::PartDocument::load(dependent_file);position(saved.find_container(feature)->placement);
             check(saved.find_container(feature)->placement.references.empty(),"Redo clear restored a removed binding");
+            if(nested) {
+                const auto other=assembly::InstancePath{}.child(source_path.occurrence_ids.front()).child(dependent_occurrence);
+                check(standalone.activate_occurrence_for_test(other.encoded()),"Cannot activate repeated Part");
+                flush();
+                standalone.show_primitive_properties(saved.find_container(feature)->feature_kind,feature);flush();
+                check(dialog()&&standalone.active_occurrence_path_for_test()==other.encoded(),
+                    "Local Properties changed occurrence");
+                dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                run("undo");
+                standalone.show_primitive_properties(saved.find_container(feature)->feature_kind,feature);flush();
+                check(dialog()&&standalone.active_occurrence_path_for_test()==dependent_path.encoded(),
+                    "Restored external binding did not return to its authored occurrence");
+                dialog()->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                run("redo");
+            }
             check(read_bytes(source_file)==original_source,"Standalone binding editing modified the source");
             // Exercise destruction with both the owned editor and its parent
             // hidden behind embedded Sketcher. No draft may outlive the window.

@@ -884,11 +884,20 @@
                         isolated.active_occurrence_path()==assembly::InstancePath{{expected}}.encoded(),"Wrong frame edit occurrence");
                     check(workspace::deactivate_component_source(isolated),"Cannot exit shared Part");
                 };
-                activate(original);
+                activate(copy);
+                auto definition=isolated.open_part(isolated.open_assembly(top)->session.document().find_occurrence(copy)->source_document_id)->session.document();
+                auto& local=definition.history.front();
+                check(!workspace::property_context(definition,local.id),"Local feature requested Assembly routing");
+                document::ExternalPlacementSource external;
+                external.context_assembly_id=top;
+                external.dependent_instance_path=assembly::InstancePath{{original}}.encoded();
+                local.placement.references.emplace_back().external_source=external;
+                check(workspace::property_context(definition,local.id)==workspace::PropertyContext{top,external.dependent_instance_path},
+                      "External feature missed its original occurrence");
                 workspace::remove_component(isolated,window.kernel_,top,original);
                 activate(copy);
                 check(isolated.open_assembly(top)->session.undo(),"Cannot undo original removal");
-                activate(original);
+                activate(copy);
                 std::cout<<"Dissolve: shared occurrence editing, original deletion, fallback and Undo passed"<<std::endl;
             }
             check(session.undo()&&session.document().frames.front()==frame,"Dissolve undo failed");

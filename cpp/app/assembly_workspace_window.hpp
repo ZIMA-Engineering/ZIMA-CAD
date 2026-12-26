@@ -119,6 +119,7 @@ public:
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}
     void show_tree_item_properties(QTreeWidgetItem* item);
+    bool enter_property_context(const std::string& id);
     void refresh_mechanism_motion_tree();
     void activate_mechanism(const std::string& id);
     void show_reference_repair(bool report_empty = true);
@@ -1224,7 +1225,7 @@ private:
     void explode_part_block(const std::string& id);
     void show_primitive_properties(
         zima::document::FeatureKind feature_kind,
-        const std::string& container_id = {}, bool sheet_metal = false,
+        std::string container_id = {}, bool sheet_metal = false,
         std::optional<zima::document::FeatureType> feature_preset = {}, bool rotation_preset = false, bool twist_preset = false, bool wrap_relief_preset = false, bool projection_relief_preset = false, bool planar_surface_preset = false, bool internal_gear_preset = false, bool bevel_gear_preset = false, bool worm_preset = false, bool worm_wheel_preset = false, bool herringbone_preset = false, bool internal_helical_preset = false, bool rack_preset = false,
         std::optional<zima::document::gear_geometry::Kind> face_milled_preset = {},
         zima::document::SplineFamily spline_preset = zima::document::SplineFamily::Straight,
@@ -1232,7 +1233,7 @@ private:
     void install_projection_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_wrapping_properties(PrimitivePropertiesDialog*,const std::string& document_id);
     void install_mech_keyway_properties(PrimitivePropertiesDialog*,const std::string& document_id);
-    void show_sweep_properties(zima::document::FeatureKind kind, const std::string& container_id,
+    void show_sweep_properties(zima::document::FeatureKind kind, std::string container_id,
         bool rectangular=false, bool helical_curve=false);
     void show_sweep2d_properties(const std::string& container_id = {});
     void show_general_surface_curve_properties(GeneralSurfaceDialog*,unsigned);
@@ -1240,14 +1241,14 @@ private:
     void show_owned_sketch_properties(SweepPlacementDialog*,unsigned);
     void show_owned_sketch_properties(ui::PropertiesSubWindow*,document::HistoryContainer&,
         unsigned,std::function<void()>,std::function<void()>);
-    void show_loft_properties(const std::string& container_id = {});
+    void show_loft_properties(std::string container_id = {});
     void show_helical_sweep_properties(const std::string& container_id = {});
-    void show_sweep3d_properties(const std::string& container_id = {}, bool start_as_curve = false);
+    void show_sweep3d_properties(std::string container_id = {}, bool start_as_curve = false);
     void transform_sketch_container(
         const std::string& container_id,
         zima::document::FeatureKind target_kind);
     void show_construction_properties(
-        zima::document::ConstructionKind kind, const std::string& object_id = {});
+        zima::document::ConstructionKind kind, std::string object_id = {});
     void show_curve_point_properties(
         ConstructionPropertiesDialog* curve_dialog,
         std::optional<std::size_t> point_index);
@@ -1297,7 +1298,7 @@ private:
     [[nodiscard]] bool accept_origin_reference_value(
         const QString& owner_id, const QString& instance_path,
         const QString& semantic_key);
-    void show_sketch_properties(const std::string& sketch_id = {},
+    void show_sketch_properties(std::string sketch_id = {},
         bool holes_mode = false, bool bend_mode = false,
         bool flat_mode = false, bool sheet_profile_mode = false,
         bool line_bend_mode = false);

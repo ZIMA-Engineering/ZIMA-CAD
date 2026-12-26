@@ -2,6 +2,13 @@
 #include <zima/workspace/component_operations.hpp>
 #include <functional>
 namespace zima::workspace {
+struct PropertyContext {
+    std::string top, occurrence;
+    bool operator==(const PropertyContext&) const = default;
+};
+// Only authored references of this definition can request an Assembly context.
+[[nodiscard]] std::optional<PropertyContext> property_context(const document::PartDocument&,
+    const std::string& id);
 struct ComponentSourceOpen {
     std::string document_id;
     std::filesystem::path path;
