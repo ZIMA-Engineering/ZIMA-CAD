@@ -80,6 +80,9 @@ def build_storage_helper(source, runtime, *, windows):
     run([go, 'test', '-mod=readonly', './...'], **options)
     run([go, 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
          '-o', target.resolve(), '.'], **options)
+    preview = runtime / ('zima-pdm-preview.exe' if windows else 'bin/zima-pdm-preview')
+    run([go, 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
+         '-o', preview.resolve(), './cmd/pdm-lab'], **options)
     licenses = runtime / 'licenses'
     goroot = run([go, 'env', 'GOROOT'], stdout=subprocess.PIPE, **options).stdout.decode().strip()
     shutil.copyfile(Path(goroot) / 'LICENSE', licenses / 'STORAGE-Go.txt')

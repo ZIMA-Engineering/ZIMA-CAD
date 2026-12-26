@@ -1,5 +1,15 @@
 :root{color-scheme:dark;--base:#171d25;--surface:#202832;--inset:#131a22;--line:#35404e;--text:#eef3f8;--muted:#a1b1c2;--cyan:#2ed4f3;--ok:#6ddfb0;--warn:#ffc472;--bad:#ff8c89;font:14px/1.45 'Segoe UI',system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--text)}
+.taskCard,article{display:block;width:100%;text-align:left;background:var(--surface);padding:14px 16px;margin:0 0 10px;border:1px solid var(--line);border-radius:6px;overflow-wrap:anywhere;font-weight:400}
+.taskCard h3,article h3{margin:8px 0 3px}.taskCard .row{justify-content:flex-start}.taskCard p{margin:6px 0}
+.taskCard.picked{background:#173340;border-color:var(--cyan);box-shadow:inset 3px 0 var(--cyan)}
+.newDot{background:var(--cyan);border-radius:50%;width:9px;height:9px}
+.threadActions{margin:14px 0;gap:6px;display:flex;flex-wrap:wrap}.threadActions button{font-size:13px;padding:6px 9px}
+.threadLink{margin-top:8px;display:flex;flex-wrap:wrap}
+.badge.open,.badge.revise,.badge.blocked{color:var(--bad)}.badge.addressed,.badge.ready{color:var(--warn)}
+.badge.resolved,.badge.accepted{color:var(--ok)}
+dialog .roster label{display:flex;flex-direction:row;align-items:center;gap:10px;overflow-wrap:anywhere}
+dialog .roster input[type=checkbox]{width:17px;flex-shrink:0}.roster{max-height:30vh;overflow:auto}
 button,input,select,textarea,a{font:inherit;color:inherit}button,select,input,textarea,.link{background:#293441;border:1px solid #435264;border-radius:5px;padding:8px 12px;min-width:0}select{max-width:100%;padding-right:7px}
 button,.link,summary,select{cursor:pointer}button,.link{display:inline-flex;gap:7px;align-items:center;font-weight:600;justify-content:center;text-decoration:none}
 button:hover,.link:hover{border-color:var(--cyan);background:#304352}

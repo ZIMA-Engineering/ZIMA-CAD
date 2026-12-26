@@ -76,7 +76,7 @@ async function rpc(data,key=''){
  return x
 }
 function reset(){selected.clear();focus=null}
-function clearFilters(){reset();search=author=status=folder='';tab='files'}
+function clearFilters(){reset();search=author=status=folder='';tab='files';resetBoard()}
 function login(){
  $('app').innerHTML='<form class="login"><div class="brand">'+icon('cube')+' ZIMA-CAD · PDM <span class="tag">'+tr('lab')+'</span></div>'+input('login','','type="password" maxlength="64" required autocomplete="off"')+btn('enter','primary')+'</form>'
  $('app').querySelector('form').onsubmit=async e=>{
@@ -128,6 +128,7 @@ function render(){
  '<span class="tag">'+tr('lab')+'</span><select id="profile" aria-label="'+tr('by')+'">'+model.Team.map(u=>opt(u.ID,who(u.ID)+' · '+tr(u.Role),model.User)).join('')+'</select>'+
  '<select id="language" aria-label="Language">'+languages.map((l,i)=>opt(i,l.toUpperCase(),lang)).join('')+'</select></header>'+
  '<div class="shell"><nav><div class="eyebrow">'+tr('project')+'</div>'+
+ (project?boardNav(nav):'')+
  nav('files','files',tab==='files'&&!folder&&!status)+nav('batches','batches',tab==='batches'&&!status)+nav('pending','pending',status==='pending',pending)+
  '<div class="eyebrow">'+tr('folders')+'</div>'+groups.map((g,i)=>'<button data-folder="'+i+'" class="'+(folder===g.Name?'on':'')+'">'+icon('folder')+esc(g.Name)+'</button>').join('')+
  (lead()?'<div class="eyebrow">PDM</div>'+(project?btn('setup')+btn('archive'):'')+btn('newProject'):'')+
@@ -136,10 +137,11 @@ function render(){
  '<select id="author">'+opt('',tr('authors'),author)+opt('mine',tr('mine'),author)+model.Team.filter(a=>a.Role!=='reader').map(a=>opt(a.ID,who(a.ID),author)).join('')+'</select>'+
  '<select id="status">'+opt('',tr('all'),status)+['main','pending','returned'].map(k=>opt(k,tr(k),status)).join('')+'</select></div>'+
  '<div id="rows"></div><div class="actions" id="actions"></div></main><aside id="detail"></aside></div>'+
- '<footer class="row wrap"><span class="main">● '+esc(tr(me().Role))+'</span><span class="grow"></span>'+link(model.Root)+'</footer>'
+ '<footer class="row wrap"><span class="main">● '+esc(tr(me().Role))+'</span><span class="grow">'+tr('previewHint')+'</span>'+link(model.Root)+'</footer>'
  $('project').onchange=e=>{clearFilters();load(e.target.value)}
  $('profile').onchange=async e=>{try{await rpc({Op:'profile',User:e.target.value});clearFilters();await load()}catch(x){notify(alertText(x),true)}}
  $('language').onchange=e=>{lang=+e.target.value;render()}
+ if(project&&boardTab(tab)){renderBoard();return}
  $('author').onchange=e=>{author=e.target.value;reset();draw()}
  $('status').onchange=e=>{status=e.target.value;reset();draw()}
  $('search').oninput=e=>{search=e.target.value;reset();draw()}
@@ -194,7 +196,8 @@ function actions(){
  $('actions').innerHTML='<small>'+tr('selection')+' · '+vals.length+'</small>'+
  (lead()&&review?btn('approve','primary')+btn('return','danger'):'')+
  (model.Root?btn('sync','',!can)+btn('inspect','',!vals.length):btn('download','',!vals.length))+
- (me().Role!=='reader'&&can?btn(vals.every(v=>project.Locks[v.Path]===model.User)?'unlock':'reserve'):'')
+  (me().Role!=='reader'&&can?btn(vals.every(v=>project.Locks[v.Path]===model.User)?'unlock':'reserve'):'')+
+  (vals.length?btn('issue'):'')
 }
 function details(){
  const v=focus,box=$('detail')
@@ -211,7 +214,7 @@ function details(){
  (v.Message?section('message','<p>'+esc(v.Message)+'</p><small>'+esc(v.Comment)+'</small>'):'')+
  (v.Reason?section('reason','<p class="danger">'+esc(v.Reason)+'</p>'):'')+
  (Object.keys(v.Deps||{}).length?section('deps',Object.entries(v.Deps).map(([k,n])=>'<p>'+esc(k)+' · r'+n+'</p>').join('')):'')+
- (v.N?'<div class="row">'+btn('uses')+'</div>':'')+
+ (v.N?'<div class="row wrap">'+btn('uses')+btn('issue')+'</div>'+fileThreads(v):'')+
  (versions.length?section('history',versions.slice().reverse().map(x=>'<button class="listbtn '+(x.N===v.N?'on':'')+'" data-rev="'+x.N+'"><span>r'+x.N+'</span><span>'+badge(x.Status)+'<small>'+esc(x.Author)+' · '+stamp(x)+'</small></span></button>').join('')+
  '<div class="row">'+(model.Root?btn('inspect'):'')+(model.Root&&project.Main[v.Path]===v.N?btn('sync'):'')+(!desktop?btn('download'):'')+'</div>'):'')
  document.querySelectorAll('[data-preview]:not(.rendered)').forEach(el=>thumbnails.observe(el))
@@ -357,8 +360,11 @@ function settings(create){
    '<div class="row">'+input('folders',f.Name,'required')+field('template','<select name="mode">'+['tree','line','docs'].map(m=>opt(m,tr(m),f.Mode)).join('')+'</select>')+'</div>'+
    '<div class="row">'+input('prefix',f.Prefix,'required')+input('width',f.Width,'type="number" min="1" max="8" required')+input('extension',f.Extensions.join(','),'required')+'</div>'+
    '<div class="path"><small class="main" data-example></small></div><small>'+tr('range')+'</small>'+model.Team.filter(a=>a.Role==='author').map(a=>{
-    const r=f.Ranges?.find(x=>x.User===a.ID)
+    const ranges=(f.Ranges||[]).filter(x=>x.User===a.ID)
+    if(!ranges.length)ranges.push(null)
+    return ranges.map(r=>{
     return '<div class="row" data-user="'+a.ID+'"><strong class="grow">'+esc(who(a.ID))+'</strong>'+input('from',r?.From??'','type="number" min="0"')+input('to',r?.To??'','type="number" min="0"')+field('closed','<input type="checkbox" name="closed" '+(r?.Closed?'checked':'')+'>')+'</div>'
+    }).join('')
    }).join('')+'</fieldset>')
   const row=$('folders').lastElementChild
   const get=k=>row.querySelector('[name='+k+']')
@@ -398,6 +404,7 @@ function settings(create){
  $('addFolder').onclick=()=>add({Name:'',Mode:'line',Prefix:'K-',Width:6,Extensions:['prtz','asmz'],Ranges:[]})
 }
 async function run(k,vs){
+ if(k==='issue')return compose('issue',vs)
  if(k==='refresh')return load()
  if(k==='submit')return fileDialog()
  if(k==='uses')return usages(vs[0])
@@ -416,13 +423,14 @@ $('app').addEventListener('click',async e=>{
  const d=b.dataset
  if(d.nav||d.folder!==undefined){
   clearFilters()
+  if(boardTab(d.nav))tab=d.nav
   if(d.folder!==undefined)folder=project.Folders[+d.folder].Name
   if(d.nav==='batches')tab='batches'
   if(d.nav==='pending'){status='pending';tab='batches'}
   render();return
  }
  if(d.rev){focus=project.Files[focus.Path].find(x=>x.N===+d.rev);details();return}
- if(!d.act||d.act==='enter')return
+ if(!d.act||['enter','note','assign','group'].includes(d.act))return
  busy=true
  try{await run(d.act,b.closest('aside')?[focus]:[...selected.values()])}catch(x){notify(alertText(x),true)}finally{busy=false}
 })

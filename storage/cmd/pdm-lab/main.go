@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -99,7 +100,7 @@ func (g *portal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				g.login(w, "eva")
 			}
 		}
-		typ := map[string]string{"/index.html": "text/html; charset=utf-8", "/app.css": "text/css", "/app.js": "text/javascript", "/languages.json": "application/json"}[name]
+		typ := map[string]string{"/index.html": "text/html; charset=utf-8", "/app.css": "text/css", "/app.js": "text/javascript", "/board.js": "text/javascript", "/languages.json": "application/json"}[name]
 		if typ != "" {
 			b, e := ui.ReadFile("ui" + name)
 			if e == nil {
@@ -212,6 +213,7 @@ func forward(upstream, key string) remote {
 }
 
 func main() {
+	desktop := flag.Bool("desktop-preview", false, "Run a self-contained local trial for ZIMA-CAD")
 	address := flag.String("listen", "127.0.0.1:18786", "Loopback address")
 	home := flag.String("home", "", "Private lab data directory")
 	upstream := flag.String("upstream", "", "Loopback forwarding address for the local working copy")
@@ -221,6 +223,15 @@ func main() {
 	}
 	if e := os.MkdirAll(*home, 0700); e != nil {
 		log.Fatal("PDM_LAB_HOME")
+	}
+	if *desktop {
+		if *upstream != "" {
+			log.Fatal("PDM_PREVIEW_CONFIG")
+		}
+		if err := runPreview(*home); err != nil {
+			log.Fatal("PDM_PREVIEW_FAILED")
+		}
+		return
 	}
 	keypath := filepath.Join(*home, "lab.key")
 	b, e := os.ReadFile(keypath)
@@ -259,4 +270,38 @@ func main() {
 	if err := h.ListenAndServe(); err != nil {
 		log.Fatal("PDM_LAB_LISTENER")
 	}
+}
+
+// The desktop owns the private pipe and the data directory lock. No upstream
+// connection, shared test key, saved browser profile or external mail.
+func runPreview(home string) error {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	s, err := openStore(filepath.Join(home, "server"))
+	if err != nil {
+		return err
+	}
+	if len(s.state.Projects) == 0 {
+		const id = "DEMO"
+		p := &Project{ID: id, Title: "ZIMA-CAD · PDM", Folders: []Folder{
+			{"CAD", "tree", id, 2, []string{"prtz", "asmz", "drwz"}, []Range{{"jan1", 1, 49, false}, {"jan2", 50, 99, false}}},
+			{"Docs", "line", "K-", 4, []string{"pdf", "txt", "csv", "png"}, []Range{{"jan1", 100, 199, false}, {"jan2", 200, 299, false}}},
+		}}
+		if _, err = s.execute("eva", Request{Op: "setup", Project: id, ID: "demo", Setup: p}); err != nil {
+			return err
+		}
+	}
+	tree := &worktree{home: filepath.Join(home, "work")}
+	g := &portal{address: listener.Addr().String(), key: token(), sessions: map[string]session{}}
+	g.call = func(u string, q Request) (Result, error) { return tree.call(u, q, s.execute) }
+	h := &http.Server{Handler: g, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 90 * time.Second, IdleTimeout: 60 * time.Second}
+	go func() { _, _ = io.Copy(io.Discard, os.Stdin); _ = h.Close() }()
+	fmt.Println(listener.Addr().(*net.TCPAddr).Port, g.key)
+	if err = h.Serve(listener); err == http.ErrServerClosed {
+		return nil
+	}
+	return err
 }

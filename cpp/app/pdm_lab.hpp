@@ -1,4 +1,5 @@
 #pragma once
+#include "pdm_preview.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -16,11 +17,11 @@ class PdmLabPage final : public QWebEnginePage {
 public:
     using QWebEnginePage::QWebEnginePage;
     std::function<void(const QString&)> browse;
-    static QUrl endpoint() { return QUrl(QStringLiteral("http://127.0.0.1:18786/")); }
+    QUrl endpoint{QStringLiteral("http://127.0.0.1:18786/")};
 private:
     bool acceptNavigationRequest(const QUrl& url, NavigationType kind, bool main) override {
         if (!main || url.adjusted(QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment)
-                != endpoint().adjusted(QUrl::RemovePath)) return false;
+                != endpoint.adjusted(QUrl::RemovePath)) return false;
         if (url.path()=="/work" && kind==NavigationTypeLinkClicked && browse) {
             browse(QUrlQuery(url).queryItemValue("dir", QUrl::FullyDecoded));
             return false;
@@ -29,14 +30,15 @@ private:
     }
 };
 
-// The private trial uses a separate, nonpersistent browser profile. Ordinary
-// installations and component selection dialogs never connect to the lab.
+// The optional external trial and the bundled local preview both use
+// nonpersistent browser profiles. Component selection never starts PDM.
 inline void add_pdm_lab(QTabWidget* tabs, const QString& language,
-                        std::function<void(const QString&)> navigate) {
-    const auto home=qEnvironmentVariable("ZIMA_PDM_LAB_HOME");
+                        std::function<void(const QString&)> navigate,const QString& failure) {
+    const bool local=qEnvironmentVariableIsEmpty("ZIMA_PDM_LAB_HOME");
+    const auto home=pdm_preview_home();
     if (home.isEmpty() || !QDir::isAbsolutePath(home)) return;
     const auto key=QDir(home).filePath("lab.key");
-    if (!QFileInfo(key).isFile()) return;
+    if (!QFileInfo(local?PdmPreview::executable():key).isFile()) return;
     auto* profile=new QWebEngineProfile(tabs);
     auto* web=new QWebEngineView(profile,tabs);
     web->setObjectName("pdmLab");
@@ -57,13 +59,10 @@ inline void add_pdm_lab(QTabWidget* tabs, const QString& language,
         if(!ok)web->setProperty("pdmStarted",false);
     });
     tabs->addTab(web,QStringLiteral("PDM"));
-    QObject::connect(tabs,&QTabWidget::currentChanged,web,[tabs,web,key,language](int){
-        if (tabs->currentWidget()!=web || web->property("pdmStarted").toBool()) return;
-        QFile file(key);
-        if (!file.open(QIODevice::ReadOnly)) return;
-        const auto secret=file.read(65).trimmed();
-        if (secret.size()!=64) return;
-        auto url=PdmLabPage::endpoint();
+    const auto load=[web,page,language](int port,const QByteArray& secret){
+        if(!port||secret.size()!=64||web->property("pdmStarted").toBool())return;
+        page->endpoint.setPort(port);
+        auto url=page->endpoint;
         QUrlQuery q;
         q.addQueryItem("lang",language);
         url.setQuery(q);
@@ -71,6 +70,32 @@ inline void add_pdm_lab(QTabWidget* tabs, const QString& language,
         request.setHeader("X-Zima-Lab",secret);
         web->setProperty("pdmStarted",true);
         web->load(request);
+    };
+    const auto failed=[web,failure]{
+        web->setProperty("pdmStarted",false);
+        web->setProperty("pdmReady",false);
+        web->setHtml("<p>PDM · "+failure.toHtmlEscaped()+"</p>");
+    };
+    if(local){
+        auto* helper=PdmPreview::instance();
+        QObject::connect(helper,&QProcess::readyReadStandardOutput,web,[helper,load,tabs,web]{
+            if(tabs->currentWidget()==web)load(helper->port,helper->secret);
+        });
+        QObject::connect(helper,&QProcess::finished,web,failed);
+        QObject::connect(helper,&QProcess::errorOccurred,web,[failed](auto error){
+            if(error==QProcess::FailedToStart)failed();
+        });
+    }
+    QObject::connect(tabs,&QTabWidget::currentChanged,web,[tabs,web,key,local,load,failed](int){
+        if(tabs->currentWidget()!=web||web->property("pdmStarted").toBool())return;
+        if(local){
+            auto* helper=PdmPreview::instance();
+            if(!helper->ensureRunning()){failed();return;}
+            load(helper->port,helper->secret);
+        }else{
+            QFile file(key);
+            if(file.open(QIODevice::ReadOnly))load(18786,file.read(65).trimmed());
+        }
     });
 }
 }

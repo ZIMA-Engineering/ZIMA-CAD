@@ -164,7 +164,7 @@ int verify_file_manager_workspace(QApplication& application) {
             panel->page()->runJavaScript(QStringLiteral("document.querySelector('footer a.path').click()"));
             timer.restart();
             while(timer.elapsed()<5000&&tabs->currentWidget()==panel){flush();QThread::msleep(10);}
-            const auto work=QFileInfo(QDir(qEnvironmentVariable("ZIMA_PDM_LAB_HOME")).filePath("work/eva")).canonicalFilePath();
+            const auto work=QFileInfo(QDir(zima::app::pdm_preview_home()).filePath("work/eva")).canonicalFilePath();
             check(!work.isEmpty()&&QFileInfo(manager.current_directory()).canonicalFilePath().startsWith(work+'/'),
                   "PDM did not open the project working copy");
             check(tabs->currentIndex()==1&&!panel->isVisible(),"Files did not recover after PDM");

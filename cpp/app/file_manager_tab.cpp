@@ -2628,7 +2628,7 @@ void FileManagerTab::build_ui(){
     connect(layout_timer,&QTimer::timeout,this,[this]{if(!refreshing_files_)save_column_layout();});
     views_->addTab(files_page,resource_icon("file-manager"),tr("Soubory"));views_->setCurrentIndex(settings_.file_manager.default_view=="files"?1:0);splitter->addWidget(source_panel);splitter->addWidget(views_);splitter->setStretchFactor(0,0);splitter->setStretchFactor(1,1);splitter->setSizes({270,900});root->addWidget(splitter,1);
     if(purpose_==Purpose::Browse)
-        add_pdm_lab(views_,settings_.language,[this](const QString& path){navigate(path);});
+        add_pdm_lab(views_,settings_.language,[this](const QString& path){navigate(path);},tr("Unavailable source"));
     if(purpose_!=Purpose::Browse) {
         files_->setSelectionMode(QAbstractItemView::SingleSelection);
         files_->setEditTriggers(QAbstractItemView::NoEditTriggers);

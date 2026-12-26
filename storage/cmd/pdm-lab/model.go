@@ -49,7 +49,8 @@ type Project struct {
 	Locks     map[string]string
 }
 type Version struct {
-	PreviewHash                                                                       string `json:",omitempty"`
+	reviewers                                                                         map[string]bool // Derived only from exact versions handed to a reviewer.
+	PreviewHash                                                                       string          `json:",omitempty"`
 	Path, Title, Author, Date, Message, Comment, Batch, Status, Reason, Hash, Drawing string
 	N, Base, Bytes                                                                    int
 	Deps                                                                              map[string]int
@@ -62,6 +63,7 @@ type Store struct {
 	Projects map[string]*Project
 	Receipts map[string]string
 	Events   []Event
+	Board    Board
 }
 type Server struct {
 	mu    sync.Mutex
@@ -76,6 +78,7 @@ type Input struct {
 	Data                          []byte
 }
 type Request struct {
+	Action                         *Action
 	Op, Project, ID, Message, User string
 	Setup                          *Project
 	Items                          []Input
@@ -88,6 +91,7 @@ type Local struct {
 	CanSubmit bool
 }
 type Result struct {
+	Board                     Board
 	Required                  []string `json:",omitempty"`
 	Error, Detail, User, Root string
 	Team                      []Identity
@@ -148,8 +152,10 @@ func openStore(home string) (*Server, error) {
 		return nil, e
 	}
 	// Recover the optimistic edit token for projects created by the first trial.
-	for _, ev := range s.state.Events {
-		if p := s.state.Projects[ev.Project]; p != nil && ev.Op == "setup" {
+	s.state.indexReviews()
+	for i := len(s.state.Events) - 1; i >= 0; i-- {
+		ev := s.state.Events[i]
+		if p := s.state.Projects[ev.Project]; p != nil && p.Config == "" && ev.Op == "setup" {
 			p.Config = ev.ID
 		}
 	}
@@ -249,10 +255,11 @@ func (p *Project) at(path string, n int) *Version {
 	return list[n-1]
 }
 func visible(u string, v *Version) bool {
-	return v != nil && (v.Status == "main" || v.Author == u || role(u) == "lead")
+	return v != nil && (v.Status == "main" || v.Author == u || v.reviewers[u] || role(u) == "lead")
 }
 func (s *Server) view(user string) Result {
 	r := Result{User: user, Team: team, Projects: []*Project{}}
+	r.Board = s.state.Board.forUser(user)
 	for _, p := range s.state.Projects {
 		x := *p
 		x.Files = map[string][]*Version{}
@@ -449,7 +456,7 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 		}
 		return a, nil
 	}
-	if ro == "reader" || ro != "lead" && (r.Op != "checkin" && r.Op != "reserve" && r.Op != "unlock") {
+	if r.Op != "collaborate" && (ro == "reader" || ro != "lead" && (r.Op != "checkin" && r.Op != "reserve" && r.Op != "unlock")) {
 		return Result{}, fail("denied")
 	}
 	if r.Op == "archive" {
@@ -474,6 +481,7 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 				}
 			}
 		}
+		s.state.Board.protect(p, keep)
 		res := Result{Preview: map[string]int{}}
 		for k, list := range p.Files {
 			for _, v := range list {
@@ -507,9 +515,14 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 	if err = json.Unmarshal(clone, &next); err != nil {
 		return Result{}, err
 	}
+	next.indexReviews()
 	p = next.Projects[r.Project]
 	at := time.Now().UTC().Format(time.RFC3339)
 	switch r.Op {
+	case "collaborate":
+		if err = next.Board.apply(user, p, r, at); err != nil {
+			return Result{}, err
+		}
 	case "setup":
 		z := r.Setup
 		if z == nil || r.Project != z.ID {
@@ -621,7 +634,11 @@ func (s *Server) execute(user string, r Request) (Result, error) {
 		return Result{}, fail("invalid")
 	}
 	next.Receipts[key] = sha(raw)
-	next.Events = append(next.Events, Event{at, user, r.Project, r.Op, r.ID, r.Refs})
+	if r.Op != "collaborate" {
+		next.Events = append(next.Events, Event{at, user, r.Project, r.Op, r.ID, r.Refs})
+	} else if r.Action.Kind == "skills" || r.Action.Kind == "group" || r.Action.Kind == "assign" {
+		next.Events = append(next.Events, Event{at, user, r.Project, r.Action.Kind, r.ID, nil})
+	}
 	b, e := json.Marshal(next)
 	if e != nil {
 		return Result{}, e

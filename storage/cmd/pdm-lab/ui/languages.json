@@ -817,5 +817,320 @@
   "В каждой строке под ревизией файла показана сборка или чертёж, где она используется. Включены и ранее утверждённые ревизии.",
   "Ogni riga mostra la revisione del file e sotto l’assieme o il disegno che la utilizza. Sono incluse anche le revisioni precedenti approvate.",
   "Każdy wiersz pokazuje rewizję pliku oraz poniżej złożenie lub rysunek, który się do niej odwołuje. Uwzględniono też starsze zatwierdzone rewizje."
+ ],
+ "work": [
+  "Přehled práce",
+  "Work overview",
+  "Arbeitsübersicht",
+  "Suivi des travaux",
+  "Обзор работ",
+  "Panoramica lavori",
+  "Przegląd prac"
+ ],
+ "threads": [
+  "Diskuse",
+  "Discussions",
+  "Diskussionen",
+  "Discussions",
+  "Обсуждения",
+  "Discussioni",
+  "Dyskusje"
+ ],
+ "people": [
+  "Lidé a týmy",
+  "People and teams",
+  "Personen und Teams",
+  "Personnes et équipes",
+  "Люди и команды",
+  "Persone e squadre",
+  "Osoby i zespoły"
+ ],
+ "audit": [
+  "Události",
+  "Events",
+  "Ereignisse",
+  "Événements",
+  "События",
+  "Eventi",
+  "Zdarzenia"
+ ],
+ "auditHint": [
+  "Úspěšné operace projektu ve zkušebním režimu. Filtr data používá UTC.",
+  "Successful project operations in trial mode. Date filter uses UTC.",
+  "Erfolgreiche Projektaktionen im Testbetrieb. Datumsfilter in UTC.",
+  "Opérations réussies du projet en mode essai. Filtre de date en UTC.",
+  "Успешные операции проекта в пробном режиме. Фильтр дат по UTC.",
+  "Operazioni riuscite del progetto in prova. Filtro data in UTC.",
+  "Udane operacje projektu w trybie próbnym. Filtr daty w UTC."
+ ],
+ "recipient": [
+  "Příjemce",
+  "Recipient",
+  "Empfänger",
+  "Destinataire",
+  "Получатель",
+  "Destinatario",
+  "Odbiorca"
+ ],
+ "recipients": [
+  "Vybrané osoby",
+  "Selected people",
+  "Ausgewählte Personen",
+  "Personnes choisies",
+  "Выбранные люди",
+  "Persone selezionate",
+  "Wybrane osoby"
+ ],
+ "group": [
+  "Tým",
+  "Team",
+  "Team",
+  "Équipe",
+  "Команда",
+  "Squadra",
+  "Zespół"
+ ],
+ "teams": [
+  "Týmy",
+  "Teams",
+  "Teams",
+  "Équipes",
+  "Команды",
+  "Squadre",
+  "Zespoły"
+ ],
+ "skills": [
+  "Odbornosti",
+  "Disciplines",
+  "Fachgebiete",
+  "Spécialités",
+  "Специализации",
+  "Specializzazioni",
+  "Specjalności"
+ ],
+ "edit": [
+  "Upravit",
+  "Edit",
+  "Bearbeiten",
+  "Modifier",
+  "Изменить",
+  "Modifica",
+  "Edytuj"
+ ],
+ "send": [
+  "Odeslat",
+  "Send",
+  "Senden",
+  "Envoyer",
+  "Отправить",
+  "Invia",
+  "Wyślij"
+ ],
+ "note": [
+  "Zpráva",
+  "Message",
+  "Nachricht",
+  "Message",
+  "Сообщение",
+  "Messaggio",
+  "Wiadomość"
+ ],
+ "issue": [
+  "Připomínka",
+  "Review comment",
+  "Anmerkung",
+  "Remarque",
+  "Замечание",
+  "Osservazione",
+  "Uwaga"
+ ],
+ "assign": [
+  "Zadat práci",
+  "Assign work",
+  "Arbeit zuweisen",
+  "Attribuer le travail",
+  "Назначить работу",
+  "Assegna lavoro",
+  "Przydziel pracę"
+ ],
+ "assigned": [
+  "Zadáno",
+  "Assigned",
+  "Zugewiesen",
+  "Attribué",
+  "Назначено",
+  "Assegnato",
+  "Przydzielono"
+ ],
+ "working": [
+  "Rozpracováno",
+  "In progress",
+  "In Arbeit",
+  "En cours",
+  "В работе",
+  "In corso",
+  "W toku"
+ ],
+ "blocked": [
+  "Blokováno",
+  "Blocked",
+  "Blockiert",
+  "Bloqué",
+  "Заблокировано",
+  "Bloccato",
+  "Zablokowano"
+ ],
+ "resume": [
+  "Odblokovat",
+  "Unblock",
+  "Freigeben",
+  "Débloquer",
+  "Разблокировать",
+  "Sblocca",
+  "Odblokuj"
+ ],
+ "ready": [
+  "Ke kontrole",
+  "For review",
+  "Zur Prüfung",
+  "À vérifier",
+  "На проверку",
+  "Da verificare",
+  "Do sprawdzenia"
+ ],
+ "revise": [
+  "K opravě",
+  "Needs changes",
+  "Zur Korrektur",
+  "À corriger",
+  "На доработку",
+  "Da correggere",
+  "Do poprawy"
+ ],
+ "accepted": [
+  "Převzato",
+  "Accepted",
+  "Angenommen",
+  "Accepté",
+  "Принято",
+  "Accettato",
+  "Przyjęto"
+ ],
+ "open": [
+  "Otevřená",
+  "Open",
+  "Offen",
+  "Ouverte",
+  "Открыто",
+  "Aperta",
+  "Otwarta"
+ ],
+ "addressed": [
+  "Zapracovaná",
+  "Addressed",
+  "Bearbeitet",
+  "Traitée",
+  "Исправлено",
+  "Recepita",
+  "Uwzględniona"
+ ],
+ "resolved": [
+  "Vyřešená",
+  "Resolved",
+  "Erledigt",
+  "Résolue",
+  "Решено",
+  "Risolta",
+  "Rozwiązana"
+ ],
+ "reopen": [
+  "Znovu otevřít",
+  "Reopen",
+  "Erneut öffnen",
+  "Rouvrir",
+  "Открыть снова",
+  "Riapri",
+  "Otwórz ponownie"
+ ],
+ "reply": [
+  "Odpovědět",
+  "Reply",
+  "Antworten",
+  "Répondre",
+  "Ответить",
+  "Rispondi",
+  "Odpowiedz"
+ ],
+ "seen": [
+  "Označit jako přečtené",
+  "Mark as read",
+  "Als gelesen markieren",
+  "Marquer comme lu",
+  "Отметить прочитанным",
+  "Segna come letto",
+  "Oznacz jako przeczytane"
+ ],
+ "activeWork": [
+  "Nevyřízené",
+  "Active",
+  "Aktiv",
+  "En cours",
+  "Активные",
+  "In corso",
+  "Aktywne"
+ ],
+ "waiting": [
+  "Čeká na mě",
+  "Waiting for me",
+  "Wartet auf mich",
+  "En attente de mon avis",
+  "Ждёт меня",
+  "In attesa di me",
+  "Czeka na mnie"
+ ],
+ "unread": [
+  "Nepřečtené",
+  "Unread",
+  "Ungelesen",
+  "Non lus",
+  "Непрочитанные",
+  "Non letti",
+  "Nieprzeczytane"
+ ],
+ "allPeople": [
+  "Všichni",
+  "Everyone",
+  "Alle Personen",
+  "Tout le monde",
+  "Все",
+  "Tutti",
+  "Wszyscy"
+ ],
+ "nextActor": [
+  "Na řadě",
+  "Next",
+  "Am Zug",
+  "À suivre",
+  "Следующий",
+  "Prossimo",
+  "Teraz"
+ ],
+ "attach": [
+  "Přidán náhled",
+  "Preview added",
+  "Vorschau hinzugefügt",
+  "Aperçu ajouté",
+  "Добавлен эскиз",
+  "Anteprima aggiunta",
+  "Dodano podgląd"
+ ],
+ "previewHint": [
+  "Místní zkouška se simulovanými účty. Používejte pouze testovací data.",
+  "Local trial with simulated accounts. Use test data only.",
+  "Lokaler Test mit simulierten Konten. Nur Testdaten verwenden.",
+  "Essai local avec des comptes simulés. Utilisez uniquement des données de test.",
+  "Локальная проба с тестовыми аккаунтами. Используйте только тестовые данные.",
+  "Prova locale con account simulati. Usare solo dati di prova.",
+  "Próba lokalna z symulowanymi kontami. Używaj tylko danych testowych."
  ]
 }
