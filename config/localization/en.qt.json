@@ -1,4 +1,13 @@
 {
+  "V joint": "V joint",
+  "Copy of profile %1": "Copy of profile %1",
+  "Copy orientation": "Copy orientation",
+  "Original orientation": "Original orientation",
+  "Swap ends": "Swap ends",
+  "Turn over": "Turn over",
+  "Swap ends and turn over": "Swap ends and turn over",
+  "Standard trim": "Standard trim",
+  "Trim by section": "Trim by section",
   "The chamfer must be coaxial with the thread.": "The chamfer must be coaxial with the thread.",
   "The end cylinder or chamfer must be coaxial with the thread.": "The end cylinder or chamfer must be coaxial with the thread.",
   "Select the end chamfer in the thread direction.": "Select the end chamfer in the thread direction.",

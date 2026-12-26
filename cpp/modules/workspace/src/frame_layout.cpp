@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <limits>
 #include <stdexcept>
 #include <tuple>
 
@@ -20,13 +21,28 @@ double norm(Point p){return std::hypot(p.x,p.y,p.z);}
 Point shift(Point p,Point direction,double amount){return dimension_add(p,dimension_scale(direction,amount));}
 Point direction(const Line& line){return dimension_unit(dimension_sub(line.b,line.a));}
 void require(bool ok){if(!ok)throw std::invalid_argument("Invalid planar frame layout");}
-double width(const Settings& s){return s.quarter_turn?s.section.height_mm:s.section.width_mm;}
+double width(const Settings& s){return s.width();}
 void validate(const Settings& s){
     require(!s.section.stock.empty());
     for(double d:{s.section.width_mm,s.section.height_mm})require(std::isfinite(d)&&d>tolerance_mm);
-    require(std::isfinite(s.height_offset_mm));
+    require(std::isfinite(s.height_offset_mm)&&std::isfinite(s.angle())&&std::abs(s.angle())<=360.);
+    for(auto gap:s.profile_gap_mm)if(gap)require(std::isfinite(*gap)&&*gap>=0.);
     for(double d:s.correction_mm)require(std::isfinite(d));
 }
+}
+double Settings::sine() const {
+    if(quarter_turn)return 1.;
+    return std::fmod(roll_degrees,180.)==0.?0.:std::sin(roll_degrees*std::numbers::pi/180.);
+}
+double Settings::cosine() const {
+    if(quarter_turn)return 0.;
+    return std::fmod(std::abs(roll_degrees),180.)==90.?0.:std::cos(roll_degrees*std::numbers::pi/180.);
+}
+double Settings::width() const {
+    return section.tube()?section.width_mm:std::abs(cosine())*section.width_mm+std::abs(sine())*section.height_mm;
+}
+double Settings::depth() const {
+    return section.tube()?section.height_mm:std::abs(sine())*section.width_mm+std::abs(cosine())*section.height_mm;
 }
 double path_length(const Line& line){
     return line.arc.sweep?norm(dimension_sub(line.a,line.arc.center))*std::abs(line.arc.sweep):
@@ -45,6 +61,39 @@ double Member::rim_reach(int end,double across,double depth) const {
     double reach=reach_mm[end]+slope[end]*across;
     if(const auto& plane=second_cut[end])reach=std::min(reach,plane->reach+plane->slope*across);
     if(circular_cut[end])return circular_cut[end]->reach(across);
+    if(const auto& cope=copes[end]){
+        const auto d=cope->depth_sign*(depth-cope->depth_shift);
+        double near=0.;
+        if(cope->section.tube()){
+            const auto r=.5*cope->section.width_mm+cope->gap;
+            near=std::sqrt(std::max(0.,r*r-d*d));
+        }else{
+            // Intersect the two local stock bands with this depth plane.
+            Settings rail{cope->section};rail.set_angle(cope->angle);
+            near=std::numeric_limits<double>::infinity();
+            double far=0.;
+            auto bound=[&](double slope,double offset,double half){
+                if(std::abs(slope)<angular){
+                    if(std::abs(offset)>half+tolerance_mm)near=0.;
+                    return;
+                }
+                double a=(-half-offset)/slope,b=(half-offset)/slope;
+                if(a>b)std::swap(a,b);
+                near=std::min(near,b);far=std::max(far,a);
+            };
+            bound(cope->across_sign*rail.sine(),-d*rail.cosine(),.5*rail.section.height_mm+cope->gap);
+            bound(cope->across_sign*rail.cosine(),d*rail.sine(),.5*rail.section.width_mm+cope->gap);
+            if(near<far)near=0.;
+        }
+        if(cope->radius){
+            const auto length=std::hypot(1.,cope->slope);
+            const auto c=cope->across_sign*cope->radius/length;
+            const auto r=cope->radius-cope->across_sign*near;
+            const auto delta=across-c*cope->slope;
+            if(r>std::abs(delta))return std::min(reach,reach_mm[end]-c+cope->across_sign*std::sqrt(r*r-delta*delta));
+        }
+        return reach-near*std::hypot(1.,cope->slope);
+    }
     for(const auto& cut:saddles[end]){
         const double square=(cut.radius-depth)*(cut.radius+depth);
         if(square>=0.)reach=std::min(reach,reach_mm[end]+cut.slope*across-
@@ -149,7 +198,7 @@ Layout prepare(std::span<const Line> lines){
             double product=1.;
             for(auto j:n.sources)if(j!=*n.through)
                 product*=dimension_dot(across,direction(lines[j]))*(g.stations[j].front()==i?1.:-1.);
-            n.kind=product<0.?Joint::Cross:Joint::Manual;
+            n.kind=product<0.?Joint::Cross:product>angular*angular?Joint::Vee:Joint::Manual;
         }else if(!continuous[i]&&n.sources.size()==2)n.kind=Joint::Mitre;
         else if(!continuous[i]){
             // A ray in the open cone of the other two is an inside brace.
@@ -175,7 +224,7 @@ Layout prepare(std::span<const Line> lines){
         }
         else if(continuous[i]==int(n.sources.size()))n.kind=Joint::Free; // Independent crossing.
         else n.kind=Joint::Manual;
-        if(n.kind!=Joint::Tee&&n.kind!=Joint::Cross)n.through.reset();
+        if(n.kind!=Joint::Tee&&n.kind!=Joint::Cross&&n.kind!=Joint::Vee)n.through.reset();
     }
     return g;
 }
@@ -245,6 +294,26 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 m.saddles[end].push_back({.5*width(rail.settings)+gap,dimension_dot(m.transverse,rail.transverse)/c});
                 return true;
             };
+            // Equal normalized distances to the two axes give a single
+            // common plane for unequal sections, regardless of line order.
+            const auto mitre_plane=[&](const Member& peer){
+                const auto ray=dimension_scale(peer.tangent,peer.position.first==id?1.:-1.);
+                const auto weighted=dimension_add(dimension_scale(inward,width(peer.settings)),
+                                                  dimension_scale(ray,2.*half));
+                return norm(weighted)<=angular*half?inward:dimension_unit(dimension_cross(g.normal,weighted));
+            };
+            if(node.kind==Joint::Vee){
+                const auto& rail=members[*node.through];
+                const auto j=*std::ranges::find_if(node.sources,[&](auto i){return i!=key.source&&i!=*node.through;});
+                const auto plane=mitre_plane(members[j]);
+                const auto a=dimension_dot(inward,rail.transverse),b=dimension_dot(inward,plane);
+                if(std::abs(a)<=angular||std::abs(b)<=angular){m.manual=true;continue;}
+                const auto h=m.reach_mm[end];
+                const auto clearance=tube_contact(*node.through,node.gap_mm)?0.:.5*width(rail.settings)+node.gap_mm;
+                clip_end({h-clearance/std::abs(a),dimension_dot(m.transverse,rail.transverse)/a},
+                         {h-.5*node.gap_mm/std::abs(b),dimension_dot(m.transverse,plane)/b});
+                continue;
+            }
             if(node.kind==Joint::Radial){
                 const auto count=node.sources.size();
                 const auto j=std::size_t(std::ranges::find(node.sources,key.source)-node.sources.begin());
@@ -302,17 +371,35 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }
             const auto other=node.through.value_or(node.sources[node.sources[0]==key.source?1:0]);
             const auto& peer=members.at(other);
+            if(node.through&&other!=key.source&&m.settings.profile_gap_mm[end]){
+                // Local cutter X points from the rail axis towards this end's
+                // stock. Y follows the frame depth, Z runs along the rail.
+                const auto across=peer.bend_radius_mm?
+                    dimension_unit(dimension_sub(g.lines[other].arc.center,node.location)):peer.transverse;
+                const auto c=dimension_dot(inward,across);
+                if(std::abs(c)<=angular){m.manual=true;continue;}
+                const auto depth=dimension_cross(m.tangent,m.transverse);
+                const auto rail_depth=dimension_cross(peer.tangent,peer.transverse);
+                const auto slope=dimension_dot(m.transverse,across)/c;
+                m.copes[end]=Member::Cope{peer.settings.section,peer.settings.angle(),slope,
+                    *m.settings.profile_gap_mm[end],dimension_dot(dimension_sub(peer.midpoint,m.midpoint),depth),
+                    peer.bend_radius_mm,std::copysign(1.,c),std::copysign(1.,dimension_dot(depth,rail_depth))};
+                m.slope[end]=slope;
+                if(!peer.bend_radius_mm)continue;
+            }
             if(node.through&&peer.bend_radius_mm){
                 if(*node.through==key.source)continue;
                 const auto delta=dimension_sub(g.lines[other].arc.center,node.location);
                 const double c=dimension_dot(delta,inward),y=dimension_dot(delta,m.transverse);
                 const double side=std::copysign(1.,c);
-                const double r=peer.bend_radius_mm-side*(.5*width(peer.settings)+node.gap_mm);
+                const double r=peer.bend_radius_mm-side*(.5*width(peer.settings)+m.settings.profile_gap_mm[end].value_or(node.gap_mm));
                 // The selected circular branch must cover the whole section.
                 if(r<=std::abs(y)+half+tolerance_mm||std::abs(c)<=tolerance_mm){m.manual=true;continue;}
                 const Member::EndCircle cut{m.reach_mm[end]-c,y,r,side};
-                m.circular_cut[end]=cut;
-                m.reach_mm[end]=cut.reach(0.);
+                if(!m.copes[end]){
+                    m.circular_cut[end]=cut;
+                    m.reach_mm[end]=cut.reach(0.);
+                }
                 const auto& stops=g.stations[other];
                 if(id==stops.front()||id==stops.back()){
                     // Cover the outermost post corner at a terminal support.
@@ -345,10 +432,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }else if(node.kind==Joint::Mitre){
                 // Opposite signed distances to the two axes, divided by
                 // their respective half-widths, coincide on the joint.
-                const auto ray=dimension_scale(peer.tangent,peer.position.first==id?1.:-1.);
-                const auto weighted=dimension_add(dimension_scale(inward,width(peer.settings)),
-                                                  dimension_scale(ray,2.*half));
-                plane=norm(weighted)<=angular*half?inward:dimension_unit(dimension_cross(g.normal,weighted));
+                plane=mitre_plane(peer);
                 clearance=node.gap_mm*.5;
             }else{
                 require(node.through==other);
@@ -402,13 +486,16 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 if(cut){
                     if(std::abs(cut->across)<half)samples.push_back(cut->across);
                     for(int i=1;i<8;++i)samples.push_back(std::lerp(-half,half,i/8.));
-                    std::ranges::sort(samples);
-                    samples.erase(std::unique(samples.begin(),samples.end()),samples.end());
+                }else if(const auto& plane=m.second_cut[e]){
+                    const auto y=(plane->reach-m.reach_mm[e])/(m.slope[e]-plane->slope);
+                    if(std::abs(y)<half)samples.push_back(y);
                 }
+                std::ranges::sort(samples);
+                samples.erase(std::unique(samples.begin(),samples.end()),samples.end());
                 if(!e)std::ranges::reverse(samples);
                 for(double y:samples){
-                    const double reach=cut?cut->reach(y):m.reach_mm[e]+m.slope[e]*y;
-                    if(reach<=tolerance_mm||m.second_cut[e])m.manual=true;
+                    const double reach=m.rim_reach(e,y,0.);
+                    if(reach<=tolerance_mm)m.manual=true;
                     m.outline.push_back(shift(shift(m.midpoint,m.transverse,y),m.tangent,e?reach:-reach));
                 }
             }
@@ -481,15 +568,26 @@ void set_mitre_gaps(Node& n,std::span<const Member> members,std::map<Position,Se
     n.gap_mm=total;
 }
 
-std::optional<Match> match(const Member& a,const Member& b){
+std::optional<Match> match(const Member& a,const Member& b,int orientation){
     if(a.manual||b.manual||a.settings.section.stock!=b.settings.section.stock||
        a.settings.section.width_mm!=b.settings.section.width_mm||
        a.settings.section.height_mm!=b.settings.section.height_mm||
        std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
-    if(a.saddles!=b.saddles)return {};
+    if(a.saddles!=b.saddles||a.copes!=b.copes)return {};
+    if(orientation>1&&(a.bend_radius_mm||a.circular_cut[0]||a.circular_cut[1]||a.copes[0]||a.copes[1]||
+                         !a.saddles[0].empty()||!a.saddles[1].empty()))return {};
+    if(a.settings.roll_degrees||b.settings.roll_degrees||a.copes[0]||a.copes[1]){
+        if(a.settings.angle()!=b.settings.angle()||a.slope!=b.slope||a.second_cut!=b.second_cut||
+           a.circular_cut!=b.circular_cut||a.reach_mm!=b.reach_mm||a.bend_radius_mm!=b.bend_radius_mm)return {};
+        if(orientation>1){
+            if(a.slope[0]||a.slope[1]||a.second_cut[0]||a.second_cut[1])return {};
+            return Match::from_orientation(orientation);
+        }
+        return Match{};
+    }
     if(!a.saddles[0].empty()||!a.saddles[1].empty()||
        a.circular_cut[0]||a.circular_cut[1]||b.circular_cut[0]||b.circular_cut[1]){
-        if(a.circular_cut!=b.circular_cut||a.reach_mm!=b.reach_mm||a.slope!=b.slope||
+        if(a.circular_cut!=b.circular_cut||a.second_cut!=b.second_cut||a.reach_mm!=b.reach_mm||a.slope!=b.slope||
            a.settings.quarter_turn!=b.settings.quarter_turn)return {};
         return Match{};
     }
@@ -510,6 +608,7 @@ std::optional<Match> match(const Member& a,const Member& b){
     const bool turn=a.settings.quarter_turn!=b.settings.quarter_turn &&
         (a.settings.section.width_mm!=a.settings.section.height_mm||stock.starts_with("HE"));
     for(bool reverse:{false,true})for(bool flip:{false,true}){
+        if(orientation&&Match{reverse,flip}.orientation()!=orientation)continue;
         if(asymmetric&&(reverse||flip))continue;
         bool fits=true;
         for(int e=0;e<2;++e){

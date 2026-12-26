@@ -133,6 +133,32 @@ void grouping(){
     auto v=prepare(std::array{segment(1,{},{0,0,200}),segment(2,{},{0,200,0})});
     near(solve(v,shs)[0].blank_mm(),220);
 }
+void vee(){
+    for(bool reverse:{false,true})for(bool flip:{false,true})for(double angle:{0.,15.,30.,90.}){
+        Line rail=segment(1,{-800,0,0},{800,0,0});
+        Line left=segment(2,{},{-240,900,0}),right=segment(3,{},{320,920,0});
+        if(reverse){std::swap(left.a,left.b);std::swap(rail.a,rail.b);}
+        const auto g=prepare(flip?std::array{right,left,rail}:std::array{rail,left,right});
+        const auto& n=g.nodes[g.stations[1][reverse?1:0]];
+        check(n.kind==Joint::Vee&&n.through==(flip?2:0));
+        Settings a{{"RHS",60.,20.}};a.set_angle(angle);
+        const auto m=solve(g,shs,{{solve(g,shs)[1].position,a}});
+        near(m[*n.through].span_mm(),1600.);
+        const auto u=dimension_unit(Point{-240,900,0}),v=dimension_unit(Point{320,920,0});
+        const auto divider=dimension_unit(dimension_add(dimension_scale(u,40.),dimension_scale(v,a.width())));
+        for(auto i:{1,flip?0:2}){
+            const auto& p=m[i];
+            check(!p.manual&&p.second_cut[i==1&&reverse]);
+            bool contact=false,mitre=false;
+            for(const auto& q:p.outline){
+                const auto d=dimension_cross(divider,q).z*(i==1?1.:-1.);
+                check(q.y>=20.-1.e-7&&d>=-1.e-7);
+                contact|=std::abs(q.y-20.)<1.e-7;mitre|=std::abs(d)<1.e-7;
+            }
+            check(contact&&mitre);
+        }
+    }
+}
 void brace(){
     auto straight=prepare(std::array{segment(1,{},{100,0,0})});
     const auto position=solve(straight,shs).front().position;
@@ -307,4 +333,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{corners();branches();grouping();brace();junctions();heights();circular_members();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{corners();branches();grouping();vee();brace();junctions();heights();circular_members();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

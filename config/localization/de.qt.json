@@ -1,4 +1,13 @@
 {
+  "V joint": "V-Verbindung",
+  "Copy of profile %1": "Kopie von Profil %1",
+  "Copy orientation": "Ausrichtung der Kopie",
+  "Original orientation": "Wie Original",
+  "Swap ends": "Enden tauschen",
+  "Turn over": "Umdrehen",
+  "Swap ends and turn over": "Enden tauschen und umdrehen",
+  "Standard trim": "Standardschnitt",
+  "Trim by section": "Am Profil beschneiden",
   "The chamfer must be coaxial with the thread.": "Die Fase muss koaxial zum Gewinde sein.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Endzylinder oder Fase müssen koaxial zum Gewinde sein.",
   "Select the end chamfer in the thread direction.": "Wählen Sie die Endfase in Gewinderichtung aus.",

@@ -19,6 +19,7 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QTreeWidget>
 #include <QMouseEvent>
 #include <QPainter>
@@ -79,6 +80,7 @@ public:
     const fr::Node* selected_node()const{return node_mode?&graph.nodes.at(active):nullptr;}
     struct Pick { QRectF label; QPainterPath shape; };
     std::vector<Pick> picks;
+    std::map<int,int> copies;
     std::function<void(int)> choose_node,choose_member,choose_line;
     std::function<void()> overview;
     PlanView(){setMinimumSize(250,160);setObjectName("framePlan");}
@@ -152,9 +154,12 @@ public:
             for(const auto& v:m.outline)shape<<map(v);
             p.drawPolygon(shape);
             auto centre=label_point(i,map(m.midpoint));
-            p.fillRect(QRectF(centre-QPointF(15,9),QSizeF(30,18)),palette().base());
-            const QRectF label(centre-QPointF(15,10),QSizeF(30,20));
-            p.drawText(label,Qt::AlignCenter,position_number(i));
+            auto text=position_number(i);
+            if(copies.contains(i))text+=" ← "+position_number(copies.at(i));
+            const auto w=std::max(30,p.fontMetrics().horizontalAdvance(text)+8);
+            const QRectF label(centre-QPointF(w*.5,10),QSizeF(w,20));
+            p.fillRect(label,palette().base());
+            p.drawText(label,Qt::AlignCenter,text);
             QPainterPath path;path.addPolygon(shape);path.closeSubpath();
             path.setFillRule(Qt::WindingFill);
             picks.push_back({label,path});
@@ -192,7 +197,7 @@ public:
             for(auto i:node.sources){
                 const auto& m=plan.members[i];
                 const auto& s=m.settings;
-                const double width=s.quarter_turn?s.section.height_mm:s.section.width_mm;
+                const double width=s.width();
                 radius=std::max(radius,1.8*width+node.gap_mm);
             }
             const auto scale=std::min(width(),height())/(2.*radius);
@@ -576,7 +581,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         remember(view->graph);missing=false;
         edits.clear();pairs.clear();suggestions.clear();
         view->selected=-1;view->node_mode=false;modes->setCurrentIndex(0);rows->setRowCount(0);
-        view->marks.clear();view->picks.clear();
+        view->marks.clear();view->picks.clear();view->copies.clear();
         fit_all->hide();fit_one->hide();
         view->graph={};view->members.clear();view->active=-1;
         std::vector<fr::Line> lines;
@@ -607,6 +612,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const auto name=line.arc.sweep?tr("Arc %1"):tr("Line %1");
             auto* item=new QTreeWidgetItem(segments,{name.arg(position_number(i))+"  ·  "+
                 QLocale().toString(fr::path_length(line),'f',2)+" mm"});
+            item->setData(0,Qt::UserRole,item->text(0));
             item->setToolTip(0,QString::fromStdString(inputs.at(line.source.sketch).name));
         }
         restore(view->graph);
@@ -647,7 +653,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QString node_title(int number,const fr::Node& n)const{
         auto label=tangent_joint(n)?tr("Tangent joint"):n.extended?tr("Butt joint"):n.kind==Joint::Free?tr("Endpoint"):
             n.kind==Joint::Mitre?tr("Mitre"):n.kind==Joint::Tee?tr("T joint"):
-            n.kind==Joint::Cross?tr("Cross joint"):n.kind==Joint::Radial?tr("Angle bisectors"):tr("Manual trim");
+            n.kind==Joint::Vee?tr("V joint"):n.kind==Joint::Cross?tr("Cross joint"):n.kind==Joint::Radial?tr("Angle bisectors"):tr("Manual trim");
         if(n.through){
             const auto title=view->graph.lines[*n.through].arc.sweep?tr("Arc %1"):tr("Through line %1");
             label+=" · "+title.arg(position_number(int(*n.through)));
@@ -713,12 +719,21 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         fit_one->setVisible(view->graph.independent);
         const bool overview=modes->currentIndex()==0;
         if(overview)rows->setRowCount(int(members.size()));
+        view->copies.clear();
         int unique=0,errors=0;
         for(int i=0;i<int(members.size());++i){
             const auto& m=members[i];
             const auto pair=pairs.find(m.position);
             const int target=pair==pairs.end()?i:int(pair->second.source);
-            const bool mismatch=pair!=pairs.end()&&(pairs.contains(pair->second)||!fr::match(members.at(target),m));
+            const int orientation=orientations.contains(m.position)?orientations.at(m.position):0;
+            const bool mismatch=pair!=pairs.end()&&(pairs.contains(pair->second)||!fr::match(members.at(target),m,orientation));
+            auto* branch=segments->child(i);
+            auto caption=branch->data(0,Qt::UserRole).toString();
+            if(target!=i){
+                view->copies[i]=target;
+                caption+=" · "+tr("Copy of profile %1").arg(position_number(target));
+            }
+            branch->setText(0,caption);
             const bool bad=mismatch||m.manual||!paths.contains(m.settings.section.stock);
             if(pair==pairs.end())++unique;
             if(bad)++errors;
@@ -727,8 +742,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             auto key=[&](int n){return tr("Profile %1").arg(position_number(n));};
             QString state=m.manual?tr("Manual trim"):mismatch?tr("Mismatch"):
                 !suggestions.empty()&&suggestions[i]!=std::size_t(i)?key(int(suggestions[i])):
-                target!=i?tr("Paired"):QString("—");
-            const QStringList cells{position_number(i),stock_name(m.settings),m.settings.quarter_turn?"90°":"0°",
+                target!=i?tr("Copy of profile %1").arg(position_number(target)):QString("—");
+            const QStringList cells{position_number(i),stock_name(m.settings),QLocale().toString(m.settings.angle(),'g',8)+"°",
                 fmt(m.blank_mm()),fmt(m.reach_mm[0]),fmt(m.reach_mm[1]),key(target),state,
                 view->graph.lines[i].sketch_normal==fr::Point{}?QString("—"):QLocale().toString(m.settings.height_offset_mm,'f',4)+" mm"};
             for(int j=0;j<cells.size();++j){
@@ -781,7 +796,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(busy)return;
         focus_row(row);
         auto& n=view->graph.nodes.at(view->active);
-        if(n.kind==Joint::Radial){
+        const auto& member=view->members.at(source_at(row));
+        const auto side=end_at(member);
+        if(side>=0&&member.copes[side]){
+            auto s=member.settings;s.profile_gap_mm[side]=std::max(0.,value);edits[member.position]=s;
+        }else if(n.kind==Joint::Radial||n.kind==Joint::Vee){
             n.gap_mm=value;
         }else if(n.brace==source_at(row)){
             n.brace_gap_mm=value;
@@ -807,6 +826,17 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(busy||choice<0)return;
         focus_row(row);
         auto& n=view->graph.nodes.at(view->active);
+        if(n.kind==Joint::Tee||n.kind==Joint::Cross){
+            const auto& m=view->members.at(source_at(row));
+            const int end=end_at(m);
+            if(end<0||m.position.source==n.through)return;
+            auto s=m.settings;
+            if(choice)s.profile_gap_mm[end]=n.gap_mm;
+            else s.profile_gap_mm[end].reset();
+            edits[m.position]=s;
+            calculate();
+            return;
+        }
         if(!fr::can_extend(view->graph,n))return;
         if(choice==0)n.extended.reset();
         else n.extended=n.sources.at(choice==1?row:1-row);
@@ -822,11 +852,12 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     void build_editor(){
         editor_rows->setRowCount(0);
         const bool joint=view->node_mode;
-        editor_rows->setColumnCount(joint?9:8);
+        editor_rows->setColumnCount(9);
         QStringList labels{tr("Position"),tr("Section"),tr("Blank [mm]"),tr("Profile rotation")};
         if(joint)labels<<tr("Profile end")<<tr("End cut")<<tr("Weld gap")<<tr("Axial offset");
         else labels<<tr("Correction 1")<<tr("Correction 2")<<tr("Assigned part");
         labels<<tr("Height offset");
+        if(!joint)labels<<tr("Copy orientation");
         editor_rows->setHorizontalHeaderLabels(labels);
         auto* header=editor_rows->horizontalHeader();
         header->setSectionResizeMode(QHeaderView::Stretch);
@@ -838,15 +869,16 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         editor_rows->setRowCount(count);
         for(int row=0;row<count;++row){
             const auto& m=view->members.at(source_at(row));
-            auto* rotation=new QComboBox;
-            rotation->addItems({"0°","90°"});
+            auto* rotation=new QDoubleSpinBox;
+            rotation->setRange(-360.,360.);rotation->setSuffix("°");
+            rotation->setDecimals(2);rotation->setSingleStep(1.);rotation->setKeyboardTracking(false);
             rotation->setToolTip(tr("Rotate the entire profile at both ends"));
             editor_rows->setCellWidget(row,3,rotation);
-            connect(rotation,&QComboBox::currentIndexChanged,this,[this,row](int index){
-                if(busy||index<0)return;
+            connect(rotation,&QDoubleSpinBox::valueChanged,this,[this,row](double angle){
+                if(busy)return;
                 focus_row(row);
                 const auto& m=view->members.at(source_at(row));
-                auto s=m.settings;s.quarter_turn=index==1;edits[m.position]=std::move(s);
+                auto s=m.settings;s.set_angle(angle);edits[m.position]=std::move(s);
                 calculate();
             });
             if(view->graph.lines[m.position.source].sketch_normal!=fr::Point{}){
@@ -887,9 +919,27 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                     if(busy||master->currentIndex()<0)return;
                     const int target=master->currentData().toInt();
                     const auto key=view->members.at(view->selected).position;
-                    if(target==view->selected)pairs.erase(key);
-                    else pairs[key]=view->members.at(target).position;
+                    if(target==view->selected){pairs.erase(key);orientations.erase(key);}
+                    else if(!pairs.contains(key)||pairs.at(key).source!=target){
+                        const auto& original=view->members.at(target);
+                        const auto fit=fr::match(original,view->members.at(view->selected));
+                        if(!fit)return;
+                        pairs[key]=original.position;orientations[key]=fit->orientation();
+                    }
                     confirmation.clear();suggestions.clear();accept_pairs->setEnabled(false);refresh();
+                });
+                auto* orientation=new QComboBox;
+                orientation->setObjectName("frameCopyOrientation");
+                orientation->addItems({tr("Automaticky"),tr("Original orientation"),tr("Swap ends"),
+                                       tr("Turn over"),tr("Swap ends and turn over")});
+                editor_rows->setCellWidget(row,8,orientation);
+                connect(orientation,&QComboBox::activated,this,[this](int index){
+                    if(busy||index<0)return;
+                    const auto key=view->members.at(view->selected).position;
+                    if(!pairs.contains(key))return;
+                    const auto& original=view->members.at(pairs.at(key).source);
+                    orientations[key]=index?index:fr::match(original,view->members.at(view->selected)).value_or(fr::Match{}).orientation();
+                    confirmation.clear();refresh();
                 });
                 continue;
             }
@@ -900,6 +950,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 editor_rows->setItem(row,5,new QTableWidgetItem(tr("Angle bisectors")));
             }else if(n.brace==m.position.source){
                 editor_rows->setItem(row,5,new QTableWidgetItem);
+            }else if((n.kind==Joint::Tee||n.kind==Joint::Cross)&&n.through!=m.position.source&&end>=0){
+                auto* combo=new QComboBox;
+                combo->addItems({tr("Standard trim"),tr("Trim by section")});
+                editor_rows->setCellWidget(row,5,combo);
+                connect(combo,&QComboBox::currentIndexChanged,this,[this,row](int index){treatment(row,index);});
             }else if(fr::can_extend(view->graph,n)){
                 auto* combo=new QComboBox;
                 combo->addItems({tr("Mitre"),tr("Extend to outer face"),tr("Trim to profile")});
@@ -913,7 +968,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             if(end<0)continue;
             if(n.kind==Joint::Mitre||n.kind==Joint::Radial||n.through){
                 auto* gap=distance_field(row,6,row?"frameGapB":"frameGapA");
-                if(n.kind==Joint::Radial)gap->setToolTip(tr("Shared gap between adjacent profiles"));
+                if(n.kind==Joint::Radial||n.kind==Joint::Vee)gap->setToolTip(tr("Shared gap between adjacent profiles"));
                 connect(gap,&QDoubleSpinBox::valueChanged,this,[this,row](double v){edit_gap(row,v);});
             }
             auto* offset=distance_field(row,7,"frameEndOffset");
@@ -937,7 +992,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             editor_rows->setItem(row,2,new QTableWidgetItem(m.manual?QString("—"):QLocale().toString(m.blank_mm(),'f',3)));
             auto combo=[&](int col){return qobject_cast<QComboBox*>(editor_rows->cellWidget(row,col));};
             auto distance=[&](int col){return qobject_cast<QDoubleSpinBox*>(editor_rows->cellWidget(row,col));};
-            combo(3)->setCurrentIndex(int(s.quarter_turn));
+            distance(3)->setValue(s.angle());
             if(auto* height=distance(node?8:7))height->setValue(s.height_offset_mm);
             if(!node){
                 selection_title->setText(label);
@@ -947,26 +1002,35 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 master->clear();master->addItem(tr("Independent"),i);
                 for(int j=0;j<i;++j){
                     const auto& other=view->members[j];
-                    if(pairs.contains(other.position)||!fr::match(other,m))continue;
-                    master->addItem(tr("Profile %1").arg(position_number(j)),j);
+                    const bool assigned=pairs.contains(m.position)&&pairs.at(m.position)==other.position;
+                    if(!assigned&&(pairs.contains(other.position)||!fr::match(other,m)))continue;
+                    master->addItem(tr("Copy of profile %1").arg(position_number(j)),j);
                     if(auto it=pairs.find(m.position);it!=pairs.end()&&it->second==other.position)
                         master->setCurrentIndex(master->count()-1);
                 }
-                if(pairs.contains(m.position)&&master->currentIndex()==0)master->setCurrentIndex(-1);
+                master->setEnabled(!std::ranges::any_of(pairs,[&](const auto& pair){return pair.second==m.position;}));
+                combo(8)->setEnabled(pairs.contains(m.position));
+                combo(8)->setCurrentIndex(!pairs.contains(m.position)?-1:orientations.contains(m.position)?orientations.at(m.position):0);
+                if(pairs.contains(m.position)){
+                    const auto target=int(pairs.at(m.position).source);
+                    selection_title->setText(label+" · "+tr("Copy of profile %1").arg(position_number(target)));
+                }
                 continue;
             }
             const int end=end_at(m);
             if(end<0)continue;
             if(node->brace==m.position.source)
                 editor_rows->item(row,5)->setText(m.second_cut[end]?tr("Pointed end"):tr("Butt joint"));
-            if(auto* cut=combo(5))cut->setCurrentIndex(!node->extended?0:*node->extended==m.position.source?1:2);
+            if(auto* cut=combo(5))cut->setCurrentIndex(node->through?int(bool(s.profile_gap_mm[end])):
+                !node->extended?0:*node->extended==m.position.source?1:2);
             distance(7)->setValue(s.correction_mm[end]);
             if(auto* gap=distance(6)){
                 const bool adjustable=node->extended!=m.position.source&&node->through!=m.position.source;
                 gap->setEnabled(adjustable);
                 gap->setSpecialValueText(adjustable?QString{}:QString("—"));
                 gap->setSuffix(adjustable?" mm":"");
-                const double value=!adjustable?0.:node->kind==Joint::Radial?node->gap_mm:
+                const double value=!adjustable?0.:m.copes[end]?m.copes[end]->gap:
+                    (node->kind==Joint::Radial||node->kind==Joint::Vee)?node->gap_mm:
                     node->brace==m.position.source?node->brace_gap_mm:
                     node->kind==Joint::Mitre&&!node->extended?
                     fr::mitre_gaps(*node,view->members).at(row):node->gap_mm-s.correction_mm[end]/std::hypot(1.,m.slope[end]);
@@ -1068,10 +1132,31 @@ public:
         if(view->members.empty()||view->members[row].outline.empty()){
             stroke(line.a,line.b);edges.back().points=preview_axis(line);return;
         }
-        const auto& m=view->members[row];
+        const auto& site=view->members[row];
+        const auto paired=pairs.find(site.position);
+        const auto& m=paired==pairs.end()?site:view->members.at(paired->second.source);
+        if(m.outline.empty()){stroke(line.a,line.b);edges.back().points=preview_axis(line);return;}
+        const auto start=edges.size();
+        // Keep the design in the plan. The 3D overlay shows the actual
+        // assigned Part in its own orientation, including a deliberate mismatch.
+        const auto map_copy=qScopeGuard([&]{
+            if(paired==pairs.end())return;
+            const auto fit=orientations.contains(site.position)?fr::Match::from_orientation(orientations.at(site.position)):
+                fr::match(m,site).value_or(fr::Match{});
+            const double a=fit.reverse_ends?-1.:1.,b=fit.reverse_width?-1.:1.;
+            const auto local=dimension_cross(m.tangent,m.transverse);
+            const auto depth=dimension_cross(site.tangent,site.transverse);
+            const auto offset=[](const auto& member){return member.bend_radius_mm?0.:
+                (member.reach_mm[1]-member.reach_mm[0])*.5;};
+            const double shift=offset(site)-a*offset(m);
+            for(auto i=start;i<edges.size();++i)for(auto& point:edges[i].points){
+                const auto d=dimension_sub(point,m.midpoint);
+                point=dimension_add(site.midpoint,dimension_add(dimension_scale(site.tangent,shift+a*dimension_dot(m.tangent,d)),
+                    dimension_add(dimension_scale(site.transverse,b*dimension_dot(m.transverse,d)),dimension_scale(depth,a*b*dimension_dot(local,d)))));
+            }
+        });
         const auto& s=m.settings;
-        const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),
-            .5*(s.quarter_turn?s.section.width_mm:s.section.height_mm));
+        const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),.5*s.depth());
         if(s.section.tube()&&!m.bend_radius_mm){
             const double r=.5*s.section.width_mm;
             const auto normal=dimension_cross(m.tangent,m.transverse);
@@ -1087,6 +1172,54 @@ public:
                 for(int i=2;i<=64;++i)edges.back().points.push_back(rim(end,i));
             }
             for(int i:{0,16,32,48})stroke(rim(0,i),rim(1,i));
+            return;
+        }
+        if(s.roll_degrees||m.copes[0]||m.copes[1]){
+            // Parametric rails of the rolled box, clipped in section coordinates.
+            const auto normal=dimension_cross(m.tangent,m.transverse);
+            auto corner=[&](int i){
+                const auto x=(i==0||i==3?-.5:.5)*s.section.height_mm;
+                const auto y=(i<2?-.5:.5)*s.section.width_mm;
+                return std::pair{x*s.sine()+y*s.cosine(),y*s.sine()-x*s.cosine()};
+            };
+            auto point=[&](double v,double d,double r){
+                if(m.bend_radius_mm){
+                    const double rho=m.bend_radius_mm-v,theta=r/m.bend_radius_mm;
+                    v=m.bend_radius_mm-rho*std::cos(theta);
+                    r=rho*std::sin(theta);
+                }
+                return dimension_add(m.midpoint,dimension_add(dimension_scale(normal,d),
+                    dimension_add(dimension_scale(m.tangent,r),dimension_scale(m.transverse,v))));
+            };
+            for(int i=0;i<4;++i){
+                const auto [v,d]=corner(i);
+                const auto [w,z]=corner((i+1)%4);
+                const auto a=-m.rim_reach(0,v,d),b=m.rim_reach(1,v,d);
+                stroke(point(v,d,a),point(v,d,b));
+                if(m.bend_radius_mm){
+                    const auto n=m.outline.size()/2;
+                    auto& wire=edges.back().points;wire.clear();
+                    for(std::size_t j=0;j<n;++j)wire.push_back(point(v,d,std::lerp(a,b,double(j)/(n-1))));
+                }
+                for(int end:{0,1}){
+                    const auto at=[&](double fraction){
+                        const auto y=std::lerp(v,w,fraction),depth=std::lerp(d,z,fraction);
+                        return point(y,depth,(end?1.:-1.)*m.rim_reach(end,y,depth));
+                    };
+                    stroke(at(0.),at(1.));
+                    if(m.circular_cut[end]||m.copes[end]){
+                        auto& wire=edges.back().points;wire.clear();
+                        for(int j=0;j<=32;++j)wire.push_back(at(j/32.));
+                    }else if(const auto& plane=m.second_cut[end];plane&&v!=w){
+                        const auto y=(plane->reach-m.reach_mm[end])/(m.slope[end]-plane->slope);
+                        const auto fraction=(y-v)/(w-v);
+                        if(fraction>0.&&fraction<1.){
+                            auto& wire=edges.back().points;
+                            wire.insert(wire.begin()+1,at(fraction));
+                        }
+                    }
+                }
+            }
             return;
         }
         if(m.bend_radius_mm){
@@ -1336,8 +1469,8 @@ public:
         });
         connect(all,&QPushButton::clicked,this,[this]{
             if(whole_section->currentIndex()<0)return;
-            defaults.section=stock.at(whole_section->currentData().toInt());defaults.quarter_turn=whole_turn->isChecked();
-            for(auto& [key,s]:edits){s.section=defaults.section;s.quarter_turn=defaults.quarter_turn;}
+            defaults.section=stock.at(whole_section->currentData().toInt());defaults.set_angle(whole_turn->isChecked()?90.:0.);
+            for(auto& [key,s]:edits){s.section=defaults.section;s.set_angle(defaults.angle());}
             calculate();network();
         });
         connect(find_matches,&QPushButton::clicked,this,[this]{
@@ -1345,9 +1478,13 @@ public:
         });
         connect(accept_pairs,&QPushButton::clicked,this,[this]{
             if(suggestions.size()!=view->members.size())return;
-            pairs.clear();
-            for(std::size_t i=0;i<suggestions.size();++i)if(i!=suggestions[i])
-                pairs[view->members[i].position]=view->members[suggestions[i]].position;
+            pairs.clear();orientations.clear();
+            for(std::size_t i=0;i<suggestions.size();++i)if(i!=suggestions[i]){
+                const auto& m=view->members[i];
+                const auto& master=view->members[suggestions[i]];
+                pairs[m.position]=master.position;
+                orientations[m.position]=fr::match(master,m).value().orientation();
+            }
             confirmation.clear();suggestions.clear();accept_pairs->setEnabled(false);refresh();
         });
         rebuild();
@@ -1484,7 +1621,11 @@ void AssemblyWorkspaceWindow::dissolve_frame(const std::string& id){
     auto* state=workspace_.open_assembly(workspace_.active_document_id());
     if(!state||properties_dialog_||!active_sketch_id_.empty())return;
     auto next=state->session.document();
-    if(!std::erase_if(next.frames,[&](const auto& frame){return frame.id==id;}))return;
+    const auto frame=std::ranges::find(next.frames,id,&assembly::FrameDefinition::id);
+    if(frame==next.frames.end())return;
+    for(const auto& p:frame->positions)if(!p.master.empty())
+        next.frame_copy_origins[p.occurrence]=p.master;
+    next.frames.erase(frame);
     state->session.commit(std::move(next));
     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
 }

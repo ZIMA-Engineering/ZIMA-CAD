@@ -23,6 +23,9 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
                 !p.section.empty()&&p.width>0&&p.height>0);
             for(double d:{p.width,p.height,p.height_offset_mm,p.corrections[0],p.corrections[1],p.first.x,p.first.y,p.first.z,
                     p.last.x,p.last.y,p.last.z,p.reach[0],p.reach[1],p.slope[0],p.slope[1]})require(std::isfinite(d));
+            require(std::isfinite(p.roll_degrees)&&std::abs(p.roll_degrees)<=360.&&(!p.quarter_turn||p.roll_degrees==0.));
+            for(auto gap:p.profile_gap_mm)if(gap)require(std::isfinite(*gap)&&*gap>=0.);
+            require(p.copy_orientation>=0&&p.copy_orientation<=4&&(!p.copy_orientation||!p.master.empty()));
             if(p.arc.sweep!=0.){
                 using namespace kernel;
                 const auto& [center,n,angle]=p.arc;
@@ -56,6 +59,10 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
                 {"occurrence",p.occurrence},{"master",p.master},{"section",p.section},{"width",p.width},{"height",p.height},
                 {"corrections",p.corrections},{"quarter_turn",p.quarter_turn},{"first",xyz(p.first)},{"last",xyz(p.last)},
                 {"source_stamp",p.source_stamp},{"reach",p.reach},{"slope",p.slope}});
+            if(p.roll_degrees!=0.)positions.back()["roll_degrees"]=p.roll_degrees;
+            if(p.copy_orientation)positions.back()["copy_orientation"]=p.copy_orientation;
+            for(int i:{0,1})if(p.profile_gap_mm[i])
+                positions.back()[i?"last_profile_gap_mm":"first_profile_gap_mm"]=*p.profile_gap_mm[i];
             if(p.height_offset_mm!=0.)positions.back()["height_offset_mm"]=p.height_offset_mm;
             if(p.arc.sweep!=0.)positions.back()["arc"]={{"center",xyz(p.arc.center)},
                 {"normal",xyz(p.arc.normal)},{"sweep",p.arc.sweep}};
@@ -100,6 +107,22 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
                 r.at("occurrence"),r.at("master"),r.at("section"),r.at("width"),r.at("height"),
                 r.at("corrections").get<std::array<double,2>>(),r.at("quarter_turn"),xyz(r.at("first")),xyz(r.at("last")),r.at("source_stamp"),
                 r.at("reach").get<std::array<double,2>>(),r.at("slope").get<std::array<double,2>>(),height,arc});
+            // 81 -> 82. The original quarter_turn flag is sufficient for
+            // both legacy angles. Earlier positions have no explicit cope or copy transform.
+            auto& p=frame.positions.back();
+            for(auto key:{"roll_degrees","copy_orientation","first_profile_gap_mm","last_profile_gap_mm"})
+                if(r.contains(key)&&(version<82||!r.at(key).is_number()))
+                    throw std::runtime_error("Invalid Assembly Container data");
+            if(version>=82){
+                p.roll_degrees=r.value("roll_degrees",0.);
+                if(r.contains("copy_orientation")){
+                    const auto& value=r.at("copy_orientation");
+                    if(!value.is_number_integer()||value<1||value>4)throw std::runtime_error("Invalid Assembly Container data");
+                    p.copy_orientation=value.get<int>();
+                }
+                if(r.contains("first_profile_gap_mm"))p.profile_gap_mm[0]=r.at("first_profile_gap_mm").get<double>();
+                if(r.contains("last_profile_gap_mm"))p.profile_gap_mm[1]=r.at("last_profile_gap_mm").get<double>();
+            }
         }
         for(const auto& g:list(f.at("gaps")))frame.gaps.push_back({g.at("supports").get<std::vector<std::string>>(),g.at("distance")});
     }

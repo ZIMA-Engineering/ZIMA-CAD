@@ -1,4 +1,13 @@
 {
+  "V joint": "Połączenie V",
+  "Copy of profile %1": "Kopia profilu %1",
+  "Copy orientation": "Orientacja kopii",
+  "Original orientation": "Jak oryginał",
+  "Swap ends": "Zamień końce",
+  "Turn over": "Odwróć",
+  "Swap ends and turn over": "Zamień końce i odwróć",
+  "Standard trim": "Przycięcie standardowe",
+  "Trim by section": "Przytnij według profilu",
   "The chamfer must be coaxial with the thread.": "Faza musi być współosiowa z gwintem.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Walec końcowy lub faza muszą być współosiowe z gwintem.",
   "Select the end chamfer in the thread direction.": "Wybierz fazę końcową w kierunku gwintu.",

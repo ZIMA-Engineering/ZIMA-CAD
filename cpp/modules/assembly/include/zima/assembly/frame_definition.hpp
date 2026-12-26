@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 #include <zima/kernel/geometry_kernel.hpp>
@@ -24,6 +25,9 @@ struct FramePosition {
     std::array<double,2> reach{}, slope{};
     double height_offset_mm{}; // Signed along the authored sketch normal.
     FrameArc arc{};
+    double roll_degrees{}; // Non-cardinal roll when quarter_turn is false.
+    std::array<std::optional<double>,2> profile_gap_mm{}; // Present for a section cope.
+    int copy_orientation{}; // Zero selects legacy matching. 1 + end and width reversal bits for placed copies.
     bool operator==(const FramePosition&) const = default;
 };
 struct FrameGap {

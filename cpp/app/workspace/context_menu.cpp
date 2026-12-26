@@ -351,7 +351,7 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
         active_sketch_id_.clear();selected_sketch_id_.clear();
         active_application_=workspace_.open_assembly(opened.document_id)?ApplicationMode::Assembly:ApplicationMode::Modeling;
         preserve_view_on_refresh_=true;
-        const auto path=assembly::InstancePath::decode(selected_path);
+        const auto path=opened.source_instance_path;
         if(retain&&!activation_uses_published_material(workspace_,path))retain={};
         refresh_tabs();
         refresh_scene({},true,retain?std::function<bool()>{[this,retain,path] {

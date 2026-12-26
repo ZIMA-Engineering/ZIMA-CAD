@@ -1,4 +1,13 @@
 {
+  "V joint": "Giunto a V",
+  "Copy of profile %1": "Copia del profilo %1",
+  "Copy orientation": "Orientamento copia",
+  "Original orientation": "Come l’originale",
+  "Swap ends": "Scambia estremità",
+  "Turn over": "Capovolgi",
+  "Swap ends and turn over": "Scambia estremità e capovolgi",
+  "Standard trim": "Taglio standard",
+  "Trim by section": "Taglia secondo il profilo",
   "The chamfer must be coaxial with the thread.": "Lo smusso deve essere coassiale alla filettatura.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Il cilindro finale o lo smusso deve essere coassiale alla filettatura.",
   "Select the end chamfer in the thread direction.": "Selezionare lo smusso finale nella direzione della filettatura.",

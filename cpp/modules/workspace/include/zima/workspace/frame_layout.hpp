@@ -14,7 +14,7 @@ struct SketchSource {
 };
 std::vector<SketchSource> sketch_sources(const Workspace&,const std::string& root,
                                          const assembly::AssemblyDocument* refreshed=nullptr);
-enum class Joint { Free, Mitre, Tee, Cross, Radial, Manual };
+enum class Joint { Free, Mitre, Tee, Vee, Cross, Radial, Manual };
 struct Node {
     Point location;
     Joint kind{Joint::Free};
@@ -29,6 +29,7 @@ struct Node {
 struct Section {
     std::string stock; // Profile and material identity.
     double width_mm{}, height_mm{};
+    bool operator==(const Section&) const = default;
     bool tube()const{
         return stock.starts_with("CHS-EN10219 ")||stock.starts_with("PT-EN10216-1 ")||stock.starts_with("PT-EN10217-1 ");
     }
@@ -42,6 +43,14 @@ struct Settings {
     std::array<double,2> correction_mm{}; // Positive extends that end.
     bool quarter_turn{};
     double height_offset_mm{};
+    double roll_degrees{};
+    std::array<std::optional<double>,2> profile_gap_mm{};
+    double angle() const {return quarter_turn?90.:roll_degrees;}
+    void set_angle(double degrees){quarter_turn=degrees==90.;roll_degrees=quarter_turn?0.:degrees;}
+    double sine() const;
+    double cosine() const;
+    double width() const;
+    double depth() const;
 };
 struct Layout {
     std::vector<Line> lines;
@@ -78,6 +87,12 @@ struct Member {
         bool operator==(const Saddle&) const = default;
     };
     std::array<std::vector<Saddle>,2> saddles;
+    struct Cope {
+        Section section;
+        double angle, slope, gap, depth_shift, radius, across_sign, depth_sign;
+        bool operator==(const Cope&) const = default;
+    };
+    std::array<std::optional<Cope>,2> copes;
     double rim_reach(int end,double across,double depth) const;
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;
@@ -94,8 +109,10 @@ void set_mitre_gaps(Node&,std::span<const Member>,std::map<Position,Settings>&,
                     std::array<double,2> distances);
 struct Match {
     bool reverse_ends{}, reverse_width{};
+    int orientation()const{return 1+int(reverse_ends)+2*int(reverse_width);}
+    static Match from_orientation(int code){return {bool((code-1)&1),bool((code-1)&2)};}
 };
-// Nominal hollow stock with plane cuts only. No inference about drilled Parts.
-std::optional<Match> match(const Member&,const Member&);
+// Match the design cuts. A nonzero orientation checks that specific placement.
+std::optional<Match> match(const Member&,const Member&,int orientation=0);
 std::vector<std::size_t> find_matches(std::span<const Member>);
 } // namespace zima::workspace::frame

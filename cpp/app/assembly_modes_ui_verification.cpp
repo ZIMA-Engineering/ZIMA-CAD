@@ -3,6 +3,10 @@
 #include "component_file_dialog.hpp"
 #include "frame_regeneration.hpp"
 #include <zima/workspace/frame_layout.hpp>
+#include <zima/workspace/frame_source_stamp.hpp>
+#include <zima/workspace/file_rename_operations.hpp>
+#include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/component_operations.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include "../tests/gear_alignment_fixture.hpp"
 #include <zima/document/component_source.hpp>

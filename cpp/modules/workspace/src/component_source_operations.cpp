@@ -82,7 +82,21 @@ std::filesystem::path source_path(const Workspace& workspace,const std::string& 
 ComponentSourceOpen activate_component_source(Workspace& workspace,const std::string& top_id,const assembly::InstancePath& requested,
     const std::function<void(std::function<void()>)>& runner,const std::function<void(const std::filesystem::path&)>& before_read) {
     auto source=open_component_source(workspace,top_id,requested,runner,before_read);
-    if(!workspace.activate_occurrence(top_id,source.source_instance_path))
+    // Route editing only. Selection, placement and external reference picking
+    // must keep the actual clicked occurrence and all enclosing instances.
+    auto& path=source.source_instance_path;
+    if(const auto address=workspace.resolve_occurrence(top_id,path);address&&!path.occurrence_ids.empty()){
+        if(const auto* owner=workspace.open_assembly(address->owner_assembly_document_id)){
+            const auto& doc=owner->session.document();
+            const auto it=doc.frame_copy_origins.find(path.occurrence_ids.back());
+            if(it!=doc.frame_copy_origins.end()){
+                const auto* original=doc.find_occurrence(it->second);
+                if(original&&original->source_document_id==source.document_id&&!original->suppressed)
+                    path.occurrence_ids.back()=it->second;
+            }
+        }
+    }
+    if(!workspace.activate_occurrence(top_id,path))
         throw ComponentOperationError("occurrence_not_found","The requested component occurrence does not exist.");
     return source;
 }

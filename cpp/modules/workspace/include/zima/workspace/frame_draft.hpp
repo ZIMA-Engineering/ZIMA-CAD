@@ -18,6 +18,7 @@ struct Draft {
     std::vector<std::string> selected;
     std::map<Position,Settings> edits;
     std::map<Position,Position> pairs;
+    std::map<Position,int> orientations;
     Settings defaults;
 
     explicit Draft(assembly::FrameDefinition saved):original(std::move(saved)),selected(original.sketches){
@@ -49,6 +50,8 @@ struct Draft {
             p.section=s.section.stock;p.width=s.section.width_mm;p.height=s.section.height_mm;
             p.height_offset_mm=s.height_offset_mm;
             p.quarter_turn=s.quarter_turn;p.corrections=s.correction_mm;
+            p.roll_degrees=s.roll_degrees;p.profile_gap_mm=s.profile_gap_mm;
+            p.copy_orientation=pairs.contains(pos)&&orientations.contains(pos)?orientations.at(pos):0;
             p.master=pairs.contains(pos)?cached.at(key(g.lines.at(pairs.at(pos).source))).occurrence:"";
         }
         for(std::size_t i=0;i<g.nodes.size();++i)if(g.nodes[i].kind!=Joint::Free){
@@ -81,7 +84,7 @@ struct Draft {
             const auto v=kernel::dimension_sub(p.last,p.first);
             const auto h=.5*std::hypot(v.x,v.y,v.z);
             offsets[j]=(p.reach[end]-p.corrections[end]-h)/std::hypot(1.,p.slope[end]);
-            half[j]=.5*(p.quarter_turn?p.height:p.width);
+            half[j]=.5*Settings{{p.section,p.width,p.height},{},p.quarter_turn,0.,p.roll_degrees}.width();
         }
         const auto d=kernel::dimension_sub(ends[0],ends[1]);
         constexpr double tol=workspace::truss::tolerance_mm;
@@ -90,17 +93,22 @@ struct Draft {
                 std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol)node.extended=node.sources[j];
     }
     void restore(Layout& g){
+        orientations.clear();
         std::map<std::string,Position> ids;
         for(std::size_t i=0;i<g.lines.size();++i){
             const auto& l=g.lines[i];
             auto& p=cached[key(l)];
             const Position pos{i,g.stations[i].front(),g.stations[i].back()};
             if(p.occurrence.empty())p.occurrence=kernel::make_stable_id();
-            if(p.first_point==l.second_point&&p.last_point==l.first_point)std::swap(p.corrections[0],p.corrections[1]);
+            if(p.first_point==l.second_point&&p.last_point==l.first_point&&!p.first_point.empty()){
+                std::swap(p.corrections[0],p.corrections[1]);
+                std::swap(p.profile_gap_mm[0],p.profile_gap_mm[1]);
+            }
             p.sketch=l.source.sketch;p.segment=l.source.segment;
             p.first_point=l.first_point;p.last_point=l.second_point;
             p.first=l.a;p.last=l.b;p.arc={l.arc.center,l.arc.normal,l.arc.sweep};
-            if(!p.section.empty())edits[pos]={{p.section,p.width,p.height},p.corrections,p.quarter_turn,p.height_offset_mm};
+            if(!p.section.empty())edits[pos]={{p.section,p.width,p.height},p.corrections,p.quarter_turn,p.height_offset_mm,p.roll_degrees,p.profile_gap_mm};
+            if(p.copy_orientation)orientations[pos]=p.copy_orientation;
             if(!p.master.empty()&&ids.contains(p.master))pairs[pos]=ids.at(p.master);
             ids.emplace(p.occurrence,pos);
         }
@@ -123,8 +131,12 @@ struct Draft {
         for(const auto& m:members){
             const auto pos=m.position;
             auto p=cached.at(key(g.lines[pos.source]));
-            if(m.manual||(pairs.contains(pos)&&
-                    (pairs.contains(pairs.at(pos))||!match(members[pairs.at(pos).source],m))))++errors;
+            // The authored solution stays local to the node. An explicit copy
+            // only replaces the material at this site, even when its cuts differ.
+            if(pairs.contains(pos)){
+                const auto& master=pairs.at(pos);
+                if(pairs.contains(master)||(!p.copy_orientation&&!match(members[master.source],m)))++errors;
+            }else if(m.manual)++errors;
             p.reach=m.reach_mm;p.slope=m.slope;
             frame.positions.push_back(std::move(p));
         }

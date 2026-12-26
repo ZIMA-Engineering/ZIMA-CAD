@@ -75,28 +75,131 @@
                 for(int i=0;i<whole->count();++i)check(whole->itemText(i).startsWith(rhs?"RHS ":"SHS "),"Mixed series");
                 check(dialog->isEnabled()&&whole->currentText()==(rhs?"RHS 50×20×1.5":"SHS 40×40×3"),"Explicit section selection failed");
             };
+            if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_FRAME_EDIT");!file.isEmpty()){
+                check(window.open_document_path(file),"Cannot load dissolved frame");flush();
+                const auto top=window.workspace_.active_document_id();
+                const auto& origins=window.workspace_.open_assembly(top)->session.document().frame_copy_origins;
+                check(!origins.empty(),"No dissolved copy");
+                const auto [copy,original]=*origins.begin();
+                const auto edit=[&](const std::string& expected,const QString& role){
+                    const auto path=assembly::InstancePath{{copy}}.encoded();
+                    QTreeWidgetItem* row=nullptr;
+                    for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+                        if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"&&
+                           (*it)->data(0,Qt::UserRole+1).toString().toStdString()==path)row=*it;
+                    check(row,"Missing copy in Tree");
+                    row->setExpanded(true);flush();
+                    QTreeWidgetItem* entry=nullptr;
+                    for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+                        if((*it)->data(0,Qt::UserRole+3)==role&&
+                           (*it)->data(0,Qt::UserRole+1).toString().toStdString()==path)entry=*it;
+                    check(entry,"Missing passive member history");
+                    window.edit_occurrence_history(entry);flush();
+                    check(window.workspace_.active_occurrence_path()==assembly::InstancePath{{expected}}.encoded(),
+                        "Wrong edit site for member history");
+                    check(window.properties_dialog_,"No properties opened for copy");
+                    window.properties_dialog_->close();flush();
+                    window.deactivate_active_occurrence_for_test();flush();
+                };
+                edit(original,"passive-part-container");
+                edit(original,"passive-part-construction");
+                workspace::remove_component(window.workspace_,window.kernel_,top,original);
+                window.refresh_scene();flush();
+                edit(copy,"passive-part-container");
+                std::cout<<"Dissolved copy: feature and plane editors at original and surviving site passed"<<std::endl;
+                return 0;
+            }
             if(const auto roof=qEnvironmentVariable("ZIMA_VERIFY_FRAME_ROOF");!roof.isEmpty()){
                 // This optional test runs only on an isolated copy of a layout.
                 check(window.open_document_path(roof),"Cannot load roof");flush();
                 const auto root=window.workspace_.active_document_id();
                 const auto layouts=workspace::frame::sketch_sources(window.workspace_,root);
-                const auto sk=std::ranges::find_if(layouts,[](const auto& s){return s.lines.size()==6;});
+                const int size=qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_BRACE")?7:6;
+                const auto sk=std::ranges::find_if(layouts,[&](const auto& s){return s.lines.size()==size;});
                 check(sk!=layouts.end(),"Missing roof sketch");
-                window.show_frame_layout({});flush();
+                const auto before=window.workspace_.open_assembly(root)->session.document().frames;
+                const auto repair=qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_VEE")&&!before.empty();
+                window.show_frame_layout(repair?before.front().id:std::string{});flush();
                 auto* editor=window.findChild<QDialog*>("frameLayoutDialog");
-                check(editor,"Missing roof dialog");pick(sk->sketch);choose40(editor,true);
+                check(editor,"Missing roof dialog");
+                if(!repair){pick(sk->sketch);choose40(editor,true);}
                 auto* tree=editor->findChild<QTreeWidget*>("frameSources");
                 const auto count=[&]{
                     std::set<std::string> ids;
                     for(const auto& e:view->transient_edges())ids.insert(e.reference.owner_id);
                     return ids.size();
                 };
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_VEE")){
+                    auto* stock=editor->findChild<QComboBox*>("frameAllSection");
+                    stock->setCurrentText("RHS 60×20×2");flush();
+                    check(stock->currentText()=="RHS 60×20×2","Missing RHS 60");
+                    editor->findChild<QPushButton*>("frameAssignAll")->click();flush();
+                    check(count()==size,"Missing V overview");
+                    auto* joints=tree->topLevelItem(1);
+                    auto lines=sk->lines;
+                    if(repair){
+                        const auto& positions=before.front().positions;
+                        std::ranges::stable_sort(lines,{},[&](const auto& line){
+                            return std::ranges::find(positions,line.source.segment,&assembly::FramePosition::segment)-positions.begin();
+                        });
+                    }
+                    const auto layout=workspace::frame::prepare(lines);
+                    int three=0;
+                    editor->grab().save(QString::fromStdWString((directory/"network.png").wstring()));
+                    for(int i=0;i<joints->childCount();++i){
+                        const auto& node=layout.nodes.at(joints->child(i)->data(0,Qt::UserRole).toInt());
+                        if(node.kind!=workspace::frame::Joint::Vee&&!node.brace)continue;
+                        tree->setCurrentItem(joints->child(i));flush();
+                        check(count()==3,"Missing V joint or brace wires");
+                        ++three;
+                        editor->grab().save(QString::fromStdWString((directory/(node.brace?"brace.png":"vee.png")).wstring()));
+                    }
+                    check(three==size-5,"Missing shared V or corner brace");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPE")){
+                        for(int i=0;i<joints->childCount();++i){
+                            const auto& node=layout.nodes.at(joints->child(i)->data(0,Qt::UserRole).toInt());
+                            if(!node.through||node.kind!=workspace::frame::Joint::Tee)continue;
+                            if(std::ranges::find(node.sources,2)==node.sources.end())continue;
+                            tree->setCurrentItem(joints->child(i));flush();
+                            auto* table=editor->findChild<QTableWidget*>("frameEditorRows");
+                            int row=node.sources[0]==2?0:1;
+                            qobject_cast<QDoubleSpinBox*>(table->cellWidget(row,3))->setValue(17.);
+                            qobject_cast<QComboBox*>(table->cellWidget(row,5))->setCurrentIndex(1);
+                            qobject_cast<QDoubleSpinBox*>(table->cellWidget(row,6))->setValue(.75);
+                            flush();break;
+                        }
+                    }
+                    editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    auto& session=window.workspace_.open_assembly(root)->session;
+                    check(session.document().frames.size()==1&&!session.document().frames.front().unresolved,"V frame did not calculate");
+                    const auto saved=session.document().frames.front();
+                    check(saved.positions.size()==size&&saved.positions[0].section=="RHS 60×20×2","Lost V material");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPE"))
+                        check(saved.positions[2].roll_degrees==17.&&saved.positions[2].profile_gap_mm[0]==.75,"Lost V rotation or cope");
+                    session.document().save(directory/"vee.asmz");
+                    const auto reopened=assembly::AssemblyDocument::load(directory/"vee.asmz");
+                    check(reopened.frames.size()==1&&reopened.frames.front()==saved,"V frame changed on reopen");
+                    for(auto& p:saved.positions){
+                        const auto* part=reopened.find_occurrence(p.occurrence);
+                        check(part,"Missing reopened V position");
+                        const auto source=document::PartDocument::load(part->source_path);
+                        auto result=window.kernel_.evaluate_history(source.kernel_operations());
+                        check(!result.empty()&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid V member");
+                    }
+                    check(session.undo()&&session.document().frames==before&&session.redo()&&session.document().frames.at(0)==saved,"V undo failed");
+                    // Explicit regeneration can replace the workspace sessions.
+                    window.regenerate_active_document();flush();
+                    const auto& updated=window.workspace_.open_assembly(root)->session.document();
+                    check(updated.frames.size()==1&&updated.frames.front()==saved,"V changed on regeneration");
+                    std::cout<<"Skeleton V: "<<size<<" regenerated members, shared joints="<<three<<", reopen, Undo/Redo passed"<<std::endl;
+                    return 0;
+                }
                 check(count()==6,"Missing roof overview");
                 tree->setCurrentItem(tree->topLevelItem(0)->child(5));flush();
                 check(count()==1,"Selected roof did not isolate one wire");
                 auto* fields=editor->findChild<QTableWidget*>("frameEditorRows");
-                auto* turn=qobject_cast<QComboBox*>(fields->cellWidget(0,3));
-                check(turn,"No arc rotation");turn->setCurrentIndex(1);flush();
+                auto* turn=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,3));
+                check(turn,"No arc rotation");turn->setValue(90.);flush();
                 editor->findChild<QPushButton*>("frameBack")->click();flush();
                 check(count()==6,"Missing roof after roll");
                 auto* joints=tree->topLevelItem(1);
@@ -209,6 +312,7 @@
                         "Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames.",
                         "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
                         "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
+                        "V joint","Copy of profile %1","Copy orientation","Original orientation","Swap ends","Turn over","Swap ends and turn over","Standard trim","Trim by section",
                         "Click a line or arc in the 3D view to select its sketch."}){
                     const auto value=settings.qt_translations.value(QString::fromUtf8(label));
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated circular member");
@@ -294,7 +398,7 @@
                 const auto box=[&](int row,int col){return qobject_cast<QComboBox*>(fields->cellWidget(row,col));};
                 auto* side_a=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,6));
                 auto* side_b=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,6));
-                check(side_a&&side_b&&box(0,5)&&box(1,5)&&box(0,3)&&
+                check(side_a&&side_b&&box(0,5)&&box(1,5)&&qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,3))&&
                     box(0,5)->itemText(1)==settings.qt_translations.value("Extend to outer face")&&
                     fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Axial offset"),"Missing localized node fields");
                 auto* raise=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,8));
@@ -327,14 +431,14 @@
                 side_b->setValue(2.);
                 auto* offset=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,7));
                 offset->setValue(1.25);
-                box(0,3)->setCurrentIndex(1);
-                check(fields->currentRow()==0&&box(1,3)->currentIndex()==0,"Wrong profile rotated");
+                qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,3))->setValue(90.);
+                check(fields->currentRow()==0&&qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,3))->value()==0.,"Wrong profile rotated");
                 snapshot("-butt");
                 box(1,5)->setCurrentIndex(1);
                 check(box(0,5)->currentIndex()==2&&fields->currentRow()==1,"Cannot swap outer end");
                 box(1,5)->setCurrentIndex(2);
                 check(box(0,5)->currentIndex()==1&&side_b->value()==2.,"Trim did not restore partner");
-                box(0,3)->setCurrentIndex(0);offset->setValue(0.);side_b->setValue(0.);
+                qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,3))->setValue(0.);offset->setValue(0.);side_b->setValue(0.);
                 box(0,5)->setCurrentIndex(0);
                 check(box(1,5)->currentIndex()==0&&side_a->isEnabled(),"Cannot restore mitre");
                 plan_click({-90*scale(40),-150*scale(40)});
@@ -500,10 +604,12 @@
                     if(role!="part-occurrence")continue;
                     ++occurrences;
                     auto* parent=(*it)->parent();
-                    check((parent->data(0,Qt::UserRole+3)=="assembly-frame")==grouped,"Incorrect member parent");
-                    if(grouped)check(parent->data(0,Qt::UserRole).toString().toStdString()==frame.id&&
-                        (*it)->data(0,Qt::UserRole).toString().toStdString()==frame.positions.at(parent->indexOfChild(*it)).occurrence,
-                        "Grouped member lost its position");
+                    const auto id=(*it)->data(0,Qt::UserRole).toString().toStdString();
+                    auto position=std::ranges::find(frame.positions,id,&assembly::FramePosition::occurrence);
+                    check(position!=frame.positions.end(),"Unknown member");
+                    if(grouped)check(parent->data(0,Qt::UserRole).toString().toStdString()==
+                        (position->master.empty()?frame.id:position->master),"Copy lost its original");
+                    else check(parent->data(0,Qt::UserRole+3)!="assembly-frame","Group survived dissolution");
                 }
                 check(groups==int(grouped)&&occurrences==4,"Lost or duplicate frame rows");
             };
@@ -584,6 +690,36 @@
                 session.redo()&&session.document().frames.empty()&&session.document().components.empty()&&
                 session.undo()&&session.document().frames.front()==frame,"Frame deletion did not use one Undo step");
             window.refresh_scene();flush();check_frame_tree(true);
+            {
+                const auto calls=kernel::body_calculation_count.load();
+                auto* copy=open_frame(frame.id);
+                copy->findChild<QTableWidget*>("framePositions")->cellClicked(1,0);flush();
+                auto* choice=copy->findChild<QComboBox*>("frameCopyOrientation");
+                check(choice&&choice->isEnabled()&&choice->currentIndex()==frame.positions[1].copy_orientation,"Missing copy orientation");
+                const int turned=1+((choice->currentIndex()-1)^2);
+                choice->setCurrentIndex(turned);choice->activated(turned);
+                auto* fields=copy->findChild<QTableWidget*>("frameEditorRows");
+                qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,4))->setValue(12.5);
+                save_frame(copy);
+                const auto& changed=session.document();
+                const auto linked=changed.frames.front();
+                check(linked.positions[1].corrections[0]==12.5&&linked.positions[1].copy_orientation==turned&&
+                    changed.components[1].source_path==file01&&changed.components[0].placement!=changed.components[1].placement&&
+                    kernel::body_calculation_count.load()==calls,"Copy overwrote a profile or recalculated its master");
+                changed.save(directory/"turned.asmz");
+                check(assembly::AssemblyDocument::load(directory/"turned.asmz").frames.front()==linked,"Copy changed on reopen");
+                copy=open_frame(frame.id);
+                copy->findChild<QTableWidget*>("framePositions")->cellClicked(1,0);flush();
+                auto* master=copy->findChild<QComboBox*>("frameMaster");
+                master->setCurrentIndex(0);master->activated(0);
+                save_frame(copy);
+                check(session.document().frames.front().positions[1].master.empty()&&
+                    session.document().frames.front().positions[1].corrections[0]==12.5&&
+                    session.document().components[1].source_path!=file01,"Unpair did not restore the authored position");
+                check(session.undo()&&session.document().frames.front()==linked&&session.undo()&&
+                    session.document().frames.front()==frame,"Lost copy on undo");
+                window.refresh_scene();flush();
+            }
             const auto before=session.revision(),count=kernel::body_calculation_count.load();
             save_frame(open_frame(frame.id));
             check(session.revision()==before&&kernel::body_calculation_count.load()==count,"Unchanged OK recalculated a frame");
@@ -689,6 +825,28 @@
             window.dissolve_frame(frame.id);flush();
             check(session.document().frames.empty()&&session.document().components.size()==4,"Dissolve removed components");
             check_frame_tree(false);
+            {
+                const auto output=directory/"dissolved.asmz";
+                session.document().save(output);
+                const auto original=frame.positions[0].occurrence,copy=frame.positions[1].occurrence;
+                auto dissolved=assembly::AssemblyDocument::load(output);
+                check(dissolved.frame_copy_origins.at(copy)==original,"Dissolve lost copy origin");
+                const auto top=dissolved.document_id;
+                workspace::Workspace isolated;
+                isolated.add_assembly(std::move(dissolved),output);isolated.activate(top);
+                const auto activate=[&](const std::string& expected){
+                    const auto opened=workspace::activate_component_source(isolated,top,assembly::InstancePath{{copy}});
+                    check(opened.source_instance_path.occurrence_ids.back()==expected&&
+                        isolated.active_occurrence_path()==assembly::InstancePath{{expected}}.encoded(),"Wrong frame edit occurrence");
+                    check(workspace::deactivate_component_source(isolated),"Cannot exit shared Part");
+                };
+                activate(original);
+                workspace::remove_component(isolated,window.kernel_,top,original);
+                activate(copy);
+                check(isolated.open_assembly(top)->session.undo(),"Cannot undo original removal");
+                activate(original);
+                std::cout<<"Dissolve: shared occurrence editing, original deletion, fallback and Undo passed"<<std::endl;
+            }
             check(session.undo()&&session.document().frames.front()==frame,"Dissolve undo failed");
             window.refresh_scene();flush();check_frame_tree(true);
             auto changed=session.document();

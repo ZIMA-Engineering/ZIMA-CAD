@@ -31,8 +31,8 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==81&&empty.at("fem_studies").is_array(),"Missing current study extension");
-    for(int version=56;version<=81;++version){
+    check(empty.at("format_version")==82&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    for(int version=56;version<=82;++version){
         check(assembly::AssemblyFormatConversion::payload_version(std::to_string(version-14))==version,
             "Missing Assembly format transition");
         auto prior=empty;prior["format_version"]=version;
@@ -55,10 +55,24 @@ void run() {
     rejected([&]{(void)assembly::AssemblyDocument::from_serialized(cached);});
     cached["format_version"]=80;
     const auto elevated=assembly::AssemblyDocument::from_serialized(cached);
-    cached["format_version"]=81;
+    cached["format_version"]=82;
     check(elevated.frames[0].positions[0].height_offset_mm==12.5&&elevated.serialized()==cached,"80 lost the height");
     auto failed=cached;failed["frames"][0]["unresolved"]=true;
     check(assembly::AssemblyDocument::from_serialized(failed).serialized()==failed,"81 lost an unresolved frame");
+    failed["format_version"]=81;
+    check(assembly::AssemblyDocument::from_serialized(failed).frames.front().unresolved,"81 lost the failed frame");
+    auto rolled=elevated;
+    auto& p=rolled.frames.front().positions.front();
+    p.roll_degrees=-33.;p.profile_gap_mm={0.,1.25};
+    auto copy=p;copy.segment="other";copy.master=p.occurrence;copy.occurrence="clone";copy.copy_orientation=4;
+    rolled.frames.front().positions.push_back(copy);
+    auto current=rolled.serialized();
+    check(assembly::AssemblyDocument::from_serialized(current).frames==rolled.frames,"Frame settings changed on reopen");
+    current["format_version"]=81;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(current);});
+    current["format_version"]=82;
+    current["frames"][0]["positions"][0]["last_profile_gap_mm"]=-1.;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(current);});
     failed["format_version"]=80;
     rejected([&]{(void)assembly::AssemblyDocument::from_serialized(failed);});
     auto curved=cached;

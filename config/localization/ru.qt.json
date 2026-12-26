@@ -1,4 +1,13 @@
 {
+  "V joint": "V-образное соединение",
+  "Copy of profile %1": "Копия профиля %1",
+  "Copy orientation": "Ориентация копии",
+  "Original orientation": "Как у оригинала",
+  "Swap ends": "Поменять концы",
+  "Turn over": "Перевернуть",
+  "Swap ends and turn over": "Поменять концы и перевернуть",
+  "Standard trim": "Стандартная обрезка",
+  "Trim by section": "Обрезать по профилю",
   "The chamfer must be coaxial with the thread.": "Фаска должна быть соосна резьбе.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Конечный цилиндр или фаска должны быть соосны резьбе.",
   "Select the end chamfer in the thread direction.": "Выберите конечную фаску по направлению резьбы.",

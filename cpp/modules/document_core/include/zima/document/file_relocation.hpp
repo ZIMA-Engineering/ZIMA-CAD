@@ -11,12 +11,14 @@ namespace zima::document {
 struct FileRelocation {
     std::string document_id;
     std::filesystem::path from, to;
+    std::string previous_stamp, staged_stamp;
 };
 // Short-lived metadata edit batch. Collect every edit before applying any.
 // The target strings/paths must remain alive and unmoved until apply().
 class FileRelocationEdits {
 public:
     explicit FileRelocationEdits(std::span<const FileRelocation>);
+    void frame_source_stamp(const std::string& id,std::string& value);
     void document_name(const std::string& id, std::string& name);
     void source_path_utf8(const std::string& id, std::string& path, const std::filesystem::path& owning_file = {});
     void source_filename(const std::string& id, std::string& filename);

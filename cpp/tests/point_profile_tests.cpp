@@ -1,5 +1,6 @@
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/frame_parts.hpp>
+#include <zima/workspace/file_rename_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/kernel/feature_side_identity.hpp>
 #include <zima/document/feature_rotation_axis.hpp>

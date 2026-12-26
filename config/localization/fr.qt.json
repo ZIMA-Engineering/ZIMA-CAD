@@ -1,4 +1,13 @@
 {
+  "V joint": "Assemblage en V",
+  "Copy of profile %1": "Copie du profil %1",
+  "Copy orientation": "Orientation de la copie",
+  "Original orientation": "Comme l’original",
+  "Swap ends": "Inverser les extrémités",
+  "Turn over": "Retourner",
+  "Swap ends and turn over": "Inverser les extrémités et retourner",
+  "Standard trim": "Coupe standard",
+  "Trim by section": "Découper selon le profil",
   "The chamfer must be coaxial with the thread.": "Le chanfrein doit être coaxial au filetage.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Le cylindre final ou le chanfrein doit être coaxial au filetage.",
   "Select the end chamfer in the thread direction.": "Sélectionnez le chanfrein final dans le sens du filetage.",

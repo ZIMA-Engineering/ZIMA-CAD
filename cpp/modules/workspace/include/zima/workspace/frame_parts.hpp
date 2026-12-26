@@ -5,11 +5,11 @@
 #include <zima/workspace/appearance_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/physical_properties.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <nlohmann/json.hpp>
-#include <QFile>
-#include <QCryptographicHash>
+#include <zima/workspace/frame_source_stamp.hpp>
 #include <cmath>
 #include <numbers>
 #include <sstream>
@@ -18,12 +18,6 @@
 namespace zima::workspace::frame {
 namespace fs=std::filesystem;
 using StockPaths=std::map<std::string,fs::path>;
-inline std::string source_stamp(const fs::path& path){
-    QFile file(QString::fromStdU16String(path.u16string()));
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    if(!file.open(QIODevice::ReadOnly)||!hash.addData(&file))return {};
-    return hash.result().toHex().toStdString();
-}
 // Offset of the envelope centre in factory Sketch coordinates. Channels
 // start at the back of the web, angles at the heel and tees at the flange.
 inline kernel::Vec3 section_center(const Section& s){
@@ -41,8 +35,9 @@ inline assembly::ComponentPlacement member_placement(const Member& source,const 
     // rolled through 90 degrees can still reuse a sloping cut on its Y side.
     const auto across=dimension_scale(site.transverse,fit.reverse_width?-1.:1.);
     const bool square=site.settings.section.stock.starts_with("SHS ")&&site.settings.section.width_mm==site.settings.section.height_mm;
-    const bool roll=square?source.settings.quarter_turn:site.settings.quarter_turn;
-    const auto x=roll?across:dimension_cross(across,z);
+    const auto& roll=square?source.settings:site.settings;
+    const auto x=dimension_add(dimension_scale(across,roll.sine()),
+                               dimension_scale(dimension_cross(across,z),roll.cosine()));
     const auto y=dimension_cross(z,x);
     const auto center=section_center(site.settings.section);
     origin=dimension_sub(origin,dimension_add(dimension_scale(x,center.x),dimension_scale(y,center.y)));
@@ -61,8 +56,8 @@ inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
     const auto& s=m.settings;
     const auto center=section_center(s.section);
     const auto sign=end?1.:-1.;
-    const double half=.5*(s.quarter_turn?s.section.height_mm:s.section.width_mm);
-    const double depth=.5*(s.quarter_turn?s.section.width_mm:s.section.height_mm);
+    const double half=.5*s.width();
+    const double depth=.5*s.depth();
     const double reach=half+std::min(1.,.5*(arc.radius-std::abs(arc.across)-half));
     const auto axis=sign*arc.axial;
     const double top=sign*(std::max({arc.reach(-reach),arc.reach(reach),
@@ -74,8 +69,9 @@ inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
     auto& p=owner.placement;
     if(s.quarter_turn)p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=90.;
     else p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=-90.;
+    p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=-s.roll_degrees;
     const auto xy=[&](double v,double z){
-        return s.quarter_turn?std::pair{v+center.x,z}:std::pair{z,v+center.y};
+        return s.quarter_turn?std::pair{v+center.x,z}:std::pair{z,v+center.y*s.cosine()+center.x*s.sine()};
     };
     const auto [cx,cy]=xy(arc.across,axis);
     const auto [ax,ay]=xy(-reach,sign*arc.reach(-reach));
@@ -89,7 +85,7 @@ inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
     (void)profile.add_segment(dx,dy,ax,ay,1.e-7);
     for(auto& side:owner.feature.sides){
         side.operation=FeatureSideOperation::Extrusion;
-        side.length=depth+std::abs(s.quarter_turn?center.y:center.x)+1.;
+        side.length=depth+std::abs(center.x*s.cosine()-center.y*s.sine())+1.;
     }
     part.history.push_back(std::move(owner));
     part.sketches.push_back(std::move(profile));
@@ -111,6 +107,7 @@ inline void cope_tube(document::PartDocument& part,const Member& m,int end,Membe
     const double angle=std::atan2(1.,sign*cut.slope)*180./std::numbers::pi;
     if(m.settings.quarter_turn)p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=angle;
     else p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=-angle;
+    p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=-m.settings.roll_degrees;
     (void)sketch.add_circle(0.,0.,cut.radius);
     for(auto& side:owner.feature.sides){
         side.operation=FeatureSideOperation::Extrusion;
@@ -122,8 +119,121 @@ inline void cope_tube(document::PartDocument& part,const Member& m,int end,Membe
     part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
+// Offset the closed stock outline along its edge normals. Factory rolled
+// sections have a single polygonal sketch (the wall is a feature setting).
+// Intersect neighbouring parallels so sloping flanges keep the same gap.
+inline std::vector<Point> offset_section(const sketcher::Sketch& stock,double gap){
+    using namespace kernel;
+    const auto invalid=[](){throw std::invalid_argument("Invalid planar frame layout");};
+    std::map<std::string,Point> points;
+    for(const auto& p:stock.points)points[p.id]={p.x,p.y,0.};
+    // Factory angles have reversed and out-of-order edges. Walk the
+    // closed loop by native point identity, preserving the first edge.
+    std::map<std::string,std::vector<std::string>> adjacent;
+    std::string first;
+    for(const auto& s:stock.segments)if(!s.construction&&!s.centerline){
+        if(adjacent.empty())first=s.first_point_id;
+        adjacent[s.first_point_id].push_back(s.second_point_id);
+        adjacent[s.second_point_id].push_back(s.first_point_id);
+    }
+    if(adjacent.size()<3||!stock.arcs.empty()||!stock.circles.empty())invalid();
+    std::vector<Point> loop;
+    std::string previous,current=first;
+    do{
+        auto it=adjacent.find(current);
+        if(it==adjacent.end()||it->second.size()!=2||!points.contains(current))invalid();
+        const auto& edges=it->second;
+        loop.push_back(points.at(current));
+        const auto next=edges[edges[0]==previous?1:0];
+        adjacent.erase(it);
+        previous=current;
+        current=next;
+    }while(current!=first);
+    if(!adjacent.empty()||loop.size()<3)invalid();
+    if(gap==0.)return loop;
+    const auto count=loop.size();
+    double area=0.;
+    std::vector<Point> normals;
+    for(std::size_t i=0;i<count;++i){
+        const auto a=loop[i],b=loop[(i+1)%count];
+        area+=dimension_cross(a,b).z;
+        normals.push_back(dimension_unit(Point{b.y-a.y,a.x-b.x,0.}));
+    }
+    std::vector<Point> offset;
+    for(std::size_t i=0;i<count;++i){
+        const auto u=normals[(i+count-1)%count],v=normals[i];
+        const auto d=1.+dimension_dot(u,v);
+        if(d<=1.e-10)invalid();
+        offset.push_back(dimension_add(loop[i],dimension_scale(dimension_add(u,v),std::copysign(gap,area)/d)));
+    }
+    for(std::size_t i=0;i<count;++i){
+        const auto j=(i+1)%count;
+        if(dimension_dot(dimension_sub(offset[j],offset[i]),dimension_sub(loop[j],loop[i]))<=0.)invalid();
+    }
+    return offset;
+}
+inline void cope_to_section(document::PartDocument& part,const Member& m,int end,
+                            const document::PartDocument& rail){
+    using namespace document;
+    using namespace kernel;
+    const auto& cut=*m.copes[end];
+    const double sign=end?1.:-1.;
+    const auto center=section_center(m.settings.section);
+    const auto s=m.settings.sine(),c=m.settings.cosine();
+    const Point depth{-c,s,0};
+    const auto x=dimension_unit(Point{s*cut.slope,c*cut.slope,-sign});
+    const auto z=dimension_cross(x,depth);
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=owner.id;
+    owner.combine_mode=CombineMode::Subtract;
+    auto& p=owner.placement;
+    p.x=center.x+depth.x*cut.depth_shift;p.y=center.y+depth.y*cut.depth_shift;
+    p.z=sign*m.reach_mm[end];
+    const double xy=std::hypot(x.x,x.y),deg=180./std::numbers::pi;
+    p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=xy>1.e-10?std::atan2(depth.z,z.z)*deg:0.;
+    p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=std::atan2(-x.z,xy)*deg;
+    p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=(xy>1.e-10?std::atan2(x.y,x.x):std::atan2(-depth.x,depth.y))*deg;
+    if(cut.section.tube())(void)sketch.add_circle(0.,0.,.5*cut.section.width_mm+cut.gap);
+    else{
+        const auto origin=section_center(cut.section);
+        Settings settings{cut.section};settings.set_angle(cut.angle);
+        auto points=offset_section(rail.sketches.at(0),cut.gap);
+        for(auto& q:points){
+            const auto v=dimension_sub(q,origin);
+            q={cut.across_sign*(v.x*settings.sine()+v.y*settings.cosine()),
+               cut.depth_sign*(v.y*settings.sine()-v.x*settings.cosine()),0.};
+        }
+        auto prev=points.back();
+        for(const auto& q:points){
+            (void)sketch.add_segment(prev.x,prev.y,q.x,q.y,1.e-7);
+            prev=q;
+        }
+    }
+    if(cut.radius){
+        const auto axis=cut.across_sign*cut.radius;
+        owner.feature.axis_segment_id=sketch.add_segment(axis,-1.,axis,1.);
+        sketch.set_segment_centerline(owner.feature.axis_segment_id,true);
+    }
+    for(auto& side:owner.feature.sides){
+        if(cut.radius){
+            side.operation=FeatureSideOperation::Revolution;
+            side.rotation_extent=FeatureRotationExtent::Angle;
+            side.angle_degrees=90.;
+        }else{
+            side.operation=FeatureSideOperation::Extrusion;
+            side.length=.5*m.settings.width()*std::hypot(1.,cut.slope)+
+                (std::hypot(cut.section.width_mm,cut.section.height_mm)+cut.gap)*std::abs(cut.slope)+1.;
+        }
+    }
+    part.history.push_back(std::move(owner));
+    part.sketches.push_back(std::move(sketch));
+    part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
+}
+
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
-        const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m){
+        const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m,
+        const std::function<const document::PartDocument&(const std::string&)>& rail_stock={}){
     using namespace document;
     auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
     const auto& section=m.settings.section;
@@ -140,7 +250,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         // use local Z for length, whereas the tube catalogue uses local X.
         part.sketches.back().plane=sketcher::SketchPlane::XY;
     }
-    part.name=path.stem().string();
+    part.name=document::path_to_utf8(path.stem());
     auto& feature=part.history.at(stock_index).feature;
     auto graph=part.body_history;
     const auto* body=graph.owner(part.history.at(stock_index).id);
@@ -149,16 +259,15 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     graph.activate(body->scope.id);
     graph.set_history_cursor(graph.active_body_id(),stock_index);
     const auto center=section_center(m.settings.section);
-    const bool limits=!m.saddles[0].empty()||!m.saddles[1].empty()||m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
+    const bool limits=m.copes[0]||m.copes[1]||!m.saddles[0].empty()||!m.saddles[1].empty()||m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
         m.reach_mm[0]!=m.endpoint_reach_mm||m.reach_mm[1]!=m.endpoint_reach_mm;
     if(const auto radius=m.bend_radius_mm){
         // The middle section stays at the stock Sketch origin. Local +Z
         // follows the tangent. The signed path is carried by the placement.
         auto& sketch=part.sketches.at(stock_index);
-        const auto half=m.settings.quarter_turn?m.settings.section.width_mm:m.settings.section.height_mm;
-        feature.axis_segment_id=m.settings.quarter_turn?
-            sketch.add_segment(center.x+radius,center.y-half,center.x+radius,center.y+half):
-            sketch.add_segment(center.x-half,center.y+radius,center.x+half,center.y+radius);
+        const auto half=m.settings.depth(),s=m.settings.sine(),c=m.settings.cosine();
+        const auto x=center.x+s*radius,y=center.y+c*radius;
+        feature.axis_segment_id=sketch.add_segment(x-half*c,y+half*s,x+half*c,y-half*s);
         sketch.set_segment_centerline(feature.axis_segment_id,true);
     }
     for(int end:{0,1}){
@@ -172,7 +281,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             continue;
         }
         if(const auto& arc=m.circular_cut[end]){
-            const double half=.5*(m.settings.quarter_turn?m.settings.section.height_mm:m.settings.section.width_mm);
+            const double half=.5*m.settings.width();
             side.length=std::max({arc->reach(-half),arc->reach(half),arc->reach(std::clamp(arc->across,-half,half))})+1.;
             continue;
         }
@@ -194,6 +303,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             const auto angle=std::atan(sign*limit.slope)*180./std::numbers::pi;
             if(m.settings.quarter_turn)plane.rotation.y=-angle;
             else plane.rotation.x=angle;
+            plane.rotation.z=-m.settings.roll_degrees;
             plane.absolute_rotation=plane.rotation;
             graph.insert({PartHistoryKind::Construction,plane.id});
             side.targets.push_back({EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name});
@@ -222,6 +332,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         part.set_body_history(std::move(graph));
         for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
         for(int e:{0,1})for(const auto& cut:m.saddles[e])cope_tube(part,m,e,cut);
+        for(int e:{0,1})if(m.copes[e])cope_to_section(part,m,e,rail_stock(m.copes[e]->section.stock));
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
     }
@@ -233,7 +344,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     part.save(path,result);
     auto& solid=result.back();
     solid.body_boundaries.clear();solid.body_inputs.clear();
-    auto item=assembly::AssemblyDocument::create_part_occurrence(path.filename().string(),part.document_id,path,std::move(solid));
+    auto item=assembly::AssemblyDocument::create_part_occurrence(document::path_to_utf8(path.filename()),part.document_id,path,std::move(solid));
     item.source_name=part.name;
     assembly::capture_part_mass(item,part);
     item.body_color=part.body_color;item.appearance=part_appearance(part);item.face_colors=part.face_colors;
@@ -243,23 +354,24 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
 // A fresh output directory per changed batch keeps previous Part sources
 // available to Undo, other assemblies and the last saved assembly on disk.
 struct Output {
-    fs::path root;
-    std::vector<fs::path> created;
+    std::vector<fs::path> folders,created;
     bool committed{};
     ~Output(){
-        if(committed||root.empty())return;
+        if(committed)return;
         std::error_code ec;
         for(const auto& path:created)fs::remove(path,ec);
-        fs::remove(root,ec);
+        for(const auto& path:folders)fs::remove(path,ec);
     }
-    fs::path next(const fs::path& assembly_path,std::size_t n){
-        if(root.empty()){
+    fs::path next(const fs::path& assembly_path,std::size_t n,const fs::path& previous){
+        const auto name=std::to_string(n+1);
+        const auto filename=previous.empty()?fs::path("Profile-"+(n<9?"0"+name:name)+".prtz"):previous.filename();
+        // Renamed members from different batches can share a filename.
+        if(folders.empty()||fs::exists(folders.back()/filename)){
             const auto directory=assembly_path.parent_path()/("Frame-"+kernel::make_stable_id());
             if(!fs::create_directory(directory))throw std::runtime_error("Cannot create frame folder.");
-            root=directory;
+            folders.push_back(directory);
         }
-        auto name=std::to_string(n+1);
-        auto file=root/("Profile-"+(n<9?"0"+name:name)+".prtz");
+        auto file=folders.back()/filename;
         if(fs::exists(file))throw std::runtime_error("Cannot create frame folder.");
         created.push_back(file);
         return file;
@@ -267,7 +379,7 @@ struct Output {
 };
 // Compare cuts derived from neighbouring members as well as the primary
 // reach and slope. Reconstruct the old layout from its authored inputs.
-using DerivedCuts=std::tuple<decltype(Member::second_cut),decltype(Member::circular_cut),decltype(Member::saddles)>;
+using DerivedCuts=std::tuple<decltype(Member::second_cut),decltype(Member::circular_cut),decltype(Member::saddles),decltype(Member::copes)>;
 inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly::FrameDefinition& frame){
     std::vector<Line> lines;
     for(const auto& p:frame.positions)
@@ -275,17 +387,24 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
             {p.arc.center,p.arc.normal,p.arc.sweep}});
     auto layout=prepare(lines);
     std::map<std::string,DerivedCuts> result;
-    if(std::ranges::none_of(frame.positions,[](const auto& p){return Section{p.section}.tube();})&&
+    if(std::ranges::none_of(frame.positions,[](const auto& p){return Section{p.section}.tube()||p.profile_gap_mm[0]||p.profile_gap_mm[1];})&&
        std::ranges::none_of(layout.nodes,[&](const auto& n){
-        return n.brace||n.kind==Joint::Radial||(n.through&&lines[*n.through].arc.sweep);
+        return n.brace||n.kind==Joint::Vee||n.kind==Joint::Radial||(n.through&&lines[*n.through].arc.sweep);
     }))return result;
     Draft previous(frame);
     previous.restore(layout);
-    // Height only translates the Part. The support geometry stays in the
-    // Sketch plane and the original source normal is not required here.
-    for(auto& [key,setting]:previous.edits)setting.height_offset_mm=0.;
-    for(const auto& m:solve(layout,previous.defaults,previous.edits))
-        result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut,m.saddles});
+    // Height translates ordinary planar cuts, but changes the relative
+    // depth of a profile cutter. Without the old Sketch normal a previous
+    // offset cope cannot be certified for reuse.
+    bool offset=false;
+    for(auto& [key,setting]:previous.edits){
+        offset|=setting.height_offset_mm!=0.;
+        setting.height_offset_mm=0.;
+    }
+    for(const auto& m:solve(layout,previous.defaults,previous.edits)){
+        if(offset&&(m.copes[0]||m.copes[1]))continue;
+        result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut,m.saddles,m.copes});
+    }
     return result;
 }
 
@@ -297,9 +416,23 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     std::map<std::string,FramePosition> previous;
     decltype(previous_secondary_cuts(frame)) secondary;
     const bool repairing=saved!=next.frames.end()&&saved->unresolved;
+    // Turning or detaching a copy is safe even if the original has since
+    // been drilled. Leave its authored source, stamp and other sites intact.
+    bool copies_only=false;
+    if(!repairing&&saved!=next.frames.end()&&saved->positions.size()==members.size()&&
+       members.size()==frame.positions.size()&&frame!=*saved){
+        auto design=frame;
+        for(std::size_t i=0;i<frame.positions.size();++i){
+            auto& p=design.positions[i];
+            const auto& old=saved->positions[i];
+            if(p.master.empty())p.master=old.master;
+            p.copy_orientation=old.copy_orientation;
+        }
+        copies_only=design==*saved;
+    }
     if(saved!=next.frames.end()){
         for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
-        if(!repairing)secondary=previous_secondary_cuts(*saved);
+        if(!repairing&&!copies_only)secondary=previous_secondary_cuts(*saved);
     }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
     std::map<std::string,std::size_t> masters;
@@ -309,21 +442,33 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         auto& p=frame.positions[i];
         const auto& m=members[i];
         const auto master=p.master.empty()?i:masters.at(p.master);
-        const auto fit=match(members[master],m);
+        const auto fit=p.copy_orientation?std::optional{Match::from_orientation(p.copy_orientation)}:match(members[master],m);
         if(!fit)throw std::invalid_argument("Invalid planar frame layout");
         auto* current=next.find_occurrence(p.occurrence);
         const auto old=previous.find(p.occurrence);
         const bool published=old!=previous.end()&&(!repairing||!old->second.source_stamp.empty());
         if(published!=(current!=nullptr))throw std::runtime_error("Frame source changed.");
         bool reuse=false;
-        if(current){
+        if(copies_only){
+            const auto& before=old->second;
+            if(p.master.empty())masters.emplace(p.occurrence,i);
+            if(p==before)continue;
+            const auto* source=next.find_occurrence(before.master);
+            if(!source||source->source_document_id!=current->source_document_id||
+               !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
+            if(!p.master.empty()){
+                current->placement=member_placement(members[master],m,*fit);
+                continue;
+            }
+            // Detached positions receive a new Part from their own design.
+        }else if(current){
             const auto& before=old->second;
             auto [stamp,fresh]=stamps.try_emplace(current->source_path);
             if(fresh)stamp->second=source_stamp(current->source_path);
             const auto* open=live.open_part(current->source_document_id);
             if(stamp->second.empty()||stamp->second!=before.source_stamp||(open&&open->session.is_dirty())||
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
-            reuse=!repairing&&before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&
+            reuse=!repairing&&before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&before.roll_degrees==p.roll_degrees&&
                 before.reach==p.reach&&before.slope==p.slope&&before.arc==p.arc;
             if(reuse&&!m.bend_radius_mm){
                 const auto a=kernel::dimension_sub(before.last,before.first);
@@ -332,7 +477,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             }
             if(reuse){
                 const auto it=secondary.find(p.occurrence);
-                reuse=(it==secondary.end()?DerivedCuts{}:it->second)==DerivedCuts{m.second_cut,m.circular_cut,m.saddles};
+                reuse=(it==secondary.end()?DerivedCuts{}:it->second)==DerivedCuts{m.second_cut,m.circular_cut,m.saddles,m.copes};
             }
         }
         PartOccurrence item;
@@ -346,9 +491,13 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             else{
                 if(!paths.contains(p.section))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
                 const auto& path=paths.at(p.section);
-                auto [def,added]=definitions.try_emplace(p.section);
-                if(added)def->second=document::PartDocument::load(path);
-                item=make_member(engine,def->second,path,output.next(assembly_path,i),m);
+                auto stock=[&](const std::string& id)->const document::PartDocument&{
+                    auto [def,added]=definitions.try_emplace(id);
+                    if(added)def->second=document::PartDocument::load(paths.at(id));
+                    return def->second;
+                };
+                const auto previous_file=current&&old->second.master.empty()?current->source_path:fs::path{};
+                item=make_member(engine,stock(p.section),path,output.next(assembly_path,i,previous_file),m,stock);
                 p.source_stamp=source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
@@ -404,7 +553,8 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
             const auto& p=frame.positions[m.position.source];
             const auto* part=next.find_occurrence(p.occurrence);
             const auto& master=draft.pairs.contains(m.position)?members.at(draft.pairs.at(m.position).source):m;
-            if(!part||part->placement!=member_placement(master,m,*match(master,m)))moved=true;
+            const auto fit=p.copy_orientation?Match::from_orientation(p.copy_orientation):match(master,m).value();
+            if(!part||part->placement!=member_placement(master,m,fit))moved=true;
         }
         if(!moved)return false;
     }

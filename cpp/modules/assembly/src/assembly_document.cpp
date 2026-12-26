@@ -3573,6 +3573,14 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     }
     // Explicit 64 -> 65 conversion, preserving all existing FEM and mate records.
     // 78 -> 79. Earlier Assemblies have no frame associations.
+    if(root.contains("frame_copy_origins")){
+        const auto& links=root.at("frame_copy_origins");
+        if(conversion.source_version<82||!links.is_object())throw std::runtime_error("Invalid Assembly Container data");
+        links.get_to(document.frame_copy_origins);
+        for(const auto& [copy,origin]:document.frame_copy_origins)
+            if(copy.empty()||origin.empty()||document.frame_copy_origins.contains(origin))
+                throw std::runtime_error("Invalid Assembly Container data");
+    }
     if(conversion.source_version>=79&&root.contains("frames"))document.frames=detail::read_frames(root.at("frames"),conversion.source_version);
     if(conversion.source_version>=65)document.sketch_trusses=document::read_truss_studies(root.at("sketch_truss"),true,conversion.source_version);
     else document.sketch_trusses.clear();
@@ -3989,7 +3997,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 81},
+        {"format", "zima-cad-cpp"}, {"format_version", 82},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4023,6 +4031,12 @@ nlohmann::json AssemblyDocument::serialized(
         {"dependencies", std::move(dependencies_json)},
     };
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
+    for(const auto& [copy,origin]:frame_copy_origins){
+        const auto* a=find_occurrence(copy);
+        const auto* b=find_occurrence(origin);
+        if(a&&b&&a->source_document_id==b->source_document_id)
+            root["frame_copy_origins"][copy]=origin;
+    }
     if(!appearance_images.empty())root["appearance_images"]=zima::document::serialize_surface_images(appearance_images);
     zima::document::apply_document_copy_identity(root, copy);
     return root;
@@ -4038,7 +4052,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "67"},
+        {"format_version", "68"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

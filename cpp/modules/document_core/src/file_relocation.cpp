@@ -26,6 +26,14 @@ void FileRelocationEdits::name(std::string& value, const FileRelocation& file) {
     auto next = path_to_utf8(file.to.stem());
     if (value != next) names_.emplace_back(&value, std::move(next));
 }
+void FileRelocationEdits::frame_source_stamp(const std::string& id,std::string& value){
+    for(const auto& file:relocations_)if(file.document_id==id){
+        // A rename must not acknowledge an unrelated edit made to the Part.
+        if(!value.empty()&&value==file.previous_stamp&&!file.staged_stamp.empty()&&value!=file.staged_stamp)
+            names_.emplace_back(&value,file.staged_stamp);
+        return;
+    }
+}
 void FileRelocationEdits::document_name(const std::string& id, std::string& value) {
     for (const auto& file : relocations_)
         if (file.document_id == id) { name(value, file); return; }

@@ -1,4 +1,13 @@
 {
+  "V joint": "V-spoj",
+  "Copy of profile %1": "Kopie profilu %1",
+  "Copy orientation": "Orientace kopie",
+  "Original orientation": "Jako originál",
+  "Swap ends": "Zaměnit konce",
+  "Turn over": "Převrátit",
+  "Swap ends and turn over": "Zaměnit konce a převrátit",
+  "Standard trim": "Běžný ořez",
+  "Trim by section": "Oříznout dle profilu",
   "The chamfer must be coaxial with the thread.": "Sražení musí být souosé se závitem.",
   "The end cylinder or chamfer must be coaxial with the thread.": "Koncový válec nebo sražení musí být souosé se závitem.",
   "Select the end chamfer in the thread direction.": "Vyberte koncové sražení ve směru závitu.",

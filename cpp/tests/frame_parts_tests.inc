@@ -106,6 +106,100 @@ void member_parts(const std::filesystem::path& directory){
         for(auto name:{"L","stock","mass"})check(session.document().user_parameters.at(name)==part.user_parameters.at(name),
             "Regeneration changed a member property");
     }
+    // Two positions share one actual file. A later off-centre hole moves
+    // with its copy while the site and the shared source are preserved.
+    {
+        const auto dir=directory/"shared";
+        std::filesystem::create_directories(dir);
+        const auto file=dir/"frame.asmz";
+        auto graph=prepare(std::array{Line{{"","","s","a"},{},{200,0,0},"p","q"},
+            Line{{"","","s","b"},{0,100,0},{200,100,0},"r","t"}});
+        Draft draft({});draft.selected={"s"};draft.defaults.section={"RHS",20.,10.};
+        draft.restore(graph);
+        auto members=solve(graph,draft.defaults);
+        draft.pairs[members[1].position]=members[0].position;
+        draft.orientations[members[1].position]=1;
+        draft.remember(graph);int errors=0;
+        auto frame=draft.definition(graph,members,errors);frame.id="frame";
+        auto doc=assembly::AssemblyDocument::create_default();
+        workspace::Workspace live;
+        Output out;
+        const StockPaths paths{{"RHS",src}};
+        prepare_members(live,file,engine,doc,frame,paths,members,out);out.committed=true;
+        doc.save(file);
+        const auto source=doc.components.front().source_path;
+        std::vector<kernel::BodyResult> boundaries;
+        auto part=document::PartDocument::load(source,&boundaries);
+        const auto id=part.document_id;
+        live.add_part(part,boundaries,source);live.add_assembly(doc,file);live.activate(doc.document_id);
+        auto rename=workspace::prepare_document_file_rename(live,id,"Příčka-01.prtz",dir);
+        rename.stage();
+        const auto receipt=rename.commit(live);
+        check(receipt.ok()&&receipt.changed,"Cannot rename a shared frame member");
+        auto rest=assembly::AssemblyDocument::load(file);
+        const auto renamed=receipt.to;
+        check(rest.components[0].source_path==renamed&&rest.components[1].source_path==renamed&&
+            rest.frames[0].positions[1].source_stamp==source_stamp(renamed)&&
+            rest.frames==live.open_assembly(doc.document_id)->session.document().frames,"Rename lost a frame source");
+        frame=rest.frames.front();
+        {
+            auto changed=rest;
+            auto edited=frame;
+            auto longer=members;
+            edited.positions[0].corrections[0]=2.;
+            edited.positions[0].reach[0]+=2.;
+            longer[0].reach_mm[0]+=2.;
+            Output updated;
+            prepare_members(live,file,engine,changed,edited,paths,longer,updated);
+            const auto path=changed.components[0].source_path;
+            check(path!=renamed&&path.filename()==renamed.filename()&&changed.components[1].source_path==path&&
+                document::PartDocument::load(path).name=="Příčka-01"&&source_stamp(renamed)==frame.positions[0].source_stamp,
+                "Rebuilding a renamed profile lost its name or changed its previous file");
+        }
+        frame.positions[1].height_offset_mm=1.;
+        members[1].midpoint.z=1.;
+        prepare_members(live,file,engine,rest,frame,paths,members,out);
+        check(rest.components[1].source_path==renamed,"Placement after rename lost the shared source");
+        part=document::PartDocument::load(renamed);
+        auto hole=sketcher::Sketch::create_default();
+        auto cut=document::PartDocument::create_feature_container(hole.id);
+        hole.owner_container_id=cut.id;cut.combine_mode=document::CombineMode::Subtract;
+        cut.placement.z=55.;
+        cut.placement.rotation_y=cut.placement.absolute_rotation_y=cut.placement.rotation_offset_y=90.;
+        (void)hole.add_circle(0.,3.,1.);
+        for(auto& side:cut.feature.sides){side.operation=document::FeatureSideOperation::Extrusion;side.length=10.;}
+        part.history.push_back(cut);part.sketches.push_back(hole);
+        part.insert_history_entry(document::PartHistoryKind::Feature,cut.id);
+        part.resolve_constructions();
+        part.synchronize_dimension_identifiers();
+        auto result=engine.evaluate_history(part.kernel_operations());
+        check(result.size()==2&&result.back().calculation_errors.empty(),"Missing hole");
+        near(result.front().volume-result.back().volume,4.*std::numbers::pi);
+        part.save(renamed,result);
+        const auto drilled=source_stamp(renamed);
+        for(auto& component:rest.components)component.calculated_source=result.back();
+        for(int code:{2,3,4,1}){
+            frame.positions[1].copy_orientation=code;
+            prepare_members(live,file,engine,rest,frame,paths,members,out);
+            check(rest.components[1].source_path==renamed&&source_stamp(renamed)==drilled,"Flip wrote the drilled Part");
+            auto scene=rest.build_scene();
+            const auto fit=Match::from_orientation(code);
+            bool original=false,copy=false;
+            for(const auto& p:scene.vertices){
+                original|=std::abs(std::hypot(p.x-155.,p.y-3.)-1.)<1.e-5;
+                copy|=std::abs(std::hypot(p.x-(fit.reverse_ends?45.:155.),p.y-(fit.reverse_width?97.:103.))-1.)<1.e-5;
+            }
+            check(original&&copy,"Hole appeared at the wrong end or side");
+        }
+        frame.positions[1].master.clear();
+        frame.positions[1].copy_orientation=0;
+        Output detached;
+        prepare_members(live,file,engine,rest,frame,paths,members,detached);
+        check(rest.components[0].source_path==renamed&&source_stamp(renamed)==drilled&&
+            rest.components[1].source_path!=renamed&&rest.frames.front().positions[1].master.empty(),
+            "Detaching after drilling lost the original or kept the hole");
+        near(rest.components[1].calculated_source->volume,result.front().volume);
+    }
     // A single mitre forces end-for-end reuse when the opposite post was drawn downwards.
     for(bool turn:{false,true}){
         auto reversed=lines[2];
@@ -228,6 +322,60 @@ void member_parts(const std::filesystem::path& directory){
             check(touching>=3,"Regenerated member lost an end patch");
         }
     }
+    // A shared V tip and an arch on the opposite end of the same rolled Part.
+    for(double roll:{0.,15.,30.,90.})for(bool reverse:{false,true}){
+        Line rail{{"","","roof","foot"},{-480,0,0},{480,0,0}};
+        Line left{{"","","roof","left"},{},{-140,480,0}},right{{"","","roof","right"},{},{140,480,0}};
+        Line arc{{"","","roof","arch"},{500,0,0},{-500,0,0}};
+        arc.arc={{},{0,0,1},std::numbers::pi};
+        if(reverse)std::swap(left.a,left.b);
+        const auto graph=prepare(std::array{rail,left,right,arc});
+        Settings angled{{"RHS",20.,10.}};angled.set_angle(roll);
+        const auto members=solve(graph,angled);
+        const auto& m=members[1];
+        check(!m.manual&&m.second_cut[reverse]&&m.circular_cut[!reverse],"Missing V and arch trims");
+        auto item=make_member(engine,stock,src,directory/("vee-"+std::to_string(++test)+".prtz"),m);
+        auto part=document::PartDocument::load(item.source_path);
+        auto result=engine.evaluate_history(part.kernel_operations());
+        bool bottom=false,tip=false,roof=false;
+        for(auto p:result.back().mesh.vertices){
+            const auto v=p.x*angled.sine()+p.y*angled.cosine();
+            const auto q=kernel::dimension_add(m.midpoint,kernel::dimension_add(
+                kernel::dimension_scale(m.tangent,p.z),kernel::dimension_scale(m.transverse,v)));
+            const auto r=std::hypot(q.x,q.y);
+            check(q.x<=1.e-5&&q.y>=angled.width()*.5-1.e-5&&r<=500.-angled.width()*.5+1.e-5,
+                "Rolled V crossed a supporting plane or arch");
+            tip|=std::abs(q.x)<1.e-5;bottom|=std::abs(q.y-angled.width()*.5)<1.e-5;
+            roof|=std::abs(r-500.+angled.width()*.5)<1.e-5;
+        }
+        check(bottom&&tip&&roof,"V lost a cap");
+    }
+    // Real section over a straight rail. Both tilted faces cut the post.
+    for(double roll:{-30.,15.,45.})for(bool reverse:{false,true}){
+        Line rail{{"","","t","rail"},{-300,0,0},{300,0,0}};
+        Line leg{{"","","t","leg"},{},{50,240,0}};
+        if(reverse)std::swap(leg.a,leg.b);
+        const auto layout=prepare(std::array{rail,leg});
+        Settings s{{"RHS",20.,10.}};s.set_angle(roll);
+        Settings branch{s.section};branch.set_angle(21.);branch.profile_gap_mm[reverse]=.8;
+        auto pair=solve(layout,s,{{solve(layout,s)[1].position,branch}});
+        const auto& m=pair[1];
+        auto item=make_member(engine,stock,src,directory/("cope-"+std::to_string(++test)+".prtz"),m,
+            [&](const std::string&)->const auto&{return stock;});
+        const auto part=document::PartDocument::load(item.source_path);
+        auto result=engine.evaluate_history(part.kernel_operations());
+        check(result.size()==2&&result.back().volume>0.&&result.back().volume<result.front().volume,"Missing section cope");
+        int contact=0;
+        for(auto p:result.back().mesh.vertices){
+            const auto w=p.x*branch.sine()+p.y*branch.cosine();
+            const auto y=m.midpoint.y+m.tangent.y*p.z+m.transverse.y*w;
+            const auto z=p.y*branch.sine()-p.x*branch.cosine();
+            const double d=std::max(std::abs(s.sine()*y-s.cosine()*z)-5.,std::abs(s.cosine()*y+s.sine()*z)-10.);
+            check(d>=.8-1.e-5,"Section cope violated the weld gap");
+            if(std::abs(d-.8)<1.e-5)++contact;
+        }
+        check(contact>=3,"Section cope lost face contact");
+    }
     // A continuous roof, with intermediate and terminal posts. Check the
     // calculated Part after a native reload, including both local Sketch planes.
     for(double tilt:{-30.,-15.,15.,30.})for(const bool turn:{false,true})for(const bool reverse:{false,true}){
@@ -287,6 +435,22 @@ void member_parts(const std::filesystem::path& directory){
         const auto file=src.parent_path().parent_path().parent_path()/relative;
         auto native=document::PartDocument::load(file);
         std::cout<<"Testing "<<section.stock<<std::endl;
+        {
+            // Cope the RHS with the actual open section of a rolled rail.
+            auto plan=prepare(std::array{Line{{"","","s","rail"},{-300,0,0},{300,0,0}},
+                Line{{"","","s","post"},{},{0,300,0}}});
+            Settings rail{section};
+            // Present the flange of L and T stock towards the rising post.
+            rail.set_angle(section_center(section).y>0.?-165.:15.);
+            Settings leg{{"RHS",20.,10.}};leg.profile_gap_mm[0]=.5;
+            const auto beam=solve(plan,rail,{{solve(plan,rail)[1].position,leg}}).at(1);
+            auto item=make_member(engine,stock,src,directory/("rolled-cope-"+std::to_string(++test)+".prtz"),beam,
+                [&](const std::string&)->const auto&{return native;});
+            const auto reloaded=document::PartDocument::load(item.source_path);
+            const auto bodies=engine.evaluate_history(reloaded.kernel_operations());
+            check(bodies.size()==2&&bodies.back().volume>0.&&bodies.back().volume<bodies.front().volume&&
+                bodies.back().calculation_errors.empty(),"Open section cutter failed");
+        }
         for(bool turn:{false,true}){
             const auto planned=solve(prepare(std::array{Line{{"","","s","bar"},{},{500,0,0}},
                 Line{{"","","s","cap"},{},{0,500,0}}}),{section,{},turn});

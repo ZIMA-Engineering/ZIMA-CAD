@@ -1442,7 +1442,17 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
             const auto index=parent->indexOfChild(child);
             position=group->childCount()?std::min(position,index):index;
             expand|=child->data(0,Qt::UserRole+1).toString().toStdString()==workspace_.active_occurrence_path();
-            group->addChild(parent->takeChild(index));
+            auto* target=group;
+            if(!member.master.empty()){
+                const auto source=rows.find(member.master);
+                if(source!=rows.end()&&source->second->parent()==group){
+                    target=source->second;
+                    child->setText(0,child->text(0)+" · "+tr("Copy of profile %1").arg(
+                        int(std::ranges::find(frame.positions,member.master, &assembly::FramePosition::occurrence)-frame.positions.begin())+1,2,10,QChar('0')));
+                }
+            }
+            target->addChild(parent->takeChild(index));
+            if(target!=group)target->setExpanded(true);
         }
         parent->insertChild(position,group);
         group->setExpanded(expand);
@@ -1701,9 +1711,12 @@ void AssemblyWorkspaceWindow::edit_occurrence_history(QTreeWidgetItem* item) {
     const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
     const auto id=item->data(0,Qt::UserRole).toString();
     const auto role=item->data(0,Qt::UserRole+3).toString().mid(8);
-    // Both activations can rebuild the entire Tree. Only retain value IDs.
-    if(!activate_occurrence_for_test(path)||workspace_.active_occurrence_path()!=path||
-       workspace_.active_document_id()!=owner||workspace_.part_read_only(owner))return;
+    // Activation may have resolved a dissolved frame copy to its original.
+    // Look up the same feature in the writable occurrence after the rebuild.
+    if(!activate_occurrence_for_test(path)||workspace_.active_document_id()!=owner||
+       workspace_.part_read_only(owner))return;
+    const auto active_path=workspace_.active_occurrence_path();
+    if(active_path.empty())return;
     if(const auto* source=workspace_.open_part(owner);source&&role!="part-body"&&role!="part-body-boolean") {
         const auto& doc=source->session.document();
         if(const auto* body=doc.body_owner_for_object(id.toStdString());body&&body->scope.id!=doc.body_history.active_body_id()){
@@ -1718,7 +1731,7 @@ void AssemblyWorkspaceWindow::edit_occurrence_history(QTreeWidgetItem* item) {
         if(row->data(0,Qt::UserRole+3)!=role||row->data(0,Qt::UserRole)!=id)continue;
         auto* parent=row;
         while(parent&&parent->data(0,Qt::UserRole+1).toString().isEmpty())parent=parent->parent();
-        if(!parent||parent->data(0,Qt::UserRole+1).toString().toStdString()!=path)continue;
+        if(!parent||parent->data(0,Qt::UserRole+1).toString().toStdString()!=active_path)continue;
         target=row;
         break;
     }

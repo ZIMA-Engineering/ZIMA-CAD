@@ -1,4 +1,9 @@
 #include <zima/workspace/file_rename_operations.hpp>
+#include <zima/workspace/frame_source_stamp.hpp>
+#include <openssl/evp.h>
+#include <array>
+#include <memory>
+
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/file_path.hpp>
@@ -15,6 +20,27 @@
 #endif
 #include <windows.h>
 #endif
+
+namespace zima::workspace::frame {
+std::string source_stamp(const std::filesystem::path& path){
+    std::ifstream input(path,std::ios::binary);
+    std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(),EVP_MD_CTX_free);
+    if(!input||!hash||EVP_DigestInit_ex(hash.get(),EVP_sha256(),nullptr)!=1)return {};
+    std::array<char,32768> data;
+    while(input){
+        input.read(data.data(),data.size());
+        if(EVP_DigestUpdate(hash.get(),data.data(),input.gcount())!=1)return {};
+    }
+    unsigned char bytes[EVP_MAX_MD_SIZE];
+    unsigned size=0;
+    if(input.bad()||!input.eof()||EVP_DigestFinal_ex(hash.get(),bytes,&size)!=1)return {};
+    constexpr char digits[]="0123456789abcdef";
+    std::string hex;
+    hex.reserve(2*size);
+    for(unsigned i=0;i<size;++i){hex+=digits[bytes[i]>>4];hex+=digits[bytes[i]&15];}
+    return hex;
+}
+} // namespace zima::workspace::frame
 
 namespace zima::workspace {
 namespace fs = std::filesystem;
@@ -125,6 +151,14 @@ struct FileRenameJob::Impl {
         file.staged = dir / "new" / file.target.filename();
         file.backup = dir / "original" / file.source.filename();
         loaded.write(file.staged,file.target);
+        if(loaded.type()==NativeDocumentType::Part){
+            for(auto& move:moves)if(move.from==file.source){
+                move.previous_stamp=frame::source_stamp(file.source);
+                move.staged_stamp=frame::source_stamp(file.staged);
+                if(move.previous_stamp.empty()||move.staged_stamp.empty())
+                    throw FileRenameError("staging_failed", "Staged native document identity does not match its source.");
+            }
+        }
         if (read_native_document(file.staged,{},false).id() != loaded.id())
             throw FileRenameError("staging_failed", "Staged native document identity does not match its source.");
     }
@@ -367,6 +401,7 @@ void FileRenameJob::prepare_files(bool preview_only) {
         if (job.inputs() != job.candidates)
             throw FileRenameError("stale_file", "The set of native dependency files changed during staging.");
         for (const auto& move : job.moves) job.destination_available(move.to,move.from);
+        std::stable_partition(job.files.begin(),job.files.end(),[](const auto& file){return extension(file.source)==".prtz";});
         for (auto& file : job.files) {
             job.require_writable(file.source);
             auto loaded = read_native_document(file.source,{},false);
@@ -393,7 +428,9 @@ void FileRenameJob::prepare_files(bool preview_only) {
     job.candidates = job.inputs();
     std::map<std::string, fs::path> identities;
     std::set<fs::path> targets;
-    for (const auto& input : job.candidates) {
+    auto inputs=job.candidates;
+    std::stable_partition(inputs.begin(),inputs.end(),[](const auto& input){return extension(input)==".prtz";});
+    for (const auto& input : inputs) {
         const auto before = stamp(input);
         auto loaded = read_native_document(input,{},false);
         const auto move=std::ranges::find(job.moves,input,&document::FileRelocation::from);

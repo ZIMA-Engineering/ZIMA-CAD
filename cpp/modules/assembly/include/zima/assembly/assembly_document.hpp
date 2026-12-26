@@ -510,6 +510,8 @@ public:
     std::vector<AssemblyCut> cuts;
     std::vector<Weld> welds;
     std::vector<FrameDefinition> frames;
+    // Local occurrence identities only. Dissolved copies have no placement constraint.
+    std::map<std::string,std::string> frame_copy_origins;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;
