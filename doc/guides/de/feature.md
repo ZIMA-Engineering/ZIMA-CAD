@@ -30,3 +30,13 @@ vorübergehend die Eingangsgeometrie vor dem Feature. Ein einfacher Klick wählt
 aus; ein Doppelklick zeigt die Parametermaße an.
 
 Siehe [Extrusion, Rotation und Dünn](../../USER_MANUAL.md#extrusion-revolution-and-thin).
+
+## Rohlänge und Bauteilmaße
+
+Geben Sie in den Relationen des Bauteils `L = ` ein. Wählen Sie **Bauteilmaße** und **Rohlänge einschließlich Gehrungen**. Für 5 mm Zugabe im Millimetermodell verwenden Sie `L = model.stock_length + 5`. Ändern Sie die vorhandene Zuweisung, falls `L` bereits definiert ist. Bestätigen Sie mit **OK** und regenerieren Sie das Modell.
+
+Bei geraden Profilen zählt die Ausdehnung des fertigen Körpers in Extrusionsrichtung einschließlich der Gehrungen. Bei Kreisbögen zählt die Länge auf der Profilmittellinie zwischen den äußersten Schnittwinkeln. Ein Viertelkreis mit 1 000 mm Radius ohne Gehrungen ergibt 1 570,796 mm. Berücksichtigen Sie Biegezugaben separat.
+
+`model.box_x`, `model.box_y` und `model.box_z` liefern die Außenmaße entlang der Bauteilachsen zur Kontrolle des Bauraums. Für mehrere Körper ist keine gemeinsame Rohlänge verfügbar.
+
+![Rohlänge und Bauteilmaße](../images/de/length.png)

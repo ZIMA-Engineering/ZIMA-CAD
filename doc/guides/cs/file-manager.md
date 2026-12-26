@@ -31,3 +31,19 @@ Klikni na adresář pravým tlačítkem a vyber **Historie verzí…**. Zvol dat
 ## Záloha osobních zdrojů přes SFTP
 
 V globálním nastavení otevři **Zálohy**, vyber **SFTP · Kopie souborů**, zadej cílovou složku a označ zdroje s různými názvy složek. Nejdřív ověř server v souboru known_hosts pro SSH. Po spuštění se použije soubor klíče nebo agent SSH. Pokud přihlášení selže, zadej heslo k serveru jen pro tuto zálohu. Každý zdroj má vlastní čitelnou složku. ZC porovnává velikost a čas změny, vynechá symbolické odkazy a ponechá na serveru soubory smazané v počítači. Přepsané soubory nemají historii verzí.
+
+## Převod výkresů do PDF
+
+V místní nabídce složky zvol **PS2PDF**. ZC nabídne soubory PS, EPS a PLT s obsahem PostScript. Potřebuješ Ghostscript. Vyber cílovou složku a zdrojové soubory.
+
+Pokud už stejnojmenné PDF existuje, řádek je zašedlý. Zaškrtni **Přepsat existující PDF u vybraných souborů**, zkontroluj řádky s výstrahou a potvrď **OK**. Pro každé PDF vyber jen jeden zdroj. Po změně cílové složky musíš přepsání znovu povolit. Při chybě převodu zůstane původní PDF zachované.
+
+![Převod výkresů do PDF](../images/cs/ps2pdf.png)
+
+## Jak vyzkoušet PDM
+
+V záložce **PDM** pracuj pouze s ukázkovými daty. Zkušební režim běží na tomto počítači. Kdokoli u něj může přepnout jednu ze čtyř identit.
+
+Jako Eva zadej práci Janovi, zvol složku a rozsah čísel. Přepni se na Jana a odpověz na kartě práce. Po odevzdání připoj připomínku ke konkrétní verzi. V přehledu práce můžeš filtrovat podle řešitele a stavu.
+
+![Jak vyzkoušet PDM](../images/cs/pdm.png)

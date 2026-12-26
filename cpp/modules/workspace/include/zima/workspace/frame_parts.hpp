@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_draft.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -361,15 +362,13 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.up_to.set_retained_side(b,a,end==0);
         }
     }
+    // Keep the catalogue designation linked to the finished member even
+    // when an editable end cut replaces a blind length or the frame dissolves.
+    const auto start=part.relations.find("L = ");
+    if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
+    part.relations.replace(start,part.relations.find('\n',start)-start,"L = model.stock_length");
     if(limits||m.bend_radius_mm){
         feature.centroid_centerline=false;
-        // L uses the mitred blank or the arc length on the centre line.
-        // Neither operation exposes the original two blind distances.
-        const auto start=part.relations.find("L = ");
-        if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
-        std::ostringstream value;value.imbue(std::locale::classic());
-        value<<"L = "<<std::setprecision(15)<<m.blank_mm();
-        part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);
         part.set_body_history(std::move(graph));
         for(int e:{0,1})if(m.arc_mitre[e])trim_arc_corner(part,m,e,blank[e]);
@@ -383,7 +382,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     auto result=calculate_part_with_resolved_references(engine,part,nullptr,policy);
     if(result.empty()||!(result.back().volume>0.)||!result.back().calculation_errors.empty())
         throw std::runtime_error("Invalid planar frame layout");
-    apply_relation_parameters(part,document::physical_values(part,result));
+    apply_relation_parameters(part,part_relation_values(part,result));
     part.save(path,result);
     auto& solid=result.back();
     solid.body_boundaries.clear();solid.body_inputs.clear();

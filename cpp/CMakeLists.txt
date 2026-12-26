@@ -488,6 +488,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/metadata_operations.cpp
     modules/workspace/src/engineering_metadata_operations.cpp
     modules/workspace/src/relation_operations.cpp
+    modules/workspace/src/stock_measurements.cpp
     modules/workspace/src/family_operations.cpp
     modules/workspace/src/component_properties.cpp
     modules/workspace/src/component_removal.cpp

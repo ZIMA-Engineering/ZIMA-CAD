@@ -1,3 +1,27 @@
+// Optional inventory check on the real table Parts. Never save a catalogue file.
+void catalogue_stock(){
+    const std::filesystem::path root="config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED";
+    kernel::OcctKernel engine;
+    std::size_t count=0,errors=0;
+    for(const auto& item:std::filesystem::recursive_directory_iterator(root)){
+        if(item.path().extension()!=".prtz"||item.path().lexically_relative(root).begin()->string()=="01-SHEETS")continue;
+        try{
+            auto part=document::PartDocument::load(item.path());
+            const auto nominal=std::stod(part.user_parameters.at("L"));
+            check(nominal>0.,"Empty nominal length");
+            const auto result=engine.evaluate_history(part.kernel_operations());
+            part.relations="L = model.stock_length";
+            const auto values=workspace::part_relation_values(part,result);
+            check(values.contains("model.stock_length"),"Unavailable length");
+            near(values.at("model.stock_length"),nominal);
+            ++count;
+        }catch(const std::exception& e){
+            ++errors;std::cerr<<item.path().filename()<<": "<<e.what()<<std::endl;
+        }
+    }
+    std::cout<<"Catalogue stock lengths: "<<count<<" passed, "<<errors<<" failed"<<std::endl;
+    check(count>0&&!errors,"Stock length inventory failed");
+}
 void member_parts(const std::filesystem::path& directory){
     using namespace workspace::frame;
     const auto src=std::filesystem::path("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS")/
@@ -17,6 +41,37 @@ void member_parts(const std::filesystem::path& directory){
         near(item.calculated_source->volume,std::numbers::pi*3.2*(48.3-3.2)*100.);
     }
     const auto tube=document::PartDocument::load(tube_path);
+    for(const double sweep:{std::numbers::pi/2.,1.4*std::numbers::pi}) {
+        Line beam{{"","","arch","rail"},{1000.,0.,0.},{1000.*std::cos(sweep),1000.*std::sin(sweep),0.}};
+        beam.arc={{},{0.,0.,1.},sweep};
+        const auto m=solve(prepare(std::array{beam}),{{"RHS",20.,10.}}).front();
+        const auto item=make_member(engine,stock,src,directory/(sweep>3.?"major.prtz":"quarter.prtz"),m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto native=document::PartDocument::load(item.source_path,&boundaries);
+        native.relations="L = model.stock_length + 5\n";
+        const auto values=workspace::part_relation_values(native,boundaries);
+        near(values.at("model.stock_length"),1000.*sweep);
+        workspace::apply_relation_parameters(native,values);
+        near(std::stod(native.user_parameters.at("L")),std::round(1.e6*sweep)/1000.+5.);
+    }
+    const auto verify_length=[](document::PartDocument part,const auto& result,double expected) {
+        part.relations="L = model.stock_length";
+        const auto values=workspace::part_relation_values(part,result);
+        check(values.contains("model.stock_length"),"Stock length missing after a cut");
+        const auto actual=values.at("model.stock_length");
+        if(std::abs(actual-expected)>1.e-5)throw std::runtime_error("Cut blank "+std::to_string(actual)+" vs "+std::to_string(expected));
+    };
+    {
+        Line long_beam{{"","","roof","beam"},{500,0,0},{0,-500,0}};
+        long_beam.arc={{},{0.,0.,1.},1.5*std::numbers::pi};
+        auto m=solve(prepare(std::array{long_beam}),{{"RHS",20.,10.}}).front();
+        m.arc_mitre={0.,0.};m.slope={.5,-.4};
+        const auto item=make_member(engine,stock,src,directory/"long-mitres.prtz",m);
+        std::vector<kernel::BodyResult> boundaries;
+        auto native=document::PartDocument::load(item.source_path,&boundaries);
+        verify_length(native,boundaries,m.blank_mm());
+        check(!native.user_parameters.at("L").empty(),"Blank length lost on a long bend");
+    }
     for(int test:{0,1,2,3,4,5,6,7}){
         const bool corner=test==0,brace=test==2||test==4;
         const double a=test==4?.52:test==3?1.12:std::numbers::pi/(brace?4.:2.);
@@ -132,6 +187,7 @@ void member_parts(const std::filesystem::path& directory){
             const auto item=make_member(engine,tube,tube_path,directory/("arch-mitre-"+std::to_string(test)+"-"+std::to_string(i)+".prtz"),m);
             const auto native=document::PartDocument::load(item.source_path);
             const auto result=engine.evaluate_history(native.kernel_operations());
+            if(!i)verify_length(native,result,m.blank_mm());
             check(native.history.size()==(i?2:3)&&result.back().calculation_errors.empty(),"Invalid arch mitre");
             near(result.back().volume,item.calculated_source->volume);
             int touch=0,far_end=0;
@@ -163,6 +219,12 @@ void member_parts(const std::filesystem::path& directory){
         const auto item=make_member(engine,stock,src,directory/("arch-box-"+std::to_string(int(roll))+".prtz"),m);
         const auto native=document::PartDocument::load(item.source_path);
         const auto result=engine.evaluate_history(native.kernel_operations());
+        // The support of an RHS with 4 mm outer fillets is the support of
+        // its inset rectangle plus the rolling circle, also at 17 degrees.
+        const auto half=6.*std::abs(rhs.cosine())+std::abs(rhs.sine())+4.;
+        const auto expected=m.reach_mm[1]+std::max(m.arc_reach(0,-half),m.arc_reach(0,half));
+        verify_length(native,result,expected);
+        near(std::stod(native.user_parameters.at("L")),std::round(expected*1000.)/1000.);
         check(result.size()==2&&result.back().volume<result.front().volume&&
             result.back().calculation_errors.empty(),"Rolled arch corner has no cut");
         near(result.back().volume,item.calculated_source->volume);
@@ -188,6 +250,7 @@ void member_parts(const std::filesystem::path& directory){
         auto item=make_member(engine,stock,src,directory/(std::to_string(i)+".prtz"),m);
         std::vector<kernel::BodyResult> boundaries;
         auto part=document::PartDocument::load(item.source_path,&boundaries);
+        verify_length(part,boundaries,m.blank_mm());
         check(part.document_id!=stock.document_id&&part.document_id==item.source_document_id,"Source identity reused");
         check(part.constructions.size()==(i?2:0),"Unexpected cut planes");
         if(i)for(int end:{0,1}){
@@ -201,7 +264,26 @@ void member_parts(const std::filesystem::path& directory){
         double hi=-1000,lo=1000;
         for(auto p:r.mesh.vertices){lo=std::min(lo,p.z);hi=std::max(hi,p.z);}
         near(lo,-blank*.5);near(hi,blank*.5);
-        if(!i)baseline=r.volume;
+        if(!i) {
+            baseline=r.volume;
+            auto sample=part;
+            sample.relations="BX = model.box_x\nBY = model.box_y\nBZ = model.box_z\nL = model.stock_length + 5\n";
+            auto values=workspace::part_relation_values(sample,boundaries);
+            near(values.at("model.box_x"),10.);
+            near(values.at("model.box_y"),20.);
+            near(values.at("model.box_z"),100.);
+            auto no_mesh=boundaries;
+            no_mesh.back().mesh={};
+            near(workspace::part_relation_values(sample,no_mesh).at("model.stock_length"),100.);
+            workspace::apply_relation_parameters(sample,values);
+            auto units=sample.document_units;units["Length"]="cm";
+            workspace::convert_relation_units(sample,units);sample.document_units=units;
+            values=workspace::part_relation_values(sample,boundaries);
+            near(values.at("model.box_z"),10.);
+            workspace::apply_relation_parameters(sample,values);
+            near(std::stod(sample.user_parameters.at("L")),10.5);
+            check(!workspace::part_relation_values(sample,{}).contains("model.stock_length"),"Empty model supplied a length");
+        }
         if(i<3)near(r.volume,baseline);
         else check(r.volume>0.&&r.volume<baseline*.24,"Incorrect short member");
         workspace::Workspace live;
@@ -212,6 +294,31 @@ void member_parts(const std::filesystem::path& directory){
         near(session.calculated_boundaries().back().volume,r.volume);
         for(auto name:{"L","stock","mass"})check(session.document().user_parameters.at(name)==part.user_parameters.at(name),
             "Regeneration changed a member property");
+        if(!i) {
+            const auto id=part.document_id;
+            auto& current=live.open_part(id)->session;
+            auto program=current.document().relations;
+            program.insert(program.find("model.stock_length")+std::string("model.stock_length").size()," + 5");
+            program+="BX = model.box_x\nBZ = model.box_z\n";
+            check(workspace::set_model_relations(live,id,program),"Stock correction not accepted");
+            const auto revision=current.revision();
+            check(!workspace::set_model_relations(live,id,program)&&current.revision()==revision,"Unchanged relation made an edit");
+            check(current.undo()&&current.document().relations==part.relations,"Undo lost stock formula");
+            check(current.redo()&&current.document().relations==program,"Redo lost stock correction");
+            auto changed=current.document();
+            changed.history[0].feature.sides[1].length+=12.;
+            current.commit(changed,current.calculated_boundaries());
+            (void)workspace::regenerate_part(live,engine,id,policy);
+            const auto params=live.open_part(id)->session.document().user_parameters;
+            near(std::stod(params.at("BX")),10.);
+            near(std::stod(params.at("BZ")),112.);
+            near(std::stod(params.at("L")),117.);
+            auto job=workspace::prepare_document_save(live,id,item.source_path);
+            const auto saved=job.write();
+            check(workspace::complete_document_save(live,saved),"Cannot save corrected blank");
+            const auto again=document::PartDocument::load(item.source_path);
+            check(again.relations==program&&again.user_parameters.at("L")==params.at("L"),"Saved stock correction changed");
+        }
     }
     // Two positions share one actual file. A later off-centre hole moves
     // with its copy while the site and the shared source are preserved.
@@ -410,12 +517,10 @@ void member_parts(const std::filesystem::path& directory){
         auto part=document::PartDocument::load(item.source_path,&boundaries);
         auto regenerated=engine.evaluate_history(part.kernel_operations());
         near(regenerated.back().volume,boundaries.back().volume);
-        // The relation preserves the nominal length. This factory Part
-        // displays parameter values rounded to three decimal places.
-        auto length=part.relations.find("L = ");
-        check(length!=std::string::npos,"Missing blank length");
-        near(std::stod(part.relations.substr(length+4)),m.blank_mm());
-        near(std::stod(part.user_parameters.at("L")),std::round(m.blank_mm()*1000.)/1000.);
+        check(part.relations.find("L = model.stock_length")!=std::string::npos,"Missing blank relation");
+        const auto measured=workspace::part_relation_values(part,boundaries).at("model.stock_length");
+        near(std::stod(part.user_parameters.at("L")),std::round(measured*1000.)/1000.);
+        check(measured<=m.blank_mm()+1.e-5&&measured>m.blank_mm()-8.,"Unexpected oblique cut length");
         for(double other:{angle?0.:2.1,angle?angle:4.}){
             int touching=0;
             for(auto p:regenerated.back().mesh.vertices){

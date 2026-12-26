@@ -440,6 +440,20 @@ RelationsDialog::RelationsDialog(
     connect(diagnostics_timer_,&QTimer::timeout,this,[this]{refresh_dimension_diagnostics();});
     pick_dimension_=new QPushButton(zima::ui::reference_arrow_icon(Qt::RightArrow),tr("Insert dimension from View"),this);
     pick_dimension_->setObjectName("relationsPickDimension");pick_dimension_->setCheckable(true);actions->insertWidget(0,pick_dimension_);
+    measurements_=new QPushButton(tr("Part measurements"),this);
+    measurements_->setObjectName("relationsMeasurements");measurements_->hide();
+    auto* lengths=new QMenu(measurements_);
+    const auto add_length=[&](const QString& label,const QString& id){
+        auto* action=lengths->addAction(label+QStringLiteral("  ·  ")+id);
+        action->setData(id);
+        connect(action,&QAction::triggered,this,[this,id]{
+            end_entry();editor_->insertPlainText(id);editor_->setFocus();
+        });
+    };
+    add_length(tr("Stock length including mitres"),"model.stock_length");
+    for(const auto& axis:{"x","y","z"})
+        add_length(tr("Bounding box along %1").arg(QString::fromLatin1(axis).toUpper()),QStringLiteral("model.box_")+axis);
+    measurements_->setMenu(lengths);actions->insertWidget(1,measurements_);
     picked_dimension_=new QLabel(this);picked_dimension_->setObjectName("relationsPickedDimension");content_layout()->addWidget(picked_dimension_);
     connect(pick_dimension_,&QPushButton::toggled,this,[this](bool enabled){if(enabled)insertion_cursor_=editor_->textCursor();if(entry_changed)entry_changed();});
     connect(import_button,&QPushButton::clicked,this,[this]{
@@ -471,6 +485,7 @@ RelationsDialog::RelationsDialog(
 }
 
 void RelationsDialog::set_relation_inputs(zima::document::RelationInputs values) {
+    measurements_->setVisible(values.contains("model.stock_length"));
     relation_inputs_=std::move(values);has_relation_inputs_=true;refresh_dimension_diagnostics();
 }
 void RelationsDialog::refresh_dimension_diagnostics() {

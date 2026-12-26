@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/document/v_pulley_parameters.hpp>
 #include "group_solid_state_calculation.hpp"
 #include <zima/workspace/family_operations.hpp>
@@ -741,7 +742,7 @@ std::vector<kernel::BodyResult> evaluated_part(document::PartDocument& next,
         if(next.relations.find("model.")!=std::string::npos&&!frames.empty()&&!frames.back().physical_properties_current) {
             if(complete_part_physical_analysis(kernel,next,frames,true)&&reused)*reused=false;
         }
-        apply_relation_parameters(next,document::physical_values(next,frames));
+        apply_relation_parameters(next,part_relation_values(next,frames));
     };
     const auto operations=group_solid_state_cached_operations(next,&previous);
     bool exact=previous.size()==operations.size();

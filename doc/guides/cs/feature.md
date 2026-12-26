@@ -28,3 +28,13 @@ Pro úpravu znovu otevřete **Vlastnosti**. Pohled dočasně zobrazí vstupní s
 prvkem. Jedno kliknutí vybírá; dvojklik zobrazí parametrické kóty.
 
 Viz [vytažení, rotace a tenkostěnný prvek](../../USER_MANUAL.md#extrusion-revolution-and-thin).
+
+## Délka polotovaru a rozměry dílu
+
+V **Relacích** dílu napiš `L = ` a v nabídce **Rozměry dílu** zvol **Délka polotovaru včetně pokosů**. Pro přídavek 5 mm v milimetrovém modelu použij `L = model.stock_length + 5`. Pokud už relace `L` existuje, uprav ji. Potvrď **OK** a spusť regeneraci.
+
+U přímého profilu se změří rozpětí hotového tělesa ve směru vytažení včetně pokosů. U kruhového oblouku se délka počítá po střednici průřezu mezi krajními úhly řezu. Čtvrtkruh o poloměru 1 000 mm bez pokosů má rozvinutou délku 1 570,796 mm. Technologickou korekci ohybu zadej zvlášť.
+
+`model.box_x`, `model.box_y` a `model.box_z` vracejí rozměry kótovacího kvádru podél os dílu. Použij je třeba pro kontrolu zástavby. U vícetělesového dílu není společná délka polotovaru k dispozici.
+
+![Délka polotovaru a rozměry dílu](../images/cs/length.png)

@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_regeneration.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
@@ -2133,7 +2134,7 @@ PartRegenerationResult regenerate_part(Workspace& workspace,
     static_cast<void>(complete_part_physical_analysis(
         kernel,next,calculated,true));
     regeneration_phase("result-analysis");
-    relation_values=document::physical_values(next,calculated);
+    relation_values=part_relation_values(next,calculated);
     apply_relation_parameters(next,relation_values);
     const bool sketches_changed = next.sketches.size() != previous.sketches.size() ||
         !std::equal(next.sketches.begin(), next.sketches.end(), previous.sketches.begin(),
@@ -2548,7 +2549,7 @@ bool complete_part_physical_analysis(const kernel::OcctKernel& kernel,
     if(changed) {
         document::refresh_body_properties(document,calculated);
         static_cast<void>(apply_physical_relation_parameters(
-            document,document::physical_values(document,calculated)));
+            document,part_relation_values(document,calculated)));
     }
     return changed;
 }

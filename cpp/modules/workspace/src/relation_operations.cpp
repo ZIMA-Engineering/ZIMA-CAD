@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/document/component_source.hpp>
@@ -31,6 +32,12 @@ template<class Doc> document::RelationInputs inputs(const Doc& doc,const std::ma
         result[name]={value,false,true};
     }
     if constexpr(std::is_same_v<Doc,document::PartDocument>) {
+        for(const auto* name:part_length_inputs) {
+            document::RelationValue value{std::string{}};
+            if(const auto it=physical.find(name);it!=physical.end())value.data=it->second;
+            value.units={1,0,0};
+            result[name]={value,false,true};
+        }
         const auto text=[&](const char* key) {
             const auto it=doc.physical_parameters.find(key);
             return it==doc.physical_parameters.end()?std::string{}:it->second;
@@ -51,7 +58,8 @@ template<class Doc> void convert_units(Doc& doc,const std::map<std::string,std::
         angular(old.at("Angle"))/angular(next.at("Angle")),document::mass_unit_kg(old.at("Mass"))/document::mass_unit_kg(next.at("Mass"))};
     if(doc.relations.empty()||factors==std::array<double,3>{1,1,1})return;
     // Quantity inference needs types, not an OCCT calculation or physical values.
-    const std::map<std::string,double> quantities{{"model.mass",0},{"model.area",0},{"model.volume",0},{"material.density",0}};
+    std::map<std::string,double> quantities{{"model.mass",0},{"model.area",0},{"model.volume",0},{"material.density",0}};
+    for(const auto* name:part_length_inputs)quantities.emplace(name,0.);
     // This reserved Part parameter is explicitly native millimetres, including
     // when Relations assign it. Its existing storage contract must not change.
     std::set<std::string> fixed_units;if constexpr(requires{doc.body_history;})fixed_units.insert("SHEETMETAL_THICKNESS");

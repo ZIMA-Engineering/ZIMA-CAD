@@ -828,7 +828,13 @@ void verify_proe_tools(QApplication& application){
     row("test 100%.eps")->setCheckState(0,Qt::Unchecked);
     row("skip.eps")->setCheckState(0,Qt::Unchecked);
     check(accept->isEnabled(),"Cannot resolve PDF conflict by selecting just one source");
+    auto* overwrite=batch->findChild<QCheckBox*>("psToPdfOverwrite");
+    check(overwrite&&!overwrite->isChecked(),"PS2PDF must require explicit consent");
+    overwrite->click();
+    check(!row("existing.ps")->isDisabled()&&row("existing.ps")->checkState(0)==Qt::Checked&&
+          row("skip.eps")->checkState(0)==Qt::Unchecked,"Overwrite changed unrelated selections");
     output->click();
+    check(!overwrite->isChecked(),"Overwrite consent followed a destination change");
     check(!row("existing.ps")->isDisabled()&&row("plot.PLT")->text(1)=="plot.pdf","In-place PS2PDF output");
     actions->button(QDialogButtonBox::Cancel)->click();
     application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
@@ -849,6 +855,51 @@ void verify_proe_tools(QApplication& application){
             check(pdf.open(QIODevice::ReadOnly)&&pdf.peek(5)=="%PDF-"&&original.open(QIODevice::ReadOnly)&&original.readAll()==input,
                   "Folder conversion lost the original or the new PDF");
         }
+    }
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    const auto pdfPath=folder+"/pdf/existing.pdf";
+    if(!gs.isEmpty()){
+        const auto reviewed=proe::replaceablePdf(pdfPath);
+        check(reviewed.has_value(),"Missing PDF snapshot");
+        {QFile f(pdfPath);check(f.open(QIODevice::Append)&&f.write("later")==5,"Cannot simulate a changed PDF");}
+        check(!proe::convert(gs,QFileInfo(folder+"/existing.ps"),folder+"/pdf",reviewed).isEmpty()&&
+              QFileInfo(pdfPath).size()==existingSize+5,"A stale PDF was overwritten");
+        const auto before=proe::replaceablePdf(pdfPath);
+        check(!proe::convert(root+"/missing-gs",QFileInfo(folder+"/existing.ps"),folder+"/pdf",before).isEmpty()&&
+              proe::replaceablePdf(pdfPath)==before,"Failed converter lost the previous PDF");
+        invoke("PTC","fileManagerPsToPdf",true);
+        batch=manager.findChild<QDialog*>("fileManagerPsToPdfPreview");
+        batchRows=batch->findChild<QTreeWidget*>();
+        accept=batch->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        row("skip.eps")->setCheckState(0,Qt::Unchecked);
+        check(!accept->isEnabled(),"No files should be selected");
+        batch->findChild<QCheckBox*>("psToPdfOverwrite")->click();
+        check(!accept->isEnabled(),"Overwrite bypassed duplicate output check");
+        for(const auto& name:QStringList{"test 100%.PS","test 100%.eps","plot.PLT"})row(name)->setCheckState(0,Qt::Unchecked);
+        check(accept->isEnabled(),"Cannot replace a single PDF");
+        warned=false;timer.start(10);accept->click();timer.stop();application.processEvents();
+        QFile replaced(pdfPath);
+        check(!warned&&replaced.open(QIODevice::ReadOnly)&&replaced.peek(5)=="%PDF-"&&
+              !QFileInfo::exists(folder+"/pdf/skip.pdf"),"Explicit overwrite failed");
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        std::cout<<"Explicit PS2PDF overwrite passed\n";
+    }
+    const auto captures=qEnvironmentVariable("ZIMA_PS2PDF_GUIDE");
+    if(!captures.isEmpty())for(const auto* language:{"en","cs","de","fr","ru","it","pl"}){
+        {QSettings config(root+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
+         config.setValue("Paths/Localization",QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/localization"));config.sync();}
+        const auto localized=ApplicationSettings::load(root);
+        apply_application_translations(application,localized);
+        invoke("PTC","fileManagerPsToPdf",true);
+        batch=manager.findChild<QDialog*>("fileManagerPsToPdfPreview");
+        batchRows=batch->findChild<QTreeWidget*>();
+        overwrite=batch->findChild<QCheckBox*>("psToPdfOverwrite");
+        check(localized.language==language&&overwrite->text()==localized.qt_translations.value("Overwrite existing PDFs for selected files"),
+              "Missing localized PS2PDF label");
+        overwrite->click();row("test 100%.eps")->setCheckState(0,Qt::Unchecked);
+        application.processEvents();
+        check(batch->grab().save(captures+"/ps2pdf-"+language+".png"),"Cannot save PS2PDF guide capture");
+        batch->reject();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     }
     manager.navigate(folder);application.processEvents();
     auto* trees=manager.findChild<QStackedWidget*>("fileManagerSourceTrees");
@@ -2570,6 +2621,7 @@ int main(int argc,char** argv){
         if(argc==2&&std::string(argv[1])=="--manufacturer-websites-live") {verify_file_manager_website_navigation(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--directory-prototypes") {verify_directory_prototypes(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--work-examples") {verify_work_examples(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--proe-tools") {verify_proe_tools(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--file-controls") {verify_checkbox_gestures(application);verify_file_controls(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--folder-navigation") {verify_file_controls(application,true);return 0;}
         if(argc==2&&std::string(argv[1])=="--transmission-tables") {

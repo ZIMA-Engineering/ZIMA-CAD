@@ -31,3 +31,19 @@ Klicken Sie mit der rechten Maustaste auf den Ordner und wählen Sie **Versionsv
 ## Persönliche Quellen über SFTP sichern
 
 Öffnen Sie in den globalen Einstellungen die Sicherungen. Wählen Sie **SFTP · Dateikopie**, einen Zielordner und Quellen mit verschiedenen Ordnernamen. Prüfen Sie zuerst den Server in der SSH-Datei known_hosts. Die Sicherung verwendet die Schlüsseldatei oder den SSH-Agenten. Bei fehlgeschlagener Anmeldung geben Sie das Serverkennwort nur für diesen Lauf ein. Jede Quelle erhält einen lesbaren Ordner. ZC vergleicht Größe und Änderungszeit, überspringt symbolische Links und behält lokal gelöschte Dateien auf dem Server. Ersetzte Dateien haben keinen Versionsverlauf.
+
+## Zeichnungen in PDF umwandeln
+
+Wählen Sie **PS2PDF** im Kontextmenü des Ordners. ZIMA-CAD listet PS-, EPS- und PLT-Dateien mit PostScript-Inhalt auf. Ghostscript ist erforderlich. Wählen Sie Zielordner und Quelldateien.
+
+Bei vorhandener PDF ist die Zeile gesperrt. Aktivieren Sie **Vorhandene PDFs für ausgewählte Dateien überschreiben**, prüfen Sie die Warnsymbole und klicken Sie auf **OK**. Wählen Sie nur eine Quelle pro PDF. Nach einem Ordnerwechsel müssen Sie die Freigabe erneut erteilen. Bei einem Konvertierungsfehler bleibt die bisherige PDF erhalten.
+
+![Zeichnungen in PDF umwandeln](../images/de/ps2pdf.png)
+
+## PDM ausprobieren
+
+Verwenden Sie im Reiter **PDM** nur Beispieldaten. Die Vorschau läuft lokal. Jeder an diesem Rechner kann zwischen vier simulierten Identitäten wechseln.
+
+Weisen Sie als Eva Jan eine Aufgabe mit Ordner und Nummernbereich zu. Wechseln Sie zu Jan und antworten Sie auf der Aufgabenkarte. Kommentieren Sie nach der Abgabe die betreffende Version. Filtern Sie die Übersicht nach Bearbeiter und Status.
+
+![PDM ausprobieren](../images/de/pdm.png)

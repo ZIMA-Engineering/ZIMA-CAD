@@ -9,9 +9,11 @@
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <optional>
 
 namespace zima::app::proe {
 struct Options {
@@ -172,10 +174,22 @@ QString cleanup(const QString& directory,const QList<Revision>& plan,CanRemove c
     return {};
 }
 
+struct PdfTarget {
+    QString path;
+    qint64 size;
+    QDateTime modified;
+    bool operator==(const PdfTarget&) const = default;
+};
+inline std::optional<PdfTarget> replaceablePdf(const QString& path) {
+    const QFileInfo file(path);
+    if(!file.isFile()||file.isSymLink()||file.isJunction()||!file.isWritable())return {};
+    return PdfTarget{file.absoluteFilePath(),file.size(),file.lastModified()};
+}
 struct PsInput {
     QString path;
     qint64 size;
     QDateTime modified;
+    std::optional<PdfTarget> replace{};
 };
 inline bool postscript(const QFileInfo& file) {
     if(!file.isFile()||file.isSymLink())return false;
@@ -195,9 +209,14 @@ inline QString pdfPath(const QFileInfo& ps,const QString& directory={}) {
 }
 // Use fixed names in a private working directory. PostScript input is read
 // from stdin so special filename characters never become interpreter options.
-inline QString convert(const QString& program,const QFileInfo& ps,const QString& directory={}) {
+inline QString convert(const QString& program,const QFileInfo& ps,const QString& directory={},
+                       const std::optional<PdfTarget>& replace={}) {
     const auto output=pdfPath(ps,directory);
-    if(QFileInfo::exists(output))return QObject::tr("The PDF already exists: %1").arg(output);
+    const auto changed=[&]{return QObject::tr("The destination PDF changed. Check the file and try again: %1").arg(output);};
+    if(replace) {
+        if(replaceablePdf(output)!=replace)return changed();
+    }else if(QFileInfo::exists(output)||QFileInfo(output).isSymLink())
+        return QObject::tr("The PDF already exists: %1").arg(output);
     QTemporaryDir tmp;
     if(!tmp.isValid())return tmp.errorString();
     QProcess process;
@@ -214,6 +233,23 @@ inline QString convert(const QString& program,const QFileInfo& ps,const QString&
     if(process.exitStatus()!=QProcess::NormalExit||process.exitCode()!=0||
        !result.open(QIODevice::ReadOnly)||result.peek(5)!="%PDF-")
         return QObject::tr("PDF conversion failed.")+" "+QString::fromLocal8Bit(process.readAllStandardError()).left(500);
+    if(replace) {
+        // Only the exact file reviewed by the user may be replaced. A failed
+        // conversion or write must leave the previous drawing intact.
+        QSaveFile destination(output);
+        destination.setDirectWriteFallback(false);
+        if(!destination.open(QIODevice::WriteOnly))return destination.errorString();
+        char buffer[65536];
+        for(;;) {
+            const auto count=result.read(buffer,sizeof buffer);
+            if(count<0)return result.errorString();
+            if(!count)break;
+            if(destination.write(buffer,count)!=count)return destination.errorString();
+        }
+        if(replaceablePdf(output)!=replace)return changed();
+        if(!destination.commit())return destination.errorString();
+        return {};
+    }
     result.close();
     if(!result.copy(output))return result.errorString();
     return {};

@@ -20,7 +20,12 @@
 </ol>
 <h2 id="kontrola">Kontrola</h2>
 <p>Sprawdź zamknięcie profilu, wybraną oś oraz stronę dodawania materiału. Przy wycięciu upewnij się, że profil przecina bryłę.</p>
-<p>Zobacz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/USER_MANUAL.md#extrusion-revolution-and-thin">opis operacji</a>.</p></article></main>
+<p>Zobacz <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/USER_MANUAL.md#extrusion-revolution-and-thin">opis operacji</a>.</p>
+<h2 id="dugosc-pofabrykatu-i-wymiary-czesci">Długość półfabrykatu i wymiary części</h2>
+<p>W relacjach części wpisz <code>L =</code> i wybierz <strong>Wymiary części</strong> oraz <strong>Długość półfabrykatu z uwzględnieniem skosów</strong>. Aby dodać 5 mm zapasu w modelu milimetrowym, użyj <code>L = model.stock_length + 5</code>. Jeśli <code>L</code> już istnieje, zmień właściwy wiersz. Kliknij <strong>OK</strong> i przelicz model.</p>
+<p>Dla prostego profilu długość obejmuje skrajne punkty gotowej bryły w kierunku wyciągnięcia wraz ze skosami. Dla łuku kołowego pomiar biegnie wzdłuż linii środkowej profilu między skrajnymi kątami cięcia. Ćwiartka okręgu o promieniu 1 000 mm bez skosów daje po rozwinięciu 1 570,796 mm. Poprawkę na gięcie dodaj osobno.</p>
+<p><code>model.box_x</code>, <code>model.box_y</code> i <code>model.box_z</code> podają wymiary gabarytowe wzdłuż osi części. Wspólna długość półfabrykatu dla wielu brył jest niedostępna.</p>
+<p><img alt="Długość półfabrykatu i wymiary części" src="../../images/pl/length.png" /></p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_pl.html">ZIMA-CAD</a><span>Otwarty parametryczny system CAD</span></div><div class="socials"><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Twórca"><p><span>ZIMA-CAD jest opracowywany przez</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Siedziba</dt><dd>Přelovice 99, 533 41 Přelovice, Republika Czeska</dd></div><div><dt>Identyfikator przedsiębiorstwa (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Identyfikator podatkowy (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>
 <p class="footer-contact"><a href="../../../0600-contact/0000-index/index_pl.html">Kontakt</a><a href="mailto:vladimir.zima@zima-cad.org">vladimir.zima@zima-cad.org</a></p><small>© 2026 ZIMA-Engineering · GPL-3.0-or-later</small></footer>

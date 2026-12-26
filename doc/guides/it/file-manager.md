@@ -31,3 +31,19 @@ Fai clic con il pulsante destro sulla cartella e scegli **Cronologia versioni…
 ## Backup delle sorgenti personali tramite SFTP
 
 Nelle impostazioni globali apri i backup. Scegli **SFTP · Copia dei file**, una cartella di destinazione e sorgenti con nomi di cartella diversi. Verifica prima il server nel file SSH known_hosts. Il backup usa il file di chiave o l’agente SSH. Se l’accesso fallisce, immetti la password del server per questa esecuzione. Ogni sorgente ha una propria cartella leggibile. ZC confronta dimensioni e data di modifica, salta i link simbolici e conserva sul server i file eliminati in locale. I file sostituiti non hanno cronologia.
+
+## Convertire disegni in PDF
+
+Scegli **PS2PDF** dal menu della cartella. ZIMA-CAD elenca i file PS, EPS e PLT che contengono PostScript. È necessario Ghostscript. Seleziona la destinazione e i file sorgente.
+
+Se il PDF esiste già, la riga è disattivata. Seleziona **Sovrascrivi i PDF esistenti per i file selezionati**, controlla gli avvisi e premi **OK**. Seleziona una sola sorgente per PDF. Cambiando cartella dovrai autorizzare di nuovo la sovrascrittura. In caso di errore di conversione il PDF precedente rimane intatto.
+
+![Convertire disegni in PDF](../images/it/ps2pdf.png)
+
+## Provare il PDM
+
+Usa solo dati di esempio nella scheda **PDM**. L’anteprima è locale. Chiunque usi il computer può scegliere una delle quattro identità simulate.
+
+Come Eva, assegna il lavoro a Jan e specifica cartella e intervallo di numeri. Passa al profilo di Jan e rispondi nella scheda di lavoro. Dopo la consegna, commenta la versione specifica. Filtra il lavoro per assegnatario e stato.
+
+![Provare il PDM](../images/it/pdm.png)

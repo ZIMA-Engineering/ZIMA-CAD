@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/save_properties.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -36,7 +37,7 @@ bool refresh_save_properties(document::PartDocument& doc,std::vector<kernel::Bod
             packet=std::make_shared<const nlohmann::json>(member.serialized(cache));changed=true;
         }
     }
-    return apply_physical_relation_parameters(doc,document::physical_values(doc,boundaries))||changed;
+    return apply_physical_relation_parameters(doc,part_relation_values(doc,boundaries))||changed;
 }
 
 bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& context,
@@ -139,7 +140,7 @@ bool refresh_save_properties(assembly::AssemblyDocument& doc,const Workspace& co
 namespace {
 bool pending(const document::PartDocument& doc,const std::vector<kernel::BodyResult>& cache) {
     if(!cache.empty()&&!cache.back().physical_properties_current&&!cache.back().invalid_imported_geometry)return true;
-    if(physical_relation_parameters_pending(doc,document::physical_values(doc,cache)))return true;
+    if(physical_relation_parameters_pending(doc,part_relation_values(doc,cache)))return true;
     for(const auto& [row,packet]:doc.family.evaluated) {
         std::vector<kernel::BodyResult> boundaries;
         const auto member=document::PartDocument::from_serialized(*packet,&boundaries);

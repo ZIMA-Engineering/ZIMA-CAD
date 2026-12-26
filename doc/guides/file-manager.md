@@ -31,3 +31,19 @@ Right-click the folder and choose **Version history…**. Select a backup date, 
 ## Back up personal sources over SFTP
 
 In global settings, open **Backups**, choose **SFTP · File copy**, enter a destination folder and select sources with different folder names. Verify the host in SSH known_hosts first. Start the backup to use a key file or SSH agent. If authentication fails, enter the server password for this run only. Each source gets its own readable folder. The copy compares size and modification time, skips symbolic links and keeps files removed locally. Replacements have no version history.
+
+## Convert drawings to PDF
+
+Choose **PS2PDF** from the folder menu. ZIMA-CAD lists PS, EPS and PLT files containing PostScript. You need Ghostscript. Choose the output folder and select the source files.
+
+An existing PDF disables its row. Select **Overwrite existing PDFs for selected files**, review the warning icons and click **OK**. Select just one source per PDF. Changing the output folder clears overwrite permission. A failed conversion keeps the original PDF.
+
+![Convert drawings to PDF](images/en/ps2pdf.png)
+
+## Try the PDM preview
+
+Use only sample data in the **PDM** tab. The preview runs locally. Anyone at this computer can switch between the four simulated identities.
+
+As Eva, assign work to Jan and choose a folder and number range. Switch to Jan and reply on the work card. After submission, attach feedback to the specific version. Filter the work list by assignee and status.
+
+![Try the PDM preview](images/en/pdm.png)

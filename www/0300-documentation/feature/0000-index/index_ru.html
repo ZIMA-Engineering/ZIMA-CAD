@@ -31,7 +31,12 @@
 <p>Для редактирования снова откройте <strong>Свойства</strong>. В окне модели временно отображаются
 исходные данные перед элементом. Один щелчок выбирает элемент; двойной щелчок
 показывает размеры его параметров.</p>
-<p>См. <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/USER_MANUAL.md#extrusion-revolution-and-thin">Выдавливание, вращение и тонкостенные элементы</a>.</p></article></main>
+<p>См. <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/USER_MANUAL.md#extrusion-revolution-and-thin">Выдавливание, вращение и тонкостенные элементы</a>.</p>
+<h2 id="_5">Длина заготовки и размеры детали</h2>
+<p>В редакторе связей детали введите <code>L =</code> и выберите <strong>Размеры детали</strong> и <strong>Длина заготовки с учётом косых срезов</strong>. Для припуска 5 мм в модели с единицами в миллиметрах введите <code>L = model.stock_length + 5</code>. Если <code>L</code> уже задана, измените существующую строку. Нажмите <strong>OK</strong> и перестройте модель.</p>
+<p>Для прямого профиля измеряется габарит готового тела по направлению вытягивания с учётом косых срезов. Для дуги длина считается по средней линии профиля между крайними углами срезов. Четверть окружности радиусом 1 000 мм без косых срезов даёт длину 1 570,796 мм. Поправку на гибку добавьте отдельно.</p>
+<p><code>model.box_x</code>, <code>model.box_y</code> и <code>model.box_z</code> дают габариты вдоль осей детали. Общая длина заготовки для нескольких тел недоступна.</p>
+<p><img alt="Длина заготовки и размеры детали" src="../../images/ru/length.png" /></p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_ru.html">ZIMA-CAD</a><span>Открытая параметрическая САПР.</span></div><div class="socials"><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Разработчик"><p><span>ZIMA-CAD разрабатывает</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Юридический адрес</dt><dd>Přelovice 99, 533 41 Přelovice, Чешская Республика</dd></div><div><dt>Регистрационный номер (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Налоговый номер (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>
 <p class="footer-contact"><a href="../../../0600-contact/0000-index/index_ru.html">Контакты</a><a href="mailto:vladimir.zima@zima-cad.org">vladimir.zima@zima-cad.org</a></p><small>© 2026 ZIMA-Engineering · GPL-3.0-or-later</small></footer>

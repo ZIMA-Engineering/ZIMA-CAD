@@ -26,3 +26,13 @@ Reopen **Properties** to edit. The View temporarily shows the input before the
 feature. A single click selects; double-click exposes parameter dimensions.
 
 See [Extrusion, Revolution and Thin](../USER_MANUAL.md#extrusion-revolution-and-thin).
+
+## Stock length and Part dimensions
+
+In Part **Relations**, type `L = ` and choose **Part measurements** then **Stock length including mitres**. For a 5 mm allowance in a millimetre model, use `L = model.stock_length + 5`. Edit the existing assignment if `L` is already defined. Click **OK** and regenerate.
+
+Straight stock uses the finished solid’s extent along the extrusion direction including mitres. A circular bend uses the section centreline between the extreme cut angles. A quarter circle with a 1,000 mm radius and square ends develops to 1,570.796 mm. Add any process allowance for bending separately.
+
+`model.box_x`, `model.box_y` and `model.box_z` give the bounding dimensions along the Part axes, useful for checking clearance. A common stock length is unavailable for multiple Bodies.
+
+![Stock length and Part dimensions](images/en/length.png)

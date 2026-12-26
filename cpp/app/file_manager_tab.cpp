@@ -2061,6 +2061,7 @@ class PsToPdfPreview final : public ui::PropertiesSubWindow {
     QList<proe::PsInput> inputs_;
     QTreeWidget* list_;
     QCheckBox* subfolder_;
+    QCheckBox* overwrite_;
     QLabel* conflicts_;
     QString destination() const {
         return subfolder_->isChecked()?QDir(directory_).filePath("pdf"):directory_;
@@ -2084,10 +2085,14 @@ class PsToPdfPreview final : public ui::PropertiesSubWindow {
             auto* row=list_->topLevelItem(i);
             const auto output=proe::pdfPath(QFileInfo(inputs_[i].path),destination());
             row->setText(1,QDir::toNativeSeparators(QDir(directory_).relativeFilePath(output)));
-            const bool exists=QFileInfo::exists(output);
+            const QFileInfo target(output);
+            const bool exists=target.exists()||target.isSymLink();
+            inputs_[i].replace=overwrite_->isChecked()?proe::replaceablePdf(output):std::nullopt;
+            const bool blocked=exists&&!inputs_[i].replace;
             row->setToolTip(1,exists?QObject::tr("The PDF already exists: %1").arg(output):QString{});
-            if(exists||row->isDisabled())row->setCheckState(0,exists?Qt::Unchecked:Qt::Checked);
-            row->setDisabled(exists);
+            row->setIcon(1,exists?style()->standardIcon(QStyle::SP_MessageBoxWarning):QIcon{});
+            if(blocked||row->isDisabled())row->setCheckState(0,blocked?Qt::Unchecked:Qt::Checked);
+            row->setDisabled(blocked);
         }
         update_selection();
     }
@@ -2102,7 +2107,8 @@ public:
         content_layout()->addWidget(folder);
         subfolder_=new QCheckBox(QObject::tr("Save in the pdf subfolder"),this);
         subfolder_->setChecked(true);content_layout()->addWidget(subfolder_);
-        content_layout()->addWidget(new QLabel(QObject::tr("Source files and existing PDFs are kept."),this));
+        overwrite_=new QCheckBox(QObject::tr("Overwrite existing PDFs for selected files"),this);
+        overwrite_->setObjectName("psToPdfOverwrite");content_layout()->addWidget(overwrite_);
         list_=new QTreeWidget(this);list_->setRootIsDecorated(false);
         list_->setHeaderLabels({"PS / EPS / PLT","PDF"});
         list_->header()->setSectionResizeMode(QHeaderView::Stretch);
@@ -2114,7 +2120,11 @@ public:
         conflicts_=new QLabel(QObject::tr("Select only one source for each PDF."),this);
         content_layout()->addWidget(conflicts_);
         connect(list_,&QTreeWidget::itemChanged,this,[this]{update_selection();});
-        connect(subfolder_,&QCheckBox::toggled,this,[this]{update_paths();});
+        connect(overwrite_,&QCheckBox::toggled,this,[this]{update_paths();});
+        connect(subfolder_,&QCheckBox::toggled,this,[this]{
+            const QSignalBlocker block(overwrite_);
+            overwrite_->setChecked(false);update_paths();
+        });
         update_paths();set_initial_size({720,450});
     }
     bool submit() override {
@@ -2123,6 +2133,7 @@ public:
             if(list_->topLevelItem(i)->checkState(0)==Qt::Checked)selected.append(inputs_[i]);
         if(selected.isEmpty()||!confirm)return false;
         if(confirm(destination(),selected))return true;
+        overwrite_->setChecked(false);
         update_paths();return false;
     }
 };
@@ -2399,7 +2410,7 @@ void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& set
                             const QFileInfo file(input.path);
                             if(file.size()!=input.size||file.lastModified()!=input.modified||!proe::postscript(file))
                                 return QObject::tr("The source file changed. Reopen PS2PDF.");
-                            return proe::convert(program,file,out);
+                            return proe::convert(program,file,out,input.replace);
                         });
                         if(!error.isEmpty()){error=QFileInfo(input.path).fileName()+"\n"+error;break;}
                     }
@@ -2421,7 +2432,13 @@ void proe_actions(QMenu& menu,FileManagerTab* tab,const ApplicationSettings& set
             else{
                 ui::OperationActivity activity(tab->window(),tab);
                 ui::OperationActivity::Scope busy(&activity,QObject::tr("Convert PS to PDF"));
-                error=ui::run_background_task([program,item]{return proe::convert(program,item);});
+                const auto output=proe::pdfPath(item);
+                const auto replace=proe::replaceablePdf(output);
+                if(replace&&QMessageBox::question(tab,QObject::tr("Overwrite"),
+                        QDir::toNativeSeparators(output)+"\n"+QObject::tr("This file already exists. Overwrite it?"),
+                        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+                if(!writable())return;
+                error=ui::run_background_task([program,item,replace]{return proe::convert(program,item,{},replace);});
             }
             if(!error.isEmpty())QMessageBox::warning(tab,QObject::tr("Convert PS to PDF"),error);
             tab->refresh_contents();

@@ -31,3 +31,19 @@ Kliknij folder prawym przyciskiem myszy i wybierz **Historia wersji…**. Wybier
 ## Kopia własnych źródeł przez SFTP
 
 W ustawieniach globalnych otwórz kopie zapasowe. Wybierz **SFTP · Kopia plików**, folder docelowy i źródła o różnych nazwach folderów. Najpierw sprawdź serwer w pliku SSH known_hosts. Kopia używa pliku klucza lub agenta SSH. Jeśli logowanie się nie uda, wpisz hasło serwera tylko na czas tej operacji. Każde źródło ma własny czytelny folder. ZC porównuje rozmiar i czas modyfikacji, pomija dowiązania symboliczne i zachowuje na serwerze pliki usunięte lokalnie. Nadpisane pliki nie mają historii wersji.
+
+## Konwersja rysunków do PDF
+
+W menu folderu wybierz **PS2PDF**. ZIMA-CAD wyświetli pliki PS, EPS i PLT z danymi PostScript. Wymagany jest Ghostscript. Wskaż folder docelowy i pliki źródłowe.
+
+Jeśli plik PDF już istnieje, wiersz jest nieaktywny. Zaznacz **Nadpisz istniejące pliki PDF dla wybranych plików**, sprawdź ostrzeżenia i kliknij **OK**. Dla każdego PDF wybierz jedno źródło. Po zmianie folderu ponownie zezwól na nadpisanie. W razie błędu konwersji poprzedni PDF zostanie zachowany.
+
+![Konwersja rysunków do PDF](../images/pl/ps2pdf.png)
+
+## Testowanie PDM
+
+Na karcie **PDM** używaj tylko danych testowych. Wersja próbna działa lokalnie. Każdy użytkownik komputera może przełączać się między czterema kontami testowymi.
+
+Jako Eva przydziel zadanie Janowi, wybierając folder i zakres numerów. Przełącz się na profil Jana i odpowiedz na karcie zadania. Po oddaniu pracy dodaj uwagę do konkretnej wersji. Filtruj zadania według wykonawcy i stanu.
+
+![Testowanie PDM](../images/pl/pdm.png)

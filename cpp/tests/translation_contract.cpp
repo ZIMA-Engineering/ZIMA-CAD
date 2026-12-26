@@ -13,6 +13,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QMenu>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <zima/document/material_library.hpp>
@@ -839,6 +840,35 @@ int verify_translations(QApplication& application, QWidget& parent) {
             const auto expected=settings.qt_translations.value("Line %1: %2 %3").arg(1).arg(settings.qt_translations.value("This relation refers to an unavailable dimension and will be skipped."),"d42");
             check(diagnostic&&!diagnostic->isHidden()&&diagnostic->text()==expected,"Unavailable dimension diagnostic is untranslated");
             check(editor->extraSelections().size()==2,"Unavailable relation rows are not both marked");
+            auto* lengths=dialog.findChild<QPushButton*>("relationsMeasurements");
+            check(lengths&&lengths->isHidden(),"Assembly shows Part measurements");
+            document::RelationInputs inputs;
+            for(const auto* name:{"model.stock_length","model.box_x","model.box_y","model.box_z"})
+                inputs[name]={{1.,{1,0,0}},false,true};
+            dialog.set_relation_inputs(inputs);
+            check(!lengths->isHidden()&&lengths->text()==settings.qt_translations.value("Part measurements"),
+                  "Missing localized Part measurements");
+            const auto actions=lengths->menu()->actions();
+            check(actions.size()==4&&actions[0]->text().startsWith(settings.qt_translations.value("Stock length including mitres")),
+                  "Missing localized stock length");
+            editor->clear();
+            int i=0;
+            for(const auto* key:{"model.stock_length","model.box_x","model.box_y","model.box_z"}){
+                const QString axis=QString::fromLatin1(key).right(1).toUpper();
+                if(i)check(actions[i]->text().startsWith(settings.qt_translations.value("Bounding box along %1").arg(axis)),
+                           "Missing localized Part box axis");
+                editor->insertPlainText(i?"B"+axis+" = ":"L = ");
+                actions[i]->trigger();
+                check(editor->toPlainText().endsWith(key),"Wrong measurement inserted");
+                editor->insertPlainText(i++?"\n":" + 5\n");
+            }
+            dialog.set_relation_inputs(inputs);
+            check(diagnostic->isHidden()&&editor->extraSelections().isEmpty(),"Part measurements diagnosed as missing");
+            if(const auto dir=qEnvironmentVariable("ZIMA_RELATIONS_GUIDE");!dir.isEmpty()){
+                dialog.resize(970,420);dialog.show();application.processEvents();
+                check(dialog.grab().save(dir+"/length-"+languages[language]+".png"),"Relations screenshot failed");
+                dialog.hide();
+            }
         }
         for(auto kind:{assembly::MateReferenceKind::SphereFace,assembly::MateReferenceKind::CylinderFace}) {
             assembly::PartOccurrence occurrence;occurrence.name="Tangent component";

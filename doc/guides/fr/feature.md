@@ -28,3 +28,13 @@ la géométrie d’entrée précédant la fonction. Un clic sélectionne ; un do
 affiche les cotes des paramètres.
 
 Voir [extrusion, révolution et paroi mince](../../USER_MANUAL.md#extrusion-revolution-and-thin).
+
+## Longueur du brut et dimensions de la pièce
+
+Dans les relations de la pièce, saisissez `L = ` puis choisissez **Dimensions de la pièce** et **Longueur du brut avec coupes d’onglet**. Pour une surépaisseur de 5 mm dans un modèle en millimètres, utilisez `L = model.stock_length + 5`. Modifiez la ligne existante si `L` est déjà défini. Validez par **OK** et régénérez.
+
+Pour un profilé droit, la longueur correspond à l’étendue du solide fini dans la direction d’extrusion, onglets compris. Pour un arc de cercle, elle suit la ligne médiane du profilé entre les angles extrêmes de coupe. Un quart de cercle de rayon 1 000 mm sans onglet donne 1 570,796 mm. Ajoutez séparément la correction de cintrage.
+
+`model.box_x`, `model.box_y` et `model.box_z` donnent l’encombrement suivant les axes de la pièce. Une longueur commune du brut est indisponible pour plusieurs corps.
+
+![Longueur du brut et dimensions de la pièce](../images/fr/length.png)

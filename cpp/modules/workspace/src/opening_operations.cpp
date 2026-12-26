@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/opening_operations.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
@@ -152,7 +153,7 @@ bool commit_opening(Workspace& workspace,const kernel::OcctKernel& kernel,const 
     next.resolve_constructions(references);
     auto calculated=calculate_part_with_resolved_references(kernel,next,&previous,policy);
     static_cast<void>(refresh_sketch_external_references(next,calculated));
-    apply_relation_parameters(next,document::physical_values(next,calculated));
+    apply_relation_parameters(next,part_relation_values(next,calculated));
     state->session.commit(std::move(next),std::move(calculated));return true;
 }
 } // namespace zima::workspace

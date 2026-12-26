@@ -1,4 +1,6 @@
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
+#include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/frame_parts.hpp>
 #include <zima/workspace/file_rename_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -100,6 +102,9 @@ void curves(const std::filesystem::path& path,bool rotate,bool reverse_axis){
 int main(int argc,char** argv){
     QCoreApplication app(argc,argv);QTemporaryDir tmp;
     try{
+        if(argc==2&&std::string(argv[1])=="--catalogue-stock"){
+            catalogue_stock();return 0;
+        }
         check(tmp.isValid(),"Temporary directory");
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);

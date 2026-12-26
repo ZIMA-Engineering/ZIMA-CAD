@@ -19,3 +19,13 @@ Un profilo chiuso può generare un solido. Per un profilo aperto scegli una pare
 Quando riapri le **Proprietà**, la vista mostra temporaneamente la geometria precedente alla funzione. Un clic seleziona la funzione. Un doppio clic mostra le quote dei parametri.
 
 Consulta [Estrusione, rivoluzione e pareti sottili](../../USER_MANUAL.md#extrusion-revolution-and-thin).
+
+## Lunghezza del grezzo e dimensioni parte
+
+Nelle relazioni della parte digita `L = ` e scegli **Dimensioni parte** e **Lunghezza del grezzo inclusi i tagli obliqui**. Per un margine di 5 mm in un modello in millimetri, usa `L = model.stock_length + 5`. Se `L` è già definita, modifica la riga esistente. Premi **OK** e rigenera.
+
+Per i profilati diritti si misura il solido finito nella direzione di estrusione, inclusi i tagli obliqui. Per un arco circolare si usa la linea mediana del profilato tra gli angoli estremi dei tagli. Un quarto di cerchio di raggio 1 000 mm senza tagli obliqui si sviluppa per 1 570,796 mm. Aggiungi a parte la correzione di curvatura.
+
+`model.box_x`, `model.box_y` e `model.box_z` indicano l’ingombro lungo gli assi della parte. Per più corpi non è disponibile una lunghezza comune del grezzo.
+
+![Lunghezza del grezzo e dimensioni parte](../images/it/length.png)

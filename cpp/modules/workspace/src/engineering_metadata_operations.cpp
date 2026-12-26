@@ -1,3 +1,4 @@
+#include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/precision.hpp>
@@ -30,6 +31,7 @@ bool set_model_relations(Workspace& live,const std::string& id,std::string relat
         auto validation_values=before.model_values;
         for(const auto* name:{"model.mass","model.area","model.volume","material.density"})
             validation_values.try_emplace(name,0.);
+        for(const auto* name:part_length_inputs)validation_values.try_emplace(name,0.);
         auto draft=doc;draft.relations=relations;
         apply_relation_parameters(draft,validation_values);return true;
     });
@@ -56,7 +58,7 @@ bool set_material_data(Workspace& live,const std::string& id,document::MaterialD
     // Parts without material relations keep manual parameter ownership.
     if(next.relations.find("material.name")!=std::string::npos ||
        next.relations.find("material.condition")!=std::string::npos)
-        apply_physical_relation_parameters(next,document::physical_values(next,part->session.calculated_boundaries()));
+        apply_physical_relation_parameters(next,part_relation_values(next,part->session.calculated_boundaries()));
     commit_part_document(live,id,std::move(next),part->session.calculated_boundaries());
     return true;
 }

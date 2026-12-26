@@ -15227,6 +15227,132 @@
       "action": "mechanismGearPairAction",
       "text": "Coppia di ingranaggi",
       "enabled": true
+    },
+    {
+      "path": "cs/ps2pdf.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "c43b9026ddceb070a627be61910b77b051e1d94402279531629fa200e53dfb23"
+    },
+    {
+      "path": "cs/pdm.png",
+      "language": "cs",
+      "kind": "PDM preview",
+      "sha256": "36818552e9c7e43aaa8e525276c6ea3433b5e45b4a19abd4ea3d3e20d7903cd7"
+    },
+    {
+      "path": "cs/length.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "ebdc403ac89a9071de167908cd2b56943bcf8d5df5eb1ce7904a16e237bd52b1"
+    },
+    {
+      "path": "en/ps2pdf.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "31be3f36dbc4d247e7ddd9cf296b84abc142468c55d1062edbe5f7f09c91490e"
+    },
+    {
+      "path": "en/pdm.png",
+      "language": "en",
+      "kind": "PDM preview",
+      "sha256": "cd1de30d477c1861d748a8d2ae1d0a63204aa5509c9e9bd6dc5bf49092a476d5"
+    },
+    {
+      "path": "en/length.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "4d212e186a3acff8cc21ec5324f6270587e99bb9520ee92792a57f9db99f1524"
+    },
+    {
+      "path": "de/ps2pdf.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "f97c28320e328e562b9c6afb18cb1f2b4ad7af283ae0b431fbe442c38e4b1dbd"
+    },
+    {
+      "path": "de/pdm.png",
+      "language": "de",
+      "kind": "PDM preview",
+      "sha256": "8f131ab37f7efad57b7f83cbc2f6ec7169a0d3ee949a0b0e19ab16fe25bd7dca"
+    },
+    {
+      "path": "de/length.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "5001ee8e6db6ddc09541367ecb8330d88cc6220bb2ff3edbfa56e0d9c97d5126"
+    },
+    {
+      "path": "fr/ps2pdf.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "827842e04416cdb9a274cbd756066434abcf18613cac1e83114a91d5a05d6009"
+    },
+    {
+      "path": "fr/pdm.png",
+      "language": "fr",
+      "kind": "PDM preview",
+      "sha256": "c68400dcd2c8f7e082bf841b168e421aab94f6f0e5ed855f13ba536c53d1e3e7"
+    },
+    {
+      "path": "fr/length.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "10624a05288f1658eac2f6bbbf5371c5b601f6dd0e70f223abfa80eeed1a3742"
+    },
+    {
+      "path": "ru/ps2pdf.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "f42121bf876e71c1771330718192cb1d0c66c56acf66f71d11cbcbe7abab143f"
+    },
+    {
+      "path": "ru/pdm.png",
+      "language": "ru",
+      "kind": "PDM preview",
+      "sha256": "d360000b2a76084a9e183e3f7c7a8ff13d1ef8b1c7df75e5cbcf525ca7277007"
+    },
+    {
+      "path": "ru/length.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "49d57238c7239103012771dd3a57710ae99dcf77214b879b99846e703e6c5512"
+    },
+    {
+      "path": "it/ps2pdf.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "1c00f574f40db21e791d54542f60dfda1301217022fe32355da445119838f2d4"
+    },
+    {
+      "path": "it/pdm.png",
+      "language": "it",
+      "kind": "PDM preview",
+      "sha256": "7733773b3e45d799ec0190c6febbb8b1284cdd247522e1f23b1204271bc15c73"
+    },
+    {
+      "path": "it/length.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "48ef953474aea7f9ba81e71c9b2e2f1dc1ff06bbe925920040d9b9f5a86e447c"
+    },
+    {
+      "path": "pl/ps2pdf.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "9775ab9d25d8bcaa6340c455030ac48e44de4294ee13d5c7b81fcb8669c74ca7"
+    },
+    {
+      "path": "pl/pdm.png",
+      "language": "pl",
+      "kind": "PDM preview",
+      "sha256": "ec757d0c84795d38256a52dcf04863fff1c96396348d0aea7f357a8884c1d90b"
+    },
+    {
+      "path": "pl/length.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "92c1fb891769da307c3a187d15d552ae9df63226627a78feb8640130e34f1aef"
     }
   ]
 }

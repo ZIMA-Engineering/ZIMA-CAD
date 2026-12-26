@@ -111,6 +111,7 @@ private:
     std::function<void(std::string)> accepted_;
     RelationTextEditor* editor_{};
     QPushButton* pick_dimension_{};
+    QPushButton* measurements_{};
     QLabel* picked_dimension_{};
     QLabel* unavailable_dimensions_{};
     QTimer* diagnostics_timer_{};
