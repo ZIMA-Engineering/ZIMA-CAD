@@ -336,7 +336,7 @@ def prepare_assets(args, version, package, output, assembled):
     if sum(f['size'] for f in files.values()) > 8 * 1024**3:
         raise ValueError('Release exceeds unpacked size limit')
     archive = output / f'ZIMA-CAD-{version}.zip'
-    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=False) as zipped:
+    with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, allowZip64=False) as zipped:
         for path in sorted(assembled.rglob('*')):
             if path.is_dir(): continue
             member = safe_name('ZIMA-CAD/' + path.relative_to(assembled).as_posix())
@@ -346,7 +346,9 @@ def prepare_assets(args, version, package, output, assembled):
             permissions = 0o755 if path.is_dir() or files[path.relative_to(assembled).as_posix()]['executable'] else 0o644
             info.external_attr = ((stat.S_IFDIR if path.is_dir() else stat.S_IFREG) | permissions) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
-            zipped.writestr(info, b'' if path.is_dir() else path.read_bytes())
+            # Explicit ZipInfo entries do not inherit the archive compression
+            # level. Keep all source and runtime files under the updater cap.
+            zipped.writestr(info, path.read_bytes(), compresslevel=9)
     if archive.stat().st_size >= 2 * 1024**3:
         raise ValueError('Protocol 1 archives must be smaller than 2 GiB')
     source_files = inventory(assembled / 'source' / version)
