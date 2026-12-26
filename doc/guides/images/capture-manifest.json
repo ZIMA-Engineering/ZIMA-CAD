@@ -15353,6 +15353,48 @@
       "language": "pl",
       "kind": "native dialog",
       "sha256": "92c1fb891769da307c3a187d15d552ae9df63226627a78feb8640130e34f1aef"
+    },
+    {
+      "path": "cs/frame-copies.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "5641345a61e61de411fa5af308a0e9ebae324ab6652bcf3958d27707c2f585b0"
+    },
+    {
+      "path": "en/frame-copies.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "6bafc28efc1dbb9493ba1aaaf09b960b06791b3240aded516201703c8e1a2c81"
+    },
+    {
+      "path": "de/frame-copies.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "1173c18f15890663807ca7403dba9d4a9eb09f0228ce296dc13f09de6dc23537"
+    },
+    {
+      "path": "fr/frame-copies.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "ccce94c1fdb0d02bc8890637d9cfc69c5723889dd2fb01d9b198c88915f7edad"
+    },
+    {
+      "path": "ru/frame-copies.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "805f632ffbfecb89347a53883e6f6ab26c3f1c81bcda1569fc229e9f4d4431dd"
+    },
+    {
+      "path": "pl/frame-copies.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "360c56f9aad1278346c4977eacf53395410b1edf6f2fbdb2e660b6db34b2c773"
+    },
+    {
+      "path": "it/frame-copies.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "8ec8b55e9aa3ec855bebdfa45c590ee6ed63ff4b467e9b66e287808e6dcf6722"
     }
   ]
 }

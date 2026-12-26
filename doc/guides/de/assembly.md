@@ -24,6 +24,21 @@ Oben rechts wechseln Sie zwischen **Baugruppe**, **Mechanismen**, **FEM** und **
 
 Bei der Referenzauswahl haben sichtbare Kanten und Punkte direkt am Mauszeiger Vorrang vor der Fläche. Achsen lassen sich auch durch Material hindurch wählen. Die rechte Maustaste wechselt den Vorschlag, die linke bestätigt ihn.
 
+## Rahmenprofile zuschneiden und mehrfach verwenden
+
+1. Speichern Sie die Baugruppe, wählen Sie **Rahmenkonstruktion** und markieren Sie die Skizze. Wählen Sie ein Profil und klicken Sie auf **Allen zuweisen**. Für einen einzelnen Stab können Sie unter **Drehung** den Winkel in Grad eingeben.
+2. Wählen Sie für einen T-Stoß zwischen Pfosten und Bogen den Knoten aus. Wählen Sie in der Zeile des Pfostens **Am Profil beschneiden** und stellen Sie den Wert für **Schweißspalt** ein. Bei einem gebogenen Rohr folgt der Ausschnitt der Außenfläche des Rohrs. Trifft der gerade Stab an einer Ecke schräg auf das Bogenende, können Sie **Gehrung** wählen. Die Breiten beider Profile bestimmen die Schnittebene.
+
+Zeichnen Sie für einen V-Stoß den durchgehenden Stab als eine einzige Strecke. Lassen Sie beide Streben von derselben Seite am gleichen Punkt im Inneren der Strecke enden. ZC schneidet beide Streben am durchgehenden Profil zu und bestimmt die Gehrung zwischen ihnen anhand ihrer Breiten.
+
+Klicken Sie in der Übersicht auf **Treffer suchen**. Prüfen Sie die vorgeschlagenen Paare und klicken Sie auf **Treffer übernehmen**. Die Kennzeichnung `02 ← 01` steht für ein weiteres Vorkommen von Teil 01 an Position 02.
+
+![Rechteckrahmen mit vier Positionen und zwei unterschiedlichen Teilen](../images/de/frame-copies.png)
+
+Soll eine Bohrung auf der anderen Seite liegen, wählen Sie die Kopie aus und ändern Sie die Einstellung **Ausrichtung der Kopie**. Prüfen Sie beide Enden. Die Kopie übernimmt die Schnitte des gemeinsam genutzten Teils. Dabei kann ein Spalt oder eine Überlappung entstehen. Um die für diese Position vorgesehenen Schnitte wiederherzustellen, wählen Sie unter **Zugewiesenes Teil** die Option **Eigenständig**.
+
+Nach dem Auflösen des Rahmens bearbeiten Sie normale Maße am ausgewählten Vorkommen. Die Änderungen gelten für alle Vorkommen desselben Teils. Öffnen Sie die **Eigenschaften** eines Elements mit einem externen Baugruppenbezug, wechselt ZC zu dem Vorkommen, in dem dieser Bezug erstellt wurde.
+
 ## Antrieb eines sphärischen Viergelenks
 
 Speichern Sie [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) und die acht Teile in einem Ordner. Öffnen Sie die Baugruppe, wählen Sie **Mechanismen** und aktivieren Sie **Spherical 4R** im Baum. Wählen Sie **Bindungen auswerten** und **Motor starten**. Die Kurbel dreht sich in sechs Sekunden einmal, während die Schwinge hin und her schwenkt.

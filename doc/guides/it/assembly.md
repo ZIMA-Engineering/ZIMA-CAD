@@ -16,6 +16,21 @@ In alto a destra puoi passare tra **Assieme**, **Meccanismi**, **FEM** e **Rende
 
 Quando scegli un riferimento, gli spigoli e i punti visibili vicini al puntatore precedono la faccia. Puoi selezionare un asse anche attraverso il materiale. Scorri le opzioni con il pulsante destro e conferma con il sinistro.
 
+## Tagliare e riutilizzare i profili del telaio
+
+1. Salva l’assieme, scegli **Struttura a telaio** e seleziona uno schizzo. Scegli un profilo e fai clic su **Assegna a tutti**. Per una singola asta, inserisci l’angolo in gradi nel campo **Rotazione**.
+2. Per un giunto a T tra un montante e un arco, seleziona il nodo. Nella riga del montante scegli **Taglia secondo il profilo** e imposta il valore di **Gioco di saldatura**. Se l’arco è un tubo curvato, il taglio ne segue la superficie esterna. Se l’asta diritta incontra l’estremità dell’arco formando un angolo, puoi scegliere **Giunto a mitra**. Le larghezze dei due profili determinano il piano di taglio.
+
+Per un giunto a V, disegna la traversa continua con un unico segmento. Fai terminare i due puntoni nello stesso punto interno al segmento, arrivando dallo stesso lato. ZC rifila entrambi i puntoni sulla traversa e calcola il taglio a mitra tra loro in base alle rispettive larghezze.
+
+Nella vista d’insieme fai clic su **Trova corrispondenze**. Controlla le coppie proposte e fai clic su **Usa corrispondenze**. La dicitura `02 ← 01` indica un’altra occorrenza della parte 01 nella posizione 02.
+
+![Telaio rettangolare con quattro posizioni e due parti distinte](../images/it/frame-copies.png)
+
+Per portare un foro sul lato opposto, seleziona la copia e modifica **Orientamento copia**. Verifica entrambe le estremità. La copia mantiene i tagli della parte condivisa, quindi può rimanere uno spazio o crearsi una sovrapposizione. Per ripristinare i tagli previsti per quella posizione, scegli **Indipendente** in **Parte assegnata**.
+
+Dopo aver sciolto il telaio, puoi modificare le quote ordinarie nell’occorrenza selezionata. Le modifiche si applicano a tutte le occorrenze della stessa parte. Quando apri le **Proprietà** di una funzione con un riferimento esterno all’assieme, ZC torna all’occorrenza in cui hai creato il riferimento.
+
 ## Azionare un quadrilatero sferico
 
 Salvare [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) e le otto parti nella stessa cartella. Aprire l’assieme, scegliere **Meccanismi** e attivare **Spherical 4R** nell’albero. Selezionare **Valuta vincoli** e **Avvia motore**. La manovella compie un giro in sei secondi mentre il bilanciere oscilla.

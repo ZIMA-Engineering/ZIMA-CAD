@@ -16,6 +16,21 @@ W prawym górnym rogu przełączaj tryby **Złożenie**, **Mechanizmy**, **FEM**
 
 Przy wyborze odniesienia widoczne krawędzie i punkty blisko kursora mają pierwszeństwo przed ścianą. Oś można wskazać przez materiał. Prawy przycisk zmienia propozycję, a lewy zatwierdza wybór.
 
+## Przycinanie i ponowne używanie profili ramy
+
+1. Zapisz złożenie, wybierz polecenie **Konstrukcja ramowa** i wskaż szkic. Wybierz profil i kliknij **Przypisz wszystkim**. Aby obrócić pojedynczy pręt, wpisz kąt w stopniach w polu **Obrót**.
+2. Dla połączenia teowego słupka z łukiem wybierz węzeł. W wierszu słupka wybierz **Przytnij według profilu** i ustaw wartość w polu **Szczelina spawalnicza**. Jeśli łuk jest wygiętą rurą, wycięcie odwzoruje jej powierzchnię zewnętrzną. Gdy prosty pręt łączy się z końcem łuku pod kątem, możesz wybrać **Połączenie ukośne**. Położenie płaszczyzny cięcia zależy od szerokości obu profili.
+
+Aby uzyskać połączenie w kształcie litery V, narysuj pręt ciągły jako jeden odcinek. Doprowadź oba zastrzały z tej samej strony do wspólnego punktu wewnątrz odcinka. ZC przytnie oba zastrzały do pręta ciągłego i wyznaczy skos między nimi na podstawie ich szerokości.
+
+W widoku ogólnym kliknij **Znajdź dopasowania**. Sprawdź proponowane pary i kliknij **Zastosuj dopasowania**. Oznaczenie `02 ← 01` wskazuje kolejne wystąpienie części 01 na pozycji 02.
+
+![Rama prostokątna z czterema pozycjami i dwiema różnymi częściami](../images/pl/frame-copies.png)
+
+Aby umieścić otwór po przeciwnej stronie, wybierz kopię i zmień ustawienie **Orientacja kopii**. Sprawdź oba końce. Kopia zachowuje cięcia wspólnej części, co może spowodować powstanie szczeliny lub nakładanie się profili. Aby przywrócić cięcia zaprojektowane dla tej pozycji, wybierz **Niezależna** w polu **Przypisana część**.
+
+Po rozłożeniu ramy zwykłe wymiary edytujesz w wybranym wystąpieniu. Zmiany dotyczą wszystkich wystąpień tej samej części. Po otwarciu okna **Właściwości** elementu z odniesieniem zewnętrznym do złożenia ZC przechodzi do wystąpienia, w którym utworzono odniesienie.
+
 ## Napęd czworoboku sferycznego
 
 Zapisz [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) i osiem części w jednym folderze. Otwórz złożenie, wybierz **Mechanizmy** i aktywuj **Spherical 4R** w drzewie. Wybierz **Sprawdź więzy**, a następnie **Uruchom napęd**. Korba wykonuje jeden obrót w sześć sekund, a wahacz porusza się w obie strony.

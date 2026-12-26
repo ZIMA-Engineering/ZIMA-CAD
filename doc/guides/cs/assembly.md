@@ -21,6 +21,21 @@ Vpravo nahoře můžete přepínat mezi režimy **Sestava**, **Mechanismy**, **F
 
 Při zadávání reference má viditelná hrana nebo bod těsně u kurzoru přednost před plochou. Osu vyberete i přes materiál. Pravým tlačítkem přepínejte mezi možnostmi, levým výběr potvrďte.
 
+## Jak oříznout a sdílet profily rámu
+
+1. Uložte sestavu, spusťte příkaz **Rámová konstrukce** a vyberte skicu. Zvolte profil a klikněte na **Přiřadit všem**. U jednotlivého prutu můžete v poli **Pootočení** zadat úhel ve stupních.
+2. U T-spoje stojny s obloukem vyberte uzel. V řádku stojny zvolte **Oříznout dle profilu** a nastavte pole **Mezera pro svar**. U ohnuté trubky bude výřez kopírovat její vnější povrch. V rohu, kde se přímý prut a konec oblouku stýkají pod úhlem, můžete zvolit **Spoj na pokos**. Poloha řezu zohlední šířky obou profilů.
+
+Pro spoj ve tvaru V nakreslete průběžný prut jako jedinou úsečku. Obě vzpěry ukončete ze stejné strany ve stejném bodě uvnitř této úsečky. ZC je ořízne podle průběžného profilu a mezi sebou na pokos podle jejich šířek.
+
+V přehledu klikněte na **Najít shody**. Zkontrolujte navržené dvojice a klikněte na **Použít shody**. Značka `02 ← 01` znamená, že na pozici 02 je další výskyt dílu 01.
+
+![Obdélníkový rám se čtyřmi pozicemi a dvěma různými díly](../images/cs/frame-copies.png)
+
+Pokud má být otvor na opačné straně, vyberte kopii a změňte pole **Orientace kopie**. Zkontrolujte oba konce. Kopie si ponechá řezy sdíleného dílu, takže může vzniknout mezera nebo přesah. Chcete-li obnovit vlastní řezy pozice, nastavte v poli **Přiřazený díl** možnost **Samostatný díl**.
+
+Po rozložení rámu se změna běžné kóty provádí ve vybraném výskytu a projeví se ve všech výskytech téhož dílu. Když otevřete **Vlastnosti** prvku s externí vazbou na sestavu, ZC vás přenese do výskytu, ve kterém vazba vznikla.
+
 ## Pohon sférického čtyřčlenu
 
 Uložte [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) a všech osm dílů do jedné složky. Otevřete sestavu, zvolte **Mechanismy** a ve stromu aktivujte **Spherical 4R**. Klikněte na **Vyhodnotit vazby** a **Spustit motor**. Klika se jednou za šest sekund otočí a vahadlo se kývá tam a zpět.

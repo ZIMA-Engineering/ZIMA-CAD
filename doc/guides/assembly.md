@@ -20,6 +20,21 @@ Switch between **Assembly**, **Mechanisms**, **FEM** and **Render** at the top r
 
 In reference fields, aim near a visible edge or point to pick it before its face. You can also pick an axis through material. Right-click cycles the candidates, left-click confirms.
 
+## Trim and reuse frame members
+
+1. Save the assembly, choose **Frame structure** and select a sketch. Choose a section and click **Assign to all**. Select a member to enter its angle in degrees under **Profile rotation**.
+2. For a post meeting an arch at a T joint, select the node. In the post row choose **Trim by section** and set the **Weld gap**. If the arch is a bent tube, the cut follows its outer surface. At a corner where the straight member meets the end of the arch at an angle, you can choose **Mitre**. Both section widths determine the cutting plane.
+
+For a V joint, draw the continuous rail as a single segment. End both braces at the same point inside the segment, approaching from the same side. ZC trims both braces to the rail and cuts a mitre between them based on their widths.
+
+In the overview click **Find matches**. Review the proposed pairs and click **Use matches**. The label `02 ← 01` marks a second occurrence of Part 01 at position 02.
+
+![Rectangular frame with four positions and two distinct Parts](images/en/frame-copies.png)
+
+To put a hole on the opposite side, select the copy and change **Copy orientation**. Inspect both ends. The copy keeps the cuts of the shared Part, which can leave a gap or an overlap. To restore the cuts designed for that position, set **Assigned part** to **Independent**.
+
+After dissolving the frame, edit ordinary dimensions at the selected occurrence. The changes affect all occurrences of the same Part. Opening **Properties** for a feature with an external assembly reference takes you to the occurrence where that reference was created.
+
 ## Driving a spherical four-bar
 
 Keep [Spherical-4R.asmz](../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) and its eight Parts in one folder. Open the Assembly, choose **Mechanisms** and activate **Spherical 4R** in the Tree. Choose **Evaluate constraints** and **Start motor**. The crank turns once in six seconds while the rocker swings back and forth.

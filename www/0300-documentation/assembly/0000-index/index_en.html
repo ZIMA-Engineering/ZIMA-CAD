@@ -24,6 +24,16 @@ Each inserted occurrence has its own identity and placement.</p>
 <li>Right-click a component and choose <strong>Activate</strong> to edit it in place. A green check beside <strong>Active</strong> marks the editing context. <strong>Open</strong> shows the source in a separate tab. Choose <strong>Active</strong> again or <strong>Return to assembly</strong> to go back.</li>
 </ol>
 <p>In reference fields, aim near a visible edge or point to pick it before its face. You can also pick an axis through material. Right-click cycles the candidates, left-click confirms.</p>
+<h2 id="trim-and-reuse-frame-members">Trim and reuse frame members</h2>
+<ol>
+<li>Save the assembly, choose <strong>Frame structure</strong> and select a sketch. Choose a section and click <strong>Assign to all</strong>. Select a member to enter its angle in degrees under <strong>Profile rotation</strong>.</li>
+<li>For a post meeting an arch at a T joint, select the node. In the post row choose <strong>Trim by section</strong> and set the <strong>Weld gap</strong>. If the arch is a bent tube, the cut follows its outer surface. At a corner where the straight member meets the end of the arch at an angle, you can choose <strong>Mitre</strong>. Both section widths determine the cutting plane.</li>
+</ol>
+<p>For a V joint, draw the continuous rail as a single segment. End both braces at the same point inside the segment, approaching from the same side. ZC trims both braces to the rail and cuts a mitre between them based on their widths.</p>
+<p>In the overview click <strong>Find matches</strong>. Review the proposed pairs and click <strong>Use matches</strong>. The label <code>02 ← 01</code> marks a second occurrence of Part 01 at position 02.</p>
+<p><img alt="Rectangular frame with four positions and two distinct Parts" src="../../images/en/frame-copies.png" /></p>
+<p>To put a hole on the opposite side, select the copy and change <strong>Copy orientation</strong>. Inspect both ends. The copy keeps the cuts of the shared Part, which can leave a gap or an overlap. To restore the cuts designed for that position, set <strong>Assigned part</strong> to <strong>Independent</strong>.</p>
+<p>After dissolving the frame, edit ordinary dimensions at the selected occurrence. The changes affect all occurrences of the same Part. Opening <strong>Properties</strong> for a feature with an external assembly reference takes you to the occurrence where that reference was created.</p>
 <h2 id="driving-a-spherical-four-bar">Driving a spherical four-bar</h2>
 <p>Keep <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/mechanisms/spherical-four-bar/Spherical-4R.asmz">Spherical-4R.asmz</a> and its eight Parts in one folder. Open the Assembly, choose <strong>Mechanisms</strong> and activate <strong>Spherical 4R</strong> in the Tree. Choose <strong>Evaluate constraints</strong> and <strong>Start motor</strong>. The crank turns once in six seconds while the rocker swings back and forth.</p>
 <p>The four revolute axes must meet at one point. Ground the base and use one drive. A singular or unreachable command keeps the last valid pose. The example demonstrates kinematics and does not check contact between solids.</p>

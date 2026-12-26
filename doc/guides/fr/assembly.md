@@ -23,6 +23,21 @@ En haut à droite, passez de **Assemblage** à **Mécanismes**, **FEM** ou **Ren
 
 Lors du choix d’une référence, une arête ou un point visible près du pointeur passe avant la face. Une cible sur un axe reste accessible à travers la matière. Le clic droit parcourt les choix et le clic gauche confirme.
 
+## Découper et réutiliser les profilés d’une ossature
+
+1. Enregistrez l’assemblage, choisissez **Ossature** et sélectionnez une esquisse. Choisissez un profilé et cliquez sur **Affecter à tout**. Pour une barre donnée, saisissez son angle en degrés dans **Rotation**.
+2. Pour un raccord en T entre un montant et un arc, sélectionnez le nœud. Sur la ligne du montant, choisissez **Découper selon le profil** et réglez le champ **Jeu de soudage**. Si l’arc est un tube cintré, la découpe épouse sa surface extérieure. Si une barre droite rejoint l’extrémité de l’arc en formant un angle, vous pouvez choisir **Coupe d’onglet**. Les largeurs des deux profilés déterminent le plan de coupe.
+
+Pour un raccord en V, tracez la traverse continue en un seul segment. Faites aboutir les deux diagonales du même côté en un point commun à l’intérieur du segment. ZC ajuste les diagonales à la traverse et calcule la coupe d’onglet entre elles en fonction de leurs largeurs.
+
+Dans la vue d’ensemble, cliquez sur **Chercher les correspondances**. Vérifiez les paires proposées et cliquez sur **Utiliser les correspondances**. Le repère `02 ← 01` indique une autre occurrence de la pièce 01 à la position 02.
+
+![Ossature rectangulaire comportant quatre positions et deux pièces distinctes](../images/fr/frame-copies.png)
+
+Pour placer un trou du côté opposé, sélectionnez la copie et modifiez le champ **Orientation de la copie**. Vérifiez les deux extrémités. La copie conserve les coupes de la pièce partagée, ce qui peut créer un jeu ou un chevauchement. Pour rétablir les coupes prévues à cette position, sélectionnez **Indépendant** dans **Pièce affectée**.
+
+Après dissolution de l’ossature, vous modifiez les cotes ordinaires sur l’occurrence sélectionnée. La modification s’applique à toutes les occurrences de la même pièce. Si vous ouvrez les **Propriétés** d’une fonction avec une référence externe à l’assemblage, ZC revient à l’occurrence où cette référence a été créée.
+
 ## Actionner un quadrilatère sphérique
 
 Placez [Spherical-4R.asmz](../../../examples/mechanisms/spherical-four-bar/Spherical-4R.asmz) et ses huit pièces dans un même dossier. Ouvrez l’assemblage, choisissez **Mécanismes** et activez **Spherical 4R** dans l’arbre. Sélectionnez **Évaluer les liaisons**, puis **Démarrer le moteur**. La manivelle fait un tour en six secondes pendant que le balancier oscille.

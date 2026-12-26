@@ -25,6 +25,16 @@ vložený výskyt má vlastní identitu a umístění.</p>
 <li>Klikněte na komponentu pravým tlačítkem a zvolte <strong>Aktivovat</strong>. Zelená fajfka u <strong>Aktivní</strong> označí, co právě upravujete v sestavě. <strong>Otevřít</strong> zobrazí zdroj v samostatné kartě. Zpět se vrátíte kliknutím na <strong>Aktivní</strong> nebo <strong>Zpět do sestavy</strong>.</li>
 </ol>
 <p>Při zadávání reference má viditelná hrana nebo bod těsně u kurzoru přednost před plochou. Osu vyberete i přes materiál. Pravým tlačítkem přepínejte mezi možnostmi, levým výběr potvrďte.</p>
+<h2 id="jak-oriznout-a-sdilet-profily-ramu">Jak oříznout a sdílet profily rámu</h2>
+<ol>
+<li>Uložte sestavu, spusťte příkaz <strong>Rámová konstrukce</strong> a vyberte skicu. Zvolte profil a klikněte na <strong>Přiřadit všem</strong>. U jednotlivého prutu můžete v poli <strong>Pootočení</strong> zadat úhel ve stupních.</li>
+<li>U T-spoje stojny s obloukem vyberte uzel. V řádku stojny zvolte <strong>Oříznout dle profilu</strong> a nastavte pole <strong>Mezera pro svar</strong>. U ohnuté trubky bude výřez kopírovat její vnější povrch. V rohu, kde se přímý prut a konec oblouku stýkají pod úhlem, můžete zvolit <strong>Spoj na pokos</strong>. Poloha řezu zohlední šířky obou profilů.</li>
+</ol>
+<p>Pro spoj ve tvaru V nakreslete průběžný prut jako jedinou úsečku. Obě vzpěry ukončete ze stejné strany ve stejném bodě uvnitř této úsečky. ZC je ořízne podle průběžného profilu a mezi sebou na pokos podle jejich šířek.</p>
+<p>V přehledu klikněte na <strong>Najít shody</strong>. Zkontrolujte navržené dvojice a klikněte na <strong>Použít shody</strong>. Značka <code>02 ← 01</code> znamená, že na pozici 02 je další výskyt dílu 01.</p>
+<p><img alt="Obdélníkový rám se čtyřmi pozicemi a dvěma různými díly" src="../../images/cs/frame-copies.png" /></p>
+<p>Pokud má být otvor na opačné straně, vyberte kopii a změňte pole <strong>Orientace kopie</strong>. Zkontrolujte oba konce. Kopie si ponechá řezy sdíleného dílu, takže může vzniknout mezera nebo přesah. Chcete-li obnovit vlastní řezy pozice, nastavte v poli <strong>Přiřazený díl</strong> možnost <strong>Samostatný díl</strong>.</p>
+<p>Po rozložení rámu se změna běžné kóty provádí ve vybraném výskytu a projeví se ve všech výskytech téhož dílu. Když otevřete <strong>Vlastnosti</strong> prvku s externí vazbou na sestavu, ZC vás přenese do výskytu, ve kterém vazba vznikla.</p>
 <h2 id="pohon-sferickeho-ctyrclenu">Pohon sférického čtyřčlenu</h2>
 <p>Uložte <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/examples/mechanisms/spherical-four-bar/Spherical-4R.asmz">Spherical-4R.asmz</a> a všech osm dílů do jedné složky. Otevřete sestavu, zvolte <strong>Mechanismy</strong> a ve stromu aktivujte <strong>Spherical 4R</strong>. Klikněte na <strong>Vyhodnotit vazby</strong> a <strong>Spustit motor</strong>. Klika se jednou za šest sekund otočí a vahadlo se kývá tam a zpět.</p>
 <p>Osy všech čtyř otočných kloubů se musí protínat v jednom bodě. Upevněte základnu a použijte jeden pohon. Při nedosažitelné poloze nebo singularitě zůstane poslední platná poloha zachovaná. Příklad ukazuje kinematiku bez kontroly dotyku těles.</p>
