@@ -15,6 +15,7 @@ struct Draft {
     std::map<SourceKey,assembly::FramePosition> cached;
     std::map<std::vector<std::string>,double> gaps;
     std::map<std::vector<std::string>,std::string> extensions;
+    std::map<std::vector<std::string>,bool> arc_mitres;
     std::vector<std::string> selected;
     std::map<Position,Settings> edits;
     std::map<Position,Position> pairs;
@@ -58,6 +59,7 @@ struct Draft {
             const auto ids=supports(g,i);
             const auto& n=g.nodes[i];
             gaps[ids]=n.gap_mm;
+            if(n.corner_arc)arc_mitres[ids]=n.kind==Joint::Mitre;
             if(n.brace)gaps[supports(g,i,true)]=n.brace_gap_mm;
             if(n.kind==Joint::Mitre)extensions[ids]=n.extended?cached.at(key(g.lines[*n.extended])).occurrence:"";
         }
@@ -67,6 +69,32 @@ struct Draft {
     // Check both original ends, even if a Sketch has moved or reversed.
     void restore_corner(const Layout& g,Node& node,const std::vector<std::string>& ids,
                         const std::map<SourceKey,const assembly::FramePosition*>& saved){
+        if(node.corner_arc){
+            if(auto it=arc_mitres.find(ids);it!=arc_mitres.end()){
+                node.set_arc_mitre(it->second);
+                return;
+            }
+            // Like a straight butt joint, recover the cut from the saved
+            // end planes. Through arches have radial ends and a circular
+            // post cut (zero slopes) or an explicit section cope.
+            bool oblique=false;
+            std::array<Point,2> points{};
+            for(int j:{0,1}){
+                const auto source=node.sources[j];
+                const auto it=saved.find(key(g.lines[source]));
+                if(it==saved.end())return;
+                const auto& p=*it->second;
+                if((p.arc.sweep!=0.)!=(source==*node.corner_arc))return;
+                const int e=std::ranges::find(ids,p.occurrence+"/"+p.first_point)!=ids.end()?0:1;
+                if(e&&std::ranges::find(ids,p.occurrence+"/"+p.last_point)==ids.end())return;
+                if(p.profile_gap_mm[e])return;
+                points[j]=e?p.last:p.first;
+                oblique|=p.slope[e]!=0.;
+            }
+            const auto delta=kernel::dimension_sub(points[0],points[1]);
+            if(oblique&&std::hypot(delta.x,delta.y,delta.z)<=truss::tolerance_mm)node.set_arc_mitre(true);
+            return;
+        }
         if(!can_extend(g,node))return;
         if(auto it=extensions.find(ids);it!=extensions.end()){
             for(auto i:node.sources)if(cached.at(key(g.lines[i])).occurrence==it->second)node.extended=i;

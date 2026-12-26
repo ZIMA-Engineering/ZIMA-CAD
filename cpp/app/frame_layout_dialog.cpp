@@ -69,6 +69,26 @@ struct PlanProjection {
         return {kernel::dimension_dot(v,x),-kernel::dimension_dot(v,y)};
     }
 };
+// Show the section through the tube axis in both planar previews. Keep
+// the full blank envelope for stock lengths and the 3D rim for the View.
+QPolygonF plan_outline(const fr::Member& m,const auto& project){
+    QPolygonF shape;
+    if(!m.manual&&m.settings.section.tube()&&(m.copes[0]||m.copes[1])){
+        using namespace kernel;
+        const double half=.5*m.settings.width();
+        for(int e:{1,0}){
+            const int count=m.copes[e]&&m.copes[e]->radius?24:1;
+            for(int j=0;j<=count;++j){
+                const double across=(e?1.:-1.)*std::lerp(-half,half,double(j)/count);
+                const double axial=(e?1.:-1.)*m.rim_reach(e,across,0.);
+                shape<<project(dimension_add(m.midpoint,dimension_add(
+                    dimension_scale(m.transverse,across),dimension_scale(m.tangent,axial))));
+            }
+        }
+    }else for(const auto& v:m.outline)shape<<project(v);
+    return shape;
+}
+
 class PlanView final : public QWidget {
 public:
     fr::Layout graph;
@@ -150,8 +170,7 @@ public:
             const auto& m=members[i];
             const bool lit=node?std::ranges::find(node->sources,std::size_t(i))!=node->sources.end():i==selected;
             p.setPen(QPen(lit?color:m.manual?QColor("#e87447"):palette().text().color(),lit?2.:1.));
-            QPolygonF shape;
-            for(const auto& v:m.outline)shape<<map(v);
+            const auto shape=plan_outline(m,map);
             p.drawPolygon(shape);
             auto centre=label_point(i,map(m.midpoint));
             auto text=position_number(i);
@@ -203,8 +222,7 @@ public:
             const auto scale=std::min(width(),height())/(2.*radius);
             for(auto i:node.sources){
                 const auto& m=plan.members[i];
-                QPolygonF shape;
-                for(auto v:m.outline)shape<<centre+project(v)*scale;
+                const auto shape=plan_outline(m,[&](auto v){return centre+project(v)*scale;});
                 const auto ink=m.manual?QColor("#e87447"):color;
                 p.setPen(QPen(ink,int(i)==plan.selected?2.5:1.5));
                 p.drawPolygon(shape);
@@ -224,8 +242,7 @@ public:
             const auto& m=plan.members[plan.selected];
             PlanProjection project(plan.graph,m.midpoint);
             if(!m.bend_radius_mm){project.x=m.tangent;project.y=m.transverse;}
-            QPolygonF outline;
-            for(auto v:m.outline)outline<<project(v);
+            auto outline=plan_outline(m,project);
             const auto box=outline.boundingRect();
             if(box.isEmpty())return;
             const auto factor=std::min((width()-56.)/box.width(),(height()-(m.bend_radius_mm?56.:24.))/box.height());
@@ -648,7 +665,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
     }
     bool tangent_joint(const fr::Node& n)const{
-        return n.kind==Joint::Mitre&&std::ranges::any_of(n.sources,[&](auto i){return view->graph.lines[i].arc.sweep!=0.;});
+        return n.kind==Joint::Mitre&&!n.corner_arc&&std::ranges::any_of(n.sources,[&](auto i){return view->graph.lines[i].arc.sweep!=0.;});
     }
     QString node_title(int number,const fr::Node& n)const{
         auto label=tangent_joint(n)?tr("Tangent joint"):n.extended?tr("Butt joint"):n.kind==Joint::Free?tr("Endpoint"):
@@ -826,6 +843,20 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(busy||choice<0)return;
         focus_row(row);
         auto& n=view->graph.nodes.at(view->active);
+        if(n.corner_arc){
+            const auto post=n.sources[n.sources[0]==*n.corner_arc?1:0];
+            const auto& m=view->members.at(post);
+            const int end=end_at(m);
+            if(end<0)return;
+            if(n.corner_arc==source_at(row)&&choice==1)choice=2;
+            n.set_arc_mitre(choice==2);
+            auto s=m.settings;
+            if(choice==1)s.profile_gap_mm[end]=n.gap_mm;
+            else s.profile_gap_mm[end].reset();
+            edits[m.position]=s;
+            calculate();
+            return;
+        }
         if(n.kind==Joint::Tee||n.kind==Joint::Cross){
             const auto& m=view->members.at(source_at(row));
             const int end=end_at(m);
@@ -950,9 +981,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 editor_rows->setItem(row,5,new QTableWidgetItem(tr("Angle bisectors")));
             }else if(n.brace==m.position.source){
                 editor_rows->setItem(row,5,new QTableWidgetItem);
-            }else if((n.kind==Joint::Tee||n.kind==Joint::Cross)&&n.through!=m.position.source&&end>=0){
+            }else if(n.corner_arc||((n.kind==Joint::Tee||n.kind==Joint::Cross)&&n.through!=m.position.source&&end>=0)){
                 auto* combo=new QComboBox;
-                combo->addItems({tr("Standard trim"),tr("Trim by section")});
+                if(n.corner_arc==m.position.source)combo->addItem(tr("Through profile"));
+                else combo->addItems({tr("Standard trim"),tr("Trim by section")});
+                if(n.corner_arc)combo->addItem(tr("Mitre"));
                 editor_rows->setCellWidget(row,5,combo);
                 connect(combo,&QComboBox::currentIndexChanged,this,[this,row](int index){treatment(row,index);});
             }else if(fr::can_extend(view->graph,n)){
@@ -1021,7 +1054,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             if(end<0)continue;
             if(node->brace==m.position.source)
                 editor_rows->item(row,5)->setText(m.second_cut[end]?tr("Pointed end"):tr("Butt joint"));
-            if(auto* cut=combo(5))cut->setCurrentIndex(node->through?int(bool(s.profile_gap_mm[end])):
+            if(node->corner_arc){
+                const auto& post=view->members.at(node->sources[node->sources[0]==*node->corner_arc?1:0]);
+                if(node->corner_arc==m.position.source)combo(5)->setCurrentIndex(int(node->kind==Joint::Mitre));
+                else combo(5)->setCurrentIndex(node->kind==Joint::Mitre?2:int(bool(post.settings.profile_gap_mm[end_at(post)])));
+            }else if(auto* cut=combo(5))cut->setCurrentIndex(node->through?int(bool(s.profile_gap_mm[end])):
                 !node->extended?0:*node->extended==m.position.source?1:2);
             distance(7)->setValue(s.correction_mm[end]);
             if(auto* gap=distance(6)){
@@ -1157,21 +1194,33 @@ public:
         });
         const auto& s=m.settings;
         const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),.5*s.depth());
-        if(s.section.tube()&&!m.bend_radius_mm){
+        if(s.section.tube()){
             const double r=.5*s.section.width_mm;
             const auto normal=dimension_cross(m.tangent,m.transverse);
-            const auto rim=[&](int end,int i){
+            const auto rim=[&](double fraction,int i){
                 const double angle=std::numbers::pi*(i%64)/32.;
-                const double across=r*std::cos(angle),depth=r*std::sin(angle);
+                double across=r*std::cos(angle),depth=r*std::sin(angle);
+                double axial=std::lerp(-m.rim_reach(0,across,depth),m.rim_reach(1,across,depth),fraction);
+                if(const auto radius=m.bend_radius_mm){
+                    const double rho=radius-across,theta=axial/radius;
+                    across=radius-rho*std::cos(theta);
+                    axial=rho*std::sin(theta);
+                }
                 const auto offset=dimension_add(dimension_scale(m.transverse,across),dimension_scale(normal,depth));
-                return dimension_add(dimension_add(m.midpoint,offset),
-                    dimension_scale(m.tangent,(end?1.:-1.)*m.rim_reach(end,across,depth)));
+                return dimension_add(dimension_add(m.midpoint,offset),dimension_scale(m.tangent,axial));
             };
             for(int end:{0,1}){
                 stroke(rim(end,0),rim(end,1));
                 for(int i=2;i<=64;++i)edges.back().points.push_back(rim(end,i));
             }
-            for(int i:{0,16,32,48})stroke(rim(0,i),rim(1,i));
+            for(int i:{0,16,32,48}){
+                stroke(rim(0,i),rim(1,i));
+                if(m.bend_radius_mm){
+                    auto& wire=edges.back().points;wire.clear();
+                    const auto n=m.outline.size()/2;
+                    for(std::size_t j=0;j<n;++j)wire.push_back(rim(double(j)/(n-1),i));
+                }
+            }
             return;
         }
         if(s.roll_degrees||m.copes[0]||m.copes[1]){

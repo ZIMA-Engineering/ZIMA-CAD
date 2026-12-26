@@ -45,10 +45,10 @@
             const auto pick_both=[&]{
                 for(const auto& sk:assembly_doc.sketches)pick(sk.id);
             };
-            auto choose40=[&](QDialog* dialog,bool rhs=false,bool tube=false){
+            auto choose40=[&](QDialog* dialog,bool rhs=false,bool tube=false,bool editing=false){
                 auto* whole=dialog->findChild<QComboBox*>("frameAllSection");
                 auto* button=dialog->findChild<QToolButton*>("frameBrowseAll");
-                check(whole&&whole->count()==0&&whole->currentIndex()==-1&&button&&button->isVisible()&&button->isEnabled(),
+                check(whole&&(editing||(whole->count()==0&&whole->currentIndex()==-1))&&button&&button->isVisible()&&button->isEnabled(),
                     "A new frame preselected stock or hid the File Manager");
                 {
                     button->click();flush();
@@ -131,8 +131,12 @@
                 };
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_VEE")){
                     auto* stock=editor->findChild<QComboBox*>("frameAllSection");
-                    stock->setCurrentText("RHS 60×20×2");flush();
-                    check(stock->currentText()=="RHS 60×20×2","Missing RHS 60");
+                    const bool tubes=qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_ARCH_TUBES");
+                    if(tubes)choose40(editor,false,true,true);
+                    else{
+                        stock->setCurrentText("RHS 60×20×2");flush();
+                        check(stock->currentText()=="RHS 60×20×2","Missing RHS 60");
+                    }
                     editor->findChild<QPushButton*>("frameAssignAll")->click();flush();
                     check(count()==size,"Missing V overview");
                     auto* joints=tree->topLevelItem(1);
@@ -155,6 +159,35 @@
                         editor->grab().save(QString::fromStdWString((directory/(node.brace?"brace.png":"vee.png")).wstring()));
                     }
                     check(three==size-5,"Missing shared V or corner brace");
+                    if(tubes){
+                        int corners=0,tees=0;
+                        for(int i=0;i<joints->childCount();++i){
+                            const auto& node=layout.nodes.at(joints->child(i)->data(0,Qt::UserRole).toInt());
+                            if(!node.through||!lines[*node.through].arc.sweep)continue;
+                            tree->setCurrentItem(joints->child(i));flush();
+                            auto* table=editor->findChild<QTableWidget*>("frameEditorRows");
+                            int row=node.sources[0]==*node.through?1:0;
+                            auto* cut=qobject_cast<QComboBox*>(table->cellWidget(row,5));
+                            check(cut&&cut->count()==(node.corner_arc?3:2),"Incorrect arch choices");
+                            if(node.corner_arc){
+                                ++corners;
+                                auto* peer=qobject_cast<QComboBox*>(table->cellWidget(1-row,5));
+                                check(peer,"Cannot choose mitre from arch row");
+                                peer->setCurrentIndex(1);flush();
+                                check(cut->currentIndex()==2,"Mitre not synchronized");
+                                cut->setCurrentIndex(0);flush();
+                                check(peer->currentIndex()==0,"Through arch not restored");
+                                cut->setCurrentIndex(2);flush();
+                            }else{
+                                ++tees;
+                                cut->setCurrentIndex(1);flush();
+                            }
+                            qobject_cast<QDoubleSpinBox*>(table->cellWidget(row,6))->setValue(.75);
+                            flush();
+                        }
+                        check(corners==2&&tees==2,"Missing arch corner or tee");
+                        editor->grab().save(QString::fromStdWString((directory/"curved.png").wstring()));
+                    }
                     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPE")){
                         for(int i=0;i<joints->childCount();++i){
                             const auto& node=layout.nodes.at(joints->child(i)->data(0,Qt::UserRole).toInt());
@@ -173,7 +206,12 @@
                     auto& session=window.workspace_.open_assembly(root)->session;
                     check(session.document().frames.size()==1&&!session.document().frames.front().unresolved,"V frame did not calculate");
                     const auto saved=session.document().frames.front();
-                    check(saved.positions.size()==size&&saved.positions[0].section=="RHS 60×20×2","Lost V material");
+                    check(saved.positions.size()==size&&saved.positions[0].section==(tubes?"CHS-EN10219 42.4x2.5":"RHS 60×20×2"),"Lost V material");
+                    if(tubes){
+                        const auto& arc=saved.positions.at(5);
+                        check(arc.arc.sweep&&arc.slope[0]&&arc.slope[1],"Missing arch end planes");
+                        for(int j:{2,4})check(std::ranges::count(saved.positions[j].profile_gap_mm,.75)==1,"Lost toroidal clearance");
+                    }
                     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPE"))
                         check(saved.positions[2].roll_degrees==17.&&saved.positions[2].profile_gap_mm[0]==.75,"Lost V rotation or cope");
                     session.document().save(directory/"vee.asmz");
@@ -185,6 +223,12 @@
                         const auto source=document::PartDocument::load(part->source_path);
                         auto result=window.kernel_.evaluate_history(source.kernel_operations());
                         check(!result.empty()&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid V member");
+                    }
+                    if(tubes){
+                        const auto rev=session.revision(),calls=kernel::body_calculation_count.load();
+                        window.show_frame_layout(saved.id);flush();
+                        window.findChild<QDialog*>("frameLayoutDialog")->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                        check(session.revision()==rev&&calls==kernel::body_calculation_count.load(),"Unchanged roof recalculated");
                     }
                     check(session.undo()&&session.document().frames==before&&session.redo()&&session.document().frames.at(0)==saved,"V undo failed");
                     // Explicit regeneration can replace the workspace sessions.

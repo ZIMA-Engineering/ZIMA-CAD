@@ -322,6 +322,46 @@ void circular_members(){
     const auto radial=solve(angle,shs);
     check(!radial.front().manual&&radial.back().circular_cut[0].has_value());
 }
+void curved_corners(){
+    for(double angle:{-.45,.2,.6})for(bool outside:{false,true})
+    for(bool reverse:{false,true})for(bool swap:{false,true}){
+        auto arc=segment(1,{500,0,0},{0,500,0});
+        arc.arc={{},{0,0,1},std::numbers::pi/2};
+        auto post=segment(2,arc.a,{500.+(outside?1.:-1.)*280.*std::cos(angle),280.*std::sin(angle),0});
+        if(reverse){
+            std::swap(arc.a,arc.b);arc.arc.sweep*=-1.;
+            std::swap(post.a,post.b);
+        }
+        auto g=prepare(swap?std::array{post,arc}:std::array{arc,post});
+        auto& n=node(g,Joint::Tee);
+        check(n.corner_arc==unsigned(swap)&&n.through==n.corner_arc);
+        const auto initial=solve(g,shs);
+        check(initial[!swap].circular_cut[reverse].has_value());
+        n.set_arc_mitre(true);
+        Settings rhs{{"RHS",60,20}};rhs.set_angle(17.);
+        std::map<Position,Settings> edits{{initial[swap].position,rhs}};
+        auto m=solve(g,shs,edits);
+        check(!m[0].manual&&!m[1].manual&&m[swap].arc_mitre[reverse]);
+        const auto ends=[&](const Member& member){
+            const auto& p=member.outline;
+            const auto i=reverse?p.size()/2-1:0;
+            return std::array{p[i],p[p.size()-1-i]};
+        };
+        const auto ends_arc=ends(m[swap]),ends_post=ends(m[!swap]);
+        const auto norm=[](Point p){return std::hypot(p.x,p.y,p.z);};
+        for(auto p:ends_arc){
+            near(std::abs(norm(p)-500.),rhs.width()*.5);
+            near(std::min(norm(dimension_sub(p,ends_post[0])),norm(dimension_sub(p,ends_post[1]))),0.);
+        }
+        const auto normal=dimension_unit(dimension_cross(g.normal,dimension_sub(ends_arc[1],ends_arc[0])));
+        set_mitre_gaps(n,m,edits,{.75,2.25});
+        m=solve(g,shs,edits);
+        for(int i:{0,1})for(auto p:ends(m[i]))
+            near(std::abs(dimension_dot(dimension_sub(p,ends_arc[0]),normal)),i?2.25:.75);
+        n.set_arc_mitre(false);
+        check(solve(g,shs)[!swap].circular_cut[reverse].has_value());
+    }
+}
 void many(){
     std::vector<Line> lines;
     for(int i=0;i<1000;++i)lines.push_back(segment(i,{0.,i*60.,0},{i%2?450.:620.,i*60.,0}));
@@ -333,4 +373,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{corners();branches();grouping();vee();brace();junctions();heights();circular_members();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

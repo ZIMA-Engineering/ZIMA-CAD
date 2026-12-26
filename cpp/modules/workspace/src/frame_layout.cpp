@@ -57,7 +57,28 @@ double Member::EndCircle::reach(double y) const {
     const double d=std::abs(y-across);
     return axial+branch*std::sqrt((radius-d)*(radius+d));
 }
+double Member::arc_reach(int end,double across) const {
+    if(!arc_mitre[end])return reach_mm[end];
+    // In the terminal tangent frame the plane is x = offset + slope*y.
+    // Intersect it with the circle (x, y-R) of radius R-across, choosing
+    // the root reached from the inside of this member.
+    const auto r=bend_radius_mm,s=slope[end],h=*arc_mitre[end]+s*r;
+    const auto ratio=h/((r-across)*std::hypot(1.,s));
+    if(std::abs(ratio)>=1.)return std::numeric_limits<double>::quiet_NaN();
+    return endpoint_reach_mm+r*(std::asin(ratio)-std::atan(s));
+}
+double Member::arc_blank_reach(int end) const {
+    const auto half=.5*settings.width();
+    return std::max(arc_reach(end,-half),arc_reach(end,half));
+}
+double Member::arc_cut_margin(int end) const {
+    // Limit padding by both the inner tangency and the unoccupied arc.
+    const auto distance=std::abs(*arc_mitre[end]+slope[end]*bend_radius_mm)/std::hypot(1.,slope[end]);
+    const auto inner=bend_radius_mm-.5*settings.width();
+    return std::min({1.,.25*(inner-distance),.125*(2.*std::numbers::pi*bend_radius_mm-blank_mm())});
+}
 double Member::rim_reach(int end,double across,double depth) const {
+    if(bend_radius_mm)return arc_reach(end,across);
     double reach=reach_mm[end]+slope[end]*across;
     if(const auto& plane=second_cut[end])reach=std::min(reach,plane->reach+plane->slope*across);
     if(circular_cut[end])return circular_cut[end]->reach(across);
@@ -102,7 +123,7 @@ double Member::rim_reach(int end,double across,double depth) const {
     return reach;
 }
 double Member::blank_mm() const {
-    if(bend_radius_mm)return span_mm();
+    if(bend_radius_mm)return arc_blank_reach(0)+arc_blank_reach(1);
     if(outline.empty())return 0.;
     double lo=dimension_dot(dimension_sub(outline.front(),midpoint),tangent),hi=lo;
     for(Point p:outline){
@@ -186,6 +207,7 @@ Layout prepare(std::span<const Line> lines){
                     // A through arch remains a single revolution, including
                     // when the approaching post is at its outer end.
                     n.kind=Joint::Tee;n.through=a;
+                    if(!continuous[i])n.corner_arc=a;
                 }
             }
             continue;
@@ -235,6 +257,51 @@ bool can_extend(const Layout& g,const Node& n){
     return norm(dimension_cross(direction(g.lines.at(n.sources[0])),direction(g.lines.at(n.sources[1]))))>angular;
 }
 
+namespace {
+// Generalize the straight weighted mitre. Pair the two facing boundaries
+// and the two outside boundaries. Their line/circle intersections define
+// one common cutting plane, including the shift off the nominal station.
+bool cut_arc_corner(const Layout& g,const Node& n,Member& arc,Member& post){
+    const int a=arc.position.first==n.station?0:1,b=post.position.first==n.station?0:1;
+    const auto& line=g.lines[arc.position.source];
+    const auto radial=dimension_unit(dimension_sub(line.arc.center,n.location));
+    const auto tangent=dimension_scale(path_tangent(line,a),a?-1.:1.);
+    const auto ray=dimension_scale(post.tangent,b?-1.:1.);
+    const auto dot=dimension_dot(radial,ray);
+    if(std::abs(dot)<angular)return false;
+    const double r=arc.bend_radius_mm,wa=.5*width(arc.settings),wb=.5*width(post.settings);
+    if(r<=wa+tolerance_mm)return false;
+    const auto side=std::copysign(1.,dimension_dot(post.transverse,tangent));
+    Point hits[2];
+    for(int i:{0,1}){
+        const auto sign=i?1.:-1.;
+        const auto v=side*wb*sign;
+        const auto y=std::copysign(wa,dot)*sign;
+        const auto d=r*dot;
+        // Solve t^2 - 2*d*t + c = 0 for the local intersection.
+        const auto c=2.*r*(y-v*dimension_dot(post.transverse,radial))+v*v-y*y;
+        if(d*d-c<=tolerance_mm*tolerance_mm)return false;
+        const auto t=c/(d+std::copysign(std::sqrt(d*d-c),d));
+        hits[i]=shift(dimension_scale(post.transverse,v),ray,t);
+    }
+    const auto normal=dimension_unit(dimension_cross(g.normal,dimension_sub(hits[1],hits[0])));
+    const auto u=dimension_dot(tangent,normal),v=dimension_dot(ray,normal);
+    if(std::abs(u)<=angular||std::abs(v)<=angular||u*v>=0.)return false;
+    const auto offset=dimension_dot(hits[0],normal);
+    const auto intercept=[&](double cosine){
+        return -offset/cosine-.5*n.gap_mm/std::abs(cosine);
+    };
+    post.slope[b]=dimension_dot(post.transverse,normal)/v;
+    post.reach_mm[b]+=intercept(v);
+    arc.slope[a]=dimension_dot(radial,normal)/u;
+    arc.arc_mitre[a]=intercept(u)+arc.settings.correction_mm[a];
+    const double station=arc.arc_reach(a,0.);
+    if(!std::isfinite(station))return false;
+    arc.reach_mm[a]=station;
+    return true;
+}
+}
+
 std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::map<Position,Settings>& overrides){
     validate(defaults);
     std::vector<Member> members;
@@ -281,6 +348,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             m.reach_mm[end]+=m.settings.correction_mm[end];
             if(node.kind==Joint::Free)continue;
             if(node.kind==Joint::Manual){m.manual=true;continue;}
+            if(node.corner_arc&&node.kind==Joint::Mitre)continue;
             const auto clip_end=[&](Member::EndPlane a,Member::EndPlane b){
                 if(a.reach>b.reach)std::swap(a,b);
                 m.reach_mm[end]=a.reach;m.slope[end]=a.slope;
@@ -448,31 +516,50 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             m.slope[end]=dimension_dot(plane,m.transverse)/cosine;
         }
     }
+    for(const auto& n:g.nodes)if(n.corner_arc&&n.kind==Joint::Mitre){
+        auto& arc=members[*n.corner_arc];
+        auto& post=members[n.sources[n.sources[0]==*n.corner_arc?1:0]];
+        if(!cut_arc_corner(g,n,arc,post))arc.manual=post.manual=true;
+    }
     for(auto& m:members){
         const double half=.5*width(m.settings);
+        if(m.bend_radius_mm){
+            // A radial blank must cover both extreme intersections. Allow
+            // room for the subtractive tool without passing a full turn.
+            if(m.bend_radius_mm<=half+tolerance_mm){m.manual=true;continue;}
+            for(int e:{0,1})if(m.arc_mitre[e]){
+                const double margin=m.arc_cut_margin(e);
+                if(margin<=tolerance_mm){m.manual=true;continue;}
+                const double other=m.arc_blank_reach(1-e)+(m.arc_mitre[1-e]?m.arc_cut_margin(1-e):0.);
+                for(double y:{-half-margin,half+margin}){
+                    const auto h=m.arc_reach(e,y);
+                    if(!std::isfinite(h)||h<=tolerance_mm||
+                       h+margin+other>=2.*std::numbers::pi*m.bend_radius_mm)m.manual=true;
+                }
+            }
+            if(m.manual||m.blank_mm()>=2.*std::numbers::pi*m.bend_radius_mm-tolerance_mm){
+                m.manual=true;continue;
+            }
+        }
         // The valid lateral interval is where the two bounds are ordered.
         // Both planes may pass the source Sketch, even on the same side.
-        const double slope=m.slope[0]+m.slope[1];
+        const double slope=m.bend_radius_mm?0.:m.slope[0]+m.slope[1];
         const double left=m.span_mm()-half*slope,right=m.span_mm()+half*slope;
         require(std::isfinite(left)&&std::isfinite(right));
         // A straight, square-ended blank is made by two positive, independent
         // extrusions. Never silently lengthen it if a correction passed zero.
-        const bool square=m.slope[0]==0.&&m.slope[1]==0.;
+        const bool square=m.bend_radius_mm||(m.slope[0]==0.&&m.slope[1]==0.);
         if(std::max(left,right)<=tolerance_mm||
            (square&&std::min(m.reach_mm[0],m.reach_mm[1])<=tolerance_mm)){
             m.manual=true;continue;
         }
         if(const double radius=m.bend_radius_mm){
-            if(radius<=half+tolerance_mm||m.span_mm()>=2.*std::numbers::pi*radius-tolerance_mm){
-                m.manual=true;continue;
-            }
-            // Display only. The actual Part revolves by each exact centre-line
-            // reach divided by the radius, including the two end corrections.
+            // Sample each circular boundary between its own exact cuts.
             const auto center=shift(m.midpoint,m.transverse,radius);
             const auto steps=std::max(2,int(std::ceil(m.span_mm()/radius*90./std::numbers::pi)));
             for(double r:{radius+half,radius-half})for(int j=0;j<=steps;++j){
                 const auto u=double(r>radius?j:steps-j)/steps;
-                const auto angle=std::lerp(-m.reach_mm[0],m.reach_mm[1],u)/radius;
+                const auto angle=std::lerp(-m.arc_reach(0,radius-r),m.arc_reach(1,radius-r),u)/radius;
                 m.outline.push_back(shift(shift(center,m.transverse,-r*std::cos(angle)),m.tangent,r*std::sin(angle)));
             }
             continue;
@@ -573,7 +660,7 @@ std::optional<Match> match(const Member& a,const Member& b,int orientation){
        a.settings.section.width_mm!=b.settings.section.width_mm||
        a.settings.section.height_mm!=b.settings.section.height_mm||
        std::abs(a.span_mm()-b.span_mm())>tolerance_mm)return {};
-    if(a.saddles!=b.saddles||a.copes!=b.copes)return {};
+    if(a.saddles!=b.saddles||a.copes!=b.copes||a.arc_mitre!=b.arc_mitre)return {};
     if(orientation>1&&(a.bend_radius_mm||a.circular_cut[0]||a.circular_cut[1]||a.copes[0]||a.copes[1]||
                          !a.saddles[0].empty()||!a.saddles[1].empty()))return {};
     if(a.settings.roll_degrees||b.settings.roll_degrees||a.copes[0]||a.copes[1]){
@@ -594,7 +681,7 @@ std::optional<Match> match(const Member& a,const Member& b,int orientation){
     if(a.bend_radius_mm||b.bend_radius_mm){
         // Reuse only identical revolutions about the same local axis.
         if(a.bend_radius_mm!=b.bend_radius_mm||a.settings.quarter_turn!=b.settings.quarter_turn||
-           a.reach_mm!=b.reach_mm)return {};
+           a.reach_mm!=b.reach_mm||a.slope!=b.slope)return {};
         return Match{};
     }
     // A rotated square envelope does not imply a rotated square profile.

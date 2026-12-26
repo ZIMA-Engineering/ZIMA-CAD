@@ -25,6 +25,11 @@ struct Node {
     double brace_gap_mm{};
     std::optional<std::size_t> extended; // At a two-end corner, this source reaches the outside of its peer.
     std::size_t station{}; // Two complementary arcs can share both endpoints.
+    std::optional<std::size_t> corner_arc; // Terminal line/arc junction, through by default.
+    void set_arc_mitre(bool enabled){
+        kind=enabled?Joint::Mitre:Joint::Tee;
+        through=enabled?std::nullopt:corner_arc;
+    }
 };
 struct Section {
     std::string stock; // Profile and material identity.
@@ -93,6 +98,11 @@ struct Member {
         bool operator==(const Cope&) const = default;
     };
     std::array<std::optional<Cope>,2> copes;
+    // Signed displacement of the cut plane along the outward end tangent.
+    std::array<std::optional<double>,2> arc_mitre;
+    double arc_reach(int end,double across) const;
+    double arc_cut_margin(int end) const;
+    double arc_blank_reach(int end) const;
     double rim_reach(int end,double across,double depth) const;
     double span_mm() const { return reach_mm[0]+reach_mm[1]; }
     double blank_mm() const;

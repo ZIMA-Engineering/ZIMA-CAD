@@ -72,6 +72,113 @@ void member_parts(const std::filesystem::path& directory){
     }
 
     std::cout<<"Tube families, mitre, butt, full and split tee, brace, gap and regeneration passed"<<std::endl;
+    // A continuous round arch must leave the true toroidal saddle on
+    // the post. Inspect the regenerated Part independently of the preview.
+    const Settings chs{{"CHS-EN10219 42.4x2.5",42.4,42.4}};
+    for(int test:{0,1,2,3}){
+        const bool reverse=test%2;
+        const double gap=test>=2?.75:0.;
+        Line arch{{"","","roof","beam"},{500,0,0},{-500,0,0}};
+        arch.arc={{},{0,0,1},std::numbers::pi};
+        Line post{{"","","roof","post"},{test>=2?175.:0.,0,0},{0,500,0}};
+        if(reverse)std::swap(post.a,post.b);
+        const auto g=prepare(std::array{post,arch});
+        auto s=chs;s.profile_gap_mm[!reverse]=gap;
+        const auto m=solve(g,chs,{{solve(g,chs)[0].position,s}})[0];
+        const auto item=make_member(engine,tube,tube_path,directory/("arch-tee-"+std::to_string(test)+".prtz"),m,
+            [&](const std::string&)->const auto&{return tube;});
+        const auto native=document::PartDocument::load(item.source_path);
+        const auto result=engine.evaluate_history(native.kernel_operations());
+        check(native.history.size()==3&&native.history.back().combine_mode==document::CombineMode::Subtract&&
+            native.history.back().feature.sides[0].operation==document::FeatureSideOperation::Revolution&&
+            result.back().calculation_errors.empty(),"Missing arched tube saddle");
+        near(result.back().volume,item.calculated_source->volume);
+        int touch=0;
+        for(const auto& v:result.back().mesh.vertices){
+            const auto x=m.midpoint.x+m.transverse.x*v.y+m.tangent.x*v.z;
+            const auto y=m.midpoint.y+m.transverse.y*v.y+m.tangent.y*v.z;
+            const double d=std::hypot(std::hypot(x,y)-500.,v.x)-21.2-gap;
+            check(d>=-1.e-5,"Tube penetrates the torus");
+            touch+=std::abs(d)<1.e-5;
+        }
+        check(touch>=6,"Missing contact with curved tube");
+    }
+    std::cout<<"Curved tube saddles passed"<<std::endl;
+    for(int test:{0,1,2,3}){
+        const bool reverse=test%2;
+        const double gap=test>=2?1.5:0.;
+        const double wa=21.2,wb=test>=2?16.85:wa;
+        Line arch{{"","","roof","beam"},{500,0,0},{0,500,0},"a","b"};
+        arch.arc={{},{0,0,1},std::numbers::pi/2};
+        Line post{{"","","roof","post"},{500,0,0},{100,0,0},"a","c"};
+        if(reverse){
+            std::swap(arch.a,arch.b);std::swap(arch.first_point,arch.second_point);arch.arc.sweep*=-1.;
+            std::swap(post.a,post.b);std::swap(post.first_point,post.second_point);
+        }
+        auto g=prepare(std::array{arch,post});
+        Draft draft({});draft.defaults=chs;draft.restore(g);
+        for(auto& n:g.nodes)if(n.corner_arc){n.set_arc_mitre(true);n.gap_mm=gap;}
+        if(test>=2)draft.edits[solve(g,chs)[1].position]={{"CHS-EN10219 33.7x2.5",33.7,33.7}};
+        const auto members=solve(g,chs,draft.edits);
+        draft.remember(g);
+        int errors=0;
+        Draft reopened(draft.definition(g,members,errors));
+        auto again=prepare(std::array{arch,post});reopened.restore(again);
+        check(!errors&&solve(again,chs,reopened.edits)[0].arc_mitre==members[0].arc_mitre,"Lost arch corner");
+        const auto left=std::sqrt((500.-wa)*(500.-wa)-wb*wb);
+        const auto right=std::sqrt((500.+wa)*(500.+wa)-wb*wb);
+        for(int i:{0,1}){
+            const auto& m=members[i];
+            const auto item=make_member(engine,tube,tube_path,directory/("arch-mitre-"+std::to_string(test)+"-"+std::to_string(i)+".prtz"),m);
+            const auto native=document::PartDocument::load(item.source_path);
+            const auto result=engine.evaluate_history(native.kernel_operations());
+            check(native.history.size()==(i?2:3)&&result.back().calculation_errors.empty(),"Invalid arch mitre");
+            near(result.back().volume,item.calculated_source->volume);
+            int touch=0,far_end=0;
+            for(const auto& v:result.back().mesh.vertices){
+                const auto x=m.midpoint.x+m.transverse.x*v.y+m.tangent.x*v.z;
+                const auto y=m.midpoint.y+m.transverse.y*v.y+m.tangent.y*v.z;
+                // The remote end crosses the infinite plane a second time.
+                // Its radial section must remain intact.
+                if(!i&&x<250.){
+                    far_end+=std::abs(x)<1.e-5&&std::abs(std::hypot(y-500.,v.x)-wa)<1.e-5;
+                    continue;
+                }
+                const double d=(i?-1.:1.)*((x-left)*2.*wb+(y-wb)*(right-left))/std::hypot(2.*wb,right-left)-.5*gap;
+                check(d>=-1.e-5,"Member crosses curved mitre");
+                touch+=std::abs(d)<1.e-5;
+            }
+            check(touch>=6,"Face misses curved mitre");
+            if(!i)check(far_end>=6,"Local mitre damaged remote end");
+        }
+    }
+    for(double roll:{0.,17.,90.}){
+        Line arch{{"","","roof","beam"},{500,0,0},{0,500,0}};
+        arch.arc={{},{0,0,1},std::numbers::pi/2};
+        const Line post{{"","","roof","post"},{500,0,0},{100,0,0}};
+        auto g=prepare(std::array{post,arch});
+        for(auto& n:g.nodes)if(n.corner_arc)n.set_arc_mitre(true);
+        Settings rhs{{"RHS",20.,10.}};rhs.set_angle(roll);
+        const auto m=solve(g,rhs)[1];
+        const auto item=make_member(engine,stock,src,directory/("arch-box-"+std::to_string(int(roll))+".prtz"),m);
+        const auto native=document::PartDocument::load(item.source_path);
+        const auto result=engine.evaluate_history(native.kernel_operations());
+        check(result.size()==2&&result.back().volume<result.front().volume&&
+            result.back().calculation_errors.empty(),"Rolled arch corner has no cut");
+        near(result.back().volume,item.calculated_source->volume);
+        int touch=0;
+        for(const auto& v:result.back().mesh.vertices){
+            const auto across=v.x*rhs.sine()+v.y*rhs.cosine();
+            const auto x=m.midpoint.x+m.transverse.x*across+m.tangent.x*v.z;
+            const auto y=m.midpoint.y+m.transverse.y*across+m.tangent.y*v.z;
+            if(x<250.)continue;
+            const auto d=y+*m.arc_mitre[0]+m.slope[0]*(500.-x);
+            check(d>=-1.e-5,"Rolled arch crossed its cutting plane");
+            touch+=std::abs(d)<1.e-5;
+        }
+        check(touch>=4,"Rolled arch misses its cutting plane");
+    }
+    std::cout<<"Curved tube and rolled RHS corners passed"<<std::endl;
     double baseline{};
     for(int i:{0,1,2,3}){
         auto g=prepare(std::span(lines,i==0?1:3));

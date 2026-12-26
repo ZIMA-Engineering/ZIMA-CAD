@@ -92,6 +92,46 @@ inline void trim_to_arch(document::PartDocument& part,const Member& m,int end){
     part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
+// Cut a revolved blank in its bend plane. The straight edge spans both
+// stock boundaries. Two concentric arcs and a radial cap close the tool
+// outside the stock, so a long bend cannot be cut again on its far side.
+inline void trim_arc_corner(document::PartDocument& part,const Member& m,int end,double blank){
+    using namespace document;
+    const auto& s=m.settings;
+    const auto center=section_center(s.section);
+    const double r=m.bend_radius_mm,half=.5*s.width(),sign=end?1.:-1.;
+    const double pad=m.arc_cut_margin(end);
+    const auto position=[&](double v,double reach){
+        const auto angle=reach/r;
+        return std::pair{sign*(r-v)*std::sin(angle),r-(r-v)*std::cos(angle)};
+    };
+    const auto v=half+pad;
+    const auto cap=std::max({blank,m.arc_reach(end,v),m.arc_reach(end,-v)})+pad;
+    const auto [ax,ay]=position(-v,m.arc_reach(end,-v));
+    const auto [bx,by]=position( v,m.arc_reach(end, v));
+    const auto [cx,cy]=position( v,cap);
+    const auto [dx,dy]=position(-v,cap);
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=owner.id;
+    owner.combine_mode=CombineMode::Subtract;
+    auto& p=owner.placement;
+    p.x=center.x;p.y=center.y;
+    p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=-90.;
+    p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=-s.angle();
+    (void)sketch.add_segment(ax,ay,bx,by,1.e-7);
+    (void)sketch.add_arc(0.,r,bx,by,cx,cy,false,1.e-7,!end);
+    (void)sketch.add_segment(cx,cy,dx,dy,1.e-7);
+    (void)sketch.add_arc(0.,r,dx,dy,ax,ay,false,1.e-7,bool(end));
+    for(auto& side:owner.feature.sides){
+        side.operation=FeatureSideOperation::Extrusion;
+        side.length=.5*s.depth()+1.;
+    }
+    part.history.push_back(std::move(owner));
+    part.sketches.push_back(std::move(sketch));
+    part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
+}
+
 // The cutter is solid, even though its supporting tube is hollow. Its
 // local Z axis lies along the peer. The rough end stops on the axis plane,
 // so no material survives on the far side of the cutter.
@@ -270,6 +310,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         feature.axis_segment_id=sketch.add_segment(x-half*c,y+half*s,x+half*c,y-half*s);
         sketch.set_segment_centerline(feature.axis_segment_id,true);
     }
+    auto blank=m.reach_mm;
     for(int end:{0,1}){
         auto& side=feature.sides[1-end];
         if(side.operation!=FeatureSideOperation::Extrusion||side.extrusion_extent!=EndCondition::Length)
@@ -277,7 +318,8 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         if(m.bend_radius_mm){
             side.operation=FeatureSideOperation::Revolution;
             side.rotation_extent=FeatureRotationExtent::Angle;
-            side.angle_degrees=m.reach_mm[end]/m.bend_radius_mm*180./std::numbers::pi;
+            if(m.arc_mitre[end])blank[end]=m.arc_blank_reach(end)+m.arc_cut_margin(end);
+            side.angle_degrees=blank[end]/m.bend_radius_mm*180./std::numbers::pi;
             continue;
         }
         if(const auto& arc=m.circular_cut[end]){
@@ -330,6 +372,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         part.relations.replace(start,part.relations.find('\n',start)-start,value.str());
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);
         part.set_body_history(std::move(graph));
+        for(int e:{0,1})if(m.arc_mitre[e])trim_arc_corner(part,m,e,blank[e]);
         for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
         for(int e:{0,1})for(const auto& cut:m.saddles[e])cope_tube(part,m,e,cut);
         for(int e:{0,1})if(m.copes[e])cope_to_section(part,m,e,rail_stock(m.copes[e]->section.stock));
@@ -470,6 +513,11 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
             reuse=!repairing&&before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&before.roll_degrees==p.roll_degrees&&
                 before.reach==p.reach&&before.slope==p.slope&&before.arc==p.arc;
+            if(reuse&&m.bend_radius_mm){
+                // A changed source arc can have the same radius and cut
+                // station with a different end tangent.
+                reuse=before.first==p.first&&before.last==p.last;
+            }
             if(reuse&&!m.bend_radius_mm){
                 const auto a=kernel::dimension_sub(before.last,before.first);
                 const auto b=kernel::dimension_sub(p.last,p.first);
