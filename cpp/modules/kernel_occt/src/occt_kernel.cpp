@@ -17570,8 +17570,10 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         const auto nominal=form->thickness*(side==0?.25:1.);
                         try {apply_edge_treatment(FilletRequest{routes[side],nominal},false);}
                         catch(const std::runtime_error& error) {
-                            if(std::string_view(error.what())=="OCCT Fillet failed or produced an invalid body"||
-                               std::string_view(error.what())=="Sequential OCCT Fillet failed")
+                            const std::string_view reason=error.what();
+                            if(reason=="OCCT Fillet failed or produced an invalid body"||
+                               reason=="OCCT Fillet produced an invalid body"||
+                               reason=="Sequential OCCT Fillet failed")
                                 throw std::runtime_error("Corner FORM cannot fit the prescribed transition radii. Change the bend radius or the definition.");
                             throw;
                         }
