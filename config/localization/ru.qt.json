@@ -1,4 +1,11 @@
 {
+  "Drive": "Привод",
+  "Hose start": "Начало шланга",
+  "Hose end": "Конец шланга",
+  "Moving fittings": "Подвижные штуцеры",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Штуцер следует за компонентом из исходного положения. Чтобы закрепить штуцер относительно шланга, выберите сам шланг.",
+  "Select both hose fittings.": "Выберите оба штуцера шланга.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Движение шланга остановлено. Проверьте длину, радиус изгиба и направления штуцеров.",
   "The hose or cable is taut. Further extension is blocked.": "Шланг или кабель натянут. Дальнейшее растяжение заблокировано.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Шланг не допускает этого движения. Проверьте радиус изгиба и касательные.",
   "Hose or cable": "Шланг или кабель",

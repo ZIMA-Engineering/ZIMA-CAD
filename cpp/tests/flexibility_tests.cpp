@@ -95,6 +95,87 @@ void verify(FlexibilityKind kind,bool tilted) {
 }
 }
 #include "coil_section_field_tests.inc"
+void moving_hose_ends() {
+    using Frame=zima::kernel::RigidTransform;
+    auto path=std::make_shared<HosePath>();
+    path->spans={{"route",{0,0,0},{100,0,0}}};
+    FlexibilityDefinition d;d.kind=FlexibilityKind::Hose;d.length=100;d.upper=0;d.hose=path;
+    std::vector<FlexibilitySample> points;
+    for(int k=0;k<=2000;++k)for(int j=0;j<4;++j)points.push_back({{k*.05,double(j),0},{1,0,0}});
+    PreparedFlexibility cable(d,points);
+    const auto at=[](Vec3 angles,Vec3 p,Vec3 q) {
+        Frame f{zima::kernel::inertia_frame(angles)};
+        f.translation=sub(q,f.direction(p));return f;
+    };
+    const auto verify=[&](Frame a,Frame b) {
+        const auto count=allocations.load();
+        check(cable.move_ends(a,b).valid,"Feasible pair of moving ends rejected");
+        check(allocations.load()==count,"Spatial hose allocated in a frame");
+        const auto& samples=cable.samples();
+        double total=0;
+        for(std::size_t i=0;i<samples.size();i+=4) {
+            if(i) {
+                const auto dx=sub(samples[i].point,samples[i-4].point);
+                total+=std::sqrt(dot(dx,dx));
+            }
+            const auto across=sub(samples[i+3].point,samples[i].point);
+            check(std::abs(dot(across,across)-9)<1e-8&&std::abs(dot(across,samples[i].normal))<1e-8,
+                "Ribbon width or tangent changed");
+            if(i&&i+4<samples.size())continue;
+            const auto& transform=i?b:a;
+            for(int j=0;j<4;++j) {
+                near(samples[i+j].point,transform.point(points[i+j].point),1e-8,"Fitting rotated about the wrong origin");
+                near(samples[i+j].normal,transform.direction(points[i+j].normal),1e-8,"Fitting lost orientation");
+            }
+        }
+        check(std::abs(total-100)<d.linear_tolerance,"Changing both fittings changed material length");
+        near(cable.moving_attachment().translation,b.point({100,0,0}),1e-8,"Wrong attachment point");
+    };
+    const Frame rigid{zima::kernel::inertia_frame({0,0,180}),{37,-15,2}};
+    verify(rigid,rigid);
+    near(cable.samples()[4003].point,rigid.point({50,3,0}),1e-9,"Common half turn distorted cable");
+    verify({},at({90,0,0},{100,0,0},{100,0,0}));
+    near(cable.samples()[4003].point,{50,std::sqrt(4.5),std::sqrt(4.5)},1e-8,"Axial roll not distributed along cable");
+    HoseRoll twist{};
+    for(int degrees:{90,179,181,270,360,450,360,270,180,90,0}) {
+        auto roll=at({double(degrees),0,0},{100,0,0},{100,0,0});
+        if(degrees%360==0)roll={};
+        check(cable.move_ends({},roll,&twist).valid,"Full turn rejected");
+        const auto half=degrees*std::numbers::pi/360;
+        near(cable.samples()[4003].point,{50,3*std::cos(half),3*std::sin(half)},1e-8,"Cable flipped across a half turn");
+        const auto accepted=twist;
+        check(!cable.move_ends({},at({},{100,0,0},{101,0,0}),&twist).valid&&twist==accepted,"Rejected pose changed turn count");
+    }
+    verify(at({12,-7,4},{},{4,3,-7}),at({-20,14,9},{100,0,0},{89,-12,6}));
+    const auto last=cable.samples()[4003].point;
+    check(!cable.move_ends({},at({},{100,0,0},{99,15,0})).valid,"Overlength accepted");
+    check(!cable.move_ends({},at({0,10,0},{100,0,0},{100,0,0})).valid,"Taut tangent changed");
+    check(cable.samples()[4003].point==last,"Rejected candidate changed the display");
+    verify({},{});
+    path=std::make_shared<HosePath>(*path);path->radius=80;d.hose=path;
+    PreparedFlexibility restricted(d,points);
+    check(!restricted.move_ends({},at({},{100,0,0},{80,0,0})).valid,"Spatial bending radius ignored");
+
+    // Neither end may borrow length from the other through a clamp.
+    path=std::make_shared<HosePath>();d.hose=path;d.length=50;d.frame.translation={50,0,0};
+    path->spans={{"first",{0,0,0},{50,0,0}},{"last",{50,0,0},{100,0,0}}};
+    for(bool pinned:{false,true}) {
+        path->lock_first_grip=path->lock_start=pinned;
+        PreparedFlexibility grips(d,points);
+        check(grips.move_ends(at({},{},{5,3,1}),at({},{100,0,0},{92,-1,2})).valid,"Independent grip motion failed");
+        near(grips.samples()[4000].point,{50,0,0},1e-8,"Middle grip translated");
+        check((grips.samples()[4000].normal.x>1-1e-9)==pinned,"Middle grip tangent override");
+        for(int base:{0,4000}) {
+            double length=0;
+            for(int i=base+4;i<=base+4000;i+=4) {
+                const auto dx=sub(grips.samples()[i].point,grips.samples()[i-4].point);
+                length+=std::sqrt(dot(dx,dx));
+            }
+            check(std::abs(length-50)<d.linear_tolerance,"Material slid through a grip");
+        }
+        check(!grips.move_ends(at({},{},{-1,0,0}),at({},{100,0,0},{85,0,0})).valid,"Borrowed length across a grip");
+    }
+}
 void hose_equations() {
     using Segment=zima::kernel::Sweep3DRequest::PathSegment;
     // Material stations on four parallel strands, including clamped ends.
@@ -160,9 +241,34 @@ void hose_equations() {
     check(bent.move_to(slack+1).at_limit&&bent.coordinate()==slack,"Arc stop");
     near(bent.samples()[0].point,{25*std::numbers::pi,0,0},.001,"Taut arc midpoint");
     check(!bent.move_to(-10).valid&&bent.coordinate()==slack,"Arc radius failure lost last pose");
+    path=std::make_shared<HosePath>(*path);path->radius=5;d.hose=path;
+    std::vector<FlexibilitySample> rail;
+    for(int i=0;i<=600;++i) {
+        const auto angle=std::numbers::pi*i/600;
+        rail.push_back({{50-50*std::cos(angle),50*std::sin(angle),0},{std::sin(angle),std::cos(angle),0}});
+    }
+    PreparedFlexibility moving(d,rail);
+    const zima::kernel::RigidTransform a{zima::kernel::inertia_frame({-6,1,3}),{3,5,7}};
+    const zima::kernel::RigidTransform b{zima::kernel::inertia_frame({4,2,-3}),{-3,2,0}};
+    check(moving.move_ends(a,b).valid,"Arc with independent fittings rejected");
+    double total=0;
+    for(int i=0;i<=600;++i) {
+        const auto& sample=moving.samples()[i];
+        if(i) {
+            const auto v=sub(sample.point,moving.samples()[i-1].point);
+            total+=std::sqrt(dot(v,v));
+        }
+        if(i==0||i==600) {
+            const auto& end=i?b:a;
+            near(sample.point,end.point(rail[i].point),1e-7,"Detached arc endpoint");
+            near(sample.normal,end.direction(rail[i].normal),1e-7,"Detached arc tangent");
+        }
+    }
+    check(std::abs(total-50*std::numbers::pi)<.001,"Arc material length changed");
 }
 int main(){try{
     hose_equations();
+    moving_hose_ends();
     {
         FlexibilityDefinition leaf;leaf.kind=FlexibilityKind::LeafSpring;leaf.length=100;
         const LeafDeflection bend(leaf);

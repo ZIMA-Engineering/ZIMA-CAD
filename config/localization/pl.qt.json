@@ -1,4 +1,11 @@
 {
+  "Drive": "Napęd",
+  "Hose start": "Początek węża",
+  "Hose end": "Koniec węża",
+  "Moving fittings": "Ruchome końcówki",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Końcówka podąża za tym komponentem od pozycji początkowej. Wybierz sam wąż, aby unieruchomić końcówkę względem niego.",
+  "Select both hose fittings.": "Wybierz obie końcówki węża.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Ruch węża zatrzymany. Sprawdź długość, promień gięcia i kierunki końcówek.",
   "The hose or cable is taut. Further extension is blocked.": "Wąż lub kabel jest napięty. Dalsze rozciąganie jest zablokowane.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Wąż nie pozwala na ten ruch. Sprawdź promień gięcia i styczne.",
   "Hose or cable": "Wąż lub kabel",

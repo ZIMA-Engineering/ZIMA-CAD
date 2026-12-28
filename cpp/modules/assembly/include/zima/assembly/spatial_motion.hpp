@@ -20,11 +20,15 @@ struct PitchMotionSource {
 struct FollowerSources {
     const document::DocumentSession *point{}, *path{};
 };
+struct PreparedHoseEnds {
+    std::size_t hose{},first{},last{};
+};
 struct PreparedFlexibleOccurrence {
     std::string occurrence_id,definition_id,input_id,body_id;
     std::size_t joint{};
     double factor{},construction_coordinate{};
     std::unique_ptr<document::PreparedBodyFlexibility> motion;
+    std::optional<PreparedHoseEnds> ends;
 };
 // Native spatial bearings and rigid attachments use the shared transmission
 // evaluator. Preparation resolves exact references; motion never solves mates,
@@ -49,9 +53,15 @@ public:
     [[nodiscard]] AssemblyMotionResult move_frame(const AssemblySession&,std::size_t body,
         const kernel::RigidTransform& local,const kernel::RigidTransform& target,
         std::optional<kernel::Vec3> ray_direction = {});
-    using PoseCheckpoint=mechanisms::TransmissionMechanism::PoseCheckpoint;
-    [[nodiscard]] PoseCheckpoint capture_pose() const {return mechanism_->capture_pose();}
-    [[nodiscard]] bool capture_pose(PoseCheckpoint& saved) const {return mechanism_->capture_pose(saved);}
+    struct PoseCheckpoint {
+        mechanisms::TransmissionMechanism::PoseCheckpoint rigid;
+        std::vector<mechanisms::HoseRoll> rolls;
+    };
+    [[nodiscard]] PoseCheckpoint capture_pose() const {return {mechanism_->capture_pose(),rolls_};}
+    [[nodiscard]] bool capture_pose(PoseCheckpoint& saved) const {
+        if(!mechanism_->capture_pose(saved.rigid))return false;
+        saved.rolls=rolls_;return true;
+    }
     [[nodiscard]] bool restore_pose(const AssemblySession&,const PoseCheckpoint&);
     void reset();
     [[nodiscard]] double input() const {return mechanism_->input();}
@@ -67,6 +77,7 @@ public:
         return std::pair{follower_->body,follower_->local};
     }
     [[nodiscard]] const auto& poses() const {return poses_;}
+    [[nodiscard]] bool hose_blocked() const {return hose_blocked_;}
     [[nodiscard]] const auto& flexible_occurrences() const {return flexible_;}
     [[nodiscard]] const auto& derived_joints() const {return derived_;}
     [[nodiscard]] PlanarMechanismDefinition derived_definition() const;
@@ -91,6 +102,7 @@ private:
     void update_poses();
     [[nodiscard]] bool update_flexibility();
     void restore_flexibility();
+    void rollback_pose();
     const AssemblySession* session_{};
     const AssemblyDocument* document_{};
     std::uint64_t generation_{};
@@ -98,6 +110,8 @@ private:
     std::string mechanism_id_;
     std::unique_ptr<mechanisms::TransmissionMechanism> mechanism_;
     std::vector<OccurrenceMotionPose> poses_;
+    std::vector<mechanisms::HoseRoll> rolls_;
+    bool hose_blocked_{};
     std::vector<PreparedFlexibleOccurrence> flexible_;
     std::vector<DerivedMotionJoint> derived_;
     std::vector<std::pair<const document::DocumentSession*,std::uint64_t>> source_generations_;

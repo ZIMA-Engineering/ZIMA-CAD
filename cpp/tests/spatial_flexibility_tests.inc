@@ -48,6 +48,65 @@ void flexible_spatial_motion() {
         const auto mesh=cable.mesh().vertices;
         check(!motion.move_joint(session,2,4).valid()&&motion.poses()==accepted&&cable.coordinate()==-.5&&
               cable.mesh().vertices==mesh,"Bend radius did not restore both poses");
+        // Grounded, translated and rotated hose Part. Both fittings belong
+        // to other occurrences, on opposite sides of the bearing and slide.
+        Fixture arm;
+        auto& mechanism=arm.doc.mechanisms[0];
+        auto carrier=AssemblyDocument::create_part_occurrence("Cable",part.document_id,{},source.calculated_boundaries().back());
+        carrier.placement=arm.doc.components[0].placement;
+        carrier.placement.rotation_y=90;
+        carrier.grounded=true;
+        arm.doc.components.push_back(carrier);
+        mechanism.components.push_back({carrier.occurrence_id,true,false});
+        MechanismFlexibilityBinding pair{carrier.occurrence_id,hose.id,hose.input_id,{}};
+        pair.hose_ends=MechanismHoseEnds{arm.doc.components[1].occurrence_id,arm.doc.components[3].occurrence_id};
+        mechanism.flexibility={pair};arm.doc.synchronize_history();
+        const auto native=arm.doc.serialized();
+        check(AssemblyDocument::from_serialized(native).mechanisms[0].flexibility==mechanism.flexibility,"Lost fitting references");
+        for(int i=0;i<5;++i) {
+            auto broken=native;
+            auto& row=broken.at("mechanisms")[0]["flexibility"][0];
+            if(!i)row["first_occurrence"]="absent";
+            if(i==1)row["joint_id"]=mechanism.joints[1].id;
+            if(i==2)row["version"]=3;
+            if(i==3)row.erase("last_occurrence");
+            if(i==4)row["ratio"]=1;
+            bool rejected=false;
+            try {static_cast<void>(AssemblyDocument::from_serialized(broken));}catch(const std::exception&){rejected=true;}
+            check(rejected,"Invalid spatial hose record loaded");
+        }
+        AssemblySession moving(arm.doc);
+        const auto calls=kernel::body_calculation_count.load();
+        std::array<FlexibleMotionSource,1> ends{{{pair,&source}}};
+        PreparedSpatialMotion drive(moving,mechanism.id,ends);
+        const auto& route=*drive.flexible_occurrences()[0].motion;
+        const auto rest=route.mesh().vertices;
+        const auto& bodies=drive.definition().bodies;
+        const auto base=bodies[5].construction;
+        const auto verify=[&] {
+            const auto delta=[&](std::size_t i){return base.inverse()*drive.body_poses()[i]*bodies[i].construction.inverse()*base;};
+            const auto last=delta(3);
+            near(route.moving_attachment().translation,last.point({0,0,20}));
+            near(route.moving_attachment().direction({1,0,0}),last.direction({0,0,1}));
+            unsigned first_count=0,last_count=0;
+            for(std::size_t k=0;k<rest.size();++k) {
+                if(std::abs(rest[k].z)<1e-8){near(route.mesh().vertices[k],delta(1).point(rest[k]));++first_count;}
+                if(std::abs(rest[k].z-20)<1e-8){near(route.mesh().vertices[k],last.point(rest[k]));++last_count;}
+            }
+            check(first_count&&last_count,"Missing cap vertices");
+        };
+        check(drive.move_joint(moving,0,.7).valid(),"Common rotation rejected");verify();
+        const auto rotated=drive.capture_pose();
+        check(drive.move_joint(moving,2,-.01).valid(),"Compression rejected");verify();
+        check(drive.move_joint(moving,1,.0001).valid(),"Moving and turning carrier rejected");verify();
+        const auto bent=route.mesh().vertices;
+        const auto pose=drive.poses();
+        check(!drive.move_joint(moving,2,2).valid()&&drive.hose_blocked()&&pose==drive.poses()&&route.mesh().vertices==bent,
+            "Taut spatial cable did not roll back the entire mechanism");
+        check(drive.restore_pose(moving,rotated),"Failed to restore common rotation");verify();
+        drive.reset();
+        check(route.mesh().vertices==rest&&moving.document().serialized()==native&&!moving.can_undo()&&
+              kernel::body_calculation_count.load()==calls,"Motion changed a document or recalculated a solid");
     }
     auto leaf=flexible_source(true),spring=flexible_source(false);
     const auto leaf_native=leaf->document().serialized(),spring_native=spring->document().serialized();

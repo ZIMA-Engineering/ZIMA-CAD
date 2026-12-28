@@ -32,6 +32,10 @@ a [šroubové tažení](../../HELICAL_SWEEP.md).
 
 V okně **Vlastnosti pružnosti** zvolte **Hadice nebo kabel**. Vyberte plochu otevřeného objemového 2D nebo 3D tažení nebo jeho položku ve stromu. Tažení ponechte v samostatném tělese. Nastavte minimální poloměr ohybu. Nula kontrolu vypne. Při hodnotě 0,5 se průhyb rozloží souměrně.
 
-Klikněte na **Vyzkoušet** a táhněte za fialový ovladač. Konec se posouvá ve směru tětivy posledního úseku. Každý úsek si drží délku. Mezilehlé úchyty stojí na místě a dovolí natočení, pokud směr neurčuje tečna 3D křivky. V prostorovém mechanismu propojte tento vstup s posuvným kloubem. Napnutá hadice omezí zdvih. Při nepřípustném ohybu zůstane poslední platná poloha.
+Klikněte na **Vyzkoušet** a táhněte za fialový ovladač. Konec se posouvá ve směru tětivy posledního úseku. Každý úsek si drží délku. Mezilehlé úchyty stojí na místě a dovolí natočení, pokud směr neurčuje tečna 3D křivky. Pro posun po přímce můžete vstup propojit s posuvným kloubem. Napnutá hadice omezí zdvih. Při nepřípustném ohybu zůstane poslední platná poloha.
 
 ![Hadice nebo kabel](../images/cs/hose.png)
+
+Ve **Vlastnostech mechanismu** zvolte **Přidat vstup pružnosti**. U hadice zvolte **Pohyblivé koncovky** a pro každý konec vyberte součást mechanismu. Vyberete-li samotnou hadici, zůstane tento konec pevný vůči jejímu tělesu. Výchozí poloha určuje vzdálenost i natočení vůči součásti. Před spuštěním umístěte konce na přípojky a ponechte rezervu délky pro ohyb. Po přípravě pohybu můžete za pohyblivou koncovku táhnout a pomocí kroužků ji otáčet v mezích kloubů. Osa X leží ve směru tečny.
+
+![Pohyblivé koncovky](../images/cs/hose-ends.png)

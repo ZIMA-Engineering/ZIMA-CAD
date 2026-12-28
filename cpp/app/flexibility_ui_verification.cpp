@@ -128,7 +128,9 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
                 }
                 check(session.undo()&&session.document().flexibility.empty()&&session.redo()&&
                       session.document().flexibility.front()==def&&kernel::body_calculation_count.load()==calc,"Hose GUI Undo/Redo");
-                session.mark_saved();window.close();flush();std::cout<<"Hose GUI passed "<<lang<<std::endl;
+                session.mark_saved();
+#include "hose_ends_ui_verification.inc"
+                window.close();flush();std::cout<<"Hose GUI passed "<<lang<<std::endl;
             }
             return 0;
         }

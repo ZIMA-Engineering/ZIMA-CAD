@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/kernel/rigid_transform.hpp>
 #include <zima/mechanisms/coil_section_field.hpp>
+#include <array>
 #include <optional>
 #include <memory>
 #include <vector>
@@ -9,6 +10,9 @@ namespace zima::mechanisms {
 
 enum class FlexibilityKind { HelicalSpring, LeafSpring, SpiralSpring, Hose };
 struct HosePath;
+// Unwrapped section rotation on the two ends and adjacent spans.
+// This history belongs to one motion session, never to the source Part.
+using HoseRoll=std::array<double,4>;
 class PreparedHose;
 enum class FlexibilityRole { Fixed, Deforming, Moving };
 
@@ -47,6 +51,8 @@ struct FlexibilityResult {
 class PreparedFlexibility {
 public:
     PreparedFlexibility(FlexibilityDefinition,std::vector<FlexibilitySample>,std::vector<CoilSectionWeight> = {});
+    // Both motions are deltas from construction, expressed in the Part frame.
+    [[nodiscard]] FlexibilityResult move_ends(const kernel::RigidTransform& first,const kernel::RigidTransform& last,HoseRoll* roll=nullptr);
     [[nodiscard]] FlexibilityResult move_to(double coordinate);
     void reset();
     [[nodiscard]] double coordinate() const { return coordinate_; }

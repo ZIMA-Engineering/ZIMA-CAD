@@ -108,7 +108,7 @@ feature and terminal point IDs identify the route. A version 3 flexibility
 record stores the minimum bend radius and bow bias for a hose. Existing
 spring records keep their versions. The original solid remains authoritative.
 
-The last endpoint moves along the chord of the last span. Earlier points
+In a linear trial the last endpoint moves along the chord of the last span. Earlier points
 stay in place. Each exact line, arc or cubic interval has its own neutral
 length. Rounding intervals also keep their own budgets. An automatic smooth
 junction can turn with the last span when the preceding interval has slack.
@@ -125,5 +125,35 @@ prismatic joint uses the same prepared motion with the sign of its ratio.
 The motion preview deforms the viewer mesh only. The nominal BRep is
 unchanged. Use a tension or compression spring for extensible material.
 
-Independent six-axis connector motion, imposed twist during playback,
-self-contact, arbitrary moving grips and stress prediction remain open.
+### Moving fittings in a spatial mechanism
+
+The Assembly stores an optional version 2 flexible input with two immediate
+occurrence IDs. Unversioned inputs convert to the original single joint and
+ratio. A fitting follows the native sweep station and tangent. Its initial
+offset from the carrier is fixed by the construction pose. With H for the
+hose occurrence, C for its carrier and 0 for construction, each fitting
+delta in current hose coordinates is `H⁻¹ C C₀⁻¹ H₀`. The renderer applies
+the hose occurrence pose once. Grounded components are valid supports.
+
+A common motion of both ends of a single interval moves it rigidly. For a
+change in relative pose, cubic Hermite corrections impose the two terminal
+derivatives. The bow has zero value and derivative at both ends. Analytic
+length and radius tests run on the affected end spans and their immediate
+neighbours. Each free, smooth intermediate grip shares a rotation with its
+neighbouring spans. The grip position remains fixed in the hose frame.
+An authored intermediate tangent prevents this rotation. The existing ΔL
+limits apply to the change in the last span’s chord length.
+
+For display, transport the section width along the original and deformed
+tangents. Distribute the residual roll by material distance. The integer
+number of turns follows the last accepted pose and is part of each motion
+checkpoint. Use increments below half a relative turn. A pair of endpoint
+orientations alone cannot distinguish multiple revolutions in one step.
+Reset clears this transient state. A failed trial restores geometry and
+turns together. The Assembly stores the mountings and the nominal route
+stays in the Part.
+
+A rejection means this shape family could not produce an admissible pose.
+It does not prove that every possible route is infeasible. Self-contact,
+independently moving intermediate grips, stress and strand strain remain
+outside the kinematic preview.

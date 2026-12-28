@@ -223,7 +223,7 @@ MechanismDefinitionDialog::MechanismDefinitionDialog(AssemblyDocument source,Pla
     content_layout()->addWidget(guide);
     auto* flexible=new QPushButton(resource_icon("new"),tr("Add flexible input"),this);flexible->setObjectName("addFlexibleInput");content_layout()->addWidget(flexible);
     connect(flexible,&QPushButton::clicked,this,[this]{add_flexibility();});
-    flexibility_=table(this,"mechanismFlexibleInputs",5,1);flexibility_->setColumnWidth(0,160);flexibility_->setColumnWidth(2,160);flexibility_->setColumnWidth(3,100);content_layout()->addWidget(flexibility_);
+    flexibility_=table(this,"mechanismFlexibleInputs",7,1);flexibility_->setColumnWidth(0,160);flexibility_->setColumnWidth(2,160);flexibility_->setColumnWidth(3,100);flexibility_->setColumnWidth(4,148);flexibility_->setColumnWidth(5,148);content_layout()->addWidget(flexibility_);
     auto* explanation=new QLabel(tr("Changes apply only to this mechanism. Prepare motion explicitly after confirming the definition."),this);explanation->setWordWrap(true);content_layout()->addWidget(explanation);
     status_=new QLabel(this);status_->setObjectName("mechanismDefinitionStatus");status_->setWordWrap(true);content_layout()->addWidget(status_);
     // Keep creation and Properties on the same editor/commit path. The ordinary
@@ -271,7 +271,9 @@ bool MechanismDefinitionDialog::member_is_used(const std::string& id) const {
             return c.pitch_transmission&&(c.pitch_transmission->first.reference.instance_path.get()==path||
                 c.pitch_transmission->second.reference.instance_path.get()==path);})||
         (pending.plane_reference&&uses(*pending.plane_reference))||
-        std::ranges::any_of(pending.flexibility,[&](const auto& b){return b.occurrence_id==id;})||
+        std::ranges::any_of(pending.flexibility,[&](const auto& b){
+            return b.occurrence_id==id||(b.hose_ends&&(b.hose_ends->first_occurrence==id||b.hose_ends->last_occurrence==id));
+        })||
         std::ranges::any_of(pending.released_placement_references,binding_uses)||
         std::ranges::any_of(pending.joints,[&](const auto& j){return (j.placement_reference&&binding_uses(*j.placement_reference))||(j.coordinate_reference&&binding_uses(*j.coordinate_reference))||
             (j.references&&(uses(j.references->first)||uses(j.references->second)));});
@@ -929,6 +931,10 @@ bool MechanismDefinitionDialog::submit() {
     for(auto& c:pending.couplings)if(c.pitch_transmission) {
         const auto error=pitch_ratio(c,c.value);
         if(!error.isEmpty()){status_->setText(error);return false;}
+    }
+    for(const auto& b:pending.flexibility)if(b.hose_ends&&
+        (b.hose_ends->first_occurrence.empty()||b.hose_ends->last_occurrence.empty())) {
+        status_->setText(tr("Select both hose fittings."));return false;
     }
     try {commit_(pending);return true;}catch(const std::exception& e){
         status_->setText(std::string_view(e.what())=="The editing context changed. Reopen mechanism properties."?

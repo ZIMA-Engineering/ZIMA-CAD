@@ -33,6 +33,10 @@ Siehe [2D-Sweep](../../SWEEP_2D.md), [3D-Sweep](../../3D_CURVE_AND_SWEEP.md) und
 
 Wählen Sie unter **Flexibilitätseigenschaften** den Typ **Schlauch oder Kabel**. Wählen Sie eine Fläche oder den Baumeintrag eines offenen 2D- oder 3D-Volumensweeps in einem eigenen Körper. Geben Sie den Mindestbiegeradius ein. Null deaktiviert die Prüfung. Der Wert 0,5 verteilt die Durchbiegung symmetrisch.
 
-Klicken Sie auf **Ausprobieren** und ziehen Sie am violetten Griff. Das Ende bewegt sich entlang der letzten Sehne. Jeder Abschnitt behält seine Länge. Zwischenhalter bleiben fest und erlauben eine Drehung, sofern keine 3D-Tangente die Richtung vorgibt. Koppeln Sie den Eingang im räumlichen Mechanismus mit einem Schubgelenk. Ein gespannter Schlauch begrenzt den Hub. Bei unzulässiger Biegung bleibt die letzte gültige Lage erhalten.
+Klicken Sie auf **Ausprobieren** und ziehen Sie am violetten Griff. Das Ende bewegt sich entlang der letzten Sehne. Jeder Abschnitt behält seine Länge. Zwischenhalter bleiben fest und erlauben eine Drehung, sofern keine 3D-Tangente die Richtung vorgibt. Für eine lineare Bewegung können Sie den Eingang mit einem Schubgelenk koppeln. Ein gespannter Schlauch begrenzt den Hub. Bei unzulässiger Biegung bleibt die letzte gültige Lage erhalten.
 
 ![Schlauch oder Kabel](../images/de/hose.png)
+
+Wählen Sie unter **Mechanismuseigenschaften** die Option **Flexibilitätseingang hinzufügen**. Wählen Sie für den Schlauch **Bewegliche Anschlüsse** und für jedes Ende eine Komponente des Mechanismus. Wählen Sie den Schlauch selbst, um ein Ende relativ zu seinem Körper festzuhalten. Die Ausgangslage legt Versatz und Ausrichtung fest. Legen Sie die Enden auf die Anschlüsse und lassen Sie genügend Länge für die Biegung. Nach der Bewegungsvorbereitung können Sie einen beweglichen Anschluss ziehen und ihn mit den Ringen im Rahmen der Gelenkfreiheiten drehen. X folgt der Tangente.
+
+![Bewegliche Anschlüsse](../images/de/hose-ends.png)

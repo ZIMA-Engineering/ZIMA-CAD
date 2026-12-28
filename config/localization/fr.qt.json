@@ -1,4 +1,11 @@
 {
+  "Drive": "Entraînement",
+  "Hose start": "Début du flexible",
+  "Hose end": "Fin du flexible",
+  "Moving fittings": "Raccords mobiles",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Le raccord suit ce composant à partir de sa position initiale. Sélectionnez le flexible lui-même pour y maintenir le raccord fixe.",
+  "Select both hose fittings.": "Sélectionnez les deux raccords du flexible.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Mouvement du flexible arrêté. Vérifiez la longueur, le rayon de courbure et les orientations des raccords.",
   "The hose or cable is taut. Further extension is blocked.": "Le flexible ou le câble est tendu. Toute extension supplémentaire est bloquée.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Le flexible ne permet pas ce mouvement. Vérifiez le rayon de courbure et les tangentes.",
   "Hose or cable": "Flexible ou câble",

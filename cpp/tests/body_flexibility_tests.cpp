@@ -355,6 +355,13 @@ void hose_matrix(const kernel::OcctKernel& engine) {
         document::DocumentSession restored(std::move(read),std::move(boundaries));
         document::PreparedBodyFlexibility replay(restored,restored.document().flexibility.front());
         check(replay.move_to(1).valid,"Lost spline path after reload");
+        check(replay.move_ends({},{}).valid,"Spline initial pose failed");
+        const auto original=replay.mesh().vertices;
+        const kernel::RigidTransform a{kernel::inertia_frame({1,-1,2}),{.5,0,.2}};
+        const kernel::RigidTransform b{kernel::inertia_frame({-1,1,-1}),{-.5,0,-.2}};
+        check(replay.move_ends(a,b).valid&&replay.mesh().vertices!=original,"Spline fitting motion failed");
+        near(replay.moving_attachment().translation,b.point(frame.frame.point({frame.length,0,0})),"Spline fitting detached");
+        check(replay.move_ends({},{}).valid&&replay.mesh().vertices==original,"Spline fitting reset failed");
     }
     for(bool planar:{true,false}) {
         auto part=document::PartDocument::create_default();

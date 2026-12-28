@@ -1,7 +1,8 @@
 // Disposable topology derived from exact native placement equations. Neither
 // the persisted schema nor the shared placement solver is changed by inference.
 std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion(const AssemblyDocument& source,const PlanarMechanismDefinition& authored) {
-    if(!authored.couplings.empty()||!authored.flexibility.empty())fail(MotionPreparationIssue::UnsupportedReference,authored.id);
+    if(!authored.couplings.empty()||std::ranges::any_of(authored.flexibility,
+        [](const auto& b){return !b.hose_ends;}))fail(MotionPreparationIssue::UnsupportedReference,authored.id);
     std::optional<MechanismFollower> inferred;
     AssemblyDocument geometry=source;
     for(auto& c:geometry.components) {

@@ -1,4 +1,11 @@
 {
+  "Drive": "Antrieb",
+  "Hose start": "Schlauchanfang",
+  "Hose end": "Schlauchende",
+  "Moving fittings": "Bewegliche Anschlüsse",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Der Anschluss folgt der Bewegung dieser Komponente ab der Ausgangslage. Wählen Sie den Schlauch selbst, um den Anschluss daran zu fixieren.",
+  "Select both hose fittings.": "Wählen Sie beide Schlauchanschlüsse.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Schlauchbewegung gestoppt. Prüfen Sie Länge, Biegeradius und Anschlussrichtungen.",
   "The hose or cable is taut. Further extension is blocked.": "Schlauch oder Kabel ist gespannt. Eine weitere Verlängerung ist gesperrt.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Der Schlauch lässt diese Bewegung nicht zu. Prüfen Sie Biegeradius und Tangenten.",
   "Hose or cable": "Schlauch oder Kabel",

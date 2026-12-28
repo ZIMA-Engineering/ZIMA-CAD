@@ -30,6 +30,8 @@ class PreparedBodyFlexibility {
 public:
     PreparedBodyFlexibility(const DocumentSession&,const BodyFlexibilityDefinition&);
     [[nodiscard]] bool source_current() const;
+    // Both motions are deltas from construction, expressed in the Part frame.
+    [[nodiscard]] mechanisms::FlexibilityResult move_ends(const kernel::RigidTransform& first,const kernel::RigidTransform& last,mechanisms::HoseRoll* roll=nullptr);
     [[nodiscard]] mechanisms::FlexibilityResult move_to(double);
     [[nodiscard]] const kernel::ViewerMesh& mesh() const { return display_; }
     [[nodiscard]] const kernel::ViewerMesh& nominal_mesh() const { return nominal_->mesh; }
@@ -43,6 +45,7 @@ public:
         return result;
     }
 private:
+    void publish_samples();
     PreparedBodyFlexibility(const DocumentSession&,const BodyFlexibilityDefinition&,double preview_angle);
     const DocumentSession* session_{};
     const PartDocument* document_{};

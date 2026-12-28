@@ -207,12 +207,19 @@ struct MechanismComponent {
     bool operator==(const MechanismComponent&) const = default;
 };
 
+// The two fittings follow immediate mechanism members. The construction
+// pose defines each mounting offset directly from its native sweep station.
+struct MechanismHoseEnds {
+    std::string first_occurrence,last_occurrence;
+    bool operator==(const MechanismHoseEnds&) const = default;
+};
 // A Part owns its deformation and native input identity. Only this mechanism
 // owns the coordinate association; repeated occurrences remain independent.
 struct MechanismFlexibilityBinding {
     std::string occurrence_id,definition_id,input_id,joint_id;
     double ratio{1}; // signed mm/mm or degrees/degrees, relative to construction
     std::string id{zima::kernel::make_stable_id()};
+    std::optional<MechanismHoseEnds> hose_ends;
     bool operator==(const MechanismFlexibilityBinding&) const = default;
 };
 struct MechanismJointPoint {

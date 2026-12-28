@@ -54,13 +54,6 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
                 !supplied_pitch.emplace(item.coupling_id,item.second).second)fail(MotionPreparationIssue::MissingReference,item.coupling_id);
         source_generations_.emplace_back(item.source,item.source->data_generation());
     }
-    if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
-        const auto inferred=prepare_placement_motion(source,authored);
-        if(inferred)prepare_follower(source,*inferred,{});
-        else if(authored.follower)prepare_follower(source,*authored.follower,sources);
-        return;
-    }
-    if(authored.kinematics!=MechanismKinematics::Spatial||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
     if(flexibility.size()!=authored.flexibility.size())fail(MotionPreparationIssue::MissingReference,id);
     std::set<std::string> prepared_flexibility;
     for(const auto& binding:flexibility) {
@@ -68,6 +61,48 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         if(expected==authored.flexibility.end()||*expected!=static_cast<const MechanismFlexibilityBinding&>(binding)||
                 !prepared_flexibility.insert(binding.id).second)fail(MotionPreparationIssue::MissingReference,binding.id);
     }
+    std::set<std::pair<std::string,std::string>> flexible_bodies;
+    const auto prepare_body=[&](const FlexibleMotionSource& binding) {
+        const auto* occurrence=source.find_occurrence(binding.occurrence_id);
+        if(!occurrence||!binding.source||
+                occurrence->source_document_id!=binding.source->document().document_id||
+                occurrence->source_kind!=ComponentSourceKind::Part||occurrence->derived_copy||source.owns_component_result(binding.occurrence_id))
+            fail(MotionPreparationIssue::MissingComponent,binding.occurrence_id);
+        const auto& definitions=binding.source->document().flexibility;
+        const auto definition=std::ranges::find(definitions,binding.definition_id,&document::BodyFlexibilityDefinition::id);
+        if(definition==definitions.end()||definition->input_id!=binding.input_id)
+            fail(MotionPreparationIssue::MissingReference,binding.definition_id);
+        if(!flexible_bodies.emplace(binding.occurrence_id,definition->body_id).second||
+           (binding.hose_ends&&definition->kind!=mechanisms::FlexibilityKind::Hose))
+            fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
+        std::unique_ptr<document::PreparedBodyFlexibility> motion;
+        try{motion=std::make_unique<document::PreparedBodyFlexibility>(*binding.source,*definition);}
+        catch(const std::bad_alloc&){throw;}
+        catch(const std::exception&){fail(MotionPreparationIssue::MissingReference,binding.definition_id);}
+        return std::pair{definition->body_id,std::move(motion)};
+    };
+    const auto prepare_ends=[&](const FlexibleMotionSource& binding,const auto& bodies) {
+        const auto index=[&](const std::string& occurrence) {
+            const auto body=std::ranges::find(bodies,occurrence,&mechanisms::TransmissionBody::id);
+            if(body==bodies.end())fail(MotionPreparationIssue::MissingComponent,occurrence);
+            return std::size_t(body-bodies.begin());
+        };
+        rolls_.emplace_back();
+        const auto& ends=*binding.hose_ends;
+        const PreparedHoseEnds links{index(binding.occurrence_id),index(ends.first_occurrence),index(ends.last_occurrence)};
+        auto [body,motion]=prepare_body(binding);
+        flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,std::move(body),
+            std::size_t(-1),0,0,std::move(motion),links});
+    };
+    if(infer_placement||std::ranges::any_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Spherical||j.kind==MechanismJointKind::Cylindrical;})){
+        const auto inferred=prepare_placement_motion(source,authored);
+        for(const auto& binding:flexibility)prepare_ends(binding,definition().bodies);
+        if(!flexible_.empty())checkpoint_.emplace(capture_pose());
+        if(inferred)prepare_follower(source,*inferred,{});
+        else if(authored.follower)prepare_follower(source,*authored.follower,sources);
+        return;
+    }
+    if(authored.kinematics!=MechanismKinematics::Spatial||!mechanism_has_motion_inputs(authored))fail(MotionPreparationIssue::InvalidDefinition,id);
     mechanisms::TransmissionDefinition d;d.independent_inputs=true;
     d.position_tolerance=linear_tolerance;d.angle_tolerance=angular_tolerance;
     std::map<std::string,std::size_t> members;const auto suppressed=source.effectively_suppressed_occurrences();
@@ -128,7 +163,8 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
     // Support selection order is not ownership. Orient the undirected joint
     // forest from its explicitly grounded members. Preserve the final edge
     // of a candidate spherical 4R for exact validation by the motion solver.
-    const bool four_r=authored.couplings.empty()&&!authored.follower&&authored.flexibility.empty()&&
+    const bool four_r=authored.couplings.empty()&&!authored.follower&&
+        std::ranges::all_of(authored.flexibility,[](const auto& b){return b.hose_ends.has_value();})&&
         std::ranges::count_if(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Revolute;})==4&&
         std::ranges::all_of(authored.joints,[](const auto& j){return j.kind==MechanismJointKind::Revolute||j.kind==MechanismJointKind::Fixed;});
     std::optional<std::size_t> closure;
@@ -295,29 +331,17 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
     d.driven_joint=authored.driven_joint_id.empty()
         ? std::size_t(std::ranges::find_if(d.joints,[](const auto& joint){return !joint.fixed;})-d.joints.begin())
         : joints.at(authored.driven_joint_id);
-    std::set<std::pair<std::string,std::string>> flexible_bodies;
     for(const auto& binding:flexibility) {
-        const auto* occurrence=source.find_occurrence(binding.occurrence_id);
-        if(!occurrence||!members.contains(binding.occurrence_id)||!binding.source||
-                occurrence->source_document_id!=binding.source->document().document_id||
-                occurrence->source_kind!=ComponentSourceKind::Part||occurrence->derived_copy||source.owns_component_result(binding.occurrence_id))
-            fail(MotionPreparationIssue::MissingComponent,binding.occurrence_id);
-        const auto& definitions=binding.source->document().flexibility;
-        const auto definition=std::ranges::find(definitions,binding.definition_id,&document::BodyFlexibilityDefinition::id);
-        if(definition==definitions.end()||definition->input_id!=binding.input_id)
-            fail(MotionPreparationIssue::MissingReference,binding.definition_id);
-        if(!joints.contains(binding.joint_id)||!std::isfinite(binding.ratio)||binding.ratio==0||
-                !flexible_bodies.emplace(binding.occurrence_id,definition->body_id).second)
+        if(binding.hose_ends){prepare_ends(binding,d.bodies);continue;}
+        if(!members.contains(binding.occurrence_id)||!joints.contains(binding.joint_id)||!std::isfinite(binding.ratio)||binding.ratio==0)
             fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
+        auto [body,motion]=prepare_body(binding);
         const auto index=joints.at(binding.joint_id);auto& joint=d.joints[index];
         const bool angular=joint.kind==mechanisms::JointKind::Revolute;
-        const bool leaf=definition->kind==mechanisms::FlexibilityKind::LeafSpring;
-        if(joint.fixed||(!leaf&&angular!=(definition->kind==mechanisms::FlexibilityKind::SpiralSpring)))
+        const auto kind=motion->definition().kind;
+        const bool leaf=kind==mechanisms::FlexibilityKind::LeafSpring;
+        if(joint.fixed||(!leaf&&angular!=(kind==mechanisms::FlexibilityKind::SpiralSpring)))
             fail(MotionPreparationIssue::InvalidDefinition,binding.joint_id);
-        std::unique_ptr<document::PreparedBodyFlexibility> motion;
-        try{motion=std::make_unique<document::PreparedBodyFlexibility>(*binding.source,*definition);}
-        catch(const std::bad_alloc&){throw;}
-        catch(const std::exception&){fail(MotionPreparationIssue::MissingReference,binding.definition_id);}
         const double factor=binding.ratio*(angular?180/std::numbers::pi:1.);
         if(!std::isfinite(factor)||factor==0)fail(MotionPreparationIssue::InvalidDefinition,binding.definition_id);
         const auto restrict=[&](std::optional<double> stop,bool lower) {
@@ -333,12 +357,12 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
         }else {
             restrict(motion->definition().lower,true);restrict(motion->definition().upper,false);
         }
-        flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,definition->body_id,index,
+        flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,std::move(body),index,
             factor,joint.construction_coordinate,std::move(motion)});
     }
     try{mechanism_=std::make_unique<mechanisms::TransmissionMechanism>(std::move(d));}
     catch(const std::exception&){fail(MotionPreparationIssue::InvalidDefinition,id);}
-    if(!flexible_.empty())checkpoint_.emplace(mechanism_->capture_pose());
+    if(!flexible_.empty())checkpoint_.emplace(capture_pose());
     if(authored.follower)prepare_follower(source,*authored.follower,sources);
 }
 // The guide is fixed in the owning Assembly frame. Its native segments are
@@ -469,7 +493,7 @@ void PreparedSpatialMotion::prepare_follower(const AssemblyDocument& source,cons
                 (std::lerp(curve.knots[k],curve.knots[k+1],double(j)/count)-first)/span));
         }
     }
-    checkpoint_.emplace(mechanism_->capture_pose());
+    checkpoint_.emplace(capture_pose());
 }
 
 std::span<const std::vector<Vec3>> PreparedSpatialMotion::guide_strokes() const {
@@ -575,26 +599,29 @@ bool PreparedSpatialMotion::source_current(const AssemblySession& session) const
         std::ranges::all_of(source_generations_,[](const auto& item){return item.first->data_generation()==item.second;});
 }
 AssemblyMotionResult PreparedSpatialMotion::move_joint(const AssemblySession& session,std::size_t joint,double input) {
+    hose_blocked_=false;
     if(!source_current(session))return {true,{}};
-    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    if(checkpoint_)static_cast<void>(capture_pose(*checkpoint_));
     const auto result=mechanism_->move_joint(joint,input);if(!result.valid())return {false,result};
     if(!follow_carrier()||!update_flexibility()) {
-        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        rollback_pose();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }
     update_poses();return {false,result};
 }
 bool PreparedSpatialMotion::restore_pose(const AssemblySession& session,const PoseCheckpoint& checkpoint) {
     if(!source_current(session))return false;
-    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
-    if(!mechanism_->restore_pose(checkpoint))return false;
-    if(!update_flexibility()){static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();return false;}
+    if(checkpoint_)static_cast<void>(capture_pose(*checkpoint_));
+    if(checkpoint.rolls.size()!=rolls_.size()||!mechanism_->restore_pose(checkpoint.rigid))return false;
+    rolls_=checkpoint.rolls;
+    if(!update_flexibility()){rollback_pose();return false;}
     update_poses();return true;
 }
 AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& session,std::size_t body,
         Vec3 local,Vec3 target,std::optional<Vec3> ray) {
+    hose_blocked_=false;
     if(!source_current(session))return {true,{}};
-    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    if(checkpoint_)static_cast<void>(capture_pose(*checkpoint_));
     if(follower_&&!follower_->cam&&body==follower_->body&&norm(sub(local,follower_->local))<=linear_tolerance) {
         const auto at=guide_frame();
         if(ray)*ray=at.inverse_direction(*ray);
@@ -604,26 +631,45 @@ AssemblyMotionResult PreparedSpatialMotion::move_point(const AssemblySession& se
     }
     const auto result=mechanism_->move_point(body,local,target,ray);if(!result.valid())return {false,result};
     if(!follow_carrier()||!update_flexibility()) {
-        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        rollback_pose();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }
     update_poses();return {false,result};
 }
-void PreparedSpatialMotion::reset(){if(!source_current(*session_))return;mechanism_->reset();restore_flexibility();update_poses();}
+void PreparedSpatialMotion::reset(){if(!source_current(*session_))return;hose_blocked_=false;
+    std::ranges::fill(rolls_,mechanisms::HoseRoll{});
+    mechanism_->reset();restore_flexibility();update_poses();
+}
 AssemblyMotionResult PreparedSpatialMotion::move_frame(const AssemblySession& session,std::size_t body,
         const kernel::RigidTransform& local,const kernel::RigidTransform& target,std::optional<Vec3> ray) {
+    hose_blocked_=false;
     if(!source_current(session))return {true,{}};
-    if(checkpoint_)static_cast<void>(mechanism_->capture_pose(*checkpoint_));
+    if(checkpoint_)static_cast<void>(capture_pose(*checkpoint_));
     const auto result=mechanism_->move_frame(body,local,target,ray);if(!result.valid())return {false,result};
     if(!follow_carrier()||!update_flexibility()) {
-        static_cast<void>(mechanism_->restore_pose(*checkpoint_));restore_flexibility();
+        rollback_pose();
         return {false,{mechanisms::MotionStatus::InvalidInput}};
     }
     update_poses();return {false,result};
 }
 bool PreparedSpatialMotion::update_flexibility() {
     if(!on_path())return false;
+    std::size_t hose_index=0;
     for(auto& value:flexible_) {
+        if(value.ends) {
+            const auto& e=*value.ends;
+            const auto& rest=definition().bodies;
+            const auto& now=body_poses();
+            // The renderer applies the hose occurrence motion. Express both
+            // carrier deltas in its current local frame exactly once.
+            const auto delta=[&](std::size_t member) {
+                if(member==e.hose||(now[member]==rest[member].construction&&now[e.hose]==rest[e.hose].construction))
+                    return Frame{};
+                return now[e.hose].inverse()*now[member]*rest[member].construction.inverse()*rest[e.hose].construction;
+            };
+            if(!value.motion->move_ends(delta(e.first),delta(e.last),&rolls_[hose_index++]).valid){hose_blocked_=true;return false;}
+            continue;
+        }
         const double coordinate=(mechanism_->coordinate(value.joint)-value.construction_coordinate)*value.factor;
         if(!std::isfinite(coordinate))return false;
         const auto& d=value.motion->definition();
@@ -639,6 +685,11 @@ bool PreparedSpatialMotion::update_flexibility() {
         if(!result.valid||std::abs(result.coordinate-coordinate)>tolerance)return false;
     }
     return true;
+}
+void PreparedSpatialMotion::rollback_pose() {
+    static_cast<void>(mechanism_->restore_pose(checkpoint_->rigid));
+    rolls_=checkpoint_->rolls;
+    restore_flexibility();
 }
 void PreparedSpatialMotion::restore_flexibility() {
     if(!update_flexibility())throw std::runtime_error("Failed to restore an accepted flexible mechanism pose");

@@ -1,4 +1,11 @@
 {
+  "Drive": "Drive",
+  "Hose start": "Hose start",
+  "Hose end": "Hose end",
+  "Moving fittings": "Moving fittings",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.",
+  "Select both hose fittings.": "Select both hose fittings.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Hose motion stopped. Check the length, bend radius and fitting directions.",
   "The hose or cable is taut. Further extension is blocked.": "The hose or cable is taut. Further extension is blocked.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "The hose cannot follow this motion. Check the bend radius and tangents.",
   "Hose or cable": "Hose or cable",

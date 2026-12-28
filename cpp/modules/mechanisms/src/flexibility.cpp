@@ -146,6 +146,22 @@ FlexibilityResult PreparedFlexibility::move_to(double requested) {
     output_.swap(trial_);attachment_=end;coordinate_=value;
     return {true,limited,value};
 }
+FlexibilityResult PreparedFlexibility::move_ends(const kernel::RigidTransform& first,const kernel::RigidTransform& last,HoseRoll* roll) {
+    if(!hose_||!first.valid()||!last.valid())return {false,false,coordinate_};
+    auto trial_roll=roll?*roll:HoseRoll{};
+    if(first==kernel::RigidTransform{}&&last==kernel::RigidTransform{}&&
+        std::ranges::all_of(trial_roll,[](double angle){return std::abs(angle)<std::numbers::pi;})) {
+        if(roll)*roll={};
+        reset();
+        return {true,false,0};
+    }
+    double travel{};
+    if(!hose_->evaluate_ends(first,last,source_,trial_,travel,trial_roll))return {false,true,coordinate_};
+    if(roll)*roll=trial_roll;
+    attachment_=last*end_frame(definition_,0);
+    output_.swap(trial_);coordinate_=travel;
+    return {true,false,travel};
+}
 void PreparedFlexibility::reset() {
     std::copy(source_.begin(),source_.end(),output_.begin());
     coordinate_=0;attachment_=end_frame(definition_,0);

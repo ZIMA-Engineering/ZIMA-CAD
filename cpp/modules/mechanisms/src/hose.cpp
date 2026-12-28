@@ -157,6 +157,7 @@ bool admissible(const Shape& shape,double radius) {
 struct Rail {
     Curve curve;
     double budget;
+    V first_width{},last_width{};
     Rail(const Span& s,double tol):curve(s),budget(length({&curve},tol/32)){}
 };
 // Reusable material stations. Gaussian length tables only locate sections
@@ -183,7 +184,8 @@ struct Stations {
         const auto i=std::min(unsigned(u*(sums.size()-1)),unsigned(sums.size()-2));
         return (sums[i]+partial(t(i),u))/sums.back();
     }
-    Jet station(double f)const {
+    Jet station(double f,double* parameter=nullptr)const {
+        if(parameter)*parameter=std::clamp(f,0.,1.);
         if(f<=0)return shape(0);
         if(f>=1)return shape(1);
         const double target=f*sums.back();
@@ -196,11 +198,34 @@ struct Stations {
             const auto next=u-error/norm(shape(u).d);
             u=next>a&&next<b?next:(a+b)/2;
         }
+        if(parameter)*parameter=u;
         return shape(u);
     }
 };
-struct Mapping { unsigned span{};double f{};V offset,tangent; };
-Mapping project(V p,const std::vector<Stations>& route) {
+// Minimal rotations along a rail carry the width direction of a ribbon.
+// The length and curvature checks are independent of this display frame.
+struct Transport {
+    std::array<V,65> tangents{},widths{};
+    Transport(const Shape& s,V width) {
+        for(unsigned i=0;i<widths.size();++i) {
+            const auto t=unit(s(double(i)/(widths.size()-1)).d);
+            if(i)width=rotate(width,tangents[i-1],t);
+            tangents[i]=t;
+            widths[i]=width=unit(width-t*dot(width,t));
+        }
+    }
+    V at(double u,V tangent)const {
+        const auto i=unsigned(std::clamp(u,0.,1.)*(widths.size()-1));
+        return rotate(widths[i],tangents[i],tangent);
+    }
+};
+V transverse(V axis,V guide) {
+    auto side=guide-axis*dot(guide,axis);
+    if(norm(side)<1e-8)side=cross(axis,std::abs(axis.z)<.9?V{0,0,1}:V{0,1,0});
+    return unit(side);
+}
+struct Mapping { unsigned span{};double f{};V offset,tangent,width; };
+Mapping project(V p,const std::vector<Stations>& route,const std::vector<Transport>& frames) {
     double best=std::numeric_limits<double>::infinity(),u=0;
     unsigned span=0;
     for(unsigned i=0;i<route.size();++i) {
@@ -242,8 +267,17 @@ Mapping project(V p,const std::vector<Stations>& route) {
         }
     }
     const auto& r=route[span];const auto v=r.shape(u);
-    return {span,r.fraction(u),p-v.p,unit(v.d)};
+    const auto tangent=unit(v.d);
+    return {span,r.fraction(u),p-v.p,tangent,frames[span].at(u,tangent)};
 }
+}
+
+kernel::RigidTransform hose_fitting_frame(const FlexibilityDefinition& d,bool last) {
+    const auto& segments=d.hose->spans;
+    const Curve curve(last?segments.back():segments.front());
+    const auto x=unit(curve(last?1:0).d);
+    const auto y=transverse(x,d.frame.direction({0,1,0})),z=cross(x,y);
+    return {{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},last?curve.b:curve.a};
 }
 
 double hose_span_length(const Span& span,double tolerance) {
@@ -277,9 +311,15 @@ struct PreparedHose::Data {
             }
         }
         std::vector<Stations> stations;
-        for(const auto& r:rails)stations.emplace_back(Shape{&r.curve});
+        std::vector<Transport> frames;
+        stations.reserve(rails.size());frames.reserve(rails.size());
+        for(auto& r:rails) {
+            const auto& s=stations.emplace_back(Shape{&r.curve});
+            r.first_width=transverse(unit(r.curve(0).d),d.frame.direction({0,1,0}));
+            r.last_width=frames.emplace_back(s.shape,r.first_width).widths.back();
+        }
         samples.reserve(points.size());
-        for(const auto& sample:points)samples.push_back(project(sample.point,stations));
+        for(const auto& sample:points)samples.push_back(project(sample.point,stations,frames));
     }
 
     // Length is convex in the amplitude (integral of a norm of affine
@@ -304,6 +344,142 @@ struct PreparedHose::Data {
             if(delta>0)high=mid;else low=mid;
         }
         return false;
+    }
+
+    using Frame=kernel::RigidTransform;
+    // Work in the moving start frame. A common motion of both fittings is
+    // then exactly rigid, including a half turn or rotation about the hose.
+    struct MotionSpan {
+        Frame first,last;
+        std::optional<Stations> stations;
+        std::optional<Transport> widths;
+        double roll{};
+        void apply(const Mapping& m,const FlexibilitySample& p,FlexibilitySample& out)const {
+            if(!stations||m.f<=0||m.f>=1) {
+                const auto& transform=m.f>=1?last:first;
+                out.point=transform.point(p.point);
+                out.normal=transform.direction(p.normal);
+                return;
+            }
+            double u{};
+            const auto v=stations->station(m.f,&u);
+            const auto x=unit(v.d),w=widths->at(u,x);
+            const auto y=w*std::cos(m.f*roll)+cross(x,w)*std::sin(m.f*roll);
+            const auto z=cross(x,y),binormal=cross(m.tangent,m.width);
+            const auto map=[&](V a){return x*dot(a,m.tangent)+y*dot(a,m.width)+z*dot(a,binormal);};
+            out.point=first.point(v.p+map(m.offset));
+            out.normal=first.direction(map(p.normal));
+        }
+    };
+    bool fit(const Rail& r,MotionSpan& span,double& previous)const {
+        if(span.first==span.last&&std::abs(previous)<std::numbers::pi){previous=0;return true;}
+        const auto& c=r.curve;
+        const auto relative=span.first.inverse()*span.last;
+        const V delta=relative.point(c.b)-c.b,original=c.b-c.a,chord=original+delta;
+        const double distance=norm(chord),tol=d.linear_tolerance;
+        if(!std::isfinite(distance)||distance<=tol||distance>r.budget+tol)return false;
+        const auto t0=unit(c(0).d),t1=unit(relative.direction(c(1).d));
+        Shape shape{&c};
+        if(std::abs(distance-r.budget)<=tol/2) {
+            if(norm(t0*distance-chord)>tol||norm(t1*distance-chord)>tol)return false;
+            shape={&c,0,delta};
+        }else {
+            const bool straight=r.budget-norm(original)<tol/32;
+            const auto axis=unit(chord);
+            const auto bend=transverse(axis,r.first_width);
+            // The control polygon bounds the zero-bow cubic's excess
+            // length by speed * (|t0-axis| + |t1-axis|) / 3. Reserve
+            // half the slack for bow, continuously through axial alignment.
+            const auto deviations=norm(t0-axis)+norm(t1-axis);
+            const auto speed=std::min(distance,1.5*(r.budget-distance)/std::max(1e-14,deviations));
+            const auto candidate=[&](double k) {
+                // At k=1 a curved rail has its original
+                // residual and derivative magnitudes, with the two prescribed
+                // directions. The added bow vanishes to first order at both ends.
+                Shape s{&c,k,delta};
+                const auto shift=chord-original*k;
+                s.start=shift*(-1);
+                s.end=(relative.direction(c(1).d)-c(1).d)*k-shift;
+                if(straight) {
+                    const auto h=bend*(4*r.budget*k);
+                    s.bow=h;
+                    s.skew=h*((d.hose->bias-.5)*2);
+                    const double handle=speed+(distance-speed)*k;
+                    s.start=t0*handle-c(0).d*k-shift;
+                    s.end=t1*handle-c(1).d*k-shift;
+                }else {
+                    s.skew=bend*(norm(delta)*(d.hose->bias-.5)*8*k);
+                }
+                return s;
+            };
+            if(!solve(r,candidate,shape))return false;
+        }
+        if(dot(unit(shape(0).d),t0)<1-1e-10||dot(unit(shape(1).d),t1)<1-1e-10)return false;
+        span.stations.emplace(shape);
+        const auto w=span.widths.emplace(shape,r.first_width).widths.back();
+        const auto target=relative.direction(r.last_width);
+        const auto angle=std::atan2(dot(t1,cross(w,target)),dot(w,target));
+        // Re-select the integer turn relative to the accepted pose. Derive
+        // the fractional part from the new frame without integrating drift.
+        constexpr double turn=2*std::numbers::pi;
+        span.roll=angle+turn*std::round((previous-angle)/turn);
+        previous=span.roll;
+        return true;
+    }
+
+    // A free grip can swivel only when both neighbouring rails have slack
+    // or when a taut neighbour determines its direction. A prescribed tangent
+    // stays in the Part frame. The same rotation is used on both sides.
+    Frame grip(std::size_t index,const Frame& first,const Frame& last)const {
+        if((index==1&&d.hose->lock_first_grip)||(index+1==rails.size()&&d.hose->lock_start))return {};
+        const auto& left=rails[index-1];const auto& right=rails[index];
+        const auto center=left.curve.b;
+        const auto l=center-left.curve.a,r=right.curve.b-center;
+        const auto a=index==1?center-first.point(left.curve.a):l;
+        const auto b=index+1==rails.size()?last.point(right.curve.b)-center:r;
+        if(a==l&&b==r)return {};
+        const auto tangent=unit(left.curve(1).d);
+        if(dot(tangent,unit(right.curve(0).d))<1-1e-10)return {};
+        const auto tol=d.linear_tolerance;
+        V target=tangent+(unit(a)-unit(l)+unit(b)-unit(r))*.5;
+        if(left.budget-norm(a)<=tol/2)target=unit(a);
+        else if(right.budget-norm(b)<=tol/2)target=unit(b);
+        target=unit(target);
+        const auto x=rotate({1,0,0},tangent,target),y=rotate({0,1,0},tangent,target),z=cross(x,y);
+        return {{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},center-rotate(center,tangent,target)};
+    }
+
+    bool spatial(const Frame& first,const Frame& last,const std::vector<FlexibilitySample>& source,
+                 std::vector<FlexibilitySample>& out,double& travel,HoseRoll& roll)const {
+        const auto n=rails.size();
+        const auto& c=rails.back().curve;
+        travel=norm(last.point(c.b)-(n==1?first.point(c.a):c.a))-norm(c.b-c.a);
+        if((d.lower&&travel<*d.lower-d.linear_tolerance)||(d.upper&&travel>*d.upper+d.linear_tolerance))return false;
+        const auto left=n>1?grip(1,first,last):Frame{};
+        const auto right=n>2?grip(n-1,first,last):left;
+        const auto frame=[&](std::size_t i) {
+            if(!i)return first;
+            if(i==n)return last;
+            if(i==1)return left;
+            if(i==n-1)return right;
+            return Frame{};
+        };
+        // At most the two terminal rails and their immediate neighbours move.
+        std::array<MotionSpan,4> spans;
+        const auto slot=[&](std::size_t i){return i<2?i:4-(n-i);};
+        for(std::size_t i=0;i<n;++i) {
+            if(i>=2&&i+2<n)continue;
+            auto& span=spans[slot(i)];
+            span.first=frame(i);span.last=frame(i+1);
+            if(!fit(rails[i],span,roll[slot(i)]))return false;
+        }
+        for(std::size_t i=0;i<source.size();++i) {
+            const auto& m=samples[i];
+            out[i]=source[i];
+            if(source[i].role==FlexibilityRole::Fixed||(m.span>=2&&m.span+2<n))continue;
+            spans[slot(m.span)].apply(m,source[i],out[i]);
+        }
+        return true;
     }
 
     using Motion=std::array<std::optional<Stations>,2>;
@@ -372,6 +548,12 @@ struct PreparedHose::Data {
 };
 PreparedHose::PreparedHose(const FlexibilityDefinition& d,const std::vector<FlexibilitySample>& s)
     :data_(std::make_shared<Data>(d,s)){}
+bool PreparedHose::evaluate_ends(const kernel::RigidTransform& first,const kernel::RigidTransform& last,
+        const std::vector<FlexibilitySample>& source,std::vector<FlexibilitySample>& out,double& travel,HoseRoll& roll)const {
+    try {
+        return data_->spatial(first,last,source,out,travel,roll);
+    }catch(const std::invalid_argument&){return false;}
+}
 bool PreparedHose::evaluate(double value,const std::vector<FlexibilitySample>& source,
         std::vector<FlexibilitySample>& out,kernel::RigidTransform& end)const {
     try {

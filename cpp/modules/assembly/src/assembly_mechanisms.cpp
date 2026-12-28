@@ -154,9 +154,13 @@ void AssemblyDocument::validate_mechanisms() const {
         std::set<std::pair<std::string,std::string>> flexible_inputs;
         for(const auto& b:m.flexibility) {
             require(!b.id.empty()&&flexible_ids.insert(b.id).second&&members.contains(b.occurrence_id)&&
-                !b.definition_id.empty()&&!b.input_id.empty()&&joint_ids.contains(b.joint_id)&&
+                !b.definition_id.empty()&&!b.input_id.empty()&&
                 flexible_inputs.emplace(b.occurrence_id,b.input_id).second&&std::isfinite(b.ratio)&&b.ratio!=0);
-            require(std::ranges::find(m.joints,b.joint_id,&MechanismJoint::id)->kind!=MechanismJointKind::Fixed);
+            if(b.hose_ends) {
+                require(b.joint_id.empty()&&b.ratio==1&&members.contains(b.hose_ends->first_occurrence)&&
+                    members.contains(b.hose_ends->last_occurrence));
+            }else require(joint_ids.contains(b.joint_id)&&
+                std::ranges::find(m.joints,b.joint_id,&MechanismJoint::id)->kind!=MechanismJointKind::Fixed);
         }
         std::set<std::pair<std::string,std::string>> released;
         for(const auto& row:m.released_placement_references)require(valid_binding(row)&&
@@ -197,8 +201,18 @@ Json mechanisms_json(const std::vector<PlanarMechanismDefinition>& definitions) 
             {"kind",c.kind==MechanismCouplingKind::RotationRatio?"rotation_ratio":"screw"},
             {"first_joint",c.first_joint},{"second_joint",c.second_joint},{"value",c.value},{"handedness",c.handedness},
             {"pitch_transmission",c.pitch_transmission?pitch_json(*c.pitch_transmission):Json(nullptr)}});
-        for(const auto& b:m.flexibility)value["flexibility"].push_back({{"id",b.id},{"occurrence_id",b.occurrence_id},
-            {"definition_id",b.definition_id},{"input_id",b.input_id},{"joint_id",b.joint_id},{"ratio",b.ratio}});
+        for(const auto& b:m.flexibility) {
+            Json row={{"id",b.id},{"occurrence_id",b.occurrence_id},{"definition_id",b.definition_id},{"input_id",b.input_id}};
+            if(b.hose_ends) {
+                row["version"]=2;
+                row["first_occurrence"]=b.hose_ends->first_occurrence;
+                row["last_occurrence"]=b.hose_ends->last_occurrence;
+            }else {
+                row["joint_id"]=b.joint_id;
+                row["ratio"]=b.ratio;
+            }
+            value["flexibility"].push_back(std::move(row));
+        }
         for(const auto& b:m.released_placement_references)value["released_placement_references"].push_back(binding_json(b));
         for(const auto& b:m.branches) {
             auto points=Json::array();for(const auto& p:b.points)points.push_back({{"joint_id",p.joint_id},{"second",p.second}});
@@ -291,7 +305,17 @@ std::vector<PlanarMechanismDefinition> mechanisms_from_json(const Json& definiti
         for(const auto& source:value.at("flexibility")) {
             MechanismFlexibilityBinding b;b.id=source.at("id");b.occurrence_id=source.at("occurrence_id");
             b.definition_id=source.at("definition_id");b.input_id=source.at("input_id");
-            b.joint_id=source.at("joint_id");b.ratio=source.at("ratio");m.flexibility.push_back(std::move(b));
+            // The original, unversioned record always drove one joint.
+            require(!source.contains("version")||source.at("version").is_number_integer());
+            const auto version=source.value("version",Json(1));
+            if(version==1) {
+                require(!source.contains("first_occurrence")&&!source.contains("last_occurrence"));
+                b.hose_ends.reset();b.joint_id=source.at("joint_id");b.ratio=source.at("ratio");
+            }else {
+                require(source_version>=83&&version==2&&!source.contains("joint_id")&&!source.contains("ratio"));
+                b.hose_ends=MechanismHoseEnds{source.at("first_occurrence"),source.at("last_occurrence")};
+            }
+            m.flexibility.push_back(std::move(b));
         }
         for(const auto& b:value.at("released_placement_references"))m.released_placement_references.push_back(binding_from(b));
         for(const auto& b:value.at("branches")) {

@@ -314,7 +314,9 @@ bool MechanismMotionController::position_program(double seconds) {
     if(!ok) {
         const auto step=program_->step()+1;
         stop_motor();
-        set_status(tr("Program stopped at step %1. The requested pose is unreachable.").arg(step));
+        auto message=tr("Program stopped at step %1. The requested pose is unreachable.").arg(step);
+        if(spatial_&&spatial_->hose_blocked())message+=" "+tr("Hose motion stopped. Check the length, bend radius and fitting directions.");
+        set_status(message);
         return false;
     }
     motor_elapsed_=seconds;
@@ -382,7 +384,8 @@ bool MechanismMotionController::position_motor(double elapsed_seconds) {
     if(!result.valid()) {
         stop_motor();
         if(result.source_changed){source_changed();return false;}
-        set_status(result.motion.status==mechanisms::MotionStatus::LimitReached?
+        set_status(spatial_&&spatial_->hose_blocked()?tr("Hose motion stopped. Check the length, bend radius and fitting directions."):
+            result.motion.status==mechanisms::MotionStatus::LimitReached?
             tr("The drive limit has been reached."):
             tr("This position or orientation is not reachable. The last valid pose is retained."));
         return false;
@@ -680,6 +683,7 @@ void MechanismMotionController::install_controls() {
         }
         using S=assembly::MotionInputStatus;
         if(result.status==S::AtLimit)set_status(tr("The drive limit has been reached."));
+        else if(result.status==S::Rejected&&spatial_&&spatial_->hose_blocked())set_status(tr("Hose motion stopped. Check the length, bend radius and fitting directions."));
         else if(result.status==S::Rejected)set_status(tr("This position or orientation is not reachable. The last valid pose is retained."));
         else if(result.status==S::InvalidRay)set_status(tr("Change the viewing direction to move this control."));
         else set_status(selected_grip_?tr("Ready. Drag the diamond to move; drag X, Y or Z to rotate the end."):tr("Ready. Drag an azure point on the green skeleton."));
@@ -749,6 +753,23 @@ void MechanismMotionController::prepare_grips() {
         const auto existing=std::ranges::find_if(grips_,[&](const auto& g){return g.body==body&&g.local==local;});
         if(existing!=grips_.end())existing->attached=true;
         else grips_.push_back({mechanism_id_+":guide",{},body,local,true});
+    }
+    for(const auto& item:spatial_->flexible_occurrences())if(item.ends) {
+        const auto& ends=*item.ends;
+        for(bool last:{false,true}) {
+            const auto body=last?ends.last:ends.first;
+            if(d.bodies[body].grounded)continue;
+            const auto fitting=mechanisms::hose_fitting_frame(item.motion->definition(),last);
+            const auto local=d.bodies[body].construction.inverse()*d.bodies[ends.hose].construction*fitting;
+            Grip grip{item.occurrence_id+":"+item.input_id+(last?":end":":start"),
+                      (last?tr("Hose end"):tr("Hose start")).toStdString(),body,local.translation,true,local.rotation};
+            const auto existing=std::ranges::find_if(grips_,[&](const auto& g){
+                const auto p=local.translation;
+                return g.body==body&&!g.attached&&std::hypot(g.local.x-p.x,g.local.y-p.y,g.local.z-p.z)<1e-8;
+            });
+            if(existing==grips_.end())grips_.push_back(std::move(grip));
+            else *existing=std::move(grip);
+        }
     }
     // Ordinary native Points attached to one moving occurrence are direct
     // manipulation grips. Their existing reference/placement persistence owns

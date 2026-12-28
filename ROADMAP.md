@@ -301,9 +301,10 @@ calculation. See the [Warren bridge example](examples/fem/README.md).
   [Body flexibility](doc/development/20261228-component-inputs-and-flexible-routes.md#body-flexibility-for-sweeps)
   holds each span length during linear travel and checks prescribed
   directions and minimum bend radius.
-- Attach the ends and optional intermediate guides to moving components.
-  Track fitting orientation as well as position so a rotating wrist can
-  twist the cable even if its centerline endpoints do not move.
+- [x] [Attach each fitting to a mechanism member](doc/development/20261228-component-inputs-and-flexible-routes.md#moving-fittings-in-a-spatial-mechanism).
+  Track position and orientation, including roll about the tangent.
+- [ ] Allow intermediate guides to follow other components. Currently
+  these points stay fixed relative to the hose Body.
 - Use a robot arm as the first example. Check bending, slack and torsion
   during playback and restore the original route when playback ends.
   Keep a visual deformation preview distinct from a physical stress analysis.

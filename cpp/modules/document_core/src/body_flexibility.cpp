@@ -181,6 +181,7 @@ ResolvedFlexibilityFrame hose_frame(const PartDocument& doc,const BodyFlexibilit
         const auto& curve=feature.sweep3d.path;
         if(curve.curve_points.size()<2)fail(FlexibilityPreparationIssue::MissingReference,id);
         const auto locked=[](const auto& p){return p.curve_tangent_enabled&&p.curve_tangent!=Curve3DTangentMode::Automatic;};
+        path->lock_first_grip=locked(curve.curve_points[1]);
         path->lock_start=locked(curve.curve_points[curve.curve_points.size()-2])||
             (curve.curve_type==Curve3DType::Arc&&curve.curve_points.size()==2);
         path->lock_end=locked(curve.curve_points.back());
@@ -626,9 +627,18 @@ mechanisms::FlexibilityResult PreparedBodyFlexibility::move_to(double value) {
         }catch(const std::exception&){return {false,false,coordinate()};}
     }
     const auto result=motion_->move_to(value);if(!result.valid)return result;
+    publish_samples();
+    return result;
+}
+mechanisms::FlexibilityResult PreparedBodyFlexibility::move_ends(const kernel::RigidTransform& first,const kernel::RigidTransform& last,mechanisms::HoseRoll* roll) {
+    if(!source_current())return {false,false,coordinate()};
+    const auto result=motion_->move_ends(first,last,roll);
+    if(result.valid)publish_samples();
+    return result;
+}
+void PreparedBodyFlexibility::publish_samples() {
     const auto& samples=motion_->samples();for(std::size_t i=0;i<display_.vertices.size();++i)display_.vertices[i]=samples[i].point;
     for(std::size_t edge=0;edge<display_.edges.size();++edge)for(std::size_t point=0;point<display_.edges[edge].points.size();++point)display_.edges[edge].points[point]=samples[edge_offsets_[edge]+point].point;
     for(std::size_t i=0;i<display_.points.size();++i)display_.points[i].position=samples[point_offsets_[i]].point;
-    return result;
 }
 }

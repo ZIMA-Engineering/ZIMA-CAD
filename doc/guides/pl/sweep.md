@@ -24,6 +24,10 @@ Zobacz [przeciągnięcie 2D](../../SWEEP_2D.md), [przeciągnięcie 3D](../../3D_
 
 W oknie **Właściwości elastyczności** wybierz **Wąż lub kabel**. Wskaż ścianę albo pozycję w drzewie dla przeciągnięcia bryłowego 2D lub 3D po otwartej ścieżce w osobnej bryle. Podaj minimalny promień gięcia. Zero wyłącza kontrolę. Wartość 0,5 rozkłada ugięcie symetrycznie.
 
-Kliknij **Spróbuj** i przeciągnij fioletowy uchwyt. Koniec porusza się wzdłuż cięciwy ostatniego odcinka. Każdy odcinek zachowuje długość. Uchwyty pośrednie pozostają w miejscu i umożliwiają obrót, o ile styczna krzywej 3D nie narzuca kierunku. W mechanizmie przestrzennym połącz wejście z przegubem przesuwnym. Napięty wąż ogranicza skok. Przy niedopuszczalnym zgięciu pozostaje ostatnie poprawne położenie.
+Kliknij **Spróbuj** i przeciągnij fioletowy uchwyt. Koniec porusza się wzdłuż cięciwy ostatniego odcinka. Każdy odcinek zachowuje długość. Uchwyty pośrednie pozostają w miejscu i umożliwiają obrót, o ile styczna krzywej 3D nie narzuca kierunku. W przypadku ruchu liniowego można połączyć wejście z przegubem przesuwnym. Napięty wąż ogranicza skok. Przy niedopuszczalnym zgięciu pozostaje ostatnie poprawne położenie.
 
 ![Wąż lub kabel](../images/pl/hose.png)
+
+W oknie **Właściwości mechaniczne** wybierz **Dodawanie elastycznego wejścia**. Dla węża wybierz **Ruchome końcówki** i przypisz do każdego końca komponent mechanizmu. Wybierz sam wąż, aby unieruchomić koniec względem jego bryły. Położenie początkowe określa przesunięcie i orientację. Umieść końce na złączkach i pozostaw zapas długości na zginanie. Po przygotowaniu ruchu przeciągnij ruchomą końcówkę lub obróć ją pierścieniami w granicach swobody przegubów. Oś X biegnie wzdłuż stycznej.
+
+![Ruchome końcówki](../images/pl/hose-ends.png)

@@ -32,6 +32,10 @@ et le [balayage hélicoïdal](../../HELICAL_SWEEP.md).
 
 Dans **Propriétés de flexibilité**, choisissez **Flexible ou câble**. Sélectionnez une face ou le nœud d’un balayage solide 2D ou 3D ouvert dans un corps distinct. Indiquez le rayon de courbure minimal. Zéro désactive le contrôle. La valeur 0,5 répartit la flèche symétriquement.
 
-Cliquez sur **Essayer** et déplacez la poignée violette. L’extrémité suit la corde du dernier tronçon. Chaque tronçon garde sa longueur. Les attaches intermédiaires restent en place et permettent la rotation, sauf si une tangente 3D impose la direction. Dans le mécanisme spatial, liez cette entrée à une glissière. Un flexible tendu limite la course. Une courbure impossible conserve la dernière position valide.
+Cliquez sur **Essayer** et déplacez la poignée violette. L’extrémité suit la corde du dernier tronçon. Chaque tronçon garde sa longueur. Les attaches intermédiaires restent en place et permettent la rotation, sauf si une tangente 3D impose la direction. Pour un déplacement linéaire, vous pouvez lier cette entrée à une glissière. Un flexible tendu limite la course. Une courbure impossible conserve la dernière position valide.
 
 ![Flexible ou câble](../images/fr/hose.png)
+
+Dans **Propriétés du mécanisme**, choisissez **Ajouter une entrée de flexibilité**. Sélectionnez **Raccords mobiles** pour le flexible et un composant du mécanisme pour chaque extrémité. Sélectionnez le flexible lui-même pour fixer une extrémité par rapport à son corps. La position initiale définit le décalage et l’orientation. Placez les extrémités sur les raccords et gardez assez de longueur pour la courbure. Après la préparation du mouvement, faites glisser un raccord mobile ou tournez ses anneaux dans les limites des liaisons. X suit la tangente.
+
+![Raccords mobiles](../images/fr/hose-ends.png)

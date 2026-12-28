@@ -1,4 +1,11 @@
 {
+  "Drive": "Pohon",
+  "Hose start": "Začátek hadice",
+  "Hose end": "Konec hadice",
+  "Moving fittings": "Pohyblivé koncovky",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Koncovka sleduje pohyb této součásti z výchozí polohy. Má-li zůstat pevná vůči hadici, vyber samotnou hadici.",
+  "Select both hose fittings.": "Vyber obě koncovky hadice.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Pohyb hadice se zastavil. Zkontroluj délku, poloměr ohybu a směry koncovek.",
   "The hose or cable is taut. Further extension is blocked.": "Dosažena plná délka hadice nebo kabelu. Další natažení je zablokováno.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Hadice tento pohyb neumožňuje. Zkontrolujte poloměr ohybu a tečny.",
   "Hose or cable": "Hadice nebo kabel",

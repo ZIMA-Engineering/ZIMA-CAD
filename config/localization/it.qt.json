@@ -1,4 +1,11 @@
 {
+  "Drive": "Azionamento",
+  "Hose start": "Inizio tubo",
+  "Hose end": "Fine tubo",
+  "Moving fittings": "Raccordi mobili",
+  "The fitting follows this component from its construction position. Select the hose itself to keep the fitting fixed on it.": "Il raccordo segue il componente dalla posizione iniziale. Seleziona il tubo stesso per mantenere il raccordo fisso rispetto al tubo.",
+  "Select both hose fittings.": "Seleziona entrambi i raccordi del tubo.",
+  "Hose motion stopped. Check the length, bend radius and fitting directions.": "Movimento del tubo arrestato. Controlla la lunghezza, il raggio di curvatura e la direzione dei raccordi.",
   "The hose or cable is taut. Further extension is blocked.": "Il tubo flessibile o il cavo è teso. Non è possibile estenderlo oltre.",
   "The hose cannot follow this motion. Check the bend radius and tangents.": "Il tubo flessibile non consente questo movimento. Verificare il raggio di curvatura e le tangenti.",
   "Hose or cable": "Tubo flessibile o cavo",
