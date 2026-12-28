@@ -1127,9 +1127,10 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
     // Only the displayed file has independent tool rows. Nested assemblies
     // retain their occurrence as the common owner of tools and history.
     const bool top=parent_path.occurrence_ids.empty();
-    const auto group=[&](const char* role,const QString& label,const char* icon) {
+    const auto group=[&](const char* role,const QString& label,const char* icon,QTreeWidgetItem* folder=nullptr) {
         auto* item=new QTreeWidgetItem(QStringList{label});
-        if(top)parent->parent()->insertChild(parent->parent()->indexOfChild(parent),item);
+        if(folder)folder->addChild(item);
+        else if(top)parent->parent()->insertChild(parent->parent()->indexOfChild(parent),item);
         else parent->addChild(item);
         item->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         item->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
@@ -1161,7 +1162,8 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     renders->setExpanded(true);
-    auto* fem=group("assembly-fem-group",tr("FEM"),"fem");
+    auto* simulations=group("document-simulations",tr("Simulations"),"web-folder");
+    auto* fem=group("assembly-fem-group",tr("FEM"),"fem",simulations);
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& study:owner->session.document().fem_studies) {
         auto* row=new QTreeWidgetItem(fem,{QString::fromStdString(study.name)});
         row->setData(0,Qt::UserRole,QString::fromStdString(study.id));
@@ -1181,7 +1183,7 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         row->setExpanded(active);
     }
     fem->setExpanded(true);
-    auto* cfd_group=group("document-cfd",tr("CFD"),"cfd");
+    auto* cfd_group=group("document-cfd",tr("CFD"),"cfd",simulations);
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))
         populate_cfd_studies(cfd_group,owner->session.document().cfd_studies);
     auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");

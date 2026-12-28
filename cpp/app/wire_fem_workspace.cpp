@@ -1786,8 +1786,8 @@ void WireFemWorkspace::populate(AssemblyWorkspaceWindow& w){
     auto* state=active(w)?w.wire_fem_->state_.get():nullptr;
     auto* tree=w.tree_;
     const QSignalBlocker block(tree);
-    auto* groups=model_tree_groups(tree);
-    for(int i=0;i<groups->childCount();++i){
+    auto* groups=model_tree_simulations(tree);
+    for(int i=0;groups&&i<groups->childCount();++i){
         auto* group=groups->child(i);
         const auto role=group->data(0,Qt::UserRole+3);
         if(role!="part-fem-group"&&role!="assembly-fem-group")continue;
@@ -1816,6 +1816,7 @@ void WireFemWorkspace::populate(AssemblyWorkspaceWindow& w){
             if(expanded)row->setExpanded(true);
             for(int j=0;j<std::min(2,int(open.size()));++j)row->child(j)->setExpanded(open[j]);
             if(current){
+                groups->setExpanded(true);
                 group->setExpanded(true);
                 state->study_row=tree->indexFromItem(row);
                 state->tree_dirty=false;

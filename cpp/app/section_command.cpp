@@ -303,19 +303,22 @@ void AssemblyWorkspaceWindow::update_section_ui(){
     if(const auto* part=workspace_.open_part(id)) {
         root->setData(0,model_group_start_role,true);
         int position=0;
-        const auto add_group=[&](const QString& name,const char* role,const char* icon) {
+        const auto add_group=[&](const QString& name,const char* role,const char* icon,QTreeWidgetItem* parent=nullptr) {
             auto* folder=new QTreeWidgetItem(QStringList{name});
             folder->setData(0,Qt::UserRole+2,QString::fromStdString(id));
             folder->setData(0,Qt::UserRole+3,role);
             folder->setFlags(Qt::ItemIsEnabled|Qt::ItemIsSelectable);
             folder->setIcon(0,resource_tree_icon(icon));
-            model_tree_groups(tree_)->insertChild(position++,folder);
+            if(parent)parent->addChild(folder);
+            else model_tree_groups(tree_)->insertChild(position++,folder);
             folder->setExpanded(true);
             return folder;
         };
         auto* render_group=add_group(tr("Renders"),"document-renders","render");
-        auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem");
-        populate_cfd_studies(add_group(tr("CFD"),"document-cfd","cfd"),part->session.document().cfd_studies);
+        auto* simulations=add_group(tr("Simulations"),"document-simulations","web-folder");
+        simulations->setExpanded(false);
+        auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem",simulations);
+        populate_cfd_studies(add_group(tr("CFD"),"document-cfd","cfd",simulations),part->session.document().cfd_studies);
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
         std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {

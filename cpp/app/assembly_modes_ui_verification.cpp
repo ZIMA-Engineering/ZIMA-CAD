@@ -1114,12 +1114,15 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
                     "Top Assembly activation changed camera/datum scale or calculated geometry");
             };
-            check(root&&root->childCount()==5&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
-                root->child(1)->data(0,Qt::UserRole+3)=="assembly-fem-group"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="document-cfd"&&
-                root->child(3)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(4)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+            check(root&&root->childCount()==4&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
+                root->child(1)->data(0,Qt::UserRole+3)=="document-simulations"&&
+                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
+                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
             for(const auto& path:{std::string{},outer_path,repeated_path}) {
+                const auto* simulations=row("document-simulations",path);
+                check(simulations&&simulations->childCount()==2&&simulations->child(0)==row("assembly-fem-group",path)&&
+                    simulations->child(1)==row("document-cfd",path)&&simulations->text(0)==settings.qt_translations.value("Simulations"),
+                    "Simulation tools lost their occurrence or translation");
                 const auto* model=row("assembly-model-group",path);
                 check(model&&model->childCount()>=2&&model->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
                     model->child(1)==row("document-sections",path)&&model->data(0,model_group_start_role).toBool()==path.empty(),

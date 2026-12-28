@@ -1,3 +1,4 @@
+#include "model_tree.hpp"
 #include "appearance_dialog.hpp"
 #include "../common/datum_display.hpp"
 #include "assembly_workspace_window.hpp"
@@ -117,7 +118,10 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             QTreeWidgetItem* group=nullptr;
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3).toString()==role){group=*it;break;}
             check(group,"Document group is missing");
-            check(!group->parent(),"Document tool is nested under the file");tree->scrollToItem(group);flush();
+            const bool fem=QString(role)=="part-fem-group"||QString(role)=="assembly-fem-group";
+            check(group->parent()==(fem?model_tree_simulations(tree):model_tree_groups(tree)),"Tool is in the wrong folder");
+            for(auto* parent=group->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->scrollToItem(group);flush();
             bool used=false;QTimer timer;timer.setInterval(10);
             QObject::connect(&timer,&QTimer::timeout,[&]{if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget())) {
                 timer.stop();auto* action=menu->findChild<QAction*>(action_name);
@@ -158,9 +162,13 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(button&&button->isVisible()&&button->isEnabled(),"Create Render is absent from the visible right command panel");
             return button;
         };
-        const auto check_body_modes=[&] {
+        const auto check_body_modes=[&](bool file_tools) {
             int previous=-1;
-            for(auto* button:{window.modeling_mode_button_,window.cam_mode_button_,window.fem_mode_button_,window.render_mode_button_}) {
+            for(auto* button:{window.modeling_mode_button_,window.cam_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
+                if(!file_tools&&button!=window.modeling_mode_button_) {
+                    check(!button->isVisible()&&!window.applications_menu_->actions().contains(button->defaultAction()),"Part still offers file tools");
+                    continue;
+                }
                 check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Part mode buttons unavailable or out of order");
                 previous=button->x();
             }
@@ -170,14 +178,19 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         auto* member_fem=window.findChild<QAction*>("wireFemCreateAction");
         check(member_fem,"Member FEM creation action is missing");
         const auto check_body_commands=[&] {
-            check_body_modes();
+            check_body_modes(false);
             check(window.modeling_mode_button_->isChecked(),"Part did not return to Bodies");
             auto* root=tree->topLevelItem(0);check(root&&root->data(0,Qt::UserRole+3)=="model-file","Missing displayed file");
             for(int i=0;i<root->childCount();++i) {
                 auto* item=root->child(i);
                 const auto role=item->data(0,Qt::UserRole+3).toString();
-                if(role=="part-fem-group"||role=="part-cam-group") {
-                    const bool fem=role=="part-fem-group";
+                if(role=="document-simulations"||role=="part-cam-group") {
+                    const bool fem=role=="document-simulations";
+                    if(fem) {
+                        check(item->childCount()==2&&item->child(0)->data(0,Qt::UserRole+3)=="part-fem-group"&&
+                            item->child(1)->data(0,Qt::UserRole+3)=="document-cfd","Part Simulations group is incomplete");
+                        item=item->child(0);
+                    }
                     const auto icon=item->icon(0).pixmap(24).toImage();
                     check(!icon.isNull()&&icon==item->icon(0).pixmap(24,QIcon::Normal,QIcon::On).toImage()&&
                         icon==(fem?window.fem_mode_button_:window.cam_mode_button_)->icon().pixmap(24).toImage()&&
@@ -197,7 +210,9 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             }
             const auto commands=window.tools_toolbar_->actions();
             const auto inserted=window.command_insert_menu_->actions();
-            const QList<QAction*> shortcuts{window.section_action_,window.create_fem_action_,member_fem,create,window.create_cam_action_};
+            for(auto* action:{window.create_fem_action_,member_fem,create,window.create_cam_action_})
+                check(!inserted.contains(action)&&!commands.contains(action),"File action leaked into Part");
+            const QList<QAction*> shortcuts{window.section_action_};
             const auto n=shortcuts.size();
             check(inserted.size()>n+1&&inserted.mid(0,n)==shortcuts&&inserted[n]->isSeparator()&&
                 inserted[n+1]==window.create_body_action_,"Part Insert shortcuts missing or out of order");
@@ -207,13 +222,29 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         };
         check_body_commands();
         const auto calls_before_modes=kernel::body_calculation_count.load();
+        tree->itemDoubleClicked(model_tree_groups(tree),0);flush();check_body_modes(true);
+        check(model_tree_groups(tree)->background(0).color()==QColor("#4DD811")&&
+            model_tree_root(tree)->background(0).color()!=QColor("#4DD811"),"File and Part share activation");
+        for(auto* action:{window.create_fem_action_,member_fem,create,window.create_cam_action_})
+            check(window.command_insert_menu_->actions().count(action)==1,"File overview lost its shortcut");
+        tree->itemDoubleClicked(model_tree_root(tree),0);flush();check_body_commands();
+        const auto enter_group=[&](const char* role) {
+            QTreeWidgetItem* item=nullptr;
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)==role){item=*it;break;}
+            check(item,"Mode group missing");
+            for(auto* parent=item->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            // Dispatch only after the iterator is gone. Activation rebuilds the Tree.
+            tree->itemDoubleClicked(item,0);flush();
+        };
         const auto empty_mode=[&](QToolButton* button,QAction* command) {
-            button->click();flush();check_body_modes();
             const auto expected=button==window.fem_mode_button_?"part-fem-group":
                 button==window.cam_mode_button_?"part-cam-group":"document-renders";
+            enter_group(expected);check_body_modes(true);
             bool found=false;
-            for(int i=0;i<tree->topLevelItemCount();++i) {
-                auto* item=tree->topLevelItem(i);
+            for(QTreeWidgetItemIterator it(tree);*it;++it) {
+                auto* item=*it;
+                const auto role=item->data(0,Qt::UserRole+3).toString();
+                if(role!="document-renders"&&role!="part-fem-group"&&role!="part-cam-group"&&role!="document-cfd"&&role!="part-result-body")continue;
                 const bool active=item->data(0,Qt::UserRole+3)==expected;
                 found|=active;
                 check((item->background(0).color()==QColor("#4DD811"))==active,"Part mode highlight mismatch");
@@ -241,7 +272,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         create_from_group("document-renders","createRenderFromGroupAction");check(settings()&&settings()->windowType()==Qt::SubWindow,"Render settings are not shared internal Properties");
         check(window.rect().contains(settings()->geometry())&&settings()->buttons()->isVisible(),"Render settings exceed the application bounds");
         settings()->reject();flush();check_body_commands();check(session.revision()==revision,"Render creation Cancel changed the document");
-        window.render_mode_button_->click();flush();
+        enter_group("document-renders");
         render_command_button()->click();flush();auto* dialog=settings();check(dialog,"Right-panel Render button did not open settings");
         const auto render_id=dialog->pending.scope.id;dialog->findChild<QSpinBox*>("renderWidth")->setValue(320);dialog->findChild<QSpinBox*>("renderHeight")->setValue(200);dialog->findChild<QSpinBox*>("renderSamples")->setValue(8);
         const auto initial_camera=dialog->pending.render->objects.front();
@@ -249,11 +280,11 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(!settings()&&window.active_render_body()&&row(render_id),"Render creation did not commit/activate via middle double-click");
         {
             auto* item=row(render_id);auto* group=render_group();check(group&&item->parent()==group,"Render definition is outside its document group");
-            check(tree->indexOfTopLevelItem(group)==0,"Renders must be the first Part tool group");
+            check(model_tree_groups(tree)->indexOfChild(group)==0,"Renders must be the first Part tool group");
             check(item->isExpanded(),"Moving Render below Sections collapsed its camera/source rows");
             check(!window.view_toolbar_->actions().contains(window.section_action_)&&!window.section_action_->icon().isNull(),"Section action did not leave the View toolbar or lost its Tree icon");
         }
-        check_body_modes();
+        check_body_modes(true);
         check(!window.sketch_action_->isEnabled()&&window.render_mode_button_->isChecked(),"Render editing context exposes material commands");
         check(!window.tools_toolbar_->actions().contains(window.export_action_),"Render Body exposes image Export outside the gallery");
         const auto definition=[&]()->const document::RenderDefinition&{return *session.document().body_history.find(render_id)->render;};
@@ -491,7 +522,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(session.revision()>background_started&&window.render_running(),"Model editing did not proceed during rendering");
         QElapsedTimer edit_time;edit_time.start();window.show_tree_item_properties(row(floor.id));flush();
         auto* modeling=window.properties_dialog_;check(modeling,"Ordinary feature Properties did not open during rendering");
-        auto* length=modeling->findChild<QDoubleSpinBox*>("extrusionHeight");
+        auto* length=modeling->findChild<QDoubleSpinBox*>("featureSideValue0");
         check(length,"Background modeling fixture lost its extrusion length control");length->setValue(3);flush();
         modeling->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         check(!window.properties_dialog_&&std::abs(test::rectangular_depth(*session.document().find_container(floor.id))-6)<1e-8,
@@ -540,6 +571,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                     "Transparent plastic preset is not translated in the actual palette");
                 plastics.hide();
             }
+            check(model_tree_simulations(tree)&&model_tree_simulations(tree)->text(0)==localized.qt_translations.value("Simulations"),"Simulations group did not translate");
             check(render_group()&&render_group()->text(0)==localized.qt_translations.value("Renders"),"Render group did not translate");
             const auto before_switch=session.revision();
             window.modeling_mode_button_->click();flush();check_body_commands();
@@ -552,7 +584,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 window.command_insert_menu_->actions().contains(window.pattern_action_),"Localized Part commands are incorrect");
             if(std::string_view(language)=="cs")check(window.grab().save(QString::fromStdWString((directory/"render-section-commands.png").wstring())),"Command-panel screenshot failed");
             if(capture_language)capture_guide(window,"render-section-commands");
-            window.render_mode_button_->click();flush();
+            enter_group("document-renders");
             check(window.active_render_id()==render_id&&session.revision()==before_switch,"Render did not resume without edits");
             window.show_render_result();flush();page=window.active_render_page_;
             for(const auto& control:std::vector<std::pair<const char*,const char*>>{{"renderKeepImage","Save to Part"},{"renderRenameImage","Rename"},{"renderDeleteImage","Delete image"}})

@@ -2264,6 +2264,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                item->data(0,Qt::UserRole+3)=="mechanism-motor"||
                item->data(0,Qt::UserRole+3)=="mechanism-anchor"||
                item->data(0,Qt::UserRole+3)=="document-renders"||
+               item->data(0,Qt::UserRole+3)=="document-simulations"||
                item->data(0,Qt::UserRole+3)=="document-cfd"||
                item->data(0,Qt::UserRole+3)=="part-fem-group"||
                item->data(0,Qt::UserRole+3)=="part-cam-group"||
@@ -2875,9 +2876,14 @@ void AssemblyWorkspaceWindow::create_layout() {
             const auto role=item->data(0,Qt::UserRole+3).toString();
             auto owner=item->data(0,Qt::UserRole).toString().toStdString();
             const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
-            if(role=="model-file"&&!section_dialog_) {
-                if(workspace_.open_part(workspace_.displayed_document_id()))activate_body({});
-                else activate_assembly_group(model_tree_root(tree_));
+            if(role=="document-simulations")return;
+            if((role=="model-file"||role=="part-result-body")&&!section_dialog_) {
+                if(workspace_.open_part(workspace_.displayed_document_id()))activate_body({},role=="model-file");
+                else if(role=="model-file")activate_assembly_group(model_tree_root(tree_));
+                return;
+            }
+            if(!section_dialog_&&(role=="part-fem-group"||role=="part-cam-group"||role=="document-renders"||role=="assembly-fem-group")) {
+                activate_assembly_group(item);
                 return;
             }
             if(role.startsWith("document-section")&&!section_tree_editable(item))return;
@@ -2968,7 +2974,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 if(exec_tree_menu(menu,item,position)==edit)edit_occurrence_history(item);
                 return;
             }
-            if(item&&item->data(0,Qt::UserRole+3)=="model-file") {
+            if(item&&item->data(0,Qt::UserRole+3)=="document-simulations")return;
+            const bool file_menu=item&&item->data(0,Qt::UserRole+3)=="model-file";
+            if(file_menu) {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 item=model_tree_root(tree_);
                 if(!item)return;
@@ -3404,19 +3412,15 @@ void AssemblyWorkspaceWindow::create_layout() {
                 QMenu menu(this);
                 menu.setObjectName("partActivationMenu");
                 const auto* link_target=workspace_.open_part(workspace_.active_document_id());
-                const bool active=link_target&&active_application_==ApplicationMode::Modeling&&link_target->session.document().body_history.active_body_id().empty();
+                const bool body_list=link_target&&active_application_==ApplicationMode::Modeling&&link_target->session.document().body_history.active_body_id().empty();
+                const bool active=body_list&&(file_menu==part_file_overviews_.contains(workspace_.displayed_document_id()));
                 auto* activate = add_activation_action(menu,item->icon(0),active);
                 activate->setObjectName("activatePartAction");
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
-                auto* create_fem=menu.addAction(resource_icon("fem"),tr("Create solid FEM"));
-                create_fem->setObjectName("createFemFromPartAction");
-                auto* wire=menu.addAction(resource_icon("fem"),tr("Create member FEM"));
-                auto* create_cam=menu.addAction(resource_icon("cam"),tr("Create CAM"));create_cam->setObjectName("createCamFromPartAction");
-                auto* create_render=menu.addAction(resource_icon("render"),tr("Create Render"));create_render->setObjectName("createRenderFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
                 insert_body->setObjectName("insertLinkedBodyAction");
-                insert_body->setEnabled(active&&workspace_.active_document_id()==workspace_.displayed_document_id());
+                insert_body->setEnabled(body_list&&workspace_.active_document_id()==workspace_.displayed_document_id());
                 auto* parameters = menu.addAction(resource_icon("parameters"), tr("Parametry…"));
                 parameters->setObjectName("treeDocumentParametersAction");
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
@@ -3425,12 +3429,8 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const auto selected=exec_tree_menu(menu,item,position);
                 if (selected==parameters) edit_parameters_for_document(workspace_.displayed_document_id());
                 else if (selected==family) edit_family_table_for_document(workspace_.displayed_document_id());
-                else if (selected==activate) activate_body({});
+                else if (selected==activate) activate_body({},file_menu);
                 else if (selected==create_body) { activate_body({});show_body_properties(); }
-                else if (selected==create_fem) { activate_body({});show_fem_body_properties(); }
-                else if (selected==wire) WireFemWorkspace::start(*this);
-                else if (selected==create_cam) { activate_body({});show_cam_body_properties(); }
-                else if (selected==create_render) { activate_body({});show_render_body_properties(); }
                 else if (selected==insert_body) insert_linked_body();
                 return;
             }

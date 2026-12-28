@@ -973,6 +973,7 @@
   "Create Extrusion and Revolution in a Part. Assemblies support reference geometry.": "Tworzenie extruzji i obrotu w części. Assemblies support reference geometria.",
   "Repair unresolved FEM conditions before calculation.": "Naprawa nierozwiązanych warunków MES przed obliczeniem.",
   "Create section": "Utwórz przekrój",
+  "Simulations": "Symulacje",
   "Renders": "Rendery",
   "CAM": "CAM",
   "CAM setup properties": "Właściwości ustawienia CAM",

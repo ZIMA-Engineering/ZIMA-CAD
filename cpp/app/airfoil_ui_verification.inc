@@ -200,7 +200,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     const auto enter_cfd=[&] {
         auto* tree=owner.findChild<QTreeWidget*>("documentTree");
         const auto group=[&]()->QTreeWidgetItem* {
-            auto* groups=tree?model_tree_groups(tree):nullptr;
+            auto* groups=tree?model_tree_simulations(tree):nullptr;
             for(int i=0;groups&&i<groups->childCount();++i)
                 if(auto* row=groups->child(i);row->data(0,Qt::UserRole+3)=="document-cfd")return row;
             return nullptr;
@@ -624,7 +624,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
         require(dialog.isNull(),"Middle-button OK");
         auto* tree=owner.findChild<QTreeWidget*>("documentTree");
         QTreeWidgetItem* studies=nullptr;
-        auto* groups=tree?model_tree_groups(tree):nullptr;
+        auto* groups=tree?model_tree_simulations(tree):nullptr;
         for(int i=0;groups&&i<groups->childCount();++i)
             if(auto* group=groups->child(i);group->data(0,Qt::UserRole+3)=="document-cfd")studies=group;
         require(studies&&studies->childCount()>0,"CFD definition absent in Tree");
@@ -738,9 +738,15 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
                 const auto shape=panel->domain()->shape;
                 settings.theme="light";apply_application_appearance(app,settings);flush();
                 const auto light=scene->grab().toImage();
+                const auto light_panel=panel->palette().window().color();
                 if(!capture.isEmpty())require(panel->grab().save(capture+"/cs-tunnel-light.png"),"Light tunnel");
                 settings.theme="dark";apply_application_appearance(app,settings);flush();
-                require(scene->grab().toImage()!=light&&panel->domain()->shape==shape,"Tunnel palette without rebuild");
+                // view_theme() intentionally keeps the CAD background constant.
+                // The dialog follows the desktop palette without rebuilding the air domain.
+                const auto dark=scene->grab().toImage();
+                require(panel->palette().window().color()!=light_panel&&!light.isNull()&&!dark.isNull()&&
+                    light.pixelColor(2,2)==dark.pixelColor(2,2)&&panel->domain()->shape==shape,
+                    "Tunnel palette without rebuild");
             }
             if(!capture.isEmpty())require(owner.grab().save(capture+"/"+lang+"-tunnel.png"),"Tunnel capture");
             panel->reject();flush();

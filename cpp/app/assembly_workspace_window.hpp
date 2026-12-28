@@ -374,6 +374,9 @@ private:
     std::array<QAction*, 12> application_actions_{};
     ApplicationMode active_application_{ApplicationMode::Modeling};
     std::map<std::string,ApplicationMode> document_application_modes_;
+    std::set<std::string> part_file_overviews_;
+    QMenu* applications_menu_{};
+    QList<QAction*> file_tool_actions_;
     std::map<std::pair<std::string,ApplicationMode>,std::string> part_mode_bodies_;
     QMenu* command_insert_menu_{};
     QMenu* fem_mesh_menu_{};
@@ -604,7 +607,7 @@ private:
     void insert_linked_body(const QString& file = {});
     void show_body_boolean_properties(const std::string& id = {});
     void activate_first_part_body();
-    void activate_body(const std::string& id);
+    void activate_body(const std::string& id,bool file_overview=false);
     void finish_body_dialog(QDialog* dialog);
     ShaftThreadDialog* shaft_thread_dialog_{};
     QAction* shaft_thread_action_{};
@@ -1219,7 +1222,7 @@ private:
     void show_about();
     void import_file();
     void import_sketch_dxf_block();
-    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false, bool recover_history = false, const QString& blender_source = {});
+    void import_selected_file(const QString& path, std::optional<double> mesh_deflection = {}, bool insert_components_directly = false, bool allow_invalid_step_geometry = false, bool recover_history = false, const QString& transfer_source = {});
     void export_file();
     void export_selected_model_file(const QString& path, bool include_skeletons);
     void explode_part_block(const std::string& id);

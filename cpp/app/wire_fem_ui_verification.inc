@@ -75,8 +75,8 @@ int WireFemWorkspace::verify(QApplication& app,AssemblyWorkspaceWindow&,const st
             return w.wire_fem_->state_;
         };
         auto studyRow=[&](unsigned study){
-            auto* groups=model_tree_groups(w.tree_);
-            for(int i=0;i<groups->childCount();++i){
+            auto* groups=model_tree_simulations(w.tree_);
+            for(int i=0;groups&&i<groups->childCount();++i){
                 auto* group=groups->child(i);
                 const auto role=group->data(0,Qt::UserRole+3);
                 if(role!="part-fem-group"&&role!="assembly-fem-group")continue;

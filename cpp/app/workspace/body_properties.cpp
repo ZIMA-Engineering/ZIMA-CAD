@@ -42,7 +42,7 @@ void AssemblyWorkspaceWindow::activate_first_part_body() {
     }
 }
 
-void AssemblyWorkspaceWindow::activate_body(const std::string& id) {
+void AssemblyWorkspaceWindow::activate_body(const std::string& id,bool file_overview) {
     if (properties_dialog_) return;
     auto* part = workspace_.open_part(workspace_.active_document_id());
     if (!part) return;
@@ -51,11 +51,17 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id) {
     const auto owner=workspace_.active_document_id();
     const bool leave_empty_mode=id.empty()&&part->session.document().body_history.active_body_id().empty()&&
         active_application_!=ApplicationMode::Modeling;
+    const bool overview_changed=part_file_overviews_.contains(owner)!=file_overview;
+    if(file_overview)part_file_overviews_.insert(owner);
+    else part_file_overviews_.erase(owner);
     if(id.empty())document_application_modes_[owner]=ApplicationMode::Modeling;
     if(workspace::activate_part_body(workspace_,owner,id)||leave_empty_mode){
         viewer_->clear_selection();
         preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();
         restore_tree_expansion(tree_,expansion);
+    }else if(overview_changed) {
+        update_application_actions();
+        rebuild_application_toolbar();
     }
 }
 

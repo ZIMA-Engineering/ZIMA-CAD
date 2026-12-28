@@ -197,6 +197,13 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         if(mode.isValid())active_application_=static_cast<ApplicationMode>(mode.toInt());
     }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
+    const bool part_model=standalone&&active_application_==ApplicationMode::Modeling&&
+        part_owner->session.document().body_history.active_body_id().empty()&&!part_file_overviews_.contains(owner);
+    if(applications_menu_&&!file_tool_actions_.isEmpty()&&
+        applications_menu_->actions().contains(file_tool_actions_.first())==part_model) {
+        if(part_model)for(auto* action:file_tool_actions_)applications_menu_->removeAction(action);
+        else applications_menu_->addActions(file_tool_actions_);
+    }
     if(application_mode_selector_) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
         const bool part_context=part&&!part_cfd&&
@@ -205,10 +212,11 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         if(modeling_mode_button_)
             modeling_mode_button_->setVisible(body_modes||(part_context&&!fem&&!render&&!cam));
         const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
-        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||body_modes||fem);
-        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||body_modes);
-        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||body_modes||render);
-        if(cam_mode_button_)cam_mode_button_->setVisible(body_modes||cam);
+        const bool file_tools=body_modes&&!part_model;
+        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||file_tools||fem);
+        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||file_tools);
+        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||file_tools||render);
+        if(cam_mode_button_)cam_mode_button_->setVisible(file_tools||cam);
         if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
         if(mechanisms_mode_button_)mechanisms_mode_button_->setVisible(assembly_context);
         if(sheet_metal_mode_button_)
@@ -237,6 +245,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     if(wire_fem_&&mode!=ApplicationMode::Fem)WireFemWorkspace::leave(*this,true);
     const auto owner=workspace_.active_document_id();
     if(auto* part=workspace_.open_part(owner);part&&owner==workspace_.displayed_document_id()) {
+        if(mode==ApplicationMode::Modeling)part_file_overviews_.erase(owner);
         const auto& graph=part->session.document().body_history;
         const auto* current=graph.find(graph.active_body_id());
         if(!current||current->kind()!=document::BodyKind::Material||
@@ -265,10 +274,11 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     }
     if(active_application_==ApplicationMode::Mechanisms&&mode!=ApplicationMode::Mechanisms&&viewer_)
         viewer_->set_feature_selected_edges({});
+    const bool was_modeling=active_application_==ApplicationMode::Modeling;
     const bool change_cfd=(active_application_==ApplicationMode::Cfd)!=(mode==ApplicationMode::Cfd);
     active_application_ = mode;
     document_application_modes_[workspace_.active_document_id()]=mode;
-    if(change_cfd&&workspace_.open_part(owner))update_application_actions();
+    if(workspace_.open_part(owner)&&(change_cfd||mode==ApplicationMode::Modeling||was_modeling))update_application_actions();
     else application_actions_[index]->setChecked(true);
     rebuild_application_toolbar();
     update_assembly_group_states();
@@ -287,7 +297,9 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
 void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
     if(!item||properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
     const auto role=item->data(0,Qt::UserRole+3).toString();
-    if(role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="document-cfd")return;
+    const bool fem=role=="part-fem-group"||role=="assembly-fem-group";
+    const bool render=role=="document-renders",cam=role=="part-cam-group";
+    if(!fem&&!render&&!cam&&role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="document-cfd")return;
     // Activation can rebuild the Tree, so retain values rather than its item.
     const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
     const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
@@ -296,6 +308,14 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
         else if(!activate_occurrence_for_test(path))return;
     }
     if(workspace_.active_document_id()!=owner||workspace_.active_occurrence_path()!=path)return;
+    if(fem||render||cam) {
+        const auto mode=fem?ApplicationMode::Fem:render?ApplicationMode::Render:ApplicationMode::Cam;
+        auto* action=application_actions_[static_cast<std::size_t>(mode)];
+        if(!action->isEnabled()&&workspace_.open_part(owner)&&owner==workspace_.displayed_document_id())
+            activate_body({});
+        if(action->isEnabled())action->trigger();
+        return;
+    }
     set_active_application(role=="document-cfd"?ApplicationMode::Cfd:
         role=="assembly-mechanisms-group"?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
 }
@@ -312,15 +332,21 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
     };
     if(const auto* part=workspace_.open_part(workspace_.displayed_document_id())) {
         auto* groups=model_tree_groups(tree_);
-        if(groups!=tree_->invisibleRootItem())highlight(groups,active_application_==ApplicationMode::Modeling&&
-            part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
+        const bool overview=groups!=tree_->invisibleRootItem()&&part_file_overviews_.contains(workspace_.active_document_id());
+        const bool body_list=active_application_==ApplicationMode::Modeling&&
+            part->session.document().body_history.active_body_id().empty()&&!properties_dialog_;
+        if(groups!=tree_->invisibleRootItem())highlight(groups,body_list&&overview);
         for(int i=0;i<groups->childCount();++i) {
             auto* item=groups->child(i);
             const auto role=item->data(0,Qt::UserRole+3).toString();
-            if(role=="part-result-body")highlight(item,active_application_==ApplicationMode::Modeling&&
-                part->session.document().body_history.active_body_id().empty()&&!properties_dialog_);
-            else if(role=="part-fem-group")highlight(item,active_application_==ApplicationMode::Fem);
-            else if(role=="document-cfd")highlight(item,active_application_==ApplicationMode::Cfd);
+            if(role=="part-result-body")highlight(item,body_list&&!overview);
+            else if(role=="document-simulations") {
+                for(int j=0;j<item->childCount();++j) {
+                    auto* child=item->child(j);
+                    const bool fem=child->data(0,Qt::UserRole+3)=="part-fem-group";
+                    highlight(child,active_application_==(fem?ApplicationMode::Fem:ApplicationMode::Cfd));
+                }
+            }
             else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam);
             else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render);
         }
@@ -586,6 +612,8 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     // Creation shortcuts stay in Insert on the document overview. Only the
     // corresponding workspace also needs the command in its right panel.
     const auto add_creation=[&](QAction* action) {
+        if(active_application_==ApplicationMode::Modeling&&action!=section_action_&&
+           !part_file_overviews_.contains(workspace_.active_document_id()))return;
         if(active_application_==ApplicationMode::Assembly||active_application_==ApplicationMode::Modeling) {
             if(command_insert_menu_&&action)command_insert_menu_->addAction(action);
         } else add_command(action);

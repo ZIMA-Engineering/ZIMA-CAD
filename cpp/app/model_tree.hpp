@@ -9,6 +9,12 @@ inline QTreeWidgetItem* model_tree_groups(const QTreeWidget* tree) {
     auto* file=tree->topLevelItem(0);
     return file&&file->data(0,Qt::UserRole+3)=="model-file"?file:tree->invisibleRootItem();
 }
+inline QTreeWidgetItem* model_tree_simulations(const QTreeWidget* tree) {
+    auto* groups=model_tree_groups(tree);
+    for(int i=0;i<groups->childCount();++i)
+        if(auto* item=groups->child(i);item->data(0,Qt::UserRole+3)=="document-simulations")return item;
+    return nullptr;
+}
 inline QTreeWidgetItem* model_tree_root(const QTreeWidget* tree) {
     auto* groups=model_tree_groups(tree);
     for(int i=groups->childCount()-1;i>=0;--i) {

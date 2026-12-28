@@ -375,6 +375,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     update_body_color_actions();
 
     auto* applications = menuBar()->addMenu(t("menu.applications", "Aplikace"));
+    applications_menu_=applications;
     application_group_ = new QActionGroup(this);
     application_group_->setExclusive(true);
     const std::array<QString, 12> application_names{
@@ -610,6 +611,10 @@ void AssemblyWorkspaceWindow::create_actions() {
         return create_wind_tunnel_dialog(this,*viewer_,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             item?item->data(0,Qt::UserRole+1).toString():QString{},application_settings_.translations,true,frame);
     });
+    // These shared actions also serve Tree context commands. Detach them
+    // from Applications in Part mode without disabling the Tree commands.
+    const auto commands=applications->actions();
+    file_tool_actions_=commands.mid(commands.indexOf(application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]));
     add_cfd_dialog(tr("Create 3D study…"),"finiteWingAction",[this](const QTreeWidgetItem* item) {
         return create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             application_settings_.translations);
