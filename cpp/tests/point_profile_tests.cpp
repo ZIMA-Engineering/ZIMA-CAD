@@ -113,6 +113,7 @@ int main(int argc,char** argv){
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
+        spatial_tube_ends(std::filesystem::path(tmp.path().toStdWString()));
         automatic_flange_set(std::filesystem::path(tmp.path().toStdWString()));
         automatic_elbow(std::filesystem::path(tmp.path().toStdWString()));
         flange_joint(std::filesystem::path(tmp.path().toStdWString()));

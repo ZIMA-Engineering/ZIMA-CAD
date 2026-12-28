@@ -64,9 +64,16 @@ std::vector<fr::Point> preview_axis(const fr::Line& line){
 // Both previews use the same solved outlines. Only their viewing frames differ.
 struct PlanProjection {
     fr::Point origin,x,y;
+    bool tube_chain{};
+    fr::Point silhouette(fr::Point tangent,fr::Point fallback)const{
+        using namespace kernel;
+        const auto axis=dimension_cross(dimension_cross(x,y),tangent);
+        return dimension_dot(axis,axis)<1.e-20?fallback:dimension_unit(axis);
+    }
     PlanProjection(const fr::Layout& g,fr::Point centre):origin(centre){
         using namespace kernel;
         if(g.spatial){
+            tube_chain=!g.independent;
             x=dimension_unit({2.,-3.,0.});
             y=dimension_unit({3.,2.,6.});
             return;
@@ -83,8 +90,28 @@ struct PlanProjection {
 };
 // Show the section through the tube axis in both planar previews. Keep
 // the full blank envelope for stock lengths and the 3D rim for the View.
-QPolygonF plan_outline(const fr::Member& m,const auto& project){
+QPolygonF plan_outline(const fr::Member& m,const auto& project,const PlanProjection& frame){
     QPolygonF shape;
+    if(frame.tube_chain&&!m.manual&&m.settings.section.tube()){
+        // Project both visible generators of the cylinder or toroidal bend.
+        // A section along local transverse would jump at a change of plane.
+        using namespace kernel;
+        const auto r=.5*m.settings.width(),R=m.bend_radius_mm;
+        const auto depth=dimension_cross(m.tangent,m.transverse);
+        const int steps=R?std::max(2,int(std::ceil(m.span_mm()/R*90./std::numbers::pi))):1;
+        for(double side:{-r,r})for(int j=0;j<=steps;++j){
+            const auto u=double(side<0.?j:steps-j)/steps;
+            const auto theta=R?std::lerp(-m.reach_mm[0],m.reach_mm[1],u)/R:0.;
+            const auto t=dimension_add(dimension_scale(m.tangent,std::cos(theta)),dimension_scale(m.transverse,std::sin(theta)));
+            const auto v=dimension_scale(frame.silhouette(t,m.transverse),side);
+            const auto y=dimension_dot(v,m.transverse),z=dimension_dot(v,depth);
+            const auto a=R?R*std::sin(theta):std::lerp(-m.rim_reach(0,y,z),m.rim_reach(1,y,z),u);
+            const auto p=dimension_add(m.midpoint,dimension_add(dimension_scale(m.tangent,a),
+                dimension_scale(m.transverse,R*(1.-std::cos(theta)))));
+            shape<<project(dimension_add(p,v));
+        }
+        return shape;
+    }
     if(!m.manual&&m.settings.section.tube()&&(m.copes[0]||m.copes[1])){
         using namespace kernel;
         const double half=.5*m.settings.width();
@@ -122,13 +149,14 @@ public:
         return (d>0.?QString("−"):QString{})+QLocale().toString(d,'g',8)+" mm";
     }
     template<class Map>
-    auto set_outlines(std::size_t i,const Map& map)const{
+    auto set_outlines(std::size_t i,const Map& map,const PlanProjection& frame)const{
         using namespace kernel::sheet_material;
         std::vector<QPolygonF> shapes;
-        if(tails.contains(i))for(const auto& part:tails.at(i))shapes.push_back(plan_outline(part,map));
+        if(tails.contains(i))for(const auto& part:tails.at(i))shapes.push_back(plan_outline(part,map,frame));
         for(const auto& layer:layers)if(layer.run==i){
             const auto& a=layer.position;
-            const auto v=mul(members[i].transverse,.5*a.width);
+            const auto& m=members[i];
+            const auto v=mul(frame.tube_chain?frame.silhouette(m.tangent,m.transverse):m.transverse,.5*a.width);
             shapes.push_back(QPolygonF{map(add(a.first,v)),map(add(a.last,v)),map(sub(a.last,v)),map(sub(a.first,v))});
         }
         return shapes;
@@ -174,9 +202,13 @@ public:
         if(graph.lines.empty())return;
         const PlanProjection project(graph,graph.nodes.front().location);
         QRectF box;
-        for(const auto& m:members)for(auto v:m.outline)box|=QRectF(project(v),QSizeF(.01,.01));
-        for(const auto& [id,bend]:elbows)for(auto v:bend.outline)box|=QRectF(project(v),QSizeF(.01,.01));
-        for(const auto& [i,parts]:tails)for(const auto& shape:set_outlines(i,project))box|=shape.boundingRect();
+        const auto include=[&](const fr::Member& m){
+            if(project.tube_chain)box|=plan_outline(m,project,project).boundingRect();
+            else for(auto v:m.outline)box|=QRectF(project(v),QSizeF(.01,.01));
+        };
+        for(const auto& m:members)include(m);
+        for(const auto& [id,bend]:elbows)include(bend);
+        for(const auto& [i,parts]:tails)for(const auto& shape:set_outlines(i,project,project))box|=shape.boundingRect();
         for(auto& n:graph.nodes)box|=QRectF(project(n.location),QSizeF(.01,.01));
         if(members.empty())for(const auto& l:graph.lines)if(l.arc.sweep)
             for(auto v:preview_axis(l))box|=QRectF(project(v),QSizeF(.01,.01));
@@ -213,17 +245,17 @@ public:
         }
         const auto* node=selected_node();
         p.setPen(QPen(color,1.5));
-        for(const auto& [id,bend]:elbows)p.drawPolygon(plan_outline(bend,map));
+        for(const auto& [id,bend]:elbows)p.drawPolygon(plan_outline(bend,map,project));
         for(int i=0;i<int(members.size());++i){
             const auto& m=displayed(i);
             const bool lit=node?std::ranges::find(node->sources,std::size_t(i))!=node->sources.end():i==selected;
             const bool clash=shortages.contains(i);
             p.setPen(QPen(clash?QColor("#e87447"):lit?color:m.manual?QColor("#e87447"):palette().text().color(),lit?2.:1.));
-            const auto shape=plan_outline(m,map);
+            const auto shape=plan_outline(m,map,project);
             QPainterPath path;path.addPolygon(shape);path.closeSubpath();
             if(!clash){
                 p.drawPolygon(shape);
-                for(const auto& other:set_outlines(i,map)){
+                for(const auto& other:set_outlines(i,map,project)){
                     p.drawPolygon(other);path.addPolygon(other);path.closeSubpath();
                 }
             }
@@ -283,11 +315,11 @@ public:
             const auto scale=std::min(width(),height())/(2.*radius);
             if(bend){
                 p.setPen(QPen(color,2.));
-                p.drawPolygon(plan_outline(*bend,[&](auto v){return centre+project(v)*scale;}));
+                p.drawPolygon(plan_outline(*bend,[&](auto v){return centre+project(v)*scale;},project));
             }
             for(auto i:node.sources){
                 const auto& m=plan.displayed(i);
-                const auto shape=plan_outline(m,[&](auto v){return centre+project(v)*scale;});
+                const auto shape=plan_outline(m,[&](auto v){return centre+project(v)*scale;},project);
                 const bool clash=plan.shortages.contains(i);
                 const auto ink=m.manual||clash?QColor("#e87447"):color;
                 p.setPen(QPen(ink,int(i)==plan.selected?2.5:1.5));
@@ -313,8 +345,8 @@ public:
             const auto& m=plan.displayed(plan.selected);
             PlanProjection project(plan.graph,m.midpoint);
             if(!m.bend_radius_mm){project.x=m.tangent;project.y=m.transverse;}
-            auto outline=plan_outline(m,project);
-            auto others=plan.set_outlines(plan.selected,project);
+            auto outline=plan_outline(m,project,project);
+            auto others=plan.set_outlines(plan.selected,project,project);
             auto box=outline.boundingRect();
             for(const auto& other:others)box|=other.boundingRect();
             if(box.isEmpty())return;
@@ -818,7 +850,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         for(const auto& p:original.positions)
             if(std::ranges::find(selected,p.sketch)!=selected.end()&&!present.contains({p.sketch,p.segment}))missing=true;
         if(!lines.empty()){
-            try{view->graph=fr::prepare(lines);}
+            try{view->graph=fr::prepare(lines,original.route.has_value());}
             catch(const std::invalid_argument&){}
         }
         for(int i=0;i<int(view->graph.lines.size());++i){
@@ -858,7 +890,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }
         else{
             rows->setRowCount(0);
-            status->setText(lines.empty()?(original.route?tr("Select a sketch or a 3D curve in the tree or the 3D view."):tr("Select a sketch in the tree or click its line or arc in the 3D view.")):tr("Connected members must share a plane. Check for overlapping segments."));
+            status->setText(lines.empty()?(original.route?tr("Select a sketch or a 3D curve in the tree or the 3D view."):tr("Select a sketch in the tree or click its line or arc in the 3D view.")):original.route?tr("Check for overlapping runs. Keep branch junctions in one plane."):tr("Connected members must share a plane. Check for overlapping segments."));
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
@@ -985,7 +1017,10 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 rows->setCellWidget(i,9,open);
             }
         }
-        status->setText(!elbow_error.isEmpty()?elbow_error:errors?tr("Positions to review: %1").arg(errors):
+        const bool needs_tubes=view->graph.spatial&&!view->graph.independent&&
+            std::ranges::any_of(members,[](const auto& m){return !m.settings.section.tube();});
+        status->setText(needs_tubes?tr("Use round tubes for connected runs in different planes."):
+            !elbow_error.isEmpty()?elbow_error:errors?tr("Positions to review: %1").arg(errors):
             tr("%1 positions · %2 distinct parts").arg(members.size()+view->elbows.size()+view->layers.size()+flange_sets.size()).arg(unique+int(view->elbows.size()+view->layers.size()+flange_sets.size())));
         if(!overview){
             update_editor();
@@ -1789,7 +1824,7 @@ public:
         });
         body->addWidget(references);
         mixed->setObjectName("frameMixedSources");mixed->setWordWrap(true);
-        mixed->setText(tr("This frame combines assembly and skeleton sketches. Only connected members need a common plane."));
+        mixed->setText(original.route?tr("Use round tubes for connected runs in different planes."):tr("This frame combines assembly and skeleton sketches. Only connected members need a common plane."));
         body->addWidget(mixed);
         auto* top=new QHBoxLayout;
         tree->setObjectName("frameSources");tree->setHeaderHidden(true);tree->setMinimumWidth(320);

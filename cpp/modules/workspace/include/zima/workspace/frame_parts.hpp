@@ -387,7 +387,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             const auto angle=std::atan(sign*limit.slope)*180./std::numbers::pi;
             if(m.settings.quarter_turn)plane.rotation.y=-angle;
             else plane.rotation.x=angle;
-            plane.rotation.z=-m.settings.roll_degrees;
+            plane.rotation.z=m.cut_azimuth[end]*180./std::numbers::pi-m.settings.roll_degrees;
             plane.absolute_rotation=plane.rotation;
             graph.insert({PartHistoryKind::Construction,plane.id});
             side.targets.push_back({EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name});
@@ -723,7 +723,7 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
     }
     if(!changed)return false;
     Draft draft(route_input(saved));
-    auto layout=prepare(lines);
+    auto layout=prepare(lines,saved.route.has_value());
     draft.restore(layout);
     auto members=solve(layout,draft.defaults,draft.edits);
     draft.remember(layout);

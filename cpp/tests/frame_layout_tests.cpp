@@ -21,6 +21,40 @@ Node& node(Layout& g,Joint kind){
     auto it=std::ranges::find(g.nodes,kind,&Node::kind);
     check(it!=g.nodes.end());return *it;
 }
+void spatial_route(){
+    Settings tube{{"PT-EN10216-1 60.3x2.9",60.3,60.3}};
+    const Point a{0,0,0},b{400,0,0},c{400,500,0};
+    for(double deg:{-90.,-33.,48.,90.})for(int reverse=0;reverse<8;++reverse){
+        const auto angle=deg*std::numbers::pi/180.;
+        const Point out{std::cos(angle),0,std::sin(angle)};
+        const auto d=dimension_add(c,dimension_scale(out,300.));
+        std::array lines{segment(0,a,b),segment(1,b,c),segment(2,c,d)};
+        for(int i=0;i<3;++i)if(reverse&(1<<i))std::swap(lines[i].a,lines[i].b);
+        bool frame_rejected=false;
+        try{prepare(lines);}catch(const std::invalid_argument&){frame_rejected=true;}
+        check(frame_rejected);
+        const auto g=prepare(lines,true);
+        check(g.spatial&&!g.independent);
+        const auto members=solve(g,tube);
+        for(int i=0;i<3;++i){
+            const auto& m=members[i];
+            check(!m.manual);
+            near(m.blank_mm(),path_length(lines[i])+(i==1?60.3:30.15));
+            for(int e:{0,1}){
+                const auto station=e?lines[i].b:lines[i].a;
+                const auto normal=station==b?Point{1,1,0}:station==c?dimension_add(Point{0,1,0},out):m.tangent;
+                for(int k=0;k<16;++k){
+                    const double v=30.15*std::cos(k*std::numbers::pi/8.);
+                    const double h=30.15*std::sin(k*std::numbers::pi/8.);
+                    auto p=dimension_add(m.midpoint,dimension_scale(m.tangent,(e?1.:-1.)*m.rim_reach(e,v,h)));
+                    p=dimension_add(p,dimension_scale(m.transverse,v));
+                    p=dimension_add(p,dimension_scale(dimension_cross(m.tangent,m.transverse),h));
+                    near(dimension_dot(dimension_sub(p,station),normal),0.);
+                }
+            }
+        }
+    }
+}
 void pipe_network(){
     using namespace zima;
     namespace flow=workspace::pipe;
@@ -534,4 +568,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{pipe_network();routing();corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(zima::workspace::pipe::Error e){std::cerr<<"Pipe error "<<int(e);return 1;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{spatial_route();pipe_network();routing();corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(zima::workspace::pipe::Error e){std::cerr<<"Pipe error "<<int(e);return 1;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

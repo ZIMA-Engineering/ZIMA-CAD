@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Uwzględnij złączki (%1)",
   "Unavailable component": "Niedostępny komponent",
   "Check the selected components. Each port must match a single straight run.": "Sprawdź wybrane komponenty. Każde przyłącze musi odpowiadać dokładnie jednemu prostemu odcinkowi.",
+  "Use round tubes for connected runs in different planes.": "Dla połączonych odcinków w różnych płaszczyznach użyj rur okrągłych.",
+  "Check for overlapping runs. Keep branch junctions in one plane.": "Sprawdź, czy odcinki się nie nakładają. Rozgałęzienia muszą leżeć w jednej płaszczyźnie.",
   "Remove unassigned flange sets": "Usuń nieprzypisane zestawy kołnierzy",
   "Zebra stripes": "Zebra",
   "Inspect reflections on shaded faces. Rotate the model to check the transition.": "Pokazuje odbicia na cieniowanych powierzchniach. Obróć model, aby sprawdzić przejście.",

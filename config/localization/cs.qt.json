@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Zahrnout armatury (%1)",
   "Unavailable component": "Nedostupná komponenta",
   "Check the selected components. Each port must match a single straight run.": "Zkontrolujte vybrané komponenty. Každá přípojka musí odpovídat právě jednomu přímému úseku.",
+  "Use round tubes for connected runs in different planes.": "Pro spojené úseky v různých rovinách použijte kruhové trubky.",
+  "Check for overlapping runs. Keep branch junctions in one plane.": "Zkontrolujte překrývající se úseky. Odbočky musí ležet v jedné rovině.",
   "Remove unassigned flange sets": "Odebrat nepřiřazené přírubové sady",
   "Zebra stripes": "Zebra",
   "Inspect reflections on shaded faces. Rotate the model to check the transition.": "Zobrazí odrazy na stínovaných plochách. Otočením modelu zkontrolujte přechod.",

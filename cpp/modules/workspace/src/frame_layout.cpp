@@ -79,7 +79,9 @@ double Member::arc_cut_margin(int end) const {
 }
 double Member::rim_reach(int end,double across,double depth) const {
     if(bend_radius_mm)return arc_reach(end,across);
-    double reach=reach_mm[end]+slope[end]*across;
+    const auto angle=cut_azimuth[end];
+    const auto radial=angle==0.?across:across*std::cos(angle)+depth*std::sin(angle);
+    double reach=reach_mm[end]+slope[end]*radial;
     if(const auto& plane=second_cut[end])reach=std::min(reach,plane->reach+plane->slope*across);
     if(circular_cut[end])return circular_cut[end]->reach(across);
     if(const auto& cope=copes[end]){
@@ -133,7 +135,7 @@ double Member::blank_mm() const {
     return hi-lo;
 }
 
-Layout prepare(std::span<const Line> lines){
+Layout prepare(std::span<const Line> lines,bool routing){
     require(!lines.empty());
     const auto mesh=truss::split_frame_paths(lines);
     Layout g;
@@ -183,7 +185,7 @@ Layout prepare(std::span<const Line> lines){
         }
     }
     g.independent=std::ranges::all_of(g.nodes,[](const auto& n){return n.sources.size()==1;});
-    require(!g.spatial||g.independent);
+    require(!g.spatial||g.independent||routing);
     for(std::size_t i=0;i<g.nodes.size();++i){
         auto& n=g.nodes[i];
         n.station=i;
@@ -248,10 +250,16 @@ Layout prepare(std::span<const Line> lines){
         else n.kind=Joint::Manual;
         if(n.kind!=Joint::Tee&&n.kind!=Joint::Cross&&n.kind!=Joint::Vee)n.through.reset();
     }
+    if(g.spatial&&!g.independent){
+        // Multi-arm cuts and oblique arc contacts still need a common working plane.
+        for(const auto& n:g.nodes)require(n.kind==Joint::Free||
+            (n.kind==Joint::Mitre&&n.sources.size()==2&&!n.brace&&!n.corner_arc));
+    }
     return g;
 }
 
 bool can_extend(const Layout& g,const Node& n){
+    if(g.spatial)return false;
     if(n.kind!=Joint::Mitre||n.sources.size()!=(n.brace?3u:2u))return false;
     if(g.lines[n.sources[0]].arc.sweep||g.lines[n.sources[1]].arc.sweep)return false;
     return norm(dimension_cross(direction(g.lines.at(n.sources[0])),direction(g.lines.at(n.sources[1]))))>angular;
@@ -332,6 +340,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
         }
         members.push_back({key,s,midpoint,t,across,{},{h,h},{0.,0.}});
         members.back().endpoint_reach_mm=h;
+        if(g.spatial&&!g.independent&&!s.section.tube())members.back().manual=true;
         if(line.arc.sweep)members.back().bend_radius_mm=norm(dimension_sub(line.a,line.arc.center));
     }
     // Resolve the frame before any inside ends. Neither Sketch selection
@@ -368,6 +377,11 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 const auto ray=dimension_scale(peer.tangent,peer.position.first==id?1.:-1.);
                 const auto weighted=dimension_add(dimension_scale(inward,width(peer.settings)),
                                                   dimension_scale(ray,2.*half));
+                if(g.spatial){
+                    const auto bend=dimension_cross(inward,ray);
+                    if(norm(bend)<=angular)return inward;
+                    return dimension_unit(dimension_cross(dimension_unit(bend),weighted));
+                }
                 return norm(weighted)<=angular*half?inward:dimension_unit(dimension_cross(g.normal,weighted));
             };
             if(node.kind==Joint::Vee){
@@ -514,6 +528,13 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 clearance=0.;
             m.reach_mm[end]-=clearance/cosine;
             m.slope[end]=dimension_dot(plane,m.transverse)/cosine;
+            if(g.spatial){
+                const double depth=dimension_dot(plane,dimension_cross(m.tangent,m.transverse))/cosine;
+                if(std::abs(depth)>angular){
+                    m.cut_azimuth[end]=std::atan2(depth,m.slope[end]);
+                    m.slope[end]=std::hypot(m.slope[end],depth);
+                }
+            }
         }
     }
     for(const auto& n:g.nodes)if(n.corner_arc&&n.kind==Joint::Mitre){
@@ -540,6 +561,23 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             if(m.manual||m.blank_mm()>=2.*std::numbers::pi*m.bend_radius_mm-tolerance_mm){
                 m.manual=true;continue;
             }
+        }
+        if(g.spatial&&!g.independent&&!m.bend_radius_mm){
+            // Exact axial extrema of the two circular rims. The shortest wall
+            // follows the vector sum of the slopes, even on a twisted span.
+            const auto gradient=[&](int e){
+                return dimension_add(dimension_scale(m.transverse,std::cos(m.cut_azimuth[e])),
+                    dimension_scale(dimension_cross(m.tangent,m.transverse),std::sin(m.cut_azimuth[e])));
+            };
+            const auto sum=dimension_add(dimension_scale(gradient(0),m.slope[0]),dimension_scale(gradient(1),m.slope[1]));
+            if(m.span_mm()-half*norm(sum)<=tolerance_mm)m.manual=true;
+            for(int j:{0,1,2,3}){
+                const int e=j==1||j==2;
+                const auto y=j<2?-half:half;
+                const auto reach=m.reach_mm[e]+m.slope[e]*y;
+                m.outline.push_back(shift(shift(m.midpoint,gradient(e),y),m.tangent,e?reach:-reach));
+            }
+            continue;
         }
         // The valid lateral interval is where the two bounds are ordered.
         // Both planes may pass the source Sketch, even on the same side.

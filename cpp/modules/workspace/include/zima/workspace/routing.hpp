@@ -354,16 +354,19 @@ inline Member stock_piece(const Member& m,double start,double finish,bool first,
         }else{
             piece.settings.correction_mm[e]=0.;
             piece.settings.profile_gap_mm[e].reset();
-            piece.slope[e]=0.;
+            piece.slope[e]=piece.cut_azimuth[e]=0.;
             piece.second_cut[e].reset();piece.circular_cut[e].reset();
             piece.saddles[e].clear();piece.copes[e].reset();
         }
         const auto width=.5*piece.settings.width();
         for(double side:{-width,width}){
-            const double reach=piece.rim_reach(e,side,0.);
+            const auto azimuth=piece.cut_azimuth[e];
+            const double v=side*std::cos(azimuth),d=side*std::sin(azimuth);
+            const double reach=piece.rim_reach(e,v,d);
             if(!(reach>truss::tolerance_mm))infeasible_stock();
             piece.outline.push_back(dimension_add(piece.midpoint,dimension_add(
-                dimension_scale(piece.transverse,side),dimension_scale(piece.tangent,e?reach:-reach))));
+                dimension_add(dimension_scale(piece.transverse,v),dimension_scale(dimension_cross(piece.tangent,piece.transverse),d)),
+                dimension_scale(piece.tangent,e?reach:-reach))));
         }
     }
     return piece;

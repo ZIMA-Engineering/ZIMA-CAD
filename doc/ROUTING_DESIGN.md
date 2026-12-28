@@ -2,9 +2,10 @@
 
 The first Assembly Route command reuses Frame layout and the
 [Relations editor](RELATIONS.md#routing-ports). It accepts a mixed selection of
-Sketches and 3D Curves with straight segments and circular bends. Connected
-members currently use the planar frame solver. Independent spans may lie in
-different planes. Interpolating splines are excluded. Explicitly included
+Sketches and 3D Curves with straight segments and circular bends. Round tube chains can
+turn in multiple planes. Keep branch junctions and non-circular connected
+sections in one plane. Independent spans may lie in different planes.
+Interpolating splines are excluded. Explicitly included
 two- and three-port components on straight runs trim stock at their seats.
 Single-port heads can terminate a free straight end. The
 [heating library](HEATING_LIBRARY.md) publishes ports on square tube ends,
@@ -13,9 +14,32 @@ between adjacent elbows before publishing pipe stock. Let the designer edit
 the original layout when the seats cross or touch.
 Route can now generate EN 10253-1 type 3D elbows at two-arm mitre nodes.
 See [catalogue matching and clearance](HEATING_LIBRARY.md#elbows-at-route-nodes).
-The [Insert Set design](COMPONENT_SETS.md) covers direct placement of a
-flanged joint at a route station. Interactive set placement and general
-spatial paths remain follow-up work.
+[Insert flange set](HEATING_LIBRARY.md#flange-sets-on-straight-runs)
+places two flanges and an installed gasket on a straight run.
+
+## Connected round tubes in space
+
+Select the line segments of a 3D Curve or combine a Sketch and a 3D Curve.
+Choose a circular tube. A two-arm corner uses a weighted mitre in the plane
+of its two local directions. Alternatively select the node and enable the
+catalogue elbow. A line and an authored circular bend meet at a tangent.
+A change of plane between two corners does not require an extra Sketch.
+
+For a straight span, let **t** denote its axis, **u** its transverse direction
+and **v** = **t** × **u**. Each end has an independent reach gradient in
+(**u**, **v**). Its length determines the extreme blank allowance and its
+azimuth orients the corresponding datum plane. The two cutting planes need
+not be parallel. The shortest wall is the span at the axis minus the tube
+radius times the magnitude of the sum of the two gradients. Recompute the
+directions from the authored runs, including after reversal. No additional
+per-end orientation record is required in the Assembly.
+
+For example, route DN 50 from (0, 0, 0) to (400, 0, 0), (400, 500, 0)
+and (400, 500, 300) in millimetres. With mitres the middle tube has two
+45° cuts a quarter turn apart. Two 90° catalogue elbows of radius 76 mm
+leave 348 mm between their tangent seats. The native tests compare the
+calculated planar faces with the two intended planes at several rolls,
+then check the assembly with elbows after reopening.
 
 ## Network simulation and measured component characteristics
 

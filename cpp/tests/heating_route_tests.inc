@@ -309,3 +309,68 @@ void automatic_flange_set(const std::filesystem::path& directory){
     catch(const FittingClearanceError&){failed=true;}
     check(failed&&noop.created.empty()&&reopened.frames==doc.frames,"End collision accepted");
 }
+
+void spatial_tube_ends(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    using namespace kernel::sheet_material;
+    const auto root=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES");
+    const auto factory=root/"15-SEMI-FINISHED/08-TUBES/02-SEAMLESS/PT-EN10216-1-generated.prtz";
+    const std::string stock="PT-EN10216-1 60.3x2.9";
+    const StockPaths paths{{stock,factory},
+        {elbow_series,root/"12-PIPES-VALVES/01-HEATING/02-ELBOWS/ELB-EN10253-1-3D-generated.prtz"}};
+    const Point a{0,0,0},b{400,0,0},c{400,500,0},d{400,500,300};
+    const std::array lines{Line{{"","","s","a"},a,b,"p","q"},
+        Line{{"","","s","b"},b,c,"r","s"},Line{{"","","s","c"},c,d,"t","u"}};
+    const auto base=document::PartDocument::load(factory);
+    kernel::OcctKernel engine;
+    auto layout=prepare(lines,true);
+    for(double deg:{0.,35.,90.}){
+        Settings tube{{stock,60.3,60.3}};
+        tube.set_angle(deg);
+        const auto m=solve(layout,tube)[1];
+        const auto item=make_member(engine,base,factory,directory/("Spatial"+std::to_string(int(deg))+".prtz"),m);
+        const auto& actual=item.calculated_source;
+        near(actual->volume/(500.*std::numbers::pi*(60.3-2.9)*2.9),1.);
+        const auto rad=deg*std::numbers::pi/180.;
+        const Point x{-std::sin(rad),0,-std::cos(rad)},y{-std::cos(rad),0,std::sin(rad)},z{0,1,0};
+        const auto vector=[&](Point p){return add(add(mul(x,p.x),mul(y,p.y)),mul(z,p.z));};
+        bool left=false,right=false;
+        for(const auto& f:actual->mesh.triangle_references){
+            if(!f.surface||f.surface->kind!=kernel::SurfaceGeometry::Kind::Plane)continue;
+            const auto v=vector(f.surface->axis),o=add(m.midpoint,vector(f.surface->origin));
+            const bool start=o.y<250.;
+            const auto n=unit(start?Point{1,1,0}:Point{0,1,1});
+            if(std::abs(std::abs(dot(n,v))-1.)>1.e-7)
+                std::cerr<<deg<<" normal "<<v.x<<" "<<v.y<<" "<<v.z<<" location "<<o.x<<" "<<o.y<<" "<<o.z<<" "<<f.semantic_key<<"\n";
+            near(std::abs(dot(n,v)),1.);
+            near(dot(n,sub(o,start?b:c)),0.);
+            (start?left:right)=true;
+        }
+        check(left&&right,"Both non-coplanar end faces must be present");
+    }
+    const auto file=directory/"SpatialRoute.asmz";
+    auto doc=assembly::AssemblyDocument::create_default();
+    doc.save(file);
+    assembly::FrameDefinition frame;
+    frame.id=kernel::make_stable_id();frame.route.emplace();
+    Draft draft(frame);draft.defaults={{stock,60.3,60.3}};draft.selected={"s"};
+    draft.restore(layout);draft.remember(layout);
+    const auto members=solve(layout,draft.defaults,draft.edits);
+    int errors=0;
+    auto input=draft.definition(layout,members,errors);
+    check(!errors,"Spatial tube layout");
+    auto& p=input.positions;
+    input.route->elbows.push_back({{p[0].occurrence+"/q",p[1].occurrence+"/r"},kernel::make_stable_id()});
+    input.route->elbows.push_back({{p[1].occurrence+"/s",p[2].occurrence+"/t"},kernel::make_stable_id()});
+    workspace::Workspace live;
+    Output output;
+    check(prepare_route(live,file,engine,doc,input,paths,members,output),"Spatial bends");
+    output.committed=true;
+    doc.save(file);
+    const auto reopened=assembly::AssemblyDocument::load(file,native_source_resolver(live));
+    check(reopened.frames==doc.frames&&reopened.components.size()==5,"Spatial route reopen");
+    const auto& middle=reopened.frames.front().positions[1];
+    near(middle.reach[0]+middle.reach[1],348.);
+    near(middle.slope[0],0.);near(middle.slope[1],0.);
+    std::cout<<"Spatial end planes, rolls, elbow seats and reopen passed\n";
+}

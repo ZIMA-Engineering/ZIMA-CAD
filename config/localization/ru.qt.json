@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Учесть фитинги (%1)",
   "Unavailable component": "Недоступный компонент",
   "Check the selected components. Each port must match a single straight run.": "Проверьте выбранные компоненты. Каждый порт должен соответствовать одному прямому участку.",
+  "Use round tubes for connected runs in different planes.": "Для соединённых участков в разных плоскостях используйте круглые трубы.",
+  "Check for overlapping runs. Keep branch junctions in one plane.": "Проверьте, нет ли наложения участков. Ответвления должны лежать в одной плоскости.",
   "Remove unassigned flange sets": "Удалить непривязанные комплекты фланцев",
   "Zebra stripes": "Зебра",
   "Inspect reflections on shaded faces. Rotate the model to check the transition.": "Показывает отражения на затенённых гранях. Поверните модель для проверки перехода.",

@@ -84,7 +84,7 @@ inline Model route_model(const assembly::FrameDefinition& route,const frame::Fit
         m.endpoint_reach_mm=frame::path_length(lines.back())*.5;
         m.bend_radius_mm=arc.sweep!=0.?1.:0.;
     }
-    const auto g=frame::prepare(lines);
+    const auto g=frame::prepare(lines,true);
     const auto seats=frame::match_seats(spans,fittings);
     Model model;
     std::map<std::string,std::size_t> indices;

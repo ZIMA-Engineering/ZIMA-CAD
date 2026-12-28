@@ -71,7 +71,7 @@ struct Layout {
     std::vector<Node> nodes;
     std::vector<std::vector<std::size_t>> stations;
     Point normal;
-    bool spatial{}; // Disconnected from-to members in different planes.
+    bool spatial{}; // Non-coplanar independent members or a connected tube route.
     bool independent{};
 };
 struct Member {
@@ -109,6 +109,9 @@ struct Member {
     std::array<std::optional<Cope>,2> copes;
     // Signed displacement of the cut plane along the outward end tangent.
     std::array<std::optional<double>,2> arc_mitre;
+    // Azimuth about the stock axis measured from transverse towards tangent × transverse.
+    // Derived separately at each end from the incident authored directions.
+    std::array<double,2> cut_azimuth{};
     double arc_reach(int end,double across) const;
     double arc_cut_margin(int end) const;
     double arc_blank_reach(int end) const;
@@ -118,7 +121,7 @@ struct Member {
 };
 double path_length(const Line&);
 Point path_tangent(const Line&,double fraction);
-Layout prepare(std::span<const Line>);
+Layout prepare(std::span<const Line>,bool routing=false);
 bool can_extend(const Layout&,const Node&);
 std::vector<Member> solve(const Layout&, const Settings& defaults,
                           const std::map<Position,Settings>& overrides={});
