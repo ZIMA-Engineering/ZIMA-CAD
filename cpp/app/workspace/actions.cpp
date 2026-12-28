@@ -378,15 +378,15 @@ void AssemblyWorkspaceWindow::create_actions() {
     applications_menu_=applications;
     application_group_ = new QActionGroup(this);
     application_group_->setExclusive(true);
-    const std::array<QString, 12> application_names{
+    const std::array<QString, 13> application_names{
         t("application.modeling", "Modelování"),
         t("application.assembly", "Sestava"),
         t("application.sheet_metal", "Plechy"),
         t("application.surface", "Plochy"),
         t("application.piping", "Potrubí"),
-        t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms"),tr("CFD")};
-    const std::array<const char*, 12> application_icons{
-        "part", "assembly", "bend", "surface", "sweep", "drawing", "fem", "template-image", "cam", "mech", "mech", "cfd"};
+        t("application.drawing", "Výkres"),tr("FEM"),tr("Render"),tr("CAM"),tr("MECH"),tr("Mechanisms"),tr("CFD"),tr("Simulations")};
+    const std::array<const char*, 13> application_icons{
+        "part", "assembly", "bend", "surface", "sweep", "drawing", "fem", "template-image", "cam", "mech", "mech", "cfd", "simulations"};
     for (std::size_t index = 0; index < application_actions_.size(); ++index) {
         auto* action = new QAction(application_names[index],this);
         action->setIcon(resource_icon(QString::fromLatin1(application_icons[index])));
@@ -422,11 +422,23 @@ void AssemblyWorkspaceWindow::create_actions() {
     for(const auto mode:{ApplicationMode::Modeling,ApplicationMode::Surface,
             ApplicationMode::SheetMetal,ApplicationMode::Mech,ApplicationMode::Assembly,
             ApplicationMode::Mechanisms,
-            ApplicationMode::Drawing,ApplicationMode::Fem,ApplicationMode::Cfd,ApplicationMode::Render,ApplicationMode::Cam})
+            ApplicationMode::Drawing,ApplicationMode::Simulations,ApplicationMode::Render,ApplicationMode::Cam})
         applications->addAction(application_actions_[static_cast<std::size_t>(mode)]);
     application_actions_[0]->setChecked(true);
 
     applications->addSeparator();
+    auto* loads=new QAction(resource_icon("cfd"),tr("Combined pressure loads"),this);
+    loads->setObjectName("combinedPressureAction");
+    connect(loads,&QAction::triggered,this,[this] {
+        if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+        auto* dialog=simulation_analysis(this,workspace_);
+        properties_dialog_=dialog;update_application_actions();
+        connect(dialog,&QDialog::finished,this,[this,dialog] {
+            if(properties_dialog_==dialog)properties_dialog_=nullptr;
+            update_application_actions();
+        });
+        dialog->show();
+    });
     // Keep old editors reachable for saved studies and regression fixtures.
     auto* flow = new QAction(resource_icon("cfd"),tr("CFD – Venturi tube…"),this);
     flow->setObjectName("venturiFlowAction");
@@ -614,7 +626,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     // These shared actions also serve Tree context commands. Detach them
     // from Applications in Part mode without disabling the Tree commands.
     const auto commands=applications->actions();
-    file_tool_actions_=commands.mid(commands.indexOf(application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]));
+    file_tool_actions_=commands.mid(commands.indexOf(application_actions_[static_cast<std::size_t>(ApplicationMode::Simulations)]));
     add_cfd_dialog(tr("Create 3D study…"),"finiteWingAction",[this](const QTreeWidgetItem* item) {
         return create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             application_settings_.translations);

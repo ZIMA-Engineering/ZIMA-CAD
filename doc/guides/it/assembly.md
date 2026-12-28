@@ -4,7 +4,9 @@
 
 Prepara le parti o i sottoassiemi in formato nativo e crea un assieme (`.asmz`). Ogni occorrenza inserita ha un’identità e un posizionamento propri.
 
-In alto a destra puoi passare tra **Assieme**, **Meccanismi**, **FEM** e **Rendering**. Cambiare modalità non crea oggetti. Per iniziare il primo studio o la prima scena, scegli **Crea analisi FEM** o **Crea rendering**.
+Attiva il nome del file per gli strumenti del documento o **Assieme** per modellare. Fai doppio clic su un ramo o scegli **Attiva** nel menu contestuale. **Simulazioni** raggruppa **Meccanismi**, FEM, CFD e **Analisi**.
+
+Per controllare un gomito, esponi gli angoli TURN della parte e BEND del sottoassieme nelle relazioni tramite **Ingressi dei componenti**. Collega BEND a TURN e ANGLE dell’assieme principale a BEND. Porta ANGLE da 90° a 45° e scegli **Rigenera**. Controlla le sorgenti condivise e salvale singolarmente. Sono escluse le varianti di famiglia.
 
 ## Procedura
 

@@ -315,10 +315,12 @@ void AssemblyWorkspaceWindow::update_section_ui(){
             return folder;
         };
         auto* render_group=add_group(tr("Renders"),"document-renders","render");
-        auto* simulations=add_group(tr("Simulations"),"document-simulations","web-folder");
+        auto* simulations=add_group(tr("Simulations"),"document-simulations","simulations");
         simulations->setExpanded(false);
         auto* fem_group=add_group(tr("FEM"),"part-fem-group","fem",simulations);
         populate_cfd_studies(add_group(tr("CFD"),"document-cfd","cfd",simulations),part->session.document().cfd_studies);
+        auto* analysis=add_group(tr("Analysis"),"simulation-analysis","simulations",simulations);
+        add_group(tr("Combined pressure loads"),"pressure-loads","cfd",analysis);
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
         std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {

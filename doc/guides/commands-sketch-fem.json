@@ -1,4 +1,100 @@
 {
+  "combinedPressureAction": {
+    "slug": "command-combined-pressure",
+    "group": "fem",
+    "sources": [
+      "cpp/app/simulation_analysis.inc",
+      "cpp/modules/kernel_api/include/zima/simulation/result.hpp",
+      "doc/development/20261228-simulations.md"
+    ],
+    "locales": {
+      "en": {
+        "title": "Combined pressure loads",
+        "intro": "Inspect the net force and moment from external flow pressure.",
+        "prerequisites": "Solve 3D CFD studies in the same Part or Assembly. Confirm each with OK.",
+        "steps": [
+          "Double-click Simulations in the Tree and open Combined pressure loads.",
+          "Select one study per body occurrence. Recalculate unavailable results.",
+          "Read XYZ forces in N and moments about the document origin in N·m."
+        ],
+        "result": "Changing the selection updates the sum. Recalculate after reopening the file.",
+        "note": "Pressure only. Independent studies omit mutual flow interference and shear."
+      },
+      "cs": {
+        "title": "Součet tlakových zatížení",
+        "intro": "Zjistěte výslednou sílu a moment od tlaku při vnějším obtékání.",
+        "prerequisites": "Ve stejném dílu nebo sestavě spočítejte 3D studie CFD. Každou potvrďte tlačítkem OK.",
+        "steps": [
+          "Ve stromu dvakrát klikněte na Simulace a otevřete Součet tlakových zatížení.",
+          "Pro každý výskyt tělesa vyberte jednu studii. Nedostupné výsledky přepočítejte.",
+          "Odečtěte složky XYZ síly v N a momentu k počátku dokumentu v N·m."
+        ],
+        "result": "Změnou výběru se součet aktualizuje. Po novém otevření souboru studie přepočítejte.",
+        "note": "Součet zahrnuje pouze tlak. Samostatné studie nezohledňují vzájemné ovlivnění proudění ani smykové síly."
+      },
+      "de": {
+        "title": "Summe der Drucklasten",
+        "intro": "Ermitteln Sie die resultierende Kraft und das Moment aus dem Druck der Außenströmung.",
+        "prerequisites": "Berechnen Sie 3D-CFD-Studien im selben Bauteil oder in derselben Baugruppe. Bestätigen Sie jede mit OK.",
+        "steps": [
+          "Doppelklicken Sie im Baum auf Simulationen und öffnen Sie Summe der Drucklasten.",
+          "Wählen Sie pro Körperinstanz eine Studie. Berechnen Sie fehlende Ergebnisse erneut.",
+          "Lesen Sie die XYZ-Komponenten der Kraft in N und des Moments um den Dokumentursprung in N·m ab."
+        ],
+        "result": "Bei geänderter Auswahl wird die Summe aktualisiert. Berechnen Sie die Studien nach erneutem Öffnen neu.",
+        "note": "Nur Drucklasten. Unabhängige Studien berücksichtigen weder gegenseitige Strömungseinflüsse noch Scherkräfte."
+      },
+      "fr": {
+        "title": "Somme des charges de pression",
+        "intro": "Examinez la force et le moment résultant de la pression d’un écoulement externe.",
+        "prerequisites": "Calculez les études CFD 3D dans la même pièce ou le même assemblage. Validez chacune avec OK.",
+        "steps": [
+          "Double-cliquez sur Simulations dans l’arbre et ouvrez Somme des charges de pression.",
+          "Sélectionnez une étude par occurrence de corps. Recalculez les résultats indisponibles.",
+          "Lisez les composantes XYZ de la force en N et du moment à l’origine du document en N·m."
+        ],
+        "result": "La somme suit la sélection. Recalculez après réouverture du fichier.",
+        "note": "Seule la pression est prise en compte. Les études indépendantes ignorent les interactions entre écoulements et le cisaillement."
+      },
+      "it": {
+        "title": "Somma dei carichi di pressione",
+        "intro": "Esamina forza e momento risultanti dalla pressione del flusso esterno.",
+        "prerequisites": "Calcola gli studi CFD 3D nella stessa parte o nello stesso assieme. Conferma ciascuno con OK.",
+        "steps": [
+          "Fai doppio clic su Simulazioni nell’albero e apri Somma dei carichi di pressione.",
+          "Seleziona uno studio per ogni occorrenza del corpo. Ricalcola i risultati non disponibili.",
+          "Leggi le componenti XYZ della forza in N e del momento rispetto all’origine del documento in N·m."
+        ],
+        "result": "La somma cambia con la selezione. Ricalcola dopo la riapertura del file.",
+        "note": "Si considera solo la pressione. Gli studi indipendenti trascurano le interferenze tra flussi e le forze tangenziali."
+      },
+      "pl": {
+        "title": "Suma obciążeń ciśnieniowych",
+        "intro": "Sprawdź wypadkową siłę i moment od ciśnienia przepływu zewnętrznego.",
+        "prerequisites": "Oblicz analizy CFD 3D w tej samej części lub w tym samym złożeniu. Każdą zatwierdź przyciskiem OK.",
+        "steps": [
+          "Kliknij dwukrotnie gałąź Symulacje i otwórz polecenie Suma obciążeń ciśnieniowych.",
+          "Wybierz jedną analizę na wystąpienie bryły. Przelicz niedostępne wyniki.",
+          "Odczytaj składowe XYZ siły w N i momentu względem początku układu dokumentu w N·m."
+        ],
+        "result": "Suma zmienia się wraz z wyborem. Po ponownym otwarciu pliku wykonaj obliczenia jeszcze raz.",
+        "note": "Suma obejmuje tylko ciśnienie. Niezależne analizy pomijają wzajemny wpływ przepływów i siły styczne."
+      },
+      "ru": {
+        "title": "Сумма нагрузок от давления",
+        "intro": "Проверьте результирующую силу и момент от давления внешнего потока.",
+        "prerequisites": "Рассчитайте трёхмерные исследования CFD в одной детали или сборке. Подтвердите каждое кнопкой OK.",
+        "steps": [
+          "Дважды щёлкните ветвь Моделирование и откройте команду Сумма нагрузок от давления.",
+          "Выберите одно исследование для каждого вхождения тела. Пересчитайте недоступные результаты.",
+          "Проверьте компоненты XYZ силы в Н и момента относительно начала координат документа в Н·м."
+        ],
+        "result": "Сумма обновляется при изменении выбора. Повторите расчёт после открытия файла.",
+        "note": "Учитывается только давление. Отдельные исследования не учитывают взаимное влияние потоков и касательные силы."
+      }
+    },
+    "dialogCapture": "combined-pressure"
+  },
   "createFemAction": {
     "slug": "command-create-fem",
     "group": "fem",

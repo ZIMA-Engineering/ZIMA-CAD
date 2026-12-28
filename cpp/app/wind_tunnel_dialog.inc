@@ -87,6 +87,13 @@ struct TunnelSession:QObject {
     document::Placement frame;
     double density{};
     std::optional<PreparedTunnel> accepted;
+    struct Record {
+        document::CfdStudy definition;
+        TunnelSource source;
+        double mm;
+        simulation::Wrench load;
+    };
+    std::map<std::string,Record> loads;
     static TunnelSession* for_document(QWidget* parent,const std::shared_ptr<const int>& key) {
         for(auto* obj:parent->children())if(auto* session=dynamic_cast<TunnelSession*>(obj)) {
             if(session->document.expired())session->deleteLater();
@@ -231,7 +238,8 @@ private:
     bool valid_profile_{true};
     QLabel* report_;
 #ifdef ZIMA_ENABLE_FEM_MESHER
-    QDoubleSpinBox *near_,*far_,*across_;
+    QDoubleSpinBox *near_,*far_,*across_,*threshold_;
+    QLabel* across_label_;
     QComboBox* display_;
     QPushButton *solve_,*vtu_;
     QLabel* balance_;
@@ -377,7 +385,13 @@ private:
         vtu_->setEnabled(bool(data));
         solve_->setEnabled(ok&&!data);
         display_->setEnabled(ok);
-        const auto field=AirDisplay(display_->currentIndex());
+        const auto field=AirDisplay(display_->currentData().toInt());
+        const bool iso=field==AirDisplay::QSurface;
+        across_->setVisible(!iso);threshold_->setVisible(iso);threshold_->setEnabled(ok);
+        across_label_->setText(iso?tr("Q threshold"):tr("Across tunnel"));
+        across_label_->setBuddy(iso?threshold_:across_);
+        if(iso||field==AirDisplay::Vorticity)
+            note_->setText(tr("Diagnostic only. Inviscid flow and mesh errors can produce misleading vortex patterns."));
         across_->setEnabled(ok&&field!=AirDisplay::None&&field!=AirDisplay::Surface&&field!=AirDisplay::StreamSpeed);
         paths_->setVisible(external_&&field==AirDisplay::Surface);
         paths_->setEnabled(ok);
@@ -559,7 +573,7 @@ private:
         if(draft_&&calculated==&*draft_)session_->accepted=std::move(draft_);
 #ifdef ZIMA_ENABLE_FEM_MESHER
         if(!valid_solution)session_->accepted->solution.reset();
-        session_->display={AirDisplay(display_->currentIndex()),across_->value(),external_&&paths_->isChecked(),unsigned(seeds_->value())};
+        session_->display={AirDisplay(display_->currentData().toInt()),across_->value(),external_&&paths_->isChecked(),unsigned(seeds_->value()),threshold_->value()};
         setProperty("publishFlow",bool(session_->accepted->solution)&&session_->display.field!=AirDisplay::None);
 #endif
         session_->air.speed=speed_->value();
@@ -569,6 +583,20 @@ private:
         return true;
     }
 public:
+    void record_load(const document::CfdStudy& row) const {
+#ifdef ZIMA_ENABLE_FEM_MESHER
+        if(!external_||!current()||!session_->accepted)return;
+        auto& records=session_->loads;
+        const auto& study=*session_->accepted;
+        const auto& data=study.solution;
+        if(!data){records.erase(row.id);return;}
+        const auto& p=session_->frame;
+        const kernel::Vec3 ref{p.x*mm_,p.y*mm_,p.z*mm_};
+        const auto value=flow::pressure_load(data->mesh,data->field,session_->air.speed,session_->density,ref);
+        records.insert_or_assign(row.id,TunnelSession::Record{row,study.source,mm_,
+            {value.force_n,value.moment_nm,{ref.x*.001,ref.y*.001,ref.z*.001}}});
+#endif
+    }
     void publish(viewer::MeshView& view,bool restore=false) const {
         if(!current()||!session_->accepted)return;
         const auto& data=*session_->accepted;
@@ -749,12 +777,19 @@ public:
         display_->addItems({tr("Geometry only"),tr("Speed section"),tr("Pressure section"),
                             tr("Mesh section"),tr("Surface pressure"),tr("Downwash section")});
         if(external_)display_->addItem(tr("Streamline speed"));
-        display_->setCurrentIndex(int(external_?AirDisplay::Surface:
-            saved&&session_->display.field!=AirDisplay::StreamSpeed?session_->display.field:AirDisplay::Speed));
+        for(int i=0;i<display_->count();++i)display_->setItemData(i,i);
+        display_->addItem(tr("Vorticity section"),int(AirDisplay::Vorticity));
+        display_->addItem(tr("Q isosurface"),int(AirDisplay::QSurface));
+        display_->setCurrentIndex(display_->findData(int(external_?AirDisplay::Surface:
+            saved&&session_->display.field!=AirDisplay::StreamSpeed?session_->display.field:AirDisplay::Speed)));
         connect(display_,&QComboBox::currentIndexChanged,this,[this]{refresh();});
         field(8,0,tr("3D view"),display_);
         across_=spin("tunnelAcross",saved?session_->display.across:50.,.01,99.99," %");
-        field(8,1,tr("Across tunnel"),across_);
+        threshold_=spin("tunnelQ",1.,0.,1.e12," s⁻²");
+        threshold_->setDecimals(6);threshold_->setValue(saved?session_->display.q_threshold:1.);
+        across_label_=new QLabel(tr("Across tunnel"),this);
+        grid->addWidget(across_label_,8,2);grid->addWidget(across_,8,3);
+        grid->addWidget(threshold_,8,3);grid->setColumnStretch(3,1);
         wake_=new QCheckBox(tr("Wing circulation and wake"),this);
         wake_->setObjectName("tunnelWake");
         paths_=new QCheckBox(tr("Show streamlines"),this);paths_->setObjectName("tunnelPaths");

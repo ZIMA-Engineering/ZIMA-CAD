@@ -5,6 +5,34 @@ native Part or Assembly document. Comments and blank lines are retained. Import
 and export use optional UTF-8 `.txt` files; a saved model has no dependency on
 those files.
 
+## Component inputs
+
+In each source, create an independent numeric parameter. Use **Component inputs** in Relations to expose it as a length or angle. Pick the immediate occurrence and an exposed input in the parent editor. The generated statement uses the occurrence ID. Preserve that ID even if the display name changes.
+
+For the elbow fixture, the top-level Assembly supplies `ANGLE`, the intermediate Assembly forwards `BEND` and the Part owns `TURN`. Replace the illustrative IDs and `d1` with the ones from the editor.
+
+```text
+# Route.asmz
+drive("fitting-instance", BEND, angle, ANGLE)
+```
+
+```text
+# Fitting.asmz
+input(BEND, angle)
+drive("elbow-instance", TURN, angle, BEND)
+```
+
+```text
+# Elbow.prtz
+input(TURN, angle)
+require(TURN > 0 and TURN < 180)
+d1 = TURN
+```
+
+Change ANGLE from 90 to 45 in the top-level parameters. Regenerate the top Assembly. An independent local assignment such as `turnAngle = atan2d(1,1)` can also supply the last argument. Use `length` instead of `angle` for a length. Numerical values follow the document units. Direct geometry selection and Family overrides are outside this first implementation.
+
+Regenerate stages the reachable input graph, merges equal requests and calculates leaves before their owners. A conflicting open parent, incompatible input, failed requirement, indirect cycle, unsupported dependency or local writer blocks publication. The command modifies the shared source documents in memory. Review and save the changed documents individually. A closed unrelated Assembly cannot assert a competing request during this check. Opening a tab or saving alone never propagates the driver. Undo and Redo coordinate the affected sessions and check their revisions.
+
 ## Editing and regeneration
 
 The Relations window has a multiline editor with line numbers, syntax colours,

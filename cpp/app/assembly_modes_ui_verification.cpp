@@ -22,6 +22,7 @@
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
 #include <QDoubleSpinBox>
+#include <QPlainTextEdit>
 #include <QTabWidget>
 #include <QSlider>
 #include <QTabBar>
@@ -1007,6 +1008,42 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             auto settings=ApplicationSettings::load(settings_dir.path());apply_application_translations(application,settings);
             AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()),settings_dir.path());
             window.resize(1400,950);window.show();
+            // Optional fixture produced by zima_cpp_component_input_tests.
+            if(const auto route=qEnvironmentVariable("ZIMA_VERIFY_ELBOW");!route.isEmpty()) {
+                check(window.open_document_path(route),"Route fixture did not open");flush();
+                const auto owner=window.workspace_.active_document_id();
+                const auto& doc=window.workspace_.open_assembly(owner)->session.document();
+                const auto nested_id=doc.components.at(0).source_document_id;
+                const auto stored=doc.relations;
+                window.edit_relations();flush();
+                auto* dialog=window.properties_dialog_;
+                auto* button=dialog?dialog->findChild<QPushButton*>("relationComponents"):nullptr;
+                check(button&&button->isVisible()&&button->text()==settings.qt_translations.value("Component inputs"),
+                    "Component input menu is unavailable or untranslated");
+                auto* editor=dialog->findChild<QPlainTextEdit*>("relationsEditor");
+                editor->clear();
+                button->menu()->aboutToShow();
+                QAction* insert=nullptr;
+                for(auto* row:button->menu()->actions())if(row->menu()&&row->text().contains("BEND"))
+                    for(auto* action:row->menu()->actions())if(action->text()=="ANGLE")insert=action;
+                check(insert,"Missing BEND input on hydrated subassembly");
+                insert->trigger();
+                check(editor->toPlainText().toStdString()==stored,"The inserted drive lost its occurrence");
+                editor->appendPlainText("ANGLE = 45");
+                dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!window.properties_dialog_,"Drive was rejected by the editor");
+                window.regenerate_action_->trigger();flush();
+                const auto* fitting=window.workspace_.open_assembly(nested_id);
+                check(fitting&&fitting->session.document().user_parameters.at("BEND")=="45","Subassembly input not published");
+                const auto leaf=fitting->session.document().components.at(0).source_document_id;
+                const auto angle=[&] {return window.workspace_.open_part(leaf)->session.document().history.at(0).feature.sides[0].angle_degrees;};
+                check(angle()==45&&window.workspace_.active_document_id()==owner&&window.workspace_.displayed_document_id()==owner,
+                    "Elbow did not change angle or stole activation");
+                window.undo_action_->trigger();flush();check(angle()==90,"Elbow GUI Undo failed");
+                window.redo_action_->trigger();flush();check(angle()==45,"Elbow GUI Redo failed");
+                std::cout<<"Elbow editor and grouped history passed "<<language<<std::endl;
+                continue;
+            }
             check(window.open_document_path(QString::fromStdWString(top_path.wstring())),"Assembly mode fixture failed to open");flush();
             // Opening schedules deferred physical analysis. Finish that setup
             // before measuring context-menu invariance: its asynchronous
@@ -1070,7 +1107,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     if(auto* menu=window.findChild<QMenu*>("assemblyGroupMenu")) {
                         if(std::string_view(role)=="assembly-mechanisms-group") {
                             auto* action=menu->findChild<QAction*>("createMechanismFromGroupAction");
-                            found=true;correct=!menu->findChild<QAction*>("activateAssemblyGroupAction")&&
+                            found=true;correct=menu->findChild<QAction*>("activateAssemblyGroupAction")&&
                                 action&&action->isEnabled()&&action->text()==settings.qt_translations.value("Create mechanism")&&
                                 (item->background(0).color()==QColor("#4DD811"))==expected_active;
                             if(choose&&correct){menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}
@@ -1114,14 +1151,13 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 check(window.viewer_->camera_state()==camera&&kernel::body_calculation_count.load()==calculations,
                     "Top Assembly activation changed camera/datum scale or calculated geometry");
             };
-            check(root&&root->childCount()==4&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
+            check(root&&root->childCount()==3&&root->child(0)->data(0,Qt::UserRole+3)=="document-renders"&&
                 root->child(1)->data(0,Qt::UserRole+3)=="document-simulations"&&
-                root->child(2)->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"&&
-                root->child(3)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
+                root->child(2)->data(0,Qt::UserRole+3)=="assembly-model-group","Assembly group ordering is incorrect");
             for(const auto& path:{std::string{},outer_path,repeated_path}) {
                 const auto* simulations=row("document-simulations",path);
-                check(simulations&&simulations->childCount()==2&&simulations->child(0)==row("assembly-fem-group",path)&&
-                    simulations->child(1)==row("document-cfd",path)&&simulations->text(0)==settings.qt_translations.value("Simulations"),
+                check(simulations&&simulations->childCount()==4&&simulations->child(3)==row("simulation-analysis",path)&&simulations->child(0)==row("assembly-mechanisms-group",path)&&
+                    simulations->child(1)==row("assembly-fem-group",path)&&simulations->child(2)==row("document-cfd",path)&&simulations->text(0)==settings.qt_translations.value("Simulations"),
                     "Simulation tools lost their occurrence or translation");
                 const auto* model=row("assembly-model-group",path);
                 check(model&&model->childCount()>=2&&model->child(0)->data(0,Qt::UserRole+3)=="document-origin"&&
@@ -1133,33 +1169,60 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check(row("assembly-insert-here",{})&&row("assembly-insert-here",{})->parent()==row("assembly-model-group",{}),"Assembly history cursor lost its owner");
             check(window.tree_item_reorder_enabled(row("assembly-occurrence",outer_path)),"Grouping disabled immediate occurrence reorder");
             check(assembly_action->isChecked()&&mechanisms_action->isEnabled()&&window.assembly_mode_button_->isVisible()&&
-                window.mechanisms_mode_button_->isVisible()&&!window.mech_mode_button_->isVisible(),"Assembly modes have incorrect availability");
+                !window.mechanisms_mode_button_->isVisible()&&!window.mech_mode_button_->isVisible(),"Assembly modes have incorrect availability");
             check(mechanisms_action->text()==settings.qt_translations.value("Mechanisms")&&
                 row("assembly-mechanisms-group",{})->text(0)==mechanisms_action->text(),"Mechanisms action/group are not localized");
             group_menu("assembly-mechanisms-group",{},false);group_menu("assembly-model-group",{},true);
             const auto baseline=window.execute_console_command("documents").data;
             const auto calls=kernel::body_calculation_count.load();const auto* triangles=window.viewer_->mesh().triangles.data();
-            const auto check_modes=[&] {
-                for(const auto* role:{"assembly-model-group","assembly-mechanisms-group","assembly-fem-group","document-cfd","document-renders"}) {
+            const auto check_modes=[&](bool file=false) {
+                const bool model=assembly_action->isChecked()&&!file;
+                check((tree->topLevelItem(0)->background(0).color()==QColor("#4DD811"))==file,
+                      "File and Assembly activation overlapped");
+                check(window.applications_menu_->actions().contains(window.file_tool_actions_.first())==file,
+                      "Applications menu does not follow Assembly activation");
+                for(const auto* role:{"assembly-model-group","assembly-mechanisms-group","document-simulations","assembly-fem-group","document-cfd","document-renders"}) {
                     const auto* button=QString(role)=="assembly-model-group"?window.assembly_mode_button_:
                         QString(role)=="assembly-mechanisms-group"?window.mechanisms_mode_button_:
+                        QString(role)=="document-simulations"?window.simulations_mode_button_:
                         QString(role)=="document-cfd"?window.cfd_mode_button_:
                         QString(role)=="assembly-fem-group"?window.fem_mode_button_:window.render_mode_button_;
                     for(const auto& path:{std::string{},outer_path,repeated_path}) {
                         const auto* folder=row(role,path);
-                        check(folder&&(folder->background(0).color()==QColor("#4DD811"))==(path.empty()&&button->isChecked()),
+                        check(folder&&(folder->background(0).color()==QColor("#4DD811"))==(path.empty()&&button->isChecked()&&!file),
                             "The active Assembly mode is not green on the exact owning branch");
                         if(QString(role)=="assembly-fem-group")check(!folder->icon(0).isNull()&&
                             folder->icon(0).pixmap(24,QIcon::Normal,QIcon::On).toImage()==button->icon().pixmap(24).toImage(),"Assembly FEM icon mismatch");
                     }
                 }
                 int previous=-1;
-                for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
+                for(auto* button:{window.assembly_mode_button_,window.mechanisms_mode_button_,window.simulations_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
+                    if(file&&(button==window.mechanisms_mode_button_||button==window.fem_mode_button_||button==window.cfd_mode_button_)) {
+                        check(!button->isVisible(),"Simulation submode leaked into Assembly overview");continue;
+                    }
+                    if((model&&button!=window.assembly_mode_button_)||
+                       (!file&&!model&&!button->isChecked())) {
+                        check(!button->isVisible(),"File tool leaked into Assembly mode");
+                        continue;
+                    }
                     check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Assembly mode buttons are unavailable or out of order");
                     previous=button->x();
                 }
             };
             check_modes();
+            check(!window.command_insert_menu_->actions().contains(window.create_fem_action_)&&
+                  !window.command_insert_menu_->actions().contains(window.create_render_action_),
+                  "Assembly Insert retained file tools");
+            activate_top();check_modes(true);
+            window.simulations_mode_button_->click();flush();check_modes();
+            check(toolbar->actions().contains(window.mechanisms_mode_button_->defaultAction())&&
+                  toolbar->actions().contains(window.fem_mode_button_->defaultAction())&&
+                  toolbar->actions().contains(window.cfd_mode_button_->defaultAction()),"Simulation commands missing");
+            activate_top();check_modes(true);
+            group_menu("assembly-model-group",{},false,true);check_modes();
+            activate_group("model-file",{});check_modes(true);
+            activate_group("assembly-model-group",{});check_modes();
+            activate_top();check_modes(true);
             const auto commands=toolbar->actions();
             const auto component=commands.indexOf(window.findChild<QAction*>("createComponentAction"));
             check(component>=2&&commands[component-1]->isSeparator()&&commands[component-2]==window.selection_action_,
@@ -1210,10 +1273,11 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                 window.command_insert_menu_->actions()==flow_commands,"CFD command scope is incorrect");
             for(auto* action:flow_commands)check(action&&action->isEnabled()&&toolbar->actions().contains(action),
                 "Missing CFD command");
-            window.assembly_mode_button_->click();flush();check_modes();check_authoring();
+            activate_group("assembly-model-group",{});check_modes();check_authoring();
             check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
                 window.viewer_->mesh().triangles.data()==triangles,"CFD navigation edited or recalculated the Assembly");
             for(auto* button:{window.render_mode_button_,window.fem_mode_button_}) {
+                activate_top();check_modes(true);
                 button->click();flush();check_modes();
                 check(!prototype->isEnabled(),"Analysis workspace retained a modeling shortcut");
                 auto* create=button==window.fem_mode_button_?window.create_fem_action_:window.create_render_action_;
@@ -1223,7 +1287,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                     "Empty FEM or Render mode did not expose its creation command");
                 check(window.execute_console_command("documents").data==baseline&&kernel::body_calculation_count.load()==calls&&
                     window.viewer_->mesh().triangles.data()==triangles,"Empty mode change edited or rebuilt the Assembly");
-                window.assembly_mode_button_->click();flush();check_modes();check_authoring();
+                activate_group("assembly-model-group",{});check_modes();check_authoring();
                 check(window.viewer_->mesh().triangles.data()==triangles&&kernel::body_calculation_count.load()==calls,
                     "Restoring Assembly commands rebuilt the model");
             }

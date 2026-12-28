@@ -17,21 +17,7 @@ an allowance or a Bend parameter through a different expression. Keep the
 chosen orientation and tangent sense separately. Collinear tangents alone
 cannot define roll. A port frame or a selected oriented plane must supply it.
 
-The [C++ draft](../../cpp/research/component_inputs.hpp) and
-[component tests](../../cpp/tests/component_input_tests.cpp) run in
-`zima_cpp_component_input_tests`. They exercise explicit declarations,
-immediate occurrence lookup, source identity, a dependency graph supplied by
-the caller, unit conversion, local Relations and private copies of actual
-Part and Assembly definitions. The test drives Revolution and Bend parameter
-slots through 60°, 45°, 120° and 60°, with one document using radians.
-It checks equal requests on a shared source, a separate variant identity,
-and rejection of conflicting requests, missing permission, a skip across a
-subassembly, incompatible units, calculated drivers, a second local writer,
-a failed requirement, zero tangent and cyclic paths.
-
-The test supplies synthetic feature definitions and a separate member ID.
-It does not calculate the elbow or sheet solid, persist bindings, create
-Family rows or write a source. The draft is outside the desktop application.
+The [input contract](../../cpp/modules/workspace/include/zima/workspace/component_inputs.hpp) and [component tests](../../cpp/tests/component_input_tests.cpp) now include a real elbow. The Relations editor and explicit Regenerate support lengths and angles. See [Component inputs](../RELATIONS.md#component-inputs). The command test checks an open source, cold reopening, repeated edits, volume, shared requests, refusals and grouped history. The lower-level test also covers a Bend angle and radian conversion. A separate Family instance and geometric route selection remain design work.
 
 ## Proposed Regenerate transaction
 

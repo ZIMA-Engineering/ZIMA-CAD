@@ -2,8 +2,11 @@
 
 ## Development checklist, 2026-12-28
 
-- [x] Group FEM and CFD under Simulations in Parts and Assemblies. Keep
-  Part document tools accessible from the filename and the Tree.
+- [x] Unify Simulations and separate model, file and individual study activation. Add pressure summation, vorticity and Q diagnostics.
+- [ ] Follow the [solver and results plan](doc/development/20261228-simulations.md) for field transfer, transient coupling, multiple layers and free surfaces.
+- [x] Generate [screw flights](doc/development/20261228-screw-flight.md) and corrected sector or slit blanks. Verify production allowances with trial pieces before reusing them.
+- [ ] Add linked formed and flat states and calibrated process presets.
+
 - [x] Support [direct reversal of eligible dependent profiles](doc/verification/20261228-dependent-extrusions.md)
   without changing the placement contract or native document schema.
 - [ ] Test mouse gestures on dependent profiles, deeper branches, angular and
@@ -19,10 +22,9 @@
   typed BIM attributes, GlobalId updates with separate topology matching,
   PDM revision tracking and explicit survey transforms. Extend analytical
   export beyond straight pipes. Verify Archicad MEP editing, Revit and Tekla round trips.
-- [x] Exercise [declared component input and flexible route experiments](doc/development/20261228-component-inputs-and-flexible-routes.md)
-  without writing shared sources.
-- [ ] Complete dependency discovery, Family overrides, geometry inputs,
-  atomic cross-document Undo/Redo and GUI binding on explicit Regenerate.
+- [x] Drive [declared component inputs](doc/development/20261228-component-inputs-and-flexible-routes.md) with the Relations editor and explicit Regenerate. Test a solid elbow and coordinated Undo/Redo.
+- [ ] Add Family overrides, geometry inputs and a wider dependency audit across closed projects.
+
 - [ ] Resolve Sweep faces, constrained routes and parallel conductors.
   Stop the mechanism at the first infeasible pose and report the limit.
   Reuse spring motion for extensible straight spans.

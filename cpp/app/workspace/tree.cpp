@@ -1162,7 +1162,8 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
         }
     }
     renders->setExpanded(true);
-    auto* simulations=group("document-simulations",tr("Simulations"),"web-folder");
+    auto* simulations=group("document-simulations",tr("Simulations"),"simulations");
+    auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech",simulations);
     auto* fem=group("assembly-fem-group",tr("FEM"),"fem",simulations);
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& study:owner->session.document().fem_studies) {
         auto* row=new QTreeWidgetItem(fem,{QString::fromStdString(study.name)});
@@ -1186,7 +1187,8 @@ QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetIt
     auto* cfd_group=group("document-cfd",tr("CFD"),"cfd",simulations);
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))
         populate_cfd_studies(cfd_group,owner->session.document().cfd_studies);
-    auto* mechanisms=group("assembly-mechanisms-group",tr("Mechanisms"),"mech");
+    auto* analysis=group("simulation-analysis",tr("Analysis"),"simulations",simulations);
+    group("pressure-loads",tr("Combined pressure loads"),"cfd",analysis);
     mechanisms->setToolTip(0,tr("Manual mechanism control"));
     if(const auto* owner=workspace_.open_assembly(assembly_document_id))for(const auto& mechanism:owner->session.document().mechanisms) {
         auto* row=new QTreeWidgetItem(mechanisms,{QString::fromStdString(mechanism.name)});

@@ -5,7 +5,9 @@
 Připravte nativní díly nebo podsestavy a vytvořte sestavu (`.asmz`). Každý
 vložený výskyt má vlastní identitu a umístění.
 
-Vpravo nahoře můžete přepínat mezi režimy **Sestava**, **Mechanismy**, **FEM** a **Render**. Samotné přepnutí nic nevytváří. Pokud ještě žádnou studii nebo scénu nemáte, zvolte **Vytvořit FEM** nebo **Vytvořit render**.
+Pro nástroje dokumentu aktivujte název souboru, pro modelování **Sestavu**. Na větev dvakrát klikněte nebo pravým tlačítkem zvolte **Aktivovat**. Pod **Simulace** najdete **Mechanismy**, FEM, CFD a **Analýza**.
+
+Pro řízení kolena v relacích přes **Vstupy komponent** povolte úhel TURN v dílu a BEND v podsestavě. Propojte BEND s TURN a v nadřazené sestavě ANGLE s BEND. Změňte ANGLE z 90° na 45° a zvolte **Regenerovat**. Zkontrolujte sdílené zdroje a každý uložte samostatně. Varianty Family Table nelze tímto způsobem řídit.
 
 ## Postup
 

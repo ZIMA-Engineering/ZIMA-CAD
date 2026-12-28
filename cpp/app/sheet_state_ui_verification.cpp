@@ -34,6 +34,10 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
+#include <QTemporaryDir>
+#include "screw_flight_dialog.hpp"
+#include "application_settings.hpp"
 #include <QTreeWidget>
 
 #include <algorithm>
@@ -50,6 +54,88 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
     const auto check=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
+        if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_FLIGHT");!file.isEmpty()) {
+            QTemporaryDir trial;
+            check(trial.isValid(),"No flight trial folder");
+            const auto source=trial.filePath("Flight.prtz");
+            check(QFile::copy(file,source),"Flight trial copy");
+            const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FLIGHT_GUIDES");
+            if(!capture.isEmpty())for(const auto* lang:{"cs","en","de","fr","ru","it","pl"}) {
+                QTemporaryDir settings;check(settings.isValid(),"No guide settings folder");
+                QSettings ini(settings.filePath("config.ini"),QSettings::IniFormat);
+                ini.setValue("Application/Language",lang);
+                ini.setValue("Paths/Localization",QDir(qEnvironmentVariable("ZIMA_VERIFY_GUIDE_ROOT",QDir::currentPath())).absoluteFilePath("config/localization"));ini.sync();
+                const auto localized=ApplicationSettings::load(settings.path());apply_application_translations(application,localized);
+                AssemblyWorkspaceWindow ui(trial.path(),settings.path());ui.resize(1660,1050);ui.show();flush();
+                check(ui.open_document_path(source),"Cannot open guide fixture");flush();
+                const auto model=document::PartDocument::load(std::filesystem::u8path(source.toStdString()));
+                check(activate_test_body(application,ui,model.body_history.bodies().front().scope.id),"Guide Body");flush();
+                const auto capture_action=[&](const char* command,const char* key,const char* dialog_name,const char* slug) {
+                    auto* action=ui.findChild<QAction*>(command);
+                    check(action&&action->isEnabled(),"Missing or disabled guide action");
+                    if(action->text()!=localized.qt_translations.value(key))
+                        throw std::runtime_error(std::string(lang)+" "+command+" "+action->text().toStdString()+" vs "+localized.qt_translations.value(key).toStdString());
+                    QToolButton* actual=nullptr;
+                    for(auto* button:ui.findChildren<QToolButton*>())if(button->defaultAction()==action&&button->isVisible())actual=button;
+                    check(actual,"Missing command button");
+                    QDir root(capture);const auto suffix="/"+QString::fromLatin1(lang)+"/";
+                    check(root.mkpath("commands"+suffix)&&root.mkpath("dialogs"+suffix),"Guide folders");
+                    check(actual->grab().save(root.filePath("commands"+suffix+command+".png")),"Command screenshot");
+                    actual->click();flush();
+                    auto* dialog=ui.findChild<QDialog*>(dialog_name);
+                    check(dialog&&dialog->isVisible()&&dialog->grab().save(root.filePath("dialogs"+suffix+slug+".png")),"Dialog screenshot");
+                    dialog->reject();flush();
+                };
+                auto* sheet=ui.findChild<QToolButton*>("sheetMetalModeButton");
+                check(sheet&&sheet->isEnabled(),"No sheet mode");sheet->click();flush();
+                capture_action("screwFlightAction","Screw flight","screwFlightDialog","screw-flight");
+                auto* tree=ui.findChild<QTreeWidget*>("documentTree");QTreeWidgetItem* group{};
+                for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="document-simulations")group=*it;
+                check(group,"No Simulations branch");tree->itemDoubleClicked(group,0);flush();
+                capture_action("combinedPressureAction","Combined pressure loads","simulationAnalysisDialog","combined-pressure");
+            }
+            AssemblyWorkspaceWindow window(trial.path());window.resize(1366,850);window.show();flush();
+            check(window.open_document_path(source),"Flight cannot open");flush();
+            const auto part=document::PartDocument::load(std::filesystem::u8path(file.toStdString()));
+            check(activate_test_body(application,window,part.body_history.bodies().front().scope.id),"Flight Body");flush();
+            auto* sheet=window.findChild<QToolButton*>("sheetMetalModeButton");
+            check(sheet&&sheet->isEnabled(),"No sheet button");
+            sheet->click();flush();
+            const auto open=[&] {
+                auto* action=window.findChild<QAction*>("screwFlightAction");
+                check(action&&action->isEnabled(),"Flight unavailable");action->trigger();flush();
+                auto* dialog=dynamic_cast<ScrewFlightDialog*>(window.findChild<QDialog*>("screwFlightDialog"));
+                check(dialog&&dialog->isVisible(),"Flight window");
+                return dialog;
+            };
+            auto* dialog=open();
+            const auto before=window.execute_console_command("documents").data;
+            const auto calls=kernel::body_calculation_count.load();
+            auto* cut=dialog->findChild<QComboBox*>("flightCut");
+            cut->setCurrentIndex(1);
+            auto* kerf=dialog->findChild<QDoubleSpinBox*>("flightKerf");
+            check(kerf->isEnabled(),"Zero angle slit");
+            dialog->findChild<QDoubleSpinBox*>("flightGap")->setValue(10.);
+            check(!kerf->isEnabled(),"Kerf active with angular gap");
+            dialog->reject();flush();
+            check(before==window.execute_console_command("documents").data&&kernel::body_calculation_count.load()==calls,"Flight Cancel changed source");
+            for(int output:{1,0,2}) {
+                dialog=open();
+                dialog->findChild<QComboBox*>("flightOutput")->setCurrentIndex(output);
+                dialog->findChild<QLineEdit*>("flightName")->setText(QStringLiteral("Trial%1").arg(output));
+                if(output==2)dialog->findChild<QComboBox*>("flightCut")->setCurrentIndex(2);
+                dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!window.findChild<QDialog*>("screwFlightDialog"),"Flight OK failed");
+                if(output!=2) {
+                    check(window.execute_console_command("documents").data!=before,"Missing generated Part");
+                    check(window.execute_console_command("undo").ok,"Flight Undo failed");
+                    check(window.execute_console_command("redo").ok,"Flight Redo failed");flush();
+                }
+            }
+            check(!QDir(trial.path()).entryList({"*.dxf"},QDir::Files).isEmpty(),"Missing slit DXF");
+            std::cout<<"Screw flight creation, cancel, undo and DXF passed"<<std::endl;
+            return 0;
+        }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_SHEET_AXIS_FILE");!file.isEmpty()) {
             std::vector<kernel::BodyResult> calculated;
             const auto part=document::PartDocument::load(std::filesystem::u8path(file.toStdString()),&calculated);

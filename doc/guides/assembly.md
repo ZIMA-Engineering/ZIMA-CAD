@@ -5,7 +5,9 @@
 Prepare native Parts or subassemblies, then create an Assembly (`.asmz`).
 Each inserted occurrence has its own identity and placement.
 
-Switch between **Assembly**, **Mechanisms**, **FEM** and **Render** at the top right. Switching modes creates nothing. To start your first study or scene, choose **Create FEM** or **Create Render**.
+Activate the filename for document tools or **Assembly** for modeling. Double-click a branch or right-click and choose **Activate**. **Simulations** groups **Mechanisms**, FEM, CFD and **Analysis**.
+
+To drive an elbow, expose the angle TURN in the Part and BEND in the subassembly using **Component inputs** in Relations. Connect BEND to TURN and the parent ANGLE to BEND. Change ANGLE from 90° to 45° and choose **Regenerate**. Check the shared sources before saving each one. Family variants are excluded.
 
 ## Steps
 

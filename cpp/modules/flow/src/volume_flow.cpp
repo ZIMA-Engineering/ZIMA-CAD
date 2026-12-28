@@ -393,9 +393,64 @@ std::vector<AirPath> streamlines(const AirMesh& mesh,const VolumeFlow& flow,cons
     return paths;
 }
 
+RotationField rotation_field(const AirMesh& mesh,const VolumeFlow& field) {
+    const auto n=mesh.cells.size();
+    require(n==field.velocity.size()&&n==field.neighbours.size());
+    const double missing=std::numeric_limits<double>::quiet_NaN();
+    RotationField result;
+    result.curl_s.assign(n,{missing,missing,missing});
+    result.node_q.resize(mesh.nodes_mm.size());
+    Field weights(mesh.nodes_mm.size());
+    std::vector<Vec3> centers;
+    centers.reserve(n);
+    for(const auto& t:mesh.cells) {
+        Vec3 p{};
+        for(auto v:t)p=p+mesh.nodes_mm.at(v);
+        centers.push_back(p*.25);
+    }
+    // Fit velocity differences to cell-centre displacements in metres.
+    // Two face-adjacent rings keep the stencil within the fluid domain.
+    for(Index i=0;i<n;++i) {
+        std::array<Index,21> stencil{i};
+        unsigned count=1;
+        for(unsigned ring=0,first=0;ring<2;++ring) {
+            const unsigned last=count;
+            for(;first<last;++first)for(Index j:field.neighbours[stencil[first]]) {
+                if(j==std::numeric_limits<Index>::max())continue;
+                require(j<n);
+                if(std::find(stencil.begin(),stencil.begin()+count,j)==stencil.begin()+count)
+                    stencil[count++]=j;
+            }
+        }
+        Vec3 rows[3]{},rhs[3]{};
+        for(unsigned k=1;k<count;++k) {
+            const auto j=stencil[k];
+            const auto d=(centers[j]-centers[i])*.001;
+            const auto dv=field.velocity[j]-field.velocity[i];
+            const double dd=dot(d,d);
+            if(!(dd>0))continue;
+            const auto u=d*(1/dd);
+            rows[0]=rows[0]+u*d.x;rows[1]=rows[1]+u*d.y;rows[2]=rows[2]+u*d.z;
+            rhs[0]=rhs[0]+u*dv.x;rhs[1]=rhs[1]+u*dv.y;rhs[2]=rhs[2]+u*dv.z;
+        }
+        const Vec3 a=cross(rows[1],rows[2]),b=cross(rows[2],rows[0]),c=cross(rows[0],rows[1]);
+        const auto det=dot(rows[0],a),trace=rows[0].x+rows[1].y+rows[2].z;
+        if(!(det>1.e-12*trace*trace*trace))continue;
+        const auto gradient=[&](Vec3 r){return Vec3{dot(a,r)/det,dot(b,r)/det,dot(c,r)/det};};
+        const auto x=gradient(rhs[0]),y=gradient(rhs[1]),z=gradient(rhs[2]);
+        const double q=x.x*y.y+x.x*z.z+y.y*z.z-x.y*y.x-x.z*z.x-y.z*z.y;
+        result.curl_s[i]={z.y-y.z,x.z-z.x,y.x-x.y};
+        const auto& t=mesh.cells[i];const auto& p=mesh.nodes_mm;
+        const auto v=std::abs(dot(p[t[1]]-p[t[0]],cross(p[t[2]]-p[t[0]],p[t[3]]-p[t[0]])));
+        for(auto node:t){result.node_q[node]+=v*q;weights[node]+=v;}
+    }
+    for(std::size_t i=0;i<weights.size();++i)
+        result.node_q[i]=weights[i]>0?result.node_q[i]/weights[i]:missing;
+    return result;
+}
+
 AirSlice cut_air(const AirMesh& mesh,Vec3 normal,double offset) {
     require(std::isfinite(offset)&&std::abs(norm(normal)-1.)<1.e-9);
-    AirSlice out;
     Field distances;
     distances.reserve(mesh.nodes_mm.size());
     for(const auto p:mesh.nodes_mm) {
@@ -403,18 +458,27 @@ AirSlice cut_air(const AirMesh& mesh,Vec3 normal,double offset) {
         require(std::isfinite(d));
         distances.push_back(d);
     }
+    return isosurface(mesh,distances,0.);
+}
+
+AirSlice isosurface(const AirMesh& mesh,std::span<const double> values,double threshold) {
+    require(values.size()==mesh.nodes_mm.size()&&std::isfinite(threshold));
+    AirSlice out;
     for(Index owner=0;owner<mesh.cells.size();++owner) {
         // Count a coincident internal face only on the positive side.
         Tetra below{},above{};
         unsigned lo=0,hi=0;
         for(auto i:mesh.cells[owner]) {
-            if(distances.at(i)<=0.)below[lo++]=i;
+            require(i<values.size());
+            if(!std::isfinite(values[i]))break;
+            if(values[i]<=threshold)below[lo++]=i;
             else above[hi++]=i;
         }
-        if(!lo||!hi)continue;
+        if(!lo||!hi||lo+hi!=4)continue;
+        const auto normal=mesh.nodes_mm[above[0]]-mesh.nodes_mm[below[0]];
         const auto edge=[&](Index i,Index j) {
-            if(distances[i]==0.)return mesh.nodes_mm[i];
-            const auto t=distances[i]/(distances[i]-distances[j]);
+            if(values[i]==threshold)return mesh.nodes_mm[i];
+            const auto t=(threshold-values[i])/(values[j]-values[i]);
             return mesh.nodes_mm[i]*(1.-t)+mesh.nodes_mm[j]*t;
         };
         const auto add=[&](Vec3 a,Vec3 b,Vec3 c) {

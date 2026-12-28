@@ -292,6 +292,7 @@ RelationValue evaluate(const Node& node, const std::function<RelationValue(const
 }
 } // namespace
 struct RelationProgramData {
+    std::vector<ComponentRelation> components;
     std::vector<Assignment> assignments;
     std::vector<Requirement> requirements;
     std::vector<Node> conditions;
@@ -324,7 +325,33 @@ RelationProgram::RelationProgram(const std::string& source) {
             if(first.text=="endif")blocks.pop_back();else{++blocks.back().branch;blocks.back().otherwise=true;}
             continue;
         }
-        if(data->assignments.size()+data->requirements.size()>=4096)throw RelationError(line,1,"Too many relations.");
+        if(data->assignments.size()+data->requirements.size()+data->components.size()>=4096)
+            throw RelationError(line,1,"Too many relations.");
+        if(!first.quoted&&(first.text=="input"||first.text=="drive")&&tokens.size()>1&&
+           !tokens[1].quoted&&tokens[1].text=="(") {
+            const bool drive=first.text=="drive";
+            const auto identifier=[](const Token& t) {
+                return !t.quoted&&!t.text.empty()&&letter(t.text.front())&&
+                    std::ranges::all_of(t.text,[](char c){return letter(c)||digit(c);})&&
+                    !(t.text.size()>1&&t.text.front()=='d'&&std::ranges::all_of(t.text.substr(1),digit))&&
+                    t.text!="color"&&t.text!="pi"&&t.text!="e"&&t.text!="true"&&t.text!="false";
+            };
+            const auto pos=drive?4:2;
+            if(!blocks.empty()||tokens.size()!=(drive?10:6)||tokens.back().text!=")"||
+               std::ranges::any_of(tokens.begin()+(drive?3:2),tokens.end(),&Token::quoted)||
+               !identifier(tokens[pos])||tokens[pos+1].text!=","||
+               (tokens[pos+2].text!="angle"&&tokens[pos+2].text!="length")||
+               (drive&&(!tokens[2].quoted||tokens[2].text.empty()||tokens[3].text!=","||
+                        tokens[7].text!=","||!identifier(tokens[8]))))
+                throw RelationError(line,1,"Invalid component input or drive statement.");
+            ComponentRelation link{line,drive?tokens[2].text:"",tokens[pos].text,drive?tokens[8].text:"",
+                tokens[pos+2].text=="angle"?std::array{0,1,0}:std::array{1,0,0}};
+            for(const auto& other:data->components)
+                if(other.occurrence==link.occurrence&&other.input==link.input)
+                    throw RelationError(line,1,"The target is assigned more than once.",link.input);
+            data->components.push_back(std::move(link));
+            continue;
+        }
         std::vector<Guard> guards;
         for(const auto& block:blocks)
             for(std::size_t i=0;i<block.conditions.size();++i)
@@ -376,6 +403,9 @@ RelationProgram RelationProgram::without_missing_dimensions(const RelationInputs
     if(unavailable.empty())return *this;
     auto active=std::make_shared<RelationProgramData>();active->source=data_->source;
     active->requirements=data_->requirements;
+    active->components=data_->components;
+    for(const auto& link:data_->components)if(unavailable.contains(link.driver)||unavailable.contains(link.input))
+        throw RelationError(link.line,1,"Unknown name.",unavailable.at(unavailable.contains(link.driver)?link.driver:link.input));
     std::set<Node> conditions;
     std::set<Node> guarded_conditions;
     for(const auto& row:data_->assignments)for(const auto& guard:row.guards)guarded_conditions.insert(guard.condition);
@@ -438,6 +468,26 @@ void RelationProgram::validate(const RelationInputs& inputs) const {
         state[name]=2;return physical[name]=calculated;
     };
     for(const auto& [name,deps]:graph)static_cast<void>(visit(name,0));
+    // Component inputs are evaluated before any geometry or placement. Check
+    // guards and inactive assignments too, so no feedback can be hidden in if.
+    std::set<std::string> independent;
+    std::function<void(const std::string&,int)> check_driver=[&](const std::string& name,int line) {
+        if(!independent.insert(name).second)return;
+        if(!graph.contains(name)&&!inputs.contains(name))throw RelationError(line,1,"Unknown name.",name);
+        if((name.size()>1&&name.front()=='d'&&std::ranges::all_of(name.substr(1),digit))||
+           (inputs.contains(name)&&inputs.at(name).calculated)||name=="color")
+            throw RelationError(line,1,"A component driver must be independent of geometry.",name);
+        if(graph.contains(name))for(const auto& dep:graph.at(name))check_driver(dep,line);
+    };
+    for(const auto& link:data_->components) {
+        if(!link.occurrence.empty())check_driver(link.driver,link.line);
+        else {
+            const auto found=inputs.find(link.input);
+            if(found==inputs.end()||!found->second.writable||found->second.calculated||
+               !std::holds_alternative<double>(found->second.value.data)||graph.contains(link.input))
+                throw RelationError(link.line,1,"A component input needs an unassigned numeric parameter.",link.input);
+        }
+    }
     for(const auto& check:data_->requirements) {
         std::set<std::string> used;
         names(check.condition,used);
@@ -447,13 +497,20 @@ void RelationProgram::validate(const RelationInputs& inputs) const {
     }
 }
 
+const std::vector<ComponentRelation>& RelationProgram::component_relations() const {
+    return data_->components;
+}
+std::map<std::string,RelationValue> RelationProgram::component_drivers(
+        const RelationInputs& inputs,int decimals,double degrees_per_angle_unit) const {
+    return evaluate_impl(inputs,decimals,false,degrees_per_angle_unit,false,true);
+}
 std::map<std::string,RelationValue> RelationProgram::evaluate(const RelationInputs& inputs,int decimals,bool dimensions_only,double degrees_per_angle_unit) const {
     return evaluate_impl(inputs,decimals,dimensions_only,degrees_per_angle_unit,false);
 }
 std::map<std::string,RelationValue> RelationProgram::evaluate_physical_parameters(const RelationInputs& inputs,int decimals,double degrees_per_angle_unit) const {
     return evaluate_impl(inputs,decimals,false,degrees_per_angle_unit,true);
 }
-std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const RelationInputs& inputs,int decimals,bool dimensions_only,double degrees_per_angle_unit,bool physical_only) const {
+std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const RelationInputs& inputs,int decimals,bool dimensions_only,double degrees_per_angle_unit,bool physical_only,bool drivers_only) const {
     validate(inputs);
     if(decimals<0||decimals>12)throw RelationError(1,1,"Invalid rounding precision.");
     if(!(degrees_per_angle_unit>0)||!std::isfinite(degrees_per_angle_unit))throw RelationError(1,1,"Incompatible units.");
@@ -496,6 +553,24 @@ std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const Relatio
         if(original==inputs.end())fail(*definitions->second.front()->expression,"No active assignment or previous value.",name);
         return values[name]=original->second.value;
     };
+    for(const auto& link:data_->components)if(link.occurrence.empty()) {
+        auto typed=inputs.at(link.input).value;
+        typed.units=link.units;typed.literal=false;
+        values[link.input]=typed;
+    }
+    if(drivers_only) {
+        std::map<std::string,RelationValue> drivers;
+        for(const auto& link:data_->components)if(!link.occurrence.empty()) {
+            auto value=lookup(link.driver);
+            const auto* x=std::get_if<double>(&value.data);
+            if(!x||!std::isfinite(*x)||(value.units!=std::array<int,3>{}&&value.units!=link.units)||
+               (drivers.contains(link.driver)&&drivers.at(link.driver).units!=link.units))
+                throw RelationError(link.line,1,"Incompatible units.",link.driver);
+            value.units=link.units;value.literal=false;
+            drivers[link.driver]=value;
+        }
+        return drivers;
+    }
     if(!physical_only)for(const auto& check:data_->requirements) {
         const auto active=std::ranges::all_of(check.guards,[&](const Guard& guard){
             return truth(document::evaluate(guard.condition,lookup,decimals,degrees_per_angle_unit),*guard.condition)==guard.expected;
@@ -607,6 +682,10 @@ RelationUnitConversion RelationProgram::convert_units(const RelationInputs& inpu
     std::map<std::string,std::vector<const Assignment*>> assignments;
     for(const auto& a:data_->assignments)assignments[a.target].push_back(&a);
     std::map<std::string,RelationValue> types;
+    for(const auto& link:data_->components)if(link.occurrence.empty()) {
+        auto type=inputs.at(link.input).value;
+        type.units=link.units;type.literal=false;types[link.input]=type;
+    }
     std::function<RelationValue(const std::string&)> lookup=[&](const std::string& name)->RelationValue {
         if(types.contains(name))return types.at(name);
         if(!assignments.contains(name))return inputs.at(name).value;
@@ -664,6 +743,13 @@ RelationUnitConversion RelationProgram::convert_units(const RelationInputs& inpu
         for(const auto& arg:node->args)convert_names(arg);
     };
     RelationUnitConversion converted{data_->source,{}};
+    for(const auto& link:data_->components) {
+        const double factor=factors[link.units[1]?1:0];
+        if(factor==1)continue;
+        if(link.occurrence.empty())converted.outputs[link.input]={link.units,factor,link.line};
+        else if(lookup(link.driver).units!=link.units)
+            throw RelationError(link.line,1,"Cannot safely convert relation units.",link.driver);
+    }
     for(const auto& condition:data_->conditions)convert_names(condition);
     for(const auto& a:data_->assignments) {
         const auto type=lookup(a.target);const double factor=fixed_unit_names.contains(a.target)?1.:factor_for(type,*a.expression);

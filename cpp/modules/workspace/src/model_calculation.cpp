@@ -1,3 +1,4 @@
+#include "component_regeneration.hpp"
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_regeneration.hpp>
 #include <zima/workspace/operation_input.hpp>
@@ -2696,6 +2697,9 @@ void regenerate_assembly(Workspace& workspace,const kernel::OcctKernel& kernel,
         workspace=std::move(staged);
         return;
     }
+    if(regenerate_component_inputs(workspace,kernel,id,policy,[&](Workspace& staged,const std::string& owner) {
+        regenerate_assembly_impl(staged,kernel,owner,policy,owner==id?refresh_frames:FrameRefresh{});
+    }))return;
     auto staged=workspace;
     auto original=current->session;
     auto draft=original.document();

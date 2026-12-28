@@ -8,7 +8,7 @@ pris en charge.
 
 ## Étapes
 
-1. Désactivez le corps courant pour atteindre la racine de la pièce et choisissez **FEM volumique**. Sélectionnez le corps source et l’analyse dans **Propriétés du corps FEM**, puis confirmez avec **OK**.
+1. Dans l’arbre, ouvrez **Simulations** → FEM → **Créer une étude FEM volumique**. Sélectionnez le corps source et l’analyse, puis validez avec **OK**.
 2. Définissez ses conditions : blocages mécaniques, forces ou pression pour un
    cas mécanique ; conditions thermiques prises en charge pour la conduction thermique.
 3. Générez explicitement le maillage volumique. Vérifiez les diagnostics du

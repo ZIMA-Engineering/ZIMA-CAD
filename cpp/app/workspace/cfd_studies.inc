@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include "../simulation_analysis.hpp"
 #include "../air_source_placement.hpp"
 #include <zima/kernel/stable_id.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -162,6 +163,7 @@ void AssemblyWorkspaceWindow::bind_cfd_study(QDialog* dialog) {
         for(auto* box:dialog->findChildren<QComboBox*>())
             if(study_input(box->objectName())&&box->currentIndex()<0)return;
         study_settings(*dialog,row,false);
+        record_pressure_result(dialog,row);
         if(change_study(workspace_,owner,row,false)) {
             // The calculation and viewer packet have not changed. Rebuilding
             // the scene here would discard the pressure/velocity field.

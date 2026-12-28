@@ -1,4 +1,5 @@
-#include <zima/flow/wind_tunnel.hpp>
+#include <zima/flow/volume_flow.hpp>
+#include <zima/simulation/result.hpp>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -38,6 +39,50 @@ void reject(const kernel::BodyResult& body,flow::TunnelSettings s) {
 }
 
 int main() try {
+    {
+        using namespace simulation;
+        LoadResult inputs[]={{{"top","air","sail","p","skin"},{{10,0,0},{1,2,3},{0,2,0}}},
+                             {{"top","water","hull","p","skin"},{{0,20,0},{0,0,4},{3,0,0}}}};
+        auto [sum,ok]=combine_loads(inputs);
+        check(ok==Status::Ok,"Separate load regions");
+        near(sum.force_n.x,10);near(sum.force_n.y,20);
+        near(sum.moment_nm.x,1);near(sum.moment_nm.y,2);near(sum.moment_nm.z,47);
+        near(combine_loads(inputs,{1,0,0}).load.moment_nm.z,27);
+        inputs[1].source.occurrence="sail";
+        check(combine_loads(inputs).status==Status::DuplicateRegion,"Duplicated pressure load");
+        inputs[1].source.document="foreign";
+        check(combine_loads(inputs).status==Status::Invalid,"Unmapped frames");
+    }
+    {
+        flow::AirMesh m;
+        m.nodes_mm={{0,0,0},{1000,0,0},{0,1000,0},{0,0,1000},
+                    {1000,1000,1000},{-1000,0,0},{0,-1000,0},{0,0,-1000}};
+        m.cells={{0,1,2,3},{4,1,2,3},{0,5,2,3},{0,1,6,3},{0,1,2,7}};
+        constexpr auto wall=std::numeric_limits<std::uint32_t>::max();
+        flow::VolumeFlow f;
+        f.neighbours={{1,2,3,4},{0,wall,wall,wall},{wall,0,wall,wall},
+                      {wall,wall,0,wall},{wall,wall,wall,0}};
+        for(int mode=0;mode<4;++mode) {
+            f.velocity.clear();
+            for(auto t:m.cells) {
+                double x=0,y=0;
+                for(auto i:t){x+=m.nodes_mm[i].x/4000;y+=m.nodes_mm[i].y/4000;}
+                f.velocity.push_back(mode==0?flow::Vec3{1,2,3}:mode==1?flow::Vec3{-3*y,3*x,0}:
+                    mode==2?flow::Vec3{4*y,0,0}:flow::Vec3{2*x,-2*y,0});
+            }
+            const auto field=flow::rotation_field(m,f);
+            for(auto v:field.curl_s){near(v.x,0);near(v.y,0);near(v.z,mode==1?6.:mode==2?-4.:0.);}
+            for(double q:field.node_q)near(q,mode==1?9.:mode==3?-4.:0.);
+        }
+        std::vector<double> x;
+        for(auto v:m.nodes_mm)x.push_back(v.x);
+        const auto surface=flow::isosurface(m,x,250.);
+        check(surface.owners.size()==5,"Iso triangle count");
+        for(auto v:surface.vertices)near(v.x,250.);
+        check(flow::isosurface(m,x,2000.).owners.empty(),"Out of range isosurface");
+        f.neighbours.assign(5,{wall,wall,wall,wall});
+        check(std::isnan(flow::rotation_field(m,f).node_q[0]),"Invented gradient at isolated cell");
+    }
     const auto block=BRepPrimAPI_MakeBox(2.,3.,5.).Shape();
     auto body=obstacle(block);
     body.kernel_placements.push_back({{12.,-8.,3.},{}});

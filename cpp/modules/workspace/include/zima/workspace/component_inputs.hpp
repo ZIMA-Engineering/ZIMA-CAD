@@ -1,5 +1,5 @@
 #pragma once
-// Private Regenerate experiment. No persisted binding and no live document mutation.
+// Stage component parameters in native document units before local regeneration.
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/relation_program.hpp>
 #include <zima/assembly/assembly_document.hpp>
@@ -10,7 +10,7 @@
 #include <numbers>
 #include <set>
 
-namespace zima::research {
+namespace zima::workspace::component_inputs {
 using Dependencies=std::map<std::string,std::set<std::string>>; // prerequisite -> consumers
 using Port=std::pair<std::string,std::string>; // source document ID, declared input name
 using Units=std::array<int,3>;
@@ -18,7 +18,7 @@ constexpr Units angle{0,1,0},length{1,0,0};
 
 // The caller supplies existing dependencies between evaluation stages,
 // including any upstream geometry used to measure a binding.
-inline void check_order(const Dependencies& edges) {
+inline std::vector<std::string> check_order(const Dependencies& edges) {
     std::map<std::string,std::size_t> incoming;
     for(const auto& [from,targets]:edges) {
         incoming.try_emplace(from,0);
@@ -30,13 +30,15 @@ inline void check_order(const Dependencies& edges) {
         const auto it=edges.find(ready[i]);
         if(it!=edges.end())for(const auto& to:it->second)if(!--incoming.at(to))ready.push_back(to);
     }
-    if(ready.size()!=incoming.size())throw std::invalid_argument("Cyclic component input");
+    if(ready.size()!=incoming.size())throw document::RelationError(1,1,"Circular relation dependency.");
+    return ready;
 }
 
 struct Binding {
     const assembly::AssemblyDocument& owner;
     std::string occurrence,input;
     document::RelationInput measurement; // canonical degrees or mm
+    int line{1};
 };
 
 class DraftInputs {
@@ -46,25 +48,30 @@ public:
     DraftInputs(std::map<Port,Units> exposed,Dependencies edges,const std::vector<Binding>& requests)
         :declarations(std::move(exposed)) {
         for(const auto& request:requests) {
-            const auto* occurrence=request.owner.find_occurrence(request.occurrence);
-            if(!occurrence||occurrence->suppressed||occurrence->source_document_id.empty())
-                throw std::invalid_argument("Not an active immediate component");
-            const auto& id=occurrence->source_document_id;
-            const Port port{id,request.input};
-            const auto& value=request.measurement.value;
-            const auto* x=std::get_if<double>(&value.data);
-            if(!declarations.contains(port)||declarations.at(port)!=value.units||
-               (value.units!=angle&&value.units!=length)||!x||!std::isfinite(*x)||request.measurement.calculated)
-                throw std::invalid_argument("Unavailable, calculated or incompatible input");
-            const auto [it,first]=pending.emplace(port,*x);
-            if(!first&&std::abs(it->second-*x)>1e-10)
-                throw std::invalid_argument("Conflicting requests on shared component");
-            edges[request.owner.document_id].insert(id);
+            add(request);
+            edges[request.owner.document_id].insert(request.owner.find_occurrence(request.occurrence)->source_document_id);
         }
         check_order(edges);
     }
 
-    template<class Doc> Doc prepare(const Doc& source) const {
+    bool requested(const Port& port) const {return pending.contains(port);}
+    void add(const Binding& request) {
+        const auto* occurrence=request.owner.find_occurrence(request.occurrence);
+        if(!occurrence||occurrence->suppressed||occurrence->derived_copy||occurrence->source_missing||occurrence->source_document_id.empty())
+            throw document::RelationError(request.line,1,"Select an original immediate component.",request.occurrence);
+        const auto& id=occurrence->source_document_id;
+        const Port port{id,request.input};
+        const auto& value=request.measurement.value;
+        const auto* x=std::get_if<double>(&value.data);
+        if(!declarations.contains(port)||declarations.at(port)!=value.units||
+           (value.units!=angle&&value.units!=length)||!x||!std::isfinite(*x)||request.measurement.calculated)
+            throw document::RelationError(request.line,1,"Component input is unavailable or has incompatible units.",request.input);
+        const auto [it,first]=pending.emplace(port,*x);
+        if(!first&&std::abs(it->second-*x)>1e-10)
+            throw document::RelationError(request.line,1,"Conflicting requests on a shared component.",request.input);
+    }
+
+    template<class Doc> Doc prepare(const Doc& source,bool apply_dimensions=true) const {
         auto draft=source;
         const auto inputs=workspace::relation_inputs(source,{});
         const document::RelationProgram program(source.relations);
@@ -76,18 +83,18 @@ public:
             if(!source.user_parameters.contains(name)||assigned.contains(name)||!inputs.contains(name)||
                !inputs.at(name).writable||inputs.at(name).calculated||
                !std::holds_alternative<double>(inputs.at(name).value.data))
-                throw std::invalid_argument("Missing numeric parameter or local driver");
+                throw document::RelationError(1,1,"A component input needs an unassigned numeric parameter.",name);
             const auto units=declarations.at(port);
             const auto scale=units==angle?(source.document_units.at("Angle")=="rad"?180/std::numbers::pi:1.):
                 document::length_unit_mm(source.document_units.at("Length"));
             const auto text=std::format("{}",x/scale);
             draft.user_parameters[name]=text;
             draft.user_parameter_values[name][""]=text;
-            typed.at(name)={{x/scale,units,false},false,false};
+            typed.at(name).value={x/scale,units,false};
         }
         program.validate(typed);
-        workspace::apply_relation_dimensions(draft,{});
+        if(apply_dimensions)workspace::apply_relation_dimensions(draft,{});
         return draft;
     }
 };
-} // namespace zima::research
+} // namespace zima::workspace::component_inputs

@@ -53,10 +53,18 @@ struct AirPath {
 };
 // Trace the computed cellwise constant velocity, stopping at exterior faces.
 [[nodiscard]] std::vector<AirPath> streamlines(const AirMesh&,const VolumeFlow&,const TunnelBox&,unsigned count);
+// Derived diagnostic data per 1 m/s inlet speed. Missing gradients are NaN.
+struct RotationField {
+    std::vector<Vec3> curl_s;      // per cell, multiply by inlet speed
+    std::vector<double> node_q;    // per node, multiply by speed squared
+};
+[[nodiscard]] RotationField rotation_field(const AirMesh&,const VolumeFlow&);
 struct AirSlice {
     std::vector<Vec3> vertices;
     std::vector<std::uint32_t> triangles,owners;
 };
+// Linear interpolation on the same tetrahedra as the solution.
+[[nodiscard]] AirSlice isosurface(const AirMesh&,std::span<const double>,double threshold);
 // Plane p dot normal = offset_mm, normal is a unit world direction.
 [[nodiscard]] AirSlice cut_air(const AirMesh&,Vec3 normal,double offset_mm);
 }

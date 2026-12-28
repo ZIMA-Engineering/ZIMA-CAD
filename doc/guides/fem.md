@@ -7,7 +7,7 @@ properties. Choose an analysis that matches the supported physical model.
 
 ## Steps
 
-1. Deactivate the current Body to reach the Part root and choose **Solid FEM**. Select the source Body and analysis in **FEM Body properties**, then confirm **OK**.
+1. Open **Simulations** → FEM → **Create solid FEM** in the Tree. Select the source Body and analysis, then confirm with **OK**.
 2. Define its conditions: mechanical restraints, forces or pressure for a
    mechanical case; supported thermal conditions for heat conduction.
 3. Explicitly generate the volume mesh. Review mesh diagnostics before solving.

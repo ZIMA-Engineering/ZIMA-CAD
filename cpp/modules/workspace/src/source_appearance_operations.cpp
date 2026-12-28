@@ -7,23 +7,30 @@ namespace zima::workspace {
 namespace {
 using History=AssemblyState::SourceAppearanceHistory;
 [[noreturn]] void stale() {throw AppearanceError("stale_edit","The appearance changed while its properties were open.");}
+// Source edits and component Relations share the same multi-document
+// history boundary. A subassembly participates with its own native session.
+bool matches(const Workspace& live,const History::Source& source,bool redo) {
+    const auto test=[&](const auto* state) {
+        return state&&state->runtime_identity==source.identity&&
+            state->session.revision()==(redo?source.before:source.after)&&
+            state->session.history_revision(redo)==(redo?source.after:source.before);
+    };
+    return test(live.open_part(source.id))||test(live.open_assembly(source.id));
+}
 std::pair<const AssemblyState*,const History*> history(const Workspace& live,const std::string& id,bool redo) {
     for(const auto& state:live.documents())if(const auto* owner=std::get_if<AssemblyState>(&state))
         for(const auto& item:owner->source_appearance_history) {
             if(owner->session.document().document_id==id&&owner->session.revision()==(redo?item.before:item.after)&&
                     owner->session.history_revision(redo)==(redo?item.after:item.before))return {owner,&item};
-            for(const auto& source:item.sources)if(source.id==id)if(const auto* part=live.open_part(id);
-                    part&&part->runtime_identity==source.identity&&part->session.revision()==(redo?source.before:source.after)&&
-                    part->session.history_revision(redo)==(redo?source.after:source.before))return {owner,&item};
+            for(const auto& source:item.sources)
+                if(source.id==id&&matches(live,source,redo))return {owner,&item};
         }
     return {};
 }
 bool current(const Workspace& live,const AssemblyState& owner,const History& item,bool redo) {
     if(owner.session.revision()!=(redo?item.before:item.after)||owner.session.history_revision(redo)!=(redo?item.after:item.before))return false;
     for(const auto& source:item.sources) {
-        const auto* part=live.open_part(source.id);
-        if(!part||part->runtime_identity!=source.identity||part->session.revision()!=(redo?source.before:source.after)||
-                part->session.history_revision(redo)!=(redo?source.after:source.before))return false;
+        if(!matches(live,source,redo)||live.part_read_only(source.id))return false;
     }
     return true;
 }
@@ -112,10 +119,18 @@ std::optional<bool> step_source_appearance(Workspace& live,const std::string& id
     const auto owner_id=owner->session.document().document_id;
     auto next_owner=owner->session;if(redo)next_owner.redo();else next_owner.undo();
     std::vector<std::pair<std::string,document::DocumentSession>> sources;
+    std::vector<std::pair<std::string,assembly::AssemblySession>> assemblies;
     for(const auto& source:item->sources) {
-        auto next=std::as_const(live).open_part(source.id)->session;if(redo)next.redo();else next.undo();
-        sources.emplace_back(source.id,std::move(next));
+        if(const auto* part=std::as_const(live).open_part(source.id)) {
+            auto next=part->session;if(redo)next.redo();else next.undo();
+            sources.emplace_back(source.id,std::move(next));
+        } else {
+            auto next=std::as_const(live).open_assembly(source.id)->session;
+            if(redo)next.redo();else next.undo();
+            assemblies.emplace_back(source.id,std::move(next));
+        }
     }
+    for(auto& [source,next]:assemblies)live.open_assembly(source)->session=std::move(next);
     for(auto& [source,next]:sources)publish(*live.open_part(source),std::move(next));
     live.open_assembly(owner_id)->session=std::move(next_owner);return true;
 }

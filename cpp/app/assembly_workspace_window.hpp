@@ -254,6 +254,7 @@ private:
         Mech,
         Mechanisms,
         Cfd,
+        Simulations,
     };
 
     void create_command_console();
@@ -327,6 +328,7 @@ private:
     QToolButton* sheet_metal_mode_button_{};
     QToolButton* surface_mode_button_{};
     QToolButton* mech_mode_button_{};
+    QToolButton* simulations_mode_button_{};
     QToolButton* fem_mode_button_{};
     QToolButton* cfd_mode_button_{};
     QToolButton* render_mode_button_{};
@@ -371,10 +373,10 @@ private:
     QActionGroup* display_mode_group_{};
     QActionGroup* camera_projection_group_{};
     QActionGroup* application_group_{};
-    std::array<QAction*, 12> application_actions_{};
+    std::array<QAction*, 13> application_actions_{};
     ApplicationMode active_application_{ApplicationMode::Modeling};
     std::map<std::string,ApplicationMode> document_application_modes_;
-    std::set<std::string> part_file_overviews_;
+    std::set<std::string> file_overviews_;
     QMenu* applications_menu_{};
     QList<QAction*> file_tool_actions_;
     std::map<std::pair<std::string,ApplicationMode>,std::string> part_mode_bodies_;
@@ -1101,7 +1103,7 @@ private:
     void sync_sketch_tool_action_checks();
     [[nodiscard]] bool sketch_command_active() const;
     void update_application_actions();
-    void set_active_application(ApplicationMode mode);
+    void set_active_application(ApplicationMode mode,bool file_overview=false);
     void activate_assembly_group(QTreeWidgetItem* item);
     void update_assembly_group_states();
     void update_document_area_visibility();

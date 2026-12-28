@@ -233,7 +233,14 @@ void Host::register_commands(){
         change_=Change{ChangeKind::Regenerate,id};
         try{
             if(workspace_.open_part(id))static_cast<void>(workspace::regenerate_part(workspace_,kernel_,id));
-            else workspace::regenerate_assembly(workspace_,kernel_,id);
+            else {
+                if(write_check_) {
+                    const document::RelationProgram program(workspace_.open_assembly(id)->session.document().relations);
+                    if(std::ranges::any_of(program.component_relations(),[](const auto& link){return !link.occurrence.empty();}))
+                        return Result::failure("access_denied",tr("The document or a linked file is outside the permitted write scope."));
+                }
+                workspace::regenerate_assembly(workspace_,kernel_,id);
+            }
         }catch(const document::RelationError& error){return Result::failure("calculation_failed",tr("Relation error at line")+" "+std::to_string(error.line)+": "+tr(error.message.c_str())+" "+error.detail);}
          catch(const std::exception& error){return Result::failure("calculation_failed",tr(error.what()));}
         if(const auto* part=workspace_.open_part(id))if(!part->session.calculated_boundaries().empty()){

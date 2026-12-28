@@ -6,7 +6,9 @@ Bereiten Sie native Bauteile oder Unterbaugruppen vor und erstellen Sie dann ein
 Baugruppe (`.asmz`). Jedes eingefügte Vorkommen besitzt eine eigene Identität
 und Platzierung.
 
-Oben rechts wechseln Sie zwischen **Baugruppe**, **Mechanismen**, **FEM** und **Rendern**. Der Wechsel legt keine Objekte an. Für die erste Studie oder Szene wählen Sie **FEM erstellen** oder **Rendering erstellen**.
+Aktivieren Sie den Dateinamen für Dokumentwerkzeuge oder **Baugruppe** zum Modellieren. Doppelklicken Sie auf einen Zweig oder wählen Sie **Aktivieren** im Kontextmenü. Unter **Simulationen** finden Sie **Mechanismen**, FEM, CFD und **Analyse**.
+
+Geben Sie für einen Rohrbogen in den Beziehungen unter **Komponenteneingaben** den Winkel TURN im Bauteil und BEND in der Unterbaugruppe frei. Verbinden Sie BEND mit TURN und in der Baugruppe ANGLE mit BEND. Ändern Sie ANGLE von 90° auf 45° und wählen Sie **Regenerieren**. Prüfen und speichern Sie jede gemeinsam genutzte Quelle einzeln. Familienvarianten sind ausgeschlossen.
 
 ## Schritte
 

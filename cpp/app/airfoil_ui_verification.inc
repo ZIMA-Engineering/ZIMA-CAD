@@ -464,6 +464,17 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
             QTreeWidgetItem* study=nullptr;
             for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="cfd-study")study=*it;
             require(study,"Study in CFD tree");
+            QTreeWidgetItem* analysis{};
+            for(QTreeWidgetItemIterator it(tree);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="pressure-loads")analysis=*it;
+            require(analysis,"No combined analysis");
+            tree->itemDoubleClicked(analysis,0);flush();
+            auto* summary=owner.findChild<QDialog*>("simulationAnalysisDialog");
+            require(summary,"No pressure inspector");
+            auto* select=summary->findChild<QCheckBox*>();
+            require(select&&select->isEnabled(),"Missing pressure source");
+            select->click();flush();
+            require(summary->findChild<QLabel*>("combinedPressure")->text().contains("N·m"),"No load sum");
+            summary->reject();flush();
             tree->setCurrentItem(study);tree->itemDoubleClicked(study,0);flush();
             panel=dynamic_cast<WindTunnelDialog*>(owner.findChild<QDialog*>("windTunnelDialog"));
             held&=stable_camera("edit");
@@ -500,7 +511,7 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
     auto* femMode=owner.findChild<QToolButton*>("femModeButton");
     auto* modelingMode=owner.findChild<QToolButton*>("modelingModeButton");
     require(button->isChecked()&&button->isVisible()&&sheet&&!sheet->isVisible()&&
-        femMode&&femMode->isVisible()&&modelingMode&&modelingMode->isVisible(),"Switch to CFD");
+        femMode&&!femMode->isVisible()&&modelingMode&&!modelingMode->isVisible(),"Switch to CFD");
     modelingMode->click();flush();
     require(!button->isVisible()&&sheet->isVisible()&&modelingMode->isChecked(),"Restore Body toolbar");
     enter_cfd();
@@ -890,11 +901,23 @@ int verify_airfoil(QApplication& app,QWidget& owner,const std::function<bool(con
                 require(owner.grab().save(capture+"/cs-flow3d-light.png"),"Light speed view");
         }
         require(count>100&&viewport->result_mesh_range().first_triangle>0,"Body and slice");
-        for(auto mode:{AirDisplay::Pressure,AirDisplay::Grid,AirDisplay::Surface}) {
+        for(auto mode:{AirDisplay::Vorticity,AirDisplay::QSurface,AirDisplay::Pressure,AirDisplay::Grid,AirDisplay::Surface}) {
             panel=tunnel();
             require(panel->solution()==data,"Reopen retained unit-speed field");
-            panel->findChild<QComboBox*>("tunnelDisplay")->setCurrentIndex(int(mode));
+            auto* display=panel->findChild<QComboBox*>("tunnelDisplay");
+            display->setCurrentIndex(display->findData(int(mode)));
+            if(mode==AirDisplay::QSurface) {
+                const auto& q=data->diagnostics().node_q;
+                double peak=0;for(auto value:q)if(std::isfinite(value))peak=std::max(peak,value);
+                auto* threshold=panel->findChild<QDoubleSpinBox*>("tunnelQ");
+                require(threshold->isVisible()&&peak>0,"Q threshold");
+                threshold->setValue(peak*20.*20.*.45);
+            }
             confirm();
+            if(mode==AirDisplay::QSurface||mode==AirDisplay::Vorticity) {
+                require(data->rotation.has_value()&&!viewport->triangle_scalar_field().empty(),"Missing derived CFD layer");
+                continue;
+            }
             if(mode==AirDisplay::Surface)require(viewport->triangle_scalar_field().size()==data->field.skin.size(),
                                               "Body skin pressure");
             else require(viewport->triangle_scalar_field().size()==count&&viewport->camera_state()==section_camera,

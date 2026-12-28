@@ -5,7 +5,9 @@
 Préparez des pièces ou des sous-assemblages natifs, puis créez un Assemblage (`.asmz`).
 Chaque occurrence insérée possède sa propre identité et son propre placement.
 
-En haut à droite, passez de **Assemblage** à **Mécanismes**, **FEM** ou **Rendu**. Changer de mode ne crée aucun objet. Pour démarrer une première étude ou scène, choisissez **Créer un FEM** ou **Créer un rendu**.
+Activez le nom du fichier pour les outils du document ou **Assemblage** pour la modélisation. Double-cliquez sur une branche ou choisissez **Activer** dans le menu contextuel. **Simulations** regroupe **Mécanismes**, FEM, CFD et **Analyse**.
+
+Pour piloter un coude, exposez les angles TURN de la pièce et BEND du sous-assemblage dans les relations avec **Entrées des composants**. Reliez BEND à TURN puis ANGLE de l’assemblage parent à BEND. Passez ANGLE de 90° à 45° et choisissez **Régénérer**. Vérifiez les sources partagées avant de les enregistrer séparément. Les variantes de famille sont exclues.
 
 ## Étapes
 

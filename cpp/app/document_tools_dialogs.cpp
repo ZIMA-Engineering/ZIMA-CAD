@@ -432,6 +432,11 @@ RelationsDialog::RelationsDialog(
     auto* export_button=new QPushButton(tr("Export text…"),this);export_button->setObjectName("relationsExport");
     auto* insert_button=new QPushButton(tr("Insert text…"),this);insert_button->setObjectName("relationsInsertText");
     actions->addWidget(import_button);actions->addWidget(export_button);actions->addWidget(insert_button);actions->addStretch();content_layout()->addLayout(actions);
+    auto* components=new QPushButton(tr("Component inputs"),this);
+    components->setObjectName("relationComponents");
+    components->setMenu(new QMenu(components));
+    components->hide();
+    actions->insertWidget(0,components);
     editor_=new RelationTextEditor(this);editor_->setPlainText(QString::fromStdString(relations));content_layout()->addWidget(editor_,3);
     unavailable_dimensions_=new QLabel(this);unavailable_dimensions_->setObjectName("relationsUnavailableDimensions");
     unavailable_dimensions_->setWordWrap(true);unavailable_dimensions_->hide();content_layout()->addWidget(unavailable_dimensions_);

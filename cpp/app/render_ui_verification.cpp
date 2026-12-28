@@ -129,7 +129,12 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 used=true;click(menu,menu->actionGeometry(action).center());
             }});timer.start();
             QMetaObject::invokeMethod(tree,"customContextMenuRequested",Qt::DirectConnection,Q_ARG(QPoint,tree->visualItemRect(group).center()));flush();timer.stop();
-            check(used&&window.properties_dialog_,"Document group did not open its creation dialog");
+            if(!used||!window.properties_dialog_) {
+                const auto* part=window.workspace_.open_part(window.workspace_.active_document_id());
+                std::cerr<<role<<" action "<<used<<" active "<<(part?part->session.document().body_history.active_body_id():"-")
+                    <<" status "<<window.state_->text().toStdString()<<std::endl;
+                throw std::runtime_error("Document group did not open its creation dialog");
+            }
             auto* button=QString(role)=="document-renders"?window.render_mode_button_:
                 QString(role)=="part-cam-group"?window.cam_mode_button_:window.fem_mode_button_;
             check(button->isVisible()&&button->isChecked(),"Tree creation did not switch the application button");
@@ -162,9 +167,16 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(button&&button->isVisible()&&button->isEnabled(),"Create Render is absent from the visible right command panel");
             return button;
         };
-        const auto check_body_modes=[&](bool file_tools) {
+        const auto check_body_modes=[&](bool file_tools,QToolButton* focused=nullptr) {
             int previous=-1;
-            for(auto* button:{window.modeling_mode_button_,window.cam_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
+            for(auto* button:{window.modeling_mode_button_,window.cam_mode_button_,window.simulations_mode_button_,window.fem_mode_button_,window.cfd_mode_button_,window.render_mode_button_}) {
+                if(file_tools&&(button==window.fem_mode_button_||button==window.cfd_mode_button_)) {
+                    check(!button->isVisible(),"Simulation submode leaked into Part overview");continue;
+                }
+                if(focused) {
+                    check(button->isVisible()==(button==focused),"Unrelated mode visible while editing a definition");
+                    continue;
+                }
                 if(!file_tools&&button!=window.modeling_mode_button_) {
                     check(!button->isVisible()&&!window.applications_menu_->actions().contains(button->defaultAction()),"Part still offers file tools");
                     continue;
@@ -187,7 +199,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                 if(role=="document-simulations"||role=="part-cam-group") {
                     const bool fem=role=="document-simulations";
                     if(fem) {
-                        check(item->childCount()==2&&item->child(0)->data(0,Qt::UserRole+3)=="part-fem-group"&&
+                        check(item->childCount()==3&&item->child(2)->data(0,Qt::UserRole+3)=="simulation-analysis"&&item->child(0)->data(0,Qt::UserRole+3)=="part-fem-group"&&
                             item->child(1)->data(0,Qt::UserRole+3)=="document-cfd","Part Simulations group is incomplete");
                         item=item->child(0);
                     }
@@ -239,7 +251,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         const auto empty_mode=[&](QToolButton* button,QAction* command) {
             const auto expected=button==window.fem_mode_button_?"part-fem-group":
                 button==window.cam_mode_button_?"part-cam-group":"document-renders";
-            enter_group(expected);check_body_modes(true);
+            enter_group(expected);check_body_modes(false,button);
             bool found=false;
             for(QTreeWidgetItemIterator it(tree);*it;++it) {
                 auto* item=*it;
@@ -258,6 +270,9 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(button->isChecked()&&window.command_insert_menu_->actions()==expected_commands&&!window.properties_dialog_&&
                 session.document().body_history.active_body_id().empty(),"Empty Part mode did not expose creation");
         };
+        enter_group("document-simulations");check_body_modes(false,window.simulations_mode_button_);
+        check(window.tools_toolbar_->actions().contains(window.fem_mode_button_->defaultAction())&&
+              window.tools_toolbar_->actions().contains(window.cfd_mode_button_->defaultAction()),"Part simulation commands missing");
         empty_mode(window.fem_mode_button_,window.create_fem_action_);
         empty_mode(window.cam_mode_button_,window.create_cam_action_);
         empty_mode(window.render_mode_button_,create);
@@ -284,7 +299,9 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(item->isExpanded(),"Moving Render below Sections collapsed its camera/source rows");
             check(!window.view_toolbar_->actions().contains(window.section_action_)&&!window.section_action_->icon().isNull(),"Section action did not leave the View toolbar or lost its Tree icon");
         }
-        check_body_modes(true);
+        check_body_modes(false,window.render_mode_button_);
+        check(render_group()->background(0).color()!=QColor("#4DD811")&&row(render_id)->background(0).color()==QColor("#4DD811"),
+              "The Render folder and its definition share activation");
         check(!window.sketch_action_->isEnabled()&&window.render_mode_button_->isChecked(),"Render editing context exposes material commands");
         check(!window.tools_toolbar_->actions().contains(window.export_action_),"Render Body exposes image Export outside the gallery");
         const auto definition=[&]()->const document::RenderDefinition&{return *session.document().body_history.find(render_id)->render;};
@@ -585,6 +602,9 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             if(std::string_view(language)=="cs")check(window.grab().save(QString::fromStdWString((directory/"render-section-commands.png").wstring())),"Command-panel screenshot failed");
             if(capture_language)capture_guide(window,"render-section-commands");
             enter_group("document-renders");
+            check(!window.active_render_body()&&render_group()->background(0).color()==QColor("#4DD811")&&
+                  window.command_insert_menu_->actions().contains(create),"Nonempty Render folder did not offer creation");
+            tree->itemDoubleClicked(row(render_id),0);flush();
             check(window.active_render_id()==render_id&&session.revision()==before_switch,"Render did not resume without edits");
             window.show_render_result();flush();page=window.active_render_page_;
             for(const auto& control:std::vector<std::pair<const char*,const char*>>{{"renderKeepImage","Save to Part"},{"renderRenameImage","Rename"},{"renderDeleteImage","Delete image"}})

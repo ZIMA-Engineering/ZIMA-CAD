@@ -7,7 +7,7 @@ vlastnosti. Zvolte analýzu odpovídající podporovanému fyzikálnímu modelu.
 
 ## Postup
 
-1. Deaktivujte aktuální těleso, přejděte tak na kořen dílu a zvolte **Objemový FEM**. V okně **Vlastnosti FEM tělesa** vyberte zdrojové těleso a analýzu, potom potvrďte **OK**.
+1. Ve stromu otevřete **Simulace** → FEM → **Vytvořit objemový FEM**. Vyberte zdrojové těleso a typ analýzy a potvrďte tlačítkem **OK**.
 2. Definujte podmínky: pro mechanickou úlohu podepření, síly nebo tlak;
    pro vedení tepla podporované tepelné podmínky.
 3. Výslovně vygenerujte objemovou síť. Před řešením zkontrolujte diagnostiku sítě.

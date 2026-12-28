@@ -8,7 +8,7 @@ unterstützten physikalischen Modell passt.
 
 ## Schritte
 
-1. Deaktivieren Sie den aktuellen Körper, um zur Bauteilwurzel zu wechseln, und wählen Sie **Volumen-FEM**. Wählen Sie unter **FEM-Körpereigenschaften** den Quellkörper und die Analyse und bestätigen Sie mit **OK**.
+1. Öffnen Sie im Baum **Simulationen** → FEM → **Volumen-FEM erstellen**. Wählen Sie Quellkörper und Analyse und bestätigen Sie mit **OK**.
 2. Definieren Sie seine Bedingungen: mechanische Lagerungen, Kräfte oder Druck
    für einen mechanischen Fall; unterstützte thermische Bedingungen für
    Wärmeleitung.

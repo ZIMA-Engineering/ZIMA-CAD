@@ -4441,6 +4441,102 @@
     },
     "dialogCapture": "revolved-sheet"
   },
+  "screwFlightAction": {
+    "slug": "command-screw-flight",
+    "group": "sheet-metal",
+    "sources": [
+      "cpp/app/screw_flight_dialog.hpp",
+      "cpp/modules/kernel_occt/src/screw_flight.cpp",
+      "doc/development/20261228-screw-flight.md"
+    ],
+    "locales": {
+      "en": {
+        "title": "Screw flight",
+        "intro": "Create a formed flight, a flat blank or a cutting DXF.",
+        "prerequisites": "Activate a Body in a standalone Part and open Sheet Metal.",
+        "steps": [
+          "Enter the finished inner and outer diameters, pitch per turn and normal thickness in mm. Set the hand and segment angle.",
+          "Start with the automatic cutout. To make one radial cut, choose a single slit or set the custom angle to 0° and enter the measured kerf width.",
+          "Adjust the blank diameters if needed. Choose one output and a new filename, then click OK."
+        ],
+        "result": "Save the new Part. Reopen this command from it to reuse the inputs for the next independent output.",
+        "note": "Check a trial piece. The blank is approximate. At 0° the DXF contains two circles and one centreline on SLIT. Avoid double compensation."
+      },
+      "cs": {
+        "title": "Segment šneku",
+        "intro": "Vytvořte tvarovaný segment, plochý výpalek nebo DXF pro řezání.",
+        "prerequisites": "V samostatném dílu aktivujte těleso a otevřete Plechy.",
+        "steps": [
+          "Zadejte vnitřní a vnější průměr hotového šneku, stoupání na otáčku a kolmou tloušťku v mm. Nastavte smysl vinutí a úhel segmentu.",
+          "Začněte automatickým výsekem. Pro jeden radiální řez zvolte Jediný řez nebo nastavte vlastní úhel na 0° a zadejte naměřenou šířku řezu.",
+          "Podle potřeby upravte průměry výpalku. Zvolte výstup a nový název souboru a potvrďte tlačítkem OK."
+        ],
+        "result": "Nový díl uložte. Když z něj příkaz spustíte znovu, převezme vstupy pro další samostatný výstup.",
+        "note": "Rozvin je přibližný. Ověřte ho na zkušebním kusu. Při 0° obsahuje DXF dvě kružnice a jednu osu řezu ve vrstvě SLIT. Započítejte šířku řezu jen jednou."
+      },
+      "de": {
+        "title": "Schneckenwendel",
+        "intro": "Erstellen Sie eine geformte Wendel, einen flachen Zuschnitt oder eine DXF-Schneidkontur.",
+        "prerequisites": "Aktivieren Sie einen Körper in einem eigenständigen Bauteil und öffnen Sie die Blechwerkzeuge.",
+        "steps": [
+          "Geben Sie fertigen Innen- und Außendurchmesser, Steigung je Umdrehung und Normaldicke in mm ein. Wählen Sie Drehsinn und Segmentwinkel.",
+          "Beginnen Sie mit dem automatischen Ausschnitt. Für einen radialen Schnitt wählen Sie einen einfachen Schlitz oder 0° als eigenen Winkel und geben die gemessene Schnittbreite ein.",
+          "Korrigieren Sie bei Bedarf die Zuschnittdurchmesser. Wählen Sie Ausgabe und neuen Dateinamen und bestätigen Sie mit OK."
+        ],
+        "result": "Speichern Sie das neue Bauteil. Öffnen Sie darin den Befehl erneut, um die Eingaben für eine weitere unabhängige Ausgabe zu übernehmen.",
+        "note": "Prüfen Sie die angenäherte Abwicklung an einem Probestück. Bei 0° enthält die DXF zwei Kreise und eine Mittellinie auf SLIT. Vermeiden Sie doppelte Schnittkorrektur."
+      },
+      "fr": {
+        "title": "Spire de vis",
+        "intro": "Créez une spire formée, un flan ou un DXF de découpe.",
+        "prerequisites": "Activez un corps dans une pièce indépendante et ouvrez les outils de tôlerie.",
+        "steps": [
+          "Saisissez les diamètres intérieur et extérieur finis, le pas par tour et l’épaisseur normale en mm. Choisissez le sens et l’angle du segment.",
+          "Commencez par la découpe automatique. Pour une coupe radiale, choisissez une fente unique ou un angle personnalisé de 0° et saisissez la largeur de coupe mesurée.",
+          "Corrigez les diamètres du flan si nécessaire. Choisissez la sortie et un nouveau nom de fichier, puis cliquez sur OK."
+        ],
+        "result": "Enregistrez la nouvelle pièce. Relancez la commande depuis celle-ci pour réutiliser les valeurs dans une autre sortie indépendante.",
+        "note": "Vérifiez ce développé approximatif sur un échantillon. À 0°, le DXF contient deux cercles et un seul axe de coupe sur SLIT. Évitez une double compensation."
+      },
+      "it": {
+        "title": "Spira della coclea",
+        "intro": "Crea una spira formata, uno sviluppo piano o un DXF di taglio.",
+        "prerequisites": "Attiva un corpo in una parte indipendente e apri gli strumenti lamiera.",
+        "steps": [
+          "Inserisci i diametri interno ed esterno finiti, il passo per giro e lo spessore normale in mm. Imposta verso e angolo del segmento.",
+          "Inizia con il taglio automatico. Per un taglio radiale scegli il taglio singolo o un angolo personalizzato di 0° e indica la larghezza di taglio misurata.",
+          "Correggi i diametri dello sviluppo se necessario. Scegli un’uscita e un nuovo nome file e premi OK."
+        ],
+        "result": "Salva la nuova parte. Riapri il comando da questa parte per riutilizzare i dati in un’altra uscita indipendente.",
+        "note": "Verifica lo sviluppo approssimativo su un campione. A 0° il DXF contiene due cerchi e una sola linea centrale su SLIT. Evita la doppia compensazione."
+      },
+      "pl": {
+        "title": "Zwój ślimaka",
+        "intro": "Utwórz uformowany zwój, płaską formatkę lub DXF do cięcia.",
+        "prerequisites": "Aktywuj bryłę w osobnej części i otwórz narzędzia blachowe.",
+        "steps": [
+          "Podaj docelową średnicę wewnętrzną i zewnętrzną, skok na obrót oraz grubość mierzoną prostopadle w mm. Ustaw kierunek i kąt segmentu.",
+          "Zacznij od wycięcia automatycznego. Aby wykonać jedno cięcie promieniowe, wybierz pojedyncze cięcie lub kąt własny 0° i podaj zmierzoną szerokość cięcia.",
+          "W razie potrzeby skoryguj średnice formatki. Wybierz wynik i nową nazwę pliku, po czym kliknij OK."
+        ],
+        "result": "Zapisz nową część. Uruchom w niej polecenie ponownie, aby użyć tych samych danych do kolejnego niezależnego wyniku.",
+        "note": "Sprawdź przybliżone rozwinięcie na próbce. Przy 0° DXF zawiera dwa okręgi i jedną linię osiową na warstwie SLIT. Unikaj podwójnej kompensacji."
+      },
+      "ru": {
+        "title": "Виток шнека",
+        "intro": "Создайте сформованный виток, плоскую заготовку или DXF для резки.",
+        "prerequisites": "Активируйте тело в отдельной детали и откройте инструменты листового металла.",
+        "steps": [
+          "Введите внутренний и наружный диаметры готового витка, шаг за оборот и толщину по нормали в мм. Задайте направление и угол сегмента.",
+          "Начните с автоматического выреза. Для одного радиального разреза выберите один разрез или задайте угол 0° и введите измеренную ширину реза.",
+          "При необходимости скорректируйте диаметры заготовки. Выберите результат и новое имя файла, затем нажмите OK."
+        ],
+        "result": "Сохраните новую деталь. Повторно откройте в ней команду, чтобы использовать те же данные для следующего независимого результата.",
+        "note": "Проверьте приближённую развёртку на образце. При 0° DXF содержит две окружности и одну осевую линию в слое SLIT. Не учитывайте ширину реза дважды."
+      }
+    },
+    "dialogCapture": "screw-flight"
+  },
   "twistedSheetAction": {
     "slug": "command-twisted-sheet",
     "group": "sheet-metal",

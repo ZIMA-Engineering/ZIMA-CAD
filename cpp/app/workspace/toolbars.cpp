@@ -1,4 +1,6 @@
 #include "../model_tree.hpp"
+#include "../screw_flight_dialog.hpp"
+#include <QSaveFile>
 #include "../fem_condition_labels.hpp"
 #include "../wire_fem_workspace.hpp"
 #include "../imported_face_editor.hpp"
@@ -139,12 +141,15 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         ? (workspace_.open_assembly(owner)?ApplicationMode::Assembly:ApplicationMode::Modeling) : saved->second;
     const auto* part_owner=workspace_.open_part(owner);
     const bool standalone=part_owner&&owner==workspace_.displayed_document_id();
+    auto* simulations=application_actions_[static_cast<std::size_t>(ApplicationMode::Simulations)];
+    simulations->setText(tr("Simulations"));
     // CFD uses geometry from the current Body, but its navigation belongs
     // to the document. Preserve the active input for sections and studies.
     const bool part_cfd=standalone&&active_application_==ApplicationMode::Cfd;
     const bool body_modes=standalone&&(part_cfd||part_owner->session.document().body_history.active_body_id().empty()||
         active_fem_body()||active_render_body()||active_cam_body());
     auto* modeling=application_actions_[static_cast<std::size_t>(ApplicationMode::Modeling)];
+    simulations->setEnabled(body_modes||workspace_.open_assembly(owner));
     modeling->setText(body_modes?tr("Díl"):tr("Modelování"));
     if(modeling->property("bodyModes").toBool()!=body_modes) {
         modeling->setProperty("bodyModes",body_modes);
@@ -188,7 +193,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         application_actions_[static_cast<std::size_t>(ApplicationMode::Fem)]->setEnabled(true);
         application_actions_[static_cast<std::size_t>(ApplicationMode::Cfd)]->setEnabled(true);
         if(active_application_!=ApplicationMode::Mechanisms&&active_application_!=ApplicationMode::Render&&
-           active_application_!=ApplicationMode::Fem&&active_application_!=ApplicationMode::Cfd)
+           active_application_!=ApplicationMode::Fem&&active_application_!=ApplicationMode::Cfd&&active_application_!=ApplicationMode::Simulations)
             active_application_ = ApplicationMode::Assembly;
     }
     // Creation previews its workspace without persisting a switch on Cancel.
@@ -197,11 +202,17 @@ void AssemblyWorkspaceWindow::update_application_actions() {
         if(mode.isValid())active_application_=static_cast<ApplicationMode>(mode.toInt());
     }
     application_actions_[static_cast<std::size_t>(active_application_)]->setChecked(true);
-    const bool part_model=standalone&&active_application_==ApplicationMode::Modeling&&
-        part_owner->session.document().body_history.active_body_id().empty()&&!part_file_overviews_.contains(owner);
+    const bool assembly_context=workspace_.open_assembly(owner)!=nullptr;
+    const bool overview=file_overviews_.contains(owner)&&owner==workspace_.displayed_document_id()&&
+        ((standalone&&active_application_==ApplicationMode::Modeling&&
+          part_owner->session.document().body_history.active_body_id().empty())||
+         (assembly_context&&active_application_==ApplicationMode::Assembly));
+    const bool focused=active_application_==ApplicationMode::Mechanisms||active_application_==ApplicationMode::Simulations||active_application_==ApplicationMode::Render||active_application_==ApplicationMode::Fem||
+        active_application_==ApplicationMode::Cam||active_application_==ApplicationMode::Cfd;
+    const bool model_group=(assembly_context||standalone)&&!overview;
     if(applications_menu_&&!file_tool_actions_.isEmpty()&&
-        applications_menu_->actions().contains(file_tool_actions_.first())==part_model) {
-        if(part_model)for(auto* action:file_tool_actions_)applications_menu_->removeAction(action);
+        applications_menu_->actions().contains(file_tool_actions_.first())==model_group) {
+        if(model_group)for(auto* action:file_tool_actions_)applications_menu_->removeAction(action);
         else applications_menu_->addActions(file_tool_actions_);
     }
     if(application_mode_selector_) {
@@ -210,15 +221,14 @@ void AssemblyWorkspaceWindow::update_application_actions() {
             !part->session.document().body_history.active_body_id().empty();
         const bool fem=active_fem_body(),render=active_render_body(),cam=active_cam_body();
         if(modeling_mode_button_)
-            modeling_mode_button_->setVisible(body_modes||(part_context&&!fem&&!render&&!cam));
-        const bool assembly_context=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
-        const bool file_tools=body_modes&&!part_model;
-        if(fem_mode_button_)fem_mode_button_->setVisible(assembly_context||file_tools||fem);
-        if(cfd_mode_button_)cfd_mode_button_->setVisible(assembly_context||file_tools);
-        if(render_mode_button_)render_mode_button_->setVisible(assembly_context||file_tools||render);
-        if(cam_mode_button_)cam_mode_button_->setVisible(file_tools||cam);
-        if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context);
-        if(mechanisms_mode_button_)mechanisms_mode_button_->setVisible(assembly_context);
+            modeling_mode_button_->setVisible(!focused&&(body_modes||part_context));
+        simulations_mode_button_->setVisible(overview||active_application_==ApplicationMode::Simulations);
+        fem_mode_button_->setVisible(active_application_==ApplicationMode::Fem);
+        cfd_mode_button_->setVisible(active_application_==ApplicationMode::Cfd);
+        if(render_mode_button_)render_mode_button_->setVisible(overview||active_application_==ApplicationMode::Render);
+        if(cam_mode_button_)cam_mode_button_->setVisible((standalone&&overview)||active_application_==ApplicationMode::Cam);
+        if(assembly_mode_button_)assembly_mode_button_->setVisible(assembly_context&&!focused);
+        if(mechanisms_mode_button_)mechanisms_mode_button_->setVisible(assembly_context&&active_application_==ApplicationMode::Mechanisms);
         if(sheet_metal_mode_button_)
             sheet_metal_mode_button_->setVisible(part_context&&!fem&&!render&&!cam);
         if(surface_mode_button_)
@@ -233,7 +243,7 @@ void AssemblyWorkspaceWindow::update_application_actions() {
     update_assembly_group_states();
 }
 
-void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
+void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode,bool file_overview) {
     const bool was_render=active_render_body();
     const bool was_fem=active_fem_body();
     const auto index = static_cast<std::size_t>(mode);
@@ -244,8 +254,12 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     }
     if(wire_fem_&&mode!=ApplicationMode::Fem)WireFemWorkspace::leave(*this,true);
     const auto owner=workspace_.active_document_id();
+    if(mode==ApplicationMode::Assembly&&owner==workspace_.displayed_document_id()) {
+        if(file_overview)file_overviews_.insert(owner);
+        else file_overviews_.erase(owner);
+    }
     if(auto* part=workspace_.open_part(owner);part&&owner==workspace_.displayed_document_id()) {
-        if(mode==ApplicationMode::Modeling)part_file_overviews_.erase(owner);
+        if(mode==ApplicationMode::Modeling)file_overviews_.erase(owner);
         const auto& graph=part->session.document().body_history;
         const auto* current=graph.find(graph.active_body_id());
         if(!current||current->kind()!=document::BodyKind::Material||
@@ -253,7 +267,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
             // Navigation uses the session's active Body only. Do not commit history,
             // manufacture a setup, or pick a deleted or suppressed definition.
             std::string target;
-            if(mode!=ApplicationMode::Modeling&&mode!=ApplicationMode::Cfd) {
+            if(mode!=ApplicationMode::Modeling&&mode!=ApplicationMode::Cfd&&mode!=ApplicationMode::Simulations) {
                 const auto kind=mode==ApplicationMode::Fem?document::BodyKind::Fem:
                     mode==ApplicationMode::Render?document::BodyKind::Render:document::BodyKind::Cam;
                 const auto usable=[kind](const auto& b){return b.kind()==kind&&!b.suppressed;};
@@ -274,11 +288,9 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode) {
     }
     if(active_application_==ApplicationMode::Mechanisms&&mode!=ApplicationMode::Mechanisms&&viewer_)
         viewer_->set_feature_selected_edges({});
-    const bool was_modeling=active_application_==ApplicationMode::Modeling;
-    const bool change_cfd=(active_application_==ApplicationMode::Cfd)!=(mode==ApplicationMode::Cfd);
     active_application_ = mode;
     document_application_modes_[workspace_.active_document_id()]=mode;
-    if(workspace_.open_part(owner)&&(change_cfd||mode==ApplicationMode::Modeling||was_modeling))update_application_actions();
+    if(workspace_.open_assembly(owner)||workspace_.open_part(owner))update_application_actions();
     else application_actions_[index]->setChecked(true);
     rebuild_application_toolbar();
     update_assembly_group_states();
@@ -299,7 +311,9 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
     const auto role=item->data(0,Qt::UserRole+3).toString();
     const bool fem=role=="part-fem-group"||role=="assembly-fem-group";
     const bool render=role=="document-renders",cam=role=="part-cam-group";
-    if(!fem&&!render&&!cam&&role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="document-cfd")return;
+    const bool simulations=role=="document-simulations";
+    if(!fem&&!render&&!cam&&!simulations&&role!="model-file"&&role!="assembly-model-group"&&role!="assembly-mechanisms-group"&&role!="document-cfd")return;
+    if(simulations)item->setExpanded(true);
     // Activation can rebuild the Tree, so retain values rather than its item.
     const auto path=item->data(0,Qt::UserRole+1).toString().toStdString();
     const auto owner=item->data(0,Qt::UserRole+2).toString().toStdString();
@@ -308,16 +322,29 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
         else if(!activate_occurrence_for_test(path))return;
     }
     if(workspace_.active_document_id()!=owner||workspace_.active_occurrence_path()!=path)return;
-    if(fem||render||cam) {
-        const auto mode=fem?ApplicationMode::Fem:render?ApplicationMode::Render:ApplicationMode::Cam;
-        auto* action=application_actions_[static_cast<std::size_t>(mode)];
-        if(!action->isEnabled()&&workspace_.open_part(owner)&&owner==workspace_.displayed_document_id())
-            activate_body({});
-        if(action->isEnabled())action->trigger();
+    if(fem||render||cam||simulations) {
+        const auto mode=simulations?ApplicationMode::Simulations:fem?ApplicationMode::Fem:render?ApplicationMode::Render:ApplicationMode::Cam;
+        // A folder is the creation level, even when it contains definitions.
+        // The file's mode buttons can still resume the last usable definition.
+        if(wire_fem_)WireFemWorkspace::leave(*this,true);
+        if(workspace_.open_assembly(owner)&&!active_fem_body()&&!active_render_body()&&
+           !(render&&assembly_render_ids_.contains(owner))&&!(fem&&assembly_fem_ids_.contains(owner))) {
+            set_active_application(mode);return;
+        }
+        const auto expansion=capture_tree_expansion(tree_);
+        if(auto* part=workspace_.open_part(owner)) {
+            if(owner!=workspace_.displayed_document_id())return;
+            part->session.activate_body({});
+        } else if(render)assembly_render_ids_.erase(owner);
+        else if(fem)assembly_fem_ids_.erase(owner);
+        file_overviews_.erase(owner);
+        document_application_modes_[owner]=mode;
+        viewer_->clear_selection();preserve_view_on_refresh_=true;
+        refresh_tabs();refresh_scene();restore_tree_expansion(tree_,expansion);
         return;
     }
     set_active_application(role=="document-cfd"?ApplicationMode::Cfd:
-        role=="assembly-mechanisms-group"?ApplicationMode::Mechanisms:ApplicationMode::Assembly);
+        role=="assembly-mechanisms-group"?ApplicationMode::Mechanisms:ApplicationMode::Assembly,role=="model-file");
 }
 
 void AssemblyWorkspaceWindow::update_assembly_group_states() {
@@ -332,26 +359,43 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
     };
     if(const auto* part=workspace_.open_part(workspace_.displayed_document_id())) {
         auto* groups=model_tree_groups(tree_);
-        const bool overview=groups!=tree_->invisibleRootItem()&&part_file_overviews_.contains(workspace_.active_document_id());
+        const bool overview=groups!=tree_->invisibleRootItem()&&file_overviews_.contains(workspace_.active_document_id());
         const bool body_list=active_application_==ApplicationMode::Modeling&&
             part->session.document().body_history.active_body_id().empty()&&!properties_dialog_;
         if(groups!=tree_->invisibleRootItem())highlight(groups,body_list&&overview);
         for(int i=0;i<groups->childCount();++i) {
             auto* item=groups->child(i);
             const auto role=item->data(0,Qt::UserRole+3).toString();
-            if(role=="part-result-body")highlight(item,body_list&&!overview);
+            if(role=="part-result-body") {
+                highlight(item,body_list&&!overview);
+                const auto& graph=part->session.document().body_history;
+                const auto* input=graph.find(graph.active_body_id());
+                if(!properties_dialog_&&input&&input->kind()==document::BodyKind::Material) {
+                    const auto id=QString::fromStdString(graph.active_body_id());
+                    for(int j=0;j<item->childCount();++j) {
+                        auto* row=item->child(j);
+                        if(row->data(0,Qt::UserRole+3)=="part-body"&&row->data(0,Qt::UserRole)==id) {
+                            highlight(row,active_application_!=ApplicationMode::Cfd);
+                            break;
+                        }
+                    }
+                }
+            }
             else if(role=="document-simulations") {
+                highlight(item,active_application_==ApplicationMode::Simulations);
                 for(int j=0;j<item->childCount();++j) {
                     auto* child=item->child(j);
                     const bool fem=child->data(0,Qt::UserRole+3)=="part-fem-group";
-                    highlight(child,active_application_==(fem?ApplicationMode::Fem:ApplicationMode::Cfd));
+                    highlight(child,fem?active_application_==ApplicationMode::Fem&&!active_fem_body()&&
+                        !WireFemWorkspace::active(*this):child->data(0,Qt::UserRole+3)=="document-cfd"&&active_application_==ApplicationMode::Cfd);
                 }
             }
-            else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam);
-            else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render);
+            else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam&&!active_cam_body());
+            else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render&&!active_render_body());
         }
         return;
     }
+    const bool overview=path.isEmpty()&&file_overviews_.contains(workspace_.active_document_id());
     const auto mechanism=QString::fromStdString(selected_mechanism_id());
     for(QTreeWidgetItemIterator it(tree_);*it;++it) {
         auto* item=*it;
@@ -359,6 +403,7 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
         ApplicationMode mode;
         if(role=="assembly-model-group"||role=="model-file")mode=ApplicationMode::Assembly;
         else if(role=="assembly-mechanisms-group"||role=="mechanism-definition")mode=ApplicationMode::Mechanisms;
+        else if(role=="document-simulations")mode=ApplicationMode::Simulations;
         else if(role=="document-cfd")mode=ApplicationMode::Cfd;
         else if(role=="assembly-fem-group")mode=ApplicationMode::Fem;
         else if(role=="document-renders"&&item->data(0,Qt::UserRole+2).isValid())mode=ApplicationMode::Render;
@@ -366,6 +411,10 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
         // A mode is active even before its first definition exists.
         const bool active=active_application_==mode&&item->data(0,Qt::UserRole+2).toString()==owner&&
             item->data(0,Qt::UserRole+1).toString()==path&&
+            (mode!=ApplicationMode::Assembly||overview==(role=="model-file"))&&
+            (role!="document-renders"||!active_render_body())&&
+            (role!="assembly-fem-group"||(!active_fem_body()&&!WireFemWorkspace::active(*this)))&&
+            (role!="assembly-mechanisms-group"||mechanism.isEmpty())&&
             (role!="mechanism-definition"||item->data(0,Qt::UserRole).toString()==mechanism);
         highlight(item,active);
     }
@@ -508,6 +557,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         : active_application_ == ApplicationMode::Cam ? tr("CAM")
         : !active_sketch_id_.empty() ? tr("Skica")
         : active_application_ == ApplicationMode::Render ? tr("Render")
+        : active_application_ == ApplicationMode::Simulations ? tr("Simulations")
         : active_application_ == ApplicationMode::Fem ? tr("FEM")
         : active_application_ == ApplicationMode::Cfd ? tr("CFD")
         : active_application_ == ApplicationMode::Modeling ? (application_actions_[0]->property("bodyModes").toBool()?tr("Bodies"):application_actions_[0]->text())
@@ -611,9 +661,11 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     // Creation shortcuts stay in Insert on the document overview. Only the
     // corresponding workspace also needs the command in its right panel.
-    const auto add_creation=[&](QAction* action) {
+    const auto add_creation=[&](QAction* action,bool file_tool=true) {
+        if(file_tool&&active_application_==ApplicationMode::Assembly&&action!=section_action_&&
+           (!workspace_.active_occurrence_path().empty()||!file_overviews_.contains(workspace_.active_document_id())))return;
         if(active_application_==ApplicationMode::Modeling&&action!=section_action_&&
-           !part_file_overviews_.contains(workspace_.active_document_id()))return;
+           !file_overviews_.contains(workspace_.active_document_id()))return;
         if(active_application_==ApplicationMode::Assembly||active_application_==ApplicationMode::Modeling) {
             if(command_insert_menu_&&action)command_insert_menu_->addAction(action);
         } else add_command(action);
@@ -639,7 +691,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         create->setText(tr("Create mechanism"));
         create->setEnabled(workspace_.open_assembly(workspace_.active_document_id())&&
             !properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&active_sketch_id_.empty());
-        add_creation(create);
+        add_creation(create,false);
     };
     auto* wire_action=findChild<QAction*>("wireFemCreateAction");
     if(!wire_action){
@@ -689,7 +741,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     const bool empty_render=active_application_==ApplicationMode::Render&&!active_render_body();
     const bool cfd=active_application_==ApplicationMode::Cfd && active_sketch_id_.empty();
     const bool other_analysis=(active_fem_body()||active_render_body()||active_cam_body()||
-        empty_fem||empty_render||empty_cam)&&active_sketch_id_.empty();
+        empty_fem||empty_render||empty_cam||active_application_==ApplicationMode::Simulations)&&active_sketch_id_.empty();
     // CFD can share the active material Body. Temporarily hide CAD actions
     // (including their shortcuts) without losing their individual enabled
     // states or rebuilding the scene on return to Modeling.
@@ -714,6 +766,18 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))set_scope(action);
     }
     if(cfd||other_analysis) {
+        if(active_application_==ApplicationMode::Simulations) {
+            add_command(selection_action_);
+            if(workspace_.open_assembly(workspace_.active_document_id()))
+                add_command(application_actions_[static_cast<std::size_t>(ApplicationMode::Mechanisms)]);
+            for(auto mode:{ApplicationMode::Fem,ApplicationMode::Cfd})
+                add_command(application_actions_[static_cast<std::size_t>(mode)]);
+            add_group_separator();
+            auto* analysis=findChild<QAction*>("combinedPressureAction");
+            analysis->setText(tr("Combined pressure loads"));analysis->setEnabled(!properties_dialog_);
+            add_command(analysis);
+            return;
+        }
         if(cfd) {
             add_command(selection_action_);
             add_command(findChild<QAction*>("airfoilFlowAction"));
@@ -1574,6 +1638,77 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                     show_primitive_properties(zima::document::FeatureKind::TwistedSheet,{},true);});
             }
             twist->setEnabled(!properties_dialog_);add_command(twist);
+            auto* flight=findChild<QAction*>("screwFlightAction");
+            if(!flight) {
+                flight=new QAction(resource_icon("sheet-twist"),tr("Screw flight"),this);
+                flight->setObjectName("screwFlightAction");
+                connect(flight,&QAction::triggered,this,[this] {
+                    const auto* source=workspace_.open_part(workspace_.active_document_id());
+                    if(!source||properties_dialog_)return;
+                    const auto initial=workspace::flight_inputs(source->session.document());
+                    int suffix=1;
+                    QString stem;
+                    const auto used=[this](const QString& name) {
+                        const auto file=working_directory_/std::filesystem::u8path(name.toStdString());
+                        return std::filesystem::exists(file)||workspace_.document_id_for_path(file).has_value();
+                    };
+                    do {
+                        stem=application_settings_.document_naming.normalize(QStringLiteral("Flight-%1").arg(suffix++));
+                    } while(suffix<10000&&(used(stem+".prtz")||used(stem+".dxf")));
+                    auto* dialog=new ScrewFlightDialog(initial,stem,this);
+                    properties_dialog_=dialog;
+                    auto created=std::make_shared<std::string>();
+                    auto dxf=std::make_shared<QString>();
+                    dialog->generate=[this,created,dxf,used](const auto& p,int output,QString input)->QString {
+                        const auto stem=application_settings_.document_naming.normalize(input);
+                        if(input.isEmpty()||stem.isEmpty()||stem=="."||stem==".."||stem.contains('/')||
+                           stem.contains(QChar(92))||stem.contains(':'))return tr("Zadejte název souboru.");
+                        const auto name=stem+(output==2?".dxf":".prtz");
+                        const auto path=working_directory_/std::filesystem::u8path(name.toStdString());
+                        try {
+                            if(used(name))return tr("Soubor %1 již existuje nebo je otevřený.").arg(name);
+                            if(output==2) {
+                                const auto text=workspace::flight_dxf(p);
+                                const auto file=QString::fromStdString(document::path_to_utf8(path));
+                                QSaveFile target(file);
+                                if(!target.open(QIODevice::WriteOnly)||target.write(text.data(),qint64(text.size()))!=qint64(text.size())||
+                                   !target.commit())return tr("Cannot save the DXF cutting path.");
+                                *dxf=file;return {};
+                            }
+                            auto prepared=workspace::prepare_new_native_document(workspace::NativeDocumentType::Part,
+                                stem.toStdString(),path,native_template_settings(application_settings_),{{"Length","mm"},{"Angle","deg"}});
+                            auto next=*prepared.part_definition();
+                            workspace::generate_flight(next,p,output==1,tr("Screw flight").toStdString());
+                            auto calc=workspace::calculate_part(kernel_,next);
+                            if(calc.empty()||!calc.back().calculation_errors.empty())return tr("Invalid screw flight dimensions or cut.");
+                            remember_document_camera();
+                            *created=workspace::insert_native_document(workspace_,std::move(prepared));
+                            workspace_.open_part(*created)->session.commit(std::move(next),std::move(calc));
+                            return {};
+                        } catch(const std::exception&) {
+                            return tr("Invalid screw flight dimensions or cut.");
+                        }
+                    };
+                    connect(dialog,&QDialog::finished,this,[this,dialog,created,dxf](int) {
+                        if(properties_dialog_==dialog)properties_dialog_=nullptr;
+                        if(!created->empty()) {
+                            workspace_.activate(*created);workspace_.display_top_level(*created);
+                            document_application_modes_[*created]=active_application_=ApplicationMode::SheetMetal;
+                            finish_document_switch(false,true);
+                        } else {
+                            update_application_actions();rebuild_application_toolbar();
+                            if(!dxf->isEmpty())open_dxf_tab(*dxf);
+                        }
+                    });
+                    update_application_actions();dialog->show();
+                });
+            }
+            flight->setText(tr("Screw flight"));
+            const auto& file=workspace_.open_part(workspace_.active_document_id())->path;
+            flight->setEnabled(!properties_dialog_&&body&&!body->derived_copy&&!body->suppressed&&
+                workspace_.active_document_id()==workspace_.displayed_document_id()&&
+                (file.empty()||QString::fromStdString(file.extension().string()).compare(".prtz",Qt::CaseInsensitive)==0));
+            add_command(flight);
             auto* form=findChild<QAction*>("sheetFormAction");
             if(!form){form=new QAction(resource_icon("sheet-form"),tr("Form"),this);
                 form->setObjectName("sheetFormAction");

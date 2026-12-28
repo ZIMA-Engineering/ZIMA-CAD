@@ -7,19 +7,13 @@ original scope; they are not the current feature backlog.
 
 ## Windows development build, 2026-12-28
 
-The current branch adds the Simulations Tree group, contextual Part tools,
-[dependent profile reversal](verification/20261228-dependent-extrusions.md)
-and [optional CAD converters](development/20261228-cad-interchange.md).
-[IFC coordination](../tools/ifc/README.md) includes grouped import and a
-separate experimental IFC4 exporter. The
-[component input and route solvers](development/20261228-component-inputs-and-flexible-routes.md)
-are test prototypes. The [roadmap](../ROADMAP.md) tracks remaining integration
-and verification. These changes have no new release tag.
+Windows build 2026122801 includes contextual Part and Assembly tools, [simulation diagnostics](development/20261228-simulations.md), [dependent profile reversal](verification/20261228-dependent-extrusions.md), [screw flight generation](development/20261228-screw-flight.md) and [component inputs](RELATIONS.md#component-inputs). Flexible route constraints remain experimental.
+[Optional CAD converters](development/20261228-cad-interchange.md) and [IFC coordination](../tools/ifc/README.md) require external tools. The [roadmap](../ROADMAP.md) tracks remaining integration and verification.
 
-## Current release boundary
+## Earlier release boundary
 
 Signed Windows [2026121101](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121101)
-is the latest published stable build. It was published at
+was published at
 `2026-12-12T01:20:31Z` from immutable source `d8f228ae7cac47c7bc724fd8da1cd38b91003ef3`.
 It includes five gear families, real threads, component Parameters, console
 streaming and measured editing improvements. The original Skeleton stall is

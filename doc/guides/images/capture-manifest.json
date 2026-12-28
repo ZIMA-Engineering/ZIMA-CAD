@@ -15395,6 +15395,286 @@
       "language": "it",
       "kind": "native dialog",
       "sha256": "8ec8b55e9aa3ec855bebdfa45c590ee6ed63ff4b467e9b66e287808e6dcf6722"
+    },
+    {
+      "path": "commands/en/screwFlightAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "ae61394a99efecadfeaf2c735e32ba8cfe22646d42c86b2037f234753cea0b1e",
+      "action": "screwFlightAction",
+      "text": "Screw flight",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/screw-flight.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "ff7893a246c3bcb5f53a06e3a201d4a844f090678cee936edeb7a096e7e50904",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/en/combinedPressureAction.png",
+      "language": "en",
+      "kind": "native command",
+      "sha256": "c7120c2f234f4530e6538593cbd5dfb9b0bc6983e2ed1be2e1560c25604c4d96",
+      "action": "combinedPressureAction",
+      "text": "Combined pressure loads",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/en/combined-pressure.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "0cab0b8e7be47c21804d053b978a1d199be66017794cc4db07d698ec849d7cef",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/cs/screwFlightAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "06814cdad7ac08544000e62dcad96da2ad0dd9a8bcfb07283e74198cfb56dda7",
+      "action": "screwFlightAction",
+      "text": "Segment šneku",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/screw-flight.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "2d65867b527c04220537c4a12fac0364ddb815fc036c7b85730f08220c48d027",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/cs/combinedPressureAction.png",
+      "language": "cs",
+      "kind": "native command",
+      "sha256": "09bee1d7eed81fbfaefad3560fdc6f1022d8758ba4f8bac971b2ebbaf6183b46",
+      "action": "combinedPressureAction",
+      "text": "Součet tlakových zatížení",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/cs/combined-pressure.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "1e30944807910af8725a6d6164dcadccb4dc0c4f2eebf2fc4644f6d89feb6dd1",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/de/screwFlightAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "c844764fd4886448601b7dc1230a9158bebca1a5830cf4f65fcca7c118f218d9",
+      "action": "screwFlightAction",
+      "text": "Schneckenwendel",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/screw-flight.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "cce9c7e644e2fb23b164401dd67364f6e4040b65792fb8fd9daf6a7c55848fd4",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/de/combinedPressureAction.png",
+      "language": "de",
+      "kind": "native command",
+      "sha256": "8ae00311edbde2553fa2e5629299f24b79fae8983d99dcf2feb4aa006d3e2f2b",
+      "action": "combinedPressureAction",
+      "text": "Summe der Drucklasten",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/de/combined-pressure.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "3839618ac2fd9d5be86436e1c90ee01d23b678be3a63164f7a3700533b5e363c",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/fr/screwFlightAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "d3e9bb9749d1f13ec81b62e929b0583b5529741a8bda0bdf64c3700b6f036f7e",
+      "action": "screwFlightAction",
+      "text": "Spire de vis",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/screw-flight.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "93980e7c8ab710686044a0a3445adfea572bfb37bbaaa79f46d9ec5ec465ce3f",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/fr/combinedPressureAction.png",
+      "language": "fr",
+      "kind": "native command",
+      "sha256": "e2c61f5cbdbda59115fb9f102c26a199e89a76e1181362b954c7c1d20d6d0cd0",
+      "action": "combinedPressureAction",
+      "text": "Somme des charges de pression",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/fr/combined-pressure.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "9569cabdc8d0af727ce1661d75fa3ee91eae1e9a48e0087e09289b122a80a1f6",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/it/screwFlightAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "490bf8ed799abd8f1bbc5478affec5ec0135d48b76832a50a991d49af8992a35",
+      "action": "screwFlightAction",
+      "text": "Spira della coclea",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/screw-flight.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "7e270ee03e3487703874558237fbe069e5453e6d4256d008b4e3fe797f40f15f",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/it/combinedPressureAction.png",
+      "language": "it",
+      "kind": "native command",
+      "sha256": "d058dc9c20a14cdb6cbe6003da4370ee8abb8539c0c4ce3bb832b47d9681ea8c",
+      "action": "combinedPressureAction",
+      "text": "Somma dei carichi di pressione",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/it/combined-pressure.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "d440c2c370ebd767d71708499a026088cd77321c4043c8149848008d91fa0007",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/pl/screwFlightAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "fba555fb501bfd2b587e622a445e7b124c76870acd547fe6ccf660dfd66cb5d7",
+      "action": "screwFlightAction",
+      "text": "Zwój ślimaka",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/screw-flight.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "880f67ae0282fcf1130948ac64bb2e2585f946afe833ceda4c48fc48187d5741",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/pl/combinedPressureAction.png",
+      "language": "pl",
+      "kind": "native command",
+      "sha256": "3dfce2114fefe6f65df59dc593445f18e80adbf048c4f8f4bf4be1f38860df0d",
+      "action": "combinedPressureAction",
+      "text": "Suma obciążeń ciśnieniowych",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/pl/combined-pressure.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "317069434bd76f2155d0b2074e4ebdecac1457cef983d5ec4b1696cdd5ba6205",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/ru/screwFlightAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "1e1ea661d5d9d63141f8c4bc15fe975778aacd2ce74c980014aa939b9c8b5449",
+      "action": "screwFlightAction",
+      "text": "Виток шнека",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/screw-flight.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "2eee6f00359afc958c1974c4bb1ae4b97afd9337532e03f0bacc3f9e757ddab1",
+      "case": "screw-flight",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
+    },
+    {
+      "path": "commands/ru/combinedPressureAction.png",
+      "language": "ru",
+      "kind": "native command",
+      "sha256": "b0334114bee8acb9bbf53d39009fdab6c318d55958cfa6a9f5b93a1638379cee",
+      "action": "combinedPressureAction",
+      "text": "Сумма нагрузок от давления",
+      "enabled": true
+    },
+    {
+      "path": "dialogs/ru/combined-pressure.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "0ccf94f07438073a3d5c388197efbae318223dcb2ce15e34f56ad60866209f79",
+      "case": "combined-pressure",
+      "parent_size": {
+        "height": 1050,
+        "width": 1660
+      }
     }
   ]
 }

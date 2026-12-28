@@ -1,4 +1,6 @@
 #include <zima/drawing/measurement_dimension.hpp>
+#include <QPlainTextEdit>
+#include <QRegularExpression>
 #include "../drawing_annotation_layout.hpp"
 #include "workspace_internal.hpp"
 #include "family_table_access.hpp"
@@ -814,6 +816,68 @@ void AssemblyWorkspaceWindow::edit_relations() {
     else if(const auto* assembly=workspace_.open_assembly(id))catalog(assembly->session.document());
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setProperty("relationsDocument",QString::fromStdString(id));
+    // Build the insert menu only on demand. An open source wins over the
+    // hydrated snapshot. Inspecting Relations never opens a dependency.
+    auto* components=dialog->findChild<QPushButton*>("relationComponents");
+    components->show();
+    auto* menu=components->menu();
+    connect(menu,&QMenu::aboutToShow,dialog,[this,id,menu,dialog] {
+        menu->clear();
+        auto* editor=dialog->findChild<QPlainTextEdit*>("relationsEditor");
+        const auto append=[=](QMenu* parent,QString label,std::string statement) {
+            auto* action=parent->addAction(label);
+            action->setToolTip(QString::fromStdString(statement));
+            connect(action,&QAction::triggered,dialog,[=] {
+                dialog->end_entry();
+                auto cursor=editor->textCursor();cursor.movePosition(QTextCursor::End);
+                cursor.insertText((cursor.atBlockStart()?QString{}:QStringLiteral("\n"))+
+                    QString::fromStdString(statement)+QStringLiteral("\n"));
+                editor->setTextCursor(cursor);editor->setFocus();
+            });
+        };
+        const auto* part=workspace_.open_part(id);
+        const auto* owner=workspace_.open_assembly(id);
+        if(!part&&!owner)return;
+        const auto inputs=part?workspace::relation_inputs(part->session.document(),{}):
+            workspace::relation_inputs(owner->session.document(),{});
+        std::set<std::string> names;
+        static const QRegularExpression identifier(QStringLiteral("^(?!d[0-9]+$)[A-Za-z_][A-Za-z0-9_]*$"));
+        for(const auto& [key,field]:inputs)if(field.writable&&!field.calculated&&
+                std::holds_alternative<double>(field.value.data)&&identifier.match(QString::fromStdString(key)).hasMatch()) {
+            names.insert(key);
+            auto* row=menu->addMenu(QString::fromStdString(key));
+            append(row,tr("Expose angle"),"input("+key+", angle)");
+            append(row,tr("Expose length"),"input("+key+", length)");
+        }
+        if(owner) {
+            try {
+                for(const auto& [key,value]:document::RelationProgram(editor->toPlainText().toStdString()).target_expressions())
+                    if(key!="color"&&identifier.match(QString::fromStdString(key)).hasMatch())names.insert(key);
+            } catch(const document::RelationError&) {} // Keep editing an incomplete line.
+            if(!menu->isEmpty())menu->addSeparator();
+            for(const auto& c:owner->session.document().components) {
+                if(c.suppressed||c.derived_copy||c.source_missing||c.source_kind==assembly::ComponentSourceKind::Pattern)continue;
+                const auto& child=c.source_document_id;
+                const auto path=(owner->path.parent_path()/c.source_path).lexically_normal();
+                const std::string* source=nullptr;
+                if(const auto* p=workspace_.open_part(child))source=&p->session.document().relations;
+                else if(const auto* a=workspace_.open_assembly(child))source=&a->session.document().relations;
+                else if(const auto* p=workspace_.cached_part_source_document(path,child))source=&p->relations;
+                else if(const auto* a=workspace_.cached_assembly_source_document(path,child))source=&a->relations;
+                if(!source||source->empty())continue;
+                try {
+                    const document::RelationProgram program(*source);
+                    for(const auto& link:program.component_relations())if(link.occurrence.empty()&&!names.empty()) {
+                        auto* row=menu->addMenu(QString::fromStdString(c.name+" / "+link.input+"  ["+c.occurrence_id.substr(c.occurrence_id.size()>8?c.occurrence_id.size()-8:0)+"]"));
+                        for(const auto& name:names)append(row,QString::fromStdString(name),
+                            "drive("+document::quote_relation_text(c.occurrence_id)+", "+link.input+
+                            (link.units[1]?", angle, ":", length, ")+name+")");
+                    }
+                } catch(const document::RelationError&) {} // The source must be repaired in its own editor.
+            }
+        }
+        if(menu->isEmpty())menu->addAction(tr("Create a numeric parameter first."))->setEnabled(false);
+    });
     dialog->setProperty("relationsOccurrence",QString::fromStdString(workspace_.active_occurrence_path()));
     dialog->entry_changed=[this]{update_relation_selection();};
     const auto previous_dimensions=construction_dimension_object_id_;

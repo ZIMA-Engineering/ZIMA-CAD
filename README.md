@@ -174,13 +174,10 @@ Start/End, together with the factory and release acceptance boundary.
   grouped reference snapshot. A separate experimental tool can export
   selected technology with IFC4 meshes, analytical straight pipes, materials,
   systems and ports.
-- Parts and Assemblies group FEM and CFD under **Simulations**. In a Part,
-  activate the filename to see document tools or enter a mode from its Tree
-  group. The Part node keeps modeling commands in focus.
-- Direct reversal of a simple one-sided extrusion can reflect eligible
-  [dependent cap and side profiles](doc/verification/20261228-dependent-extrusions.md).
-  The [component inputs and flexible span experiments](doc/development/20261228-component-inputs-and-flexible-routes.md)
-  run in tests only.
+- Activate the filename to see document tools. The [Simulations](doc/development/20261228-simulations.md) group opens FEM, CFD, Analysis and Assembly Mechanisms. Inspect vorticity and Q or combine pressure resultants from distinct bodies.
+- [Component inputs](doc/RELATIONS.md#component-inputs) carry a typed angle or length from an Assembly through a subassembly to an explicitly enabled Part on Regenerate.
+- [Screw flight](doc/development/20261228-screw-flight.md) produces an independent formed Part, a sheet blank or a cutting DXF with diameter corrections and an optional single slit.
+- Direct reversal of a simple one-sided extrusion can reflect eligible [dependent cap and side profiles](doc/verification/20261228-dependent-extrusions.md), including supported projected face references.
 
 ## Build and run
 

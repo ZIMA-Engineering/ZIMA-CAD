@@ -41,10 +41,21 @@ struct RelationUnitConversion {
     std::string source;
     std::map<std::string,RelationUnitTarget> outputs;
 };
+// input(parameter, quantity) publishes an opt-in numeric input.
+// drive("occurrence", input, quantity, driver) reads an independent local
+// parameter or assignment. Both statements live in ordinary Relations text.
+struct ComponentRelation {
+    int line{};
+    std::string occurrence,input,driver;
+    std::array<int,3> units{};
+};
 struct RelationProgramData;
 class RelationProgram {
 public:
     explicit RelationProgram(const std::string& source);
+    [[nodiscard]] const std::vector<ComponentRelation>& component_relations() const;
+    [[nodiscard]] std::map<std::string,RelationValue> component_drivers(
+        const RelationInputs&,int decimals,double degrees_per_angle_unit) const;
     // Preserve the authored source while disabling assignments whose persisted
     // dimension no longer exists, including their dependent targets. Other
     // validation and calculation errors retain their ordinary strict behavior.
@@ -77,7 +88,7 @@ private:
     friend class RelationFunction;
     explicit RelationProgram(std::shared_ptr<const RelationProgramData> data):data_(std::move(data)){}
     [[nodiscard]] std::map<std::string, RelationValue> evaluate_impl(const RelationInputs&,
-        int, bool dimensions_only, double degrees_per_angle_unit, bool physical_only) const;
+        int, bool dimensions_only, double degrees_per_angle_unit, bool physical_only, bool drivers_only = false) const;
     std::shared_ptr<const RelationProgramData> data_;
 };
 [[nodiscard]] std::string relation_value_text(const RelationValue&, int decimals);

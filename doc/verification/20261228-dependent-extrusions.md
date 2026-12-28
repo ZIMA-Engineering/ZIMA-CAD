@@ -32,7 +32,11 @@ limited or expression-driven dimensions and complex Sketch elements.
 Unsupported cases retain the ordinary regeneration behavior. Reversal through
 a relation assignment is outside this path.
 
+A locally projected line from an exact planar face on the same affected branch is eligible when it resolves in the settled frame. Recompute the projection from its support and reflect the original native coordinates and dimension layout once. Never modify the referenced face. An already misplaced profile saved in an older build needs restoration from its last correct state.
+
 ## Evidence
+
+- A three-extrusion sample with a projected face line failed the cap check before this fix. After reversal, save and reopen on a copy, independent OCCT subtraction of the two corresponding solid pairs against reflected originals left zero volume in both directions. Pairwise checks avoided compound contact warnings. The largest analytical bound error was below 7e-11 mm. The new regression also checks the projected reference after Undo and Redo.
 
 - `zima_cpp_feature_direction_command_tests` creates a 20 × 16 × 12 mm
   parent with an asymmetric 3 × 2 × 4 mm child. One case references the

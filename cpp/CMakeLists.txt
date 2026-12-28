@@ -488,6 +488,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/metadata_operations.cpp
     modules/workspace/src/engineering_metadata_operations.cpp
     modules/workspace/src/relation_operations.cpp
+    modules/workspace/src/component_regeneration.cpp
     modules/workspace/src/stock_measurements.cpp
     modules/workspace/src/family_operations.cpp
     modules/workspace/src/component_properties.cpp
@@ -556,6 +557,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/body_scale_operations.cpp
     modules/workspace/src/body_link_operations.cpp
     modules/workspace/src/inserted_stock.cpp
+    modules/workspace/src/screw_flight.cpp
     modules/workspace/src/symbol_operations.cpp
     modules/workspace/src/opening_targets.cpp
     modules/workspace/src/shaft_thread_operations.cpp
@@ -648,6 +650,7 @@ add_library(zima_kernel_occt
     modules/kernel_occt/src/sectioned_normal_offset.cpp
     modules/kernel_occt/src/directional_projection.cpp
     modules/kernel_occt/src/sheet_exchange.cpp
+    modules/kernel_occt/src/screw_flight.cpp
     modules/kernel_occt/src/planar_profile.cpp
     modules/kernel_occt/src/step_source_document.cpp
     modules/kernel_occt/src/occt_kernel.cpp
@@ -2473,6 +2476,9 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_route_span_tests PRIVATE TKernel TKMath)
     add_test(NAME zima_cpp_route_span_tests COMMAND zima_cpp_route_span_tests)
 
+    add_executable(zima_cpp_screw_flight_tests tests/screw_flight_tests.cpp)
+    target_link_libraries(zima_cpp_screw_flight_tests PRIVATE zima_workspace)
+    add_test(NAME zima_cpp_screw_flight_tests COMMAND zima_cpp_screw_flight_tests)
     add_executable(zima_cpp_component_input_tests tests/component_input_tests.cpp)
     target_link_libraries(zima_cpp_component_input_tests PRIVATE zima_workspace)
     add_test(NAME zima_cpp_component_input_tests COMMAND zima_cpp_component_input_tests)

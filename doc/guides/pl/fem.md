@@ -6,7 +6,7 @@ W części przygotuj obliczoną bryłę i przypisz jej właściwości materiało
 
 ## Obliczenia
 
-1. Dezaktywuj bryłę i wybierz **MES bryłowy** na poziomie części. We właściwościach wskaż bryłę źródłową i rodzaj analizy. Kliknij **OK**.
+1. W drzewie otwórz **Symulacje** → FEM → **Utwórz bryłowy model MES**. Wskaż bryłę źródłową i analizę, a następnie kliknij **OK**.
 2. Dla analizy mechanicznej określ podpory, siły lub ciśnienie. Dla przewodzenia ciepła wprowadź warunki cieplne.
 3. Wygeneruj siatkę objętościową i sprawdź jej jakość.
 4. W panelu MES uruchom statykę liniową, ustaloną analizę cieplną lub analizę termomechaniczną.

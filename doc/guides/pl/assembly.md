@@ -4,7 +4,9 @@
 
 Zapisz części i podzespoły. Utwórz złożenie, wstaw część bazową i unieruchom ją. Każde wystąpienie części ma własne położenie oraz wiązania.
 
-W prawym górnym rogu przełączaj tryby **Złożenie**, **Mechanizmy**, **FEM** i **Renderowanie**. Sama zmiana trybu nie tworzy obiektów. Aby rozpocząć pierwszą analizę lub scenę, wybierz **Utwórz analizę MES** lub **Utwórz scenę renderowania**.
+Aktywuj nazwę pliku, aby wyświetlić narzędzia dokumentu, lub **Złożenie**, aby modelować. Kliknij gałąź dwukrotnie lub wybierz **Aktywuj** z menu kontekstowego. Gałąź **Symulacje** zawiera **Mechanizmy**, FEM, CFD i **Analiza**.
+
+Aby sterować kolanem, w relacjach użyj opcji **Wejścia komponentów** i udostępnij kąty TURN w części oraz BEND w podzłożeniu. Połącz BEND z TURN, a w złożeniu nadrzędnym ANGLE z BEND. Zmień ANGLE z 90° na 45° i wybierz **Przebuduj**. Sprawdź współdzielone źródła i zapisz każde osobno. Warianty rodzin są wykluczone.
 
 ## Ustalanie położenia
 

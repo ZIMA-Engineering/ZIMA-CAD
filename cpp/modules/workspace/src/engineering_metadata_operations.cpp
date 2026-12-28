@@ -6,6 +6,7 @@
 #include <zima/document/metadata.hpp>
 #include "metadata_transaction.hpp"
 #include <algorithm>
+#include <numbers>
 namespace zima::workspace {
 namespace {
 template<class Doc> document::MaterialData material(const Doc& doc) {
@@ -33,6 +34,16 @@ bool set_model_relations(Workspace& live,const std::string& id,std::string relat
             validation_values.try_emplace(name,0.);
         for(const auto* name:part_length_inputs)validation_values.try_emplace(name,0.);
         auto draft=doc;draft.relations=relations;
+        if(!program.component_relations().empty()) {
+            for(const auto& link:program.component_relations())if(!link.occurrence.empty()) {
+                if constexpr(requires{doc.find_occurrence(link.occurrence);}) {
+                    if(doc.find_occurrence(link.occurrence))continue;
+                }
+                throw document::RelationError(link.line,1,"Select an original immediate component.",link.occurrence);
+            }
+            static_cast<void>(program.component_drivers(relation_inputs(draft,validation_values),before.decimal_places,
+                draft.document_units.at("Angle")=="rad"?180./std::numbers::pi:1.));
+        }
         apply_relation_parameters(draft,validation_values);return true;
     });
     return metadata_detail::write(live,id,[&](auto& doc) {

@@ -6,7 +6,7 @@ Calcola un corpo solido nella parte e assegna al materiale le proprietà appropr
 
 ## Procedura
 
-1. Disattiva il corpo attivo per tornare alla radice della parte. Scegli **FEM volumetrico**. Nelle **Proprietà del corpo FEM** seleziona il corpo di origine e il tipo di analisi. Conferma con **OK**.
+1. Nell’albero apri **Simulazioni** → FEM → **Crea studio FEM solido**. Seleziona il corpo di origine e l’analisi, quindi conferma con **OK**.
 2. Definisci le condizioni al contorno. Per l’analisi meccanica specifica vincoli, forze o pressioni. Per la conduzione del calore imposta le condizioni termiche supportate.
 3. Genera esplicitamente la mesh volumetrica e controlla la diagnostica prima di avviare il solutore.
 4. Avvia il calcolo dal pannello FEM scegliendo **Statica lineare**, **Analisi termica stazionaria** o **Analisi termomeccanica**.

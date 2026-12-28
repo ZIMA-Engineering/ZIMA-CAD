@@ -1,4 +1,6 @@
 #include "airfoil_dialog.hpp"
+#include "simulation_analysis.hpp"
+#include <zima/simulation/result.hpp>
 #include "model_tree.hpp"
 #include "finite_wing_dialog.hpp"
 #include "air_source_placement.hpp"
@@ -890,6 +892,8 @@ public:
     }
 };
 } // namespace
+
+#include "simulation_analysis.inc"
 
 bool tunnel_result_requested(QDialog* dialog) {
     return dynamic_cast<WindTunnelDialog*>(dialog)&&dialog->property("publishFlow").toBool();

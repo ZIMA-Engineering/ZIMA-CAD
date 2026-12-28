@@ -51,11 +51,23 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id,bool file_over
     const auto owner=workspace_.active_document_id();
     const bool leave_empty_mode=id.empty()&&part->session.document().body_history.active_body_id().empty()&&
         active_application_!=ApplicationMode::Modeling;
-    const bool overview_changed=part_file_overviews_.contains(owner)!=file_overview;
-    if(file_overview)part_file_overviews_.insert(owner);
-    else part_file_overviews_.erase(owner);
-    if(id.empty())document_application_modes_[owner]=ApplicationMode::Modeling;
-    if(workspace::activate_part_body(workspace_,owner,id)||leave_empty_mode){
+    const bool overview_changed=file_overviews_.contains(owner)!=file_overview;
+    if(file_overview)file_overviews_.insert(owner);
+    else file_overviews_.erase(owner);
+    const auto& graph=part->session.document().body_history;
+    const auto* target=graph.find(id);
+    const bool setup=target&&target->kind()!=document::BodyKind::Material;
+    if(!setup&&active_application_==ApplicationMode::Cfd&&!id.empty()&&id==graph.active_body_id()) {
+        set_active_application(ApplicationMode::Modeling);
+        return;
+    }
+    if(id.empty()||active_application_==ApplicationMode::Cfd)document_application_modes_[owner]=ApplicationMode::Modeling;
+    // Navigating to a setup is the same transient switch as its mode button.
+    const auto* previous=graph.find(graph.active_body_id());
+    const bool navigate=setup||(id.empty()&&previous&&previous->kind()!=document::BodyKind::Material);
+    const bool changed=navigate?id!=graph.active_body_id():workspace::activate_part_body(workspace_,owner,id);
+    if(navigate&&changed)part->session.activate_body(id);
+    if(changed||leave_empty_mode){
         viewer_->clear_selection();
         preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();
         restore_tree_expansion(tree_,expansion);
