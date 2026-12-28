@@ -11,9 +11,11 @@ Single-port heads can terminate a free straight end. The
 including the exact tangent axes on bent stock. Check the available length
 between adjacent elbows before publishing pipe stock. Let the designer edit
 the original layout when the seats cross or touch.
-The [Insert Set design](COMPONENT_SETS.md) also supports direct placement
-of a flanged joint at a route station. Interactive set placement, automatic
-elbow insertion and more general spatial paths are follow-up work.
+Route can now generate EN 10253-1 type 3D elbows at two-arm mitre nodes.
+See [catalogue matching and clearance](HEATING_LIBRARY.md#elbows-at-route-nodes).
+The [Insert Set design](COMPONENT_SETS.md) covers direct placement of a
+flanged joint at a route station. Interactive set placement and general
+spatial paths remain follow-up work.
 
 ## Network simulation and measured component characteristics
 

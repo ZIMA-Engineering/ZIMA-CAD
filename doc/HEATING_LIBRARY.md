@@ -54,6 +54,39 @@ no square outlet on its cut side.
   solver requires a positive pipe segment between fittings. The check is
   axial and does not replace solid interference detection.
 
+## Elbows at route nodes
+
+In Assembly **Route**, assign the same tube outside diameter and wall
+thickness to two straight runs. Select their mitre node, then enable
+**Elbow EN 10253-1 (3D)**. The preview uses the analytical bend and the
+shortened stock. It leaves the source sketch and 3D curve intact. Both
+runs must match a row in the elbow family. A nearby nominal size will
+not be substituted.
+
+Two outward unit directions `a` and `b` give the turn
+`θ = atan2(|a × b|, −a · b)`. Each tangent seat lies `R tan(θ/2)` from the
+vertex. For two right angles and R = 76 mm, a 140 mm leg is 12 mm short,
+a 152 mm leg has coincident seats and a 175 mm leg leaves 23 mm of tube.
+The plan and run list mark each affected span in orange with its signed
+clearance. A zero value means that the two seats coincide. No cut length
+is published for that span. Edit the layout manually or change the
+fittings. Preview checks the node elbows. Confirmation also checks the
+explicitly included components.
+
+A short pipe with one mitred end can still have a positive wall length
+even when the mitre crosses its midpoint. In that case the extrusion
+sketch is centred on the shortest wall. For a 119 mm run of 133 × 4 mm
+tube with one 45° cut, the extreme lengths are 52.5 and 185.5 mm.
+
+Confirmation creates an independent project Part, drives `TURN` and
+checks the actual port positions and normals against the analytical seats.
+The Assembly stores node assignments in version 2 of the route record
+using two run endpoint identities and an elbow occurrence. Routes without
+assignments retain version 1. Explicit regeneration follows angle changes.
+If the original node disappears, repair the path or explicitly remove its
+unassigned elbow. A changed angle alone supplies no hydraulic loss data.
+For 1D flow, provide the fitting characteristic in Relations.
+
 ## Factory checks
 
 Run the following from the repository root with the native tools on PATH.
@@ -76,6 +109,20 @@ volume to the nominal section, toroidal arc, flange or revolved head
 formula. It checks density, mass, resolved ports and flange clocking.
 The assembly tests cover a driven DN 50 elbow, a pair of opposed flanges,
 reversed runs and long and short circular members.
+
+For the node editor, run the Assembly modes verification with both
+`ZIMA_VERIFY_FRAME_LAYOUT=1` and `ZIMA_VERIFY_ROUTE_LAYOUT=1`. Its
+400 × 300 mm rectangle has two separate checks.
+
+- Four 133 × 4 mm elbows with R = 181 mm flag both 300 mm runs by 62 mm.
+  Removing one elbow clears one warning. Cancel leaves no Parts or revision.
+- Two 42.4 × 2.6 mm elbows with R = 48 mm leave 304 mm between their seats.
+  The six Parts survive reopening. The test checks Undo, Redo and zero
+  body calculations on unchanged confirmation.
+
+The native point profile test checks R = 76 mm at 90°, 48.75°, 110° and
+65° on an inclined plane, with a reversed source and a repeated 65° update.
+It compares the transformed ports, lengths, turn, volume and identity.
 
 ## Dimensional sources
 

@@ -109,9 +109,79 @@
                     action->trigger();flush();
                     auto* d=dialog();
                     check(action->text()==settings.qt_translations.value("Route")&&
+                        d->findChild<QCheckBox*>("routeElbow")->text()==settings.qt_translations.value("Elbow EN 10253-1 (3D)")&&
                         d->findChild<QDoubleSpinBox*>("routeMaximum")->specialValueText()==settings.qt_translations.value("From profile"),
                         "Missing route translation");
                     d->reject();flush();
+                }
+                {
+                    const auto revision=session.revision();
+                    action->trigger();flush();
+                    auto* route=dialog();choose40(route,false,true);
+                    route->findChild<QComboBox*>("frameAllSection")->setCurrentText("CHS-EN10219 133x4");flush();
+                    pick_both();
+                    auto* tree=route->findChild<QTreeWidget*>("frameSources");
+                    auto* corners=tree->topLevelItem(1);
+                    check(corners&&corners->childCount()==4,"Expected four tube corners for clearance check");
+                    const auto solves=kernel::body_calculation_count.load();
+                    const auto* message=route->findChild<QLabel*>("frameStatus");
+                    for(int i=0;i<4;++i){
+                        tree->setCurrentItem(corners->child(i));flush();
+                        route->findChild<QCheckBox*>("routeElbow")->click();flush();
+                    }
+                    check(message&&message->text().contains("62 mm"),"Missing 62 mm elbow overlap warning");
+                    auto* runs=tree->topLevelItem(0);
+                    check(runs&&runs->childCount()==4&&runs->child(2)->text(0).contains("−62 mm")&&
+                          runs->child(3)->text(0).contains("−62 mm")&&!runs->child(0)->text(0).contains("−"),
+                          "Missing or incorrect individual overlap markings");
+                    route->grab().save(QString::fromStdWString((directory/"elbow-short.png").wstring()));
+                    route->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(dialog()==route&&message->text().contains("62 mm"),"Failed elbow confirmation closed");
+                    route->findChild<QCheckBox*>("routeElbow")->click();flush();
+                    check(runs->child(2)->text(0).contains("−62 mm")&&!runs->child(3)->text(0).contains("−"),
+                          "Elbow edit did not clear the resolved shortage");
+                    route->reject();flush();
+                    check(kernel::body_calculation_count.load()==solves&&session.revision()==revision&&
+                          session.document().components.empty(),"Elbow check changed material or history");
+                }
+                {
+                    action->trigger();flush();
+                    auto* route=dialog();choose40(route,false,true);
+                    route->findChild<QComboBox*>("frameAllSection")->setCurrentText("CHS-EN10219 42.4x2.6");flush();
+                    pick_both();
+                    auto* tree=route->findChild<QTreeWidget*>("frameSources");
+                    auto* corners=tree->topLevelItem(1);
+                    check(corners&&corners->childCount()==4,"Expected four tube corners");
+                    const auto solves=kernel::body_calculation_count.load();
+                    for(int i:{0,1}){
+                        tree->setCurrentItem(corners->child(i));flush();
+                        auto* toggle=route->findChild<QCheckBox*>("routeElbow");
+                        check(toggle&&toggle->isVisible()&&!toggle->isChecked(),"Missing elbow choice");
+                        toggle->click();flush();
+                    }
+                    check(kernel::body_calculation_count.load()==solves,"Elbow draft calculated material");
+                    route->grab().save(QString::fromStdWString((directory/"elbow-draft.png").wstring()));
+                    confirm(route);
+                    const auto frame=session.document().frames.at(0);
+                    check(frame.route&&frame.route->elbows.size()==2&&frame.positions.size()==6&&
+                        session.document().components.size()==6,"Missing elbow Parts");
+                    const auto example=directory/"route-elbows.asmz";
+                    session.document().save(example);
+                    check(assembly::AssemblyDocument::load(example).frames.front()==frame,"Lost elbow bindings");
+                    const auto revision=session.revision();const auto calls=kernel::body_calculation_count.load();
+                    window.show_frame_layout(frame.id);flush();
+                    auto* reopened=dialog();
+                    auto* savedTree=reopened->findChild<QTreeWidget*>("frameSources");
+                    savedTree->setCurrentItem(savedTree->topLevelItem(1)->child(0));flush();
+                    auto* toggle=reopened->findChild<QCheckBox*>("routeElbow");
+                    check(toggle&&toggle->isChecked(),"Elbow edit lost selection");
+                    toggle->click();flush();reopened->reject();flush();
+                    window.show_frame_layout(frame.id);flush();confirm(dialog());
+                    check(session.revision()==revision&&kernel::body_calculation_count.load()==calls,
+                          "Elbow cancel or unchanged OK recalculated");
+                    check(session.undo()&&session.document().frames.empty()&&session.redo()&&
+                          session.document().frames.front()==frame&&session.undo(),"Elbow undo or redo");
+                    window.refresh_scene();flush();clicks.clear();
                 }
                 action->trigger();flush();
                 auto* d=dialog();choose40(d,false,true);

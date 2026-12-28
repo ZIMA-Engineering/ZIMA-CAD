@@ -145,3 +145,101 @@ void flange_joint(const std::filesystem::path& directory){
     check(stamp==source_stamp(src),"Changed flange catalogue");
     std::cout<<"DN50 opposed flanges, grip, port clocking, pipe engagement and reopen passed\n";
 }
+
+// The selected support pair survives angle changes and reversed source lines.
+// The elbow is an independent Part. Its catalogue and the old undo files stay put.
+void automatic_elbow(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    using namespace kernel::sheet_material;
+    const auto root=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES");
+    const auto file=directory/"Oblique.asmz";
+    assembly::AssemblyDocument::create_default().save(file);
+    const std::string stock="PT-EN10216-1 60.3x2.9";
+    const StockPaths paths{
+        {stock,root/"15-SEMI-FINISHED/08-TUBES/02-SEAMLESS/PT-EN10216-1-generated.prtz"},
+        {elbow_series,root/"12-PIPES-VALVES/01-HEATING/02-ELBOWS/ELB-EN10253-1-3D-generated.prtz"}};
+    auto next=assembly::AssemblyDocument::create_default();
+    workspace::Workspace live;
+    kernel::OcctKernel engine;
+    std::string elbow;
+    auto previous=assembly::FrameDefinition{};
+    previous.id=kernel::make_stable_id();previous.route.emplace();
+    const Point corner{42,43,-5},axis=unit({1,1,1}),side=unit({0,1,-1});
+    double last_angle=0.;
+    for(double deg:{90.,48.75,110.,65.,65.}){
+        const auto angle=deg*std::numbers::pi/180.;
+        const auto a=mul(axis,-1.),b=add(mul(axis,std::cos(angle)),mul(side,std::sin(angle)));
+        Line lines[]={{{"","","s","a"},corner,add(corner,mul(a,500.)),"p","q"},
+                      {{"","","s","b"},corner,add(corner,mul(b,600.)),"r","s"}};
+        if(deg>100.){
+            std::swap(lines[1].a,lines[1].b);
+            std::swap(lines[1].first_point,lines[1].second_point);
+        }
+        auto layout=prepare(lines);
+        Draft draft(route_input(previous));
+        draft.defaults={{stock,60.3,60.3}};draft.selected={"s"};
+        draft.restore(layout);draft.remember(layout);
+        auto members=solve(layout,draft.defaults,draft.edits);
+        int errors=0;
+        auto input=draft.definition(layout,members,errors);
+        check(!errors,"Oblique elbow layout");
+        if(elbow.empty()){
+            elbow=kernel::make_stable_id();
+            input.route->elbows.push_back({{input.positions[0].occurrence+"/p",input.positions[1].occurrence+"/r"},elbow});
+        }
+        Output output;
+        const auto count=kernel::body_calculation_count.load();
+        const SourceLines sources{{Draft::key(lines[0]),&lines[0]},{Draft::key(lines[1]),&lines[1]}};
+        const auto changed=last_angle==0.?prepare_route(live,file,engine,next,input,paths,members,output):
+            refresh_frame(live,file,engine,next,previous,sources,[&]()->const StockPaths&{return paths;},output);
+        check(changed==(last_angle!=deg),"Unexpected reuse or recalculation of elbow");
+        if(!changed){
+            check(output.created.empty()&&kernel::body_calculation_count.load()==count,"Unchanged elbow regenerated");
+            continue;
+        }
+        last_angle=deg;
+        output.committed=true;
+        previous=next.frames.at(0);
+        check(next.components.size()==3&&previous.positions.size()==3&&previous.positions.back().occurrence==elbow,
+              "Elbow identity or component count");
+        const auto* part=next.find_occurrence(elbow);
+        const auto bend=document::PartDocument::load(part->source_path);
+        near(std::stod(bend.user_parameters.at("TURN")),deg);
+        near(part->calculated_source->volume/(std::numbers::pi*(60.3-2.9)*2.9*76.*angle),1.);
+        assembly::FrameDefinition query;
+        query.route.emplace().included.push_back(elbow);
+        const auto seats=fixed_fittings(live,next,query).at(elbow);
+        const auto setback=76.*std::tan(angle*.5);
+        for(int i:{0,1}){
+            const auto leg=i?b:a;
+            const auto err=sub(seats[i].point,add(corner,mul(leg,setback)));
+            near(std::sqrt(dot(err,err)),0.);
+            near(dot(leg,seats[i].outward),1.);
+            const auto& p=previous.positions[i];
+            const auto delta=sub(p.first,p.last);
+            near(std::sqrt(dot(delta,delta)),(i?600.:500.)-setback);
+        }
+    }
+    // One of two R181 elbows is removed. The short 119 mm leg now
+    // terminates at a mitre on the other side. Its shortest wall is 52.5.
+    const auto tube=root/"15-SEMI-FINISHED/08-TUBES/01-STRUCTURAL/CHS-EN10219-generated.prtz";
+    const auto template_part=document::PartDocument::load(tube);
+    const Line rail{{"","","s","leg"},{0,0,0},{300,0,0},"a","b"};
+    for(int e:{0,1}){
+        auto m=solve(prepare(std::array{rail}),{{"CHS-EN10219 133x4",133,133}}).front();
+        m.slope[e]=1.;
+        auto piece=stock_piece(m,e?31.:-150.,e?150.:-31.,!e,e);
+        near(piece.blank_mm(),185.5);
+        near(piece.midpoint.x-piece.reach_mm[0],e?181.:0.);
+        near(piece.midpoint.x+piece.reach_mm[1],e?300.:119.);
+        const auto item=make_member(engine,template_part,tube,directory/(e?"Right.prtz":"Left.prtz"),piece);
+        near(item.calculated_source->volume/(std::numbers::pi*129.*4.*119.),1.);
+        try{
+            (void)stock_piece(m,e?90.:-150.,e?150.:-90.,!e,e);
+            check(false,"Invalid tube stock survived");
+        }catch(const std::runtime_error& error){
+            check(std::string_view(error.what())=="No feasible stock lengths.","Unexpected stock error");
+        }
+    }
+    std::cout<<"Automatic oblique elbow, angle edits, reverse and trims passed\n";
+}

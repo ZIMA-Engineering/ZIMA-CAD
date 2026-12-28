@@ -53,6 +53,18 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             std::set<std::string> seen;
             for(const auto& id:frame.route->included)require(!id.empty()&&seen.insert(id).second&&!occurrences.contains(id));
             for(const auto& p:frame.route->runs)require(p.master.empty());
+            std::set<std::string> occupied;
+            for(const auto& elbow:frame.route->elbows){
+                require(!elbow.occurrence.empty()&&seen.insert(elbow.occurrence).second);
+                for(const auto& end:elbow.ends)require(!end.empty()&&occupied.insert(end).second);
+                if(frame.unresolved)continue;
+                const FramePosition* member=nullptr;
+                for(const auto& p:frame.positions)if(p.occurrence==elbow.occurrence)member=&p;
+                require(member&&member->master.empty()&&member->arc.sweep>0&&member->arc.sweep<std::numbers::pi);
+                for(const auto& end:elbow.ends)require(std::ranges::any_of(frame.route->runs,[&](const auto& run){
+                    return run.arc.sweep==0.&&(end==run.occurrence+"/"+run.first_point||end==run.occurrence+"/"+run.last_point);
+                }));
+            }
         }
         std::set<std::vector<std::string>> keys;
         for(const auto& g:frame.gaps)require(g.supports.size()>=2&&std::isfinite(g.distance)&&g.distance>=0&&
@@ -87,6 +99,11 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
         for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
         result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",write_positions(f.positions)},{"gaps",gaps}});
         if(f.route)result.back()["route"]={{"version",1},{"runs",write_positions(f.route->runs)},{"included",f.route->included}};
+        if(f.route&&!f.route->elbows.empty()){
+            auto& route=result.back()["route"];route["version"]=2;
+            for(const auto& elbow:f.route->elbows)
+                route["elbows"].push_back({{"ends",elbow.ends},{"occurrence",elbow.occurrence}});
+        }
         if(f.route&&f.route->minimum_mm)result.back()["route"]["minimum_mm"]=*f.route->minimum_mm;
         if(f.route&&f.route->maximum_mm)result.back()["route"]["maximum_mm"]=*f.route->maximum_mm;
         if(f.unresolved)result.back()["unresolved"]=true;
@@ -153,10 +170,17 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         // one-position-per-entity interpretation, including all older files.
         if(f.contains("route")){
             const auto& route=f.at("route");
-            if(version<83||!route.at("version").is_number_integer()||route.at("version")!=1)
+            if(version<83||!route.at("version").is_number_integer()||(route.at("version")!=1&&route.at("version")!=2))
                 throw std::runtime_error("Invalid Assembly Container data");
             frame.route.emplace().runs=read_positions(route.at("runs"));
             list(route.at("included")).get_to(frame.route->included);
+            if(route.at("version")==2){
+                for(const auto& e:list(route.at("elbows"))){
+                    if(list(e.at("ends")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
+                    frame.route->elbows.push_back({e.at("ends").get<std::array<std::string,2>>(),e.at("occurrence").get<std::string>()});
+                }
+                if(frame.route->elbows.empty())throw std::runtime_error("Invalid Assembly Container data");
+            }else if(route.contains("elbows"))throw std::runtime_error("Invalid Assembly Container data");
             if(route.contains("minimum_mm"))frame.route->minimum_mm=route.at("minimum_mm").get<double>();
             if(route.contains("maximum_mm"))frame.route->maximum_mm=route.at("maximum_mm").get<double>();
         }

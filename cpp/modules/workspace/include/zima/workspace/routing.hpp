@@ -131,7 +131,8 @@ inline Fittings fixed_fittings(const Workspace& live,const assembly::AssemblyDoc
         const auto* part=doc.find_occurrence(id);
         if(!part||part->suppressed||part->derived_copy||!part->placement_valid||!doc.history_visible(id))invalid_seat();
         for(const auto& f:doc.frames)if(f.id==input.id)
-            for(const auto& p:f.positions)if(p.occurrence==id)invalid_seat();
+            for(const auto& p:f.positions)if(p.occurrence==id&&
+                !(f.route&&std::ranges::any_of(f.route->elbows,[&](const auto& e){return e.occurrence==id;})))invalid_seat();
         const auto& source=part->source_document_id;
         const auto& file=part->source_path;
         auto get_ports=[&](const auto& model){
@@ -222,11 +223,19 @@ inline std::optional<Point> elbow_node(std::span<const PortFrame> ports){
     return node;
 }
 struct Seat {double station;bool start;std::string fitting;std::size_t port{};};
-inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> members,const Fittings& fittings){
+// Preview needs every failed span so the designer can repair the path.
+// Material and flow always use match_seats, which rejects any such span.
+struct SeatLayout {
+    std::vector<std::vector<Seat>> cuts;
+    std::map<std::size_t,double> shortages;
+};
+inline SeatLayout inspect_seats(std::span<const Member> members,const Fittings& fittings){
     using namespace kernel;
     const auto distance=[](Point v){return std::hypot(v.x,v.y,v.z);};
     constexpr auto tolerance=truss::tolerance_mm;
-    std::vector<std::vector<Seat>> cuts(members.size());
+    SeatLayout result;
+    auto& [cuts,shortages]=result;
+    cuts.resize(members.size());
     std::map<std::size_t,std::array<std::optional<double>,2>> takeoffs;
     for(const auto& [id,ports]:fittings){
         const auto corner=elbow_node(ports);
@@ -292,15 +301,25 @@ inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> member
     for(const auto& [i,ends]:takeoffs){
         const auto half=members[i].endpoint_reach_mm;
         const double gap=ends[1].value_or(half)-ends[0].value_or(-half);
-        if(gap<=tolerance)throw FittingClearanceError(i,gap < -tolerance?-gap:0.);
+        if(gap<=tolerance)shortages.emplace(i,gap < -tolerance?-gap:0.);
     }
-    for(auto& list:cuts){
+    for(std::size_t run=0;run<cuts.size();++run){
+        if(shortages.contains(run))continue;
+        auto& list=cuts[run];
         std::ranges::sort(list,{},&Seat::station);
         for(std::size_t i=1;i<list.size();++i)
             if(list[i].start==list[i-1].start||list[i].station-list[i-1].station<=tolerance||
                (list[i].start&&list[i].fitting!=list[i-1].fitting))invalid_seat();
     }
-    return cuts;
+    return result;
+}
+inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> members,const Fittings& fittings){
+    auto analysis=inspect_seats(members,fittings);
+    if(!analysis.shortages.empty()){
+        const auto [i,missing]=*analysis.shortages.begin();
+        throw FittingClearanceError(i,missing);
+    }
+    return std::move(analysis.cuts);
 }
 
 struct RoutePlan {
@@ -311,12 +330,23 @@ struct RoutePlan {
 inline Member stock_piece(const Member& m,double start,double finish,bool first,bool last){
     using namespace kernel;
     Member piece=m;
-    const double middle=std::midpoint(start,finish),half=(finish-start)*.5;
+    const double half=(finish-start)*.5;
+    double shift_origin=0.;
+    if(first!=last&&m.settings.section.tube()){
+        // One end is now square. On a short mitred pipe the other plane
+        // can cross the nominal midsection without touching the square end.
+        // Centre the extrusion sketch in the shortest remaining wall.
+        const int e=first?0:1;
+        const double inset=std::abs(m.slope[e])*.5*m.settings.width();
+        if(inset>=half-truss::tolerance_mm&&!m.second_cut[e]&&!m.circular_cut[e]&&
+           !m.copes[e]&&m.saddles[e].empty())shift_origin=(first?.5:-.5)*inset;
+    }
+    const double middle=std::midpoint(start,finish)+shift_origin;
     piece.midpoint=dimension_add(m.midpoint,dimension_scale(m.tangent,middle));
     piece.endpoint_reach_mm=half;
     piece.outline.clear();
     for(int e:{0,1}){
-        piece.reach_mm[e]=half;
+        piece.reach_mm[e]=half+(e?-shift_origin:shift_origin);
         if(e?last:first){
             const double shift=e?-middle:middle;
             if(auto& cut=piece.second_cut[e])cut->reach+=shift;

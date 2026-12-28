@@ -156,7 +156,10 @@ inline Model route_model(const Workspace& live,const assembly::AssemblyDocument&
         if(!c||!active.contains(p.occurrence)||c->suppressed||!c->placement_valid)throw Error::Geometry;
     }
     Characteristics losses;
-    const auto fittings=frame::fixed_fittings(live,doc,route,[&](const auto& id,const auto& part){
+    // A manufactured elbow also needs an explicit loss characteristic.
+    auto selected=route;
+    for(const auto& e:route.route->elbows)selected.route->included.push_back(e.occurrence);
+    const auto fittings=frame::fixed_fittings(live,doc,selected,[&](const auto& id,const auto& part){
         try{losses[id]=fitting_losses(part);}
         catch(...){throw Error::Characteristic;}
     });

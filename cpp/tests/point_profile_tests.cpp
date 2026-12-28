@@ -14,6 +14,7 @@
 #include <set>
 #include <algorithm>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <numbers>
 #include <iostream>
 
@@ -112,6 +113,7 @@ int main(int argc,char** argv){
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
+        automatic_elbow(std::filesystem::path(tmp.path().toStdWString()));
         flange_joint(std::filesystem::path(tmp.path().toStdWString()));
         heating_route(std::filesystem::path(tmp.path().toStdWString()));
         member_parts(std::filesystem::path(tmp.path().toStdWString()));

@@ -489,6 +489,8 @@ void AssemblyWorkspaceWindow::regenerate_assembly() {
         if(unavailable(false)){offer_repair();return;}
         if(const auto* relation=dynamic_cast<const document::RelationError*>(&error))
             report_operation_error(tr("Regenerace selhala"),tr("Line %1: %2 %3").arg(relation->line).arg(tr(relation->message.c_str()),QString::fromStdString(relation->detail)));
+        else if(const auto message=frame_regeneration_message(error);!message.isEmpty())
+            report_operation_error(tr("Regenerace selhala"),message);
         else report_operation_error(tr("Regenerace selhala"), tr(error.what()));
     }
     show_reference_repair(false);

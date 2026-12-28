@@ -2,6 +2,7 @@
 #include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/routing.hpp>
+#include <zima/workspace/route_elbows.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -528,7 +529,9 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         auto& p=frame.positions[i];
         const auto& m=members[i];
         const auto master=p.master.empty()?i:masters.at(p.master);
-        const auto fit=p.copy_orientation?std::optional{Match::from_orientation(p.copy_orientation)}:match(members[master],m);
+        const bool elbow=frame.route&&std::ranges::any_of(frame.route->elbows,[&](const auto& e){return e.occurrence==p.occurrence;});
+        const auto fit=elbow?std::optional{Match{}}:
+            p.copy_orientation?std::optional{Match::from_orientation(p.copy_orientation)}:match(members[master],m);
         if(!fit)throw std::invalid_argument("Invalid planar frame layout");
         auto* current=next.find_occurrence(p.occurrence);
         const auto old=previous.find(p.occurrence);
@@ -585,21 +588,23 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             masters.emplace(p.occurrence,i);
             if(reuse){item=*current;p.source_stamp=old->second.source_stamp;}
             else{
-                if(!paths.contains(p.section))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
-                const auto& path=paths.at(p.section);
+                const std::string key=elbow?elbow_series:p.section;
+                if(!paths.contains(key))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
+                const auto& path=paths.at(key);
                 auto stock=[&](const std::string& id)->const document::PartDocument&{
                     auto [def,added]=definitions.try_emplace(id);
                     if(added)def->second=document::PartDocument::load(paths.at(id));
                     return def->second;
                 };
                 const auto previous_file=current&&old->second.master.empty()?current->source_path:fs::path{};
-                item=make_member(engine,stock(p.section),path,output.next(assembly_path,i,previous_file),m,stock);
+                const auto target=output.next(assembly_path,i,previous_file);
+                item=elbow?make_elbow(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
                 p.source_stamp=source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
         }
         item.occurrence_id=p.occurrence;
-        item.placement=member_placement(members[master],m,*fit);
+        item.placement=elbow?elbow_placement(p):member_placement(members[master],m,*fit);
         item.grounded=true;
         item.suppressed=current&&current->suppressed;
         item.visible=!current||current->visible;
@@ -626,6 +631,13 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
     const auto row=std::ranges::find(next.frames,input.id,&assembly::FrameDefinition::id);
     const auto* previous=row==next.frames.end()?nullptr:&*row;
     std::map<std::string,StockLimits> limits;
+    auto fittings=fixed_fittings(live,next,input);
+    std::vector<assembly::FramePosition> elbows;
+    if(!input.route->elbows.empty()){
+        if(!paths.contains(elbow_series))unsupported_elbow();
+        const auto& file=paths.at(elbow_series);
+        elbows=design_elbows(input,members,document::PartDocument::load(file),fittings);
+    }
     auto plan=divide_route(input,members,previous,[&](const Section& section){
         auto [it,inserted]=limits.try_emplace(section.stock);
         if(inserted){
@@ -637,7 +649,15 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
             else it->second=stock_limits(document::PartDocument::load(file),section,*input.route);
         }
         return it->second;
-    },fixed_fittings(live,next,input));
+    },fittings);
+    for(auto& p:elbows){
+        if(previous)for(const auto& old:previous->positions)
+            if(old.occurrence==p.occurrence)p.source_stamp=old.source_stamp;
+        auto bend=elbow_member(p);
+        bend.position.source=plan.frame.positions.size();
+        plan.frame.positions.push_back(std::move(p));
+        plan.pieces.push_back(std::move(bend));
+    }
     if(previous&&*previous==plan.frame)return false;
     // A shortened run must not leave the former tail overlaid on new stock.
     // Keep user-edited or independently referenced Parts intact on failure.

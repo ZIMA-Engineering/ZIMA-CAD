@@ -37,10 +37,17 @@ struct FrameGap {
 };
 // A route preserves the authored runs independently of the manufactured
 // positions. A run's occurrence is its stable design key, never a row number.
+struct RouteElbow {
+    // Same stable run/endpoint keys as Frame gaps. Port A stays on ends[0].
+    std::array<std::string,2> ends;
+    std::string occurrence;
+    bool operator==(const RouteElbow&) const = default;
+};
 struct RouteDefinition {
     std::vector<FramePosition> runs;
     std::vector<std::string> included;
     std::optional<double> minimum_mm,maximum_mm; // Absent values inherit profile Relations.
+    std::vector<RouteElbow> elbows;
     bool operator==(const RouteDefinition&) const = default;
 };
 struct FrameDefinition {
