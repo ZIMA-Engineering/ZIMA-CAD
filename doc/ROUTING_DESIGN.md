@@ -34,6 +34,34 @@ Split the through curve logically at the contact for routing, keeping the
 source geometry intact. Use the actual curve and the document tolerance to
 check contact in 3D. A crossing in screen space is insufficient.
 
+## T joints
+
+With no fitting, keep the through member continuous. Trim the branch to its
+surface, using a saddle cut on a round tube. Use the existing frame through
+member selector when there is no unique straight pair. Offer **Create flow
+opening** separately from the branch trim. In pipework, cut just the near wall
+to the branch's flow passage. Preserve the opposite wall. A structural frame
+can keep the wall closed. Source documents still own their material features.
+In particular, including an existing read-only component does not grant
+permission to cut its source.
+
+With a three-port tee, end all three runs at the corresponding seats. The
+fitting owns the passage. Do not cut an extra hole through its body.
+
+## Corners without a fitting
+
+Use the frame layout's weighted mitre at a sharp two-member corner with no
+fitting. The common cutting plane accounts for both effective profile widths.
+For equal widths it bisects the angle. Reversing the source line order must
+preserve the cut. For a spatial route derive the corner plane from the local
+incident directions. Verify the cross-section orientations in that plane
+before applying the existing frame solution. Do not treat all spatial joints
+as a single planar frame.
+
+A fitting replaces the mitre with its own seat limits. A tangent continuation
+does not by itself create a mitre. Keep the existing frame controls for
+end adjustments where applicable.
+
 ## Straight stock
 
 Expose minimum and maximum lengths of a single straight piece in the
@@ -131,9 +159,19 @@ non-collinear leg directions generally constrain the plane of an elbow.
 If an attempted flip or roll cannot preserve those connections, keep
 the last valid placement and identify the conflicting port.
 
-## Still to define
+## First integration example
 
-- Selection of the through pair and branch port on a three-way fitting.
+Start with a long straight run in a 2D Sketch and a branch defined by a
+3D Curve. Insert an adjustable elbow at an oblique corner. Position a valve
+by distance from the chosen end, then repeat with an already placed valve.
+Check the two adjoining lengths and the stock split. Test the branch with
+a tee and with a saddle, both with and without a through opening. Change the
+source geometry and verify the chosen end, port identities, roll and member
+ownership after regeneration, save/reopen and Undo/Redo.
+
+## Details to refine during prototyping
+
+- Port mapping on asymmetric three-way fittings.
 - How to choose orientation and roll for asymmetric profiles.
 - Which point or port on an asymmetric component the station locates.
 - Insertion depths, ambiguous directions and the treatment of missing limits.
