@@ -68,14 +68,27 @@ no specific user-authored pocket fixture was verified in this investigation.
 
 The current corner uses a closed solid in `FORM_CUT`, followed by the linked
 zero-thickness Shell in `FORM`. Attach it to two outer flat faces adjoining one
-90-degree Bend. The inserted feature performs solid Cut, full stock-thickness
+Bend. The inserted feature performs solid Cut, full stock-thickness
 outward wall creation, exact outer Bend trim, Fuse and transition Fillets at the
 FORM–Bend junction in the order `t`, then `0.25t`. Preserve the source solid and
 its explicit face ancestry. Two normal prisms extending to the radius overcut
 sloped geometry and must not replace the shaped cutter.
 
-The ordinary library contains only `CornerGusset90.prtz` and
-`VentilationWindow.prtz`. Historical inward controls live under
+The existing `CornerGusset90.prtz` defaults to 90°. The angular input
+`input(FORM_ANGLE, angle)` receives the unsigned bend angle in the source
+document's angular units. A 60° bend leaves a 120° opening. Two free datum
+planes turn about the X axis by opposite half deviations from 90°. They
+limit the existing cutter extrusion and preserve its bisector. Keep the
+two angle assignments in Relations when editing this library definition.
+
+On insertion or explicit regeneration, each instance adapts its embedded
+copy to the angle between the two outward face normals. The third reference
+sets the station along the bend. The solver checks the actual tangent planes,
+bend radius and stock thickness. A shallow bend can leave too little room for
+the prescribed transition radii. Change the bend radius or the definition
+if the final fillet fails. The application does not shrink a radius silently.
+
+Historical inward controls live under
 `cpp/tests/fixtures/form`. Already inserted definitions remain independent;
 adopting a different source requires explicit Replace definition.
 

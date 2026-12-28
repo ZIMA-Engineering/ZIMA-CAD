@@ -34,6 +34,14 @@ bool set_model_relations(Workspace& live,const std::string& id,std::string relat
             validation_values.try_emplace(name,0.);
         for(const auto* name:part_length_inputs)validation_values.try_emplace(name,0.);
         auto draft=doc;draft.relations=relations;
+        for(const auto& port:program.routing_ports())for(const auto& ref:port.references) {
+            if(ref.instance_path.empty())continue;
+            if constexpr(requires{doc.components;}) {
+                try {if(assembly::InstancePath::decode(ref.instance_path).encoded()==ref.instance_path)continue;}
+                catch(const std::invalid_argument&) {}
+            }
+            throw document::RelationError(port.line,1,"Invalid routing port definition.",port.name);
+        }
         if(!program.component_relations().empty()) {
             for(const auto& link:program.component_relations())if(!link.occurrence.empty()) {
                 if constexpr(requires{doc.find_occurrence(link.occurrence);}) {

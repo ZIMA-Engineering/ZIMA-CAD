@@ -1316,7 +1316,11 @@ and `FORM_SYMBOL`. CUT contains the spatial cutting Sketch; FORM contains the
 calculated connected outside shell; FLAT contains an optional precut Sketch
 (an empty Body means no precut); SYMBOL contains the manufacturing annotation
 Sketch. The default library includes `VentilationWindow.prtz` and
-`CornerGusset90.prtz`. Global Settings
+`CornerGusset90.prtz`. The latter uses a solid cutter and a linked Shell.
+Select two outside faces adjoining one bend and a reference along its axis.
+The 90° default follows the bend through `FORM_ANGLE`. Use **Replace
+definition** to update an earlier fixed copy. See the [corner authoring
+guide](FORM_AUTHORING_GUIDE.md#corner-definitions). Global Settings
 provides a separate Forms directory. Only native Parts are offered in its picker.
 
 An unpierced planar pocket uses this same surface workflow: retain a closed

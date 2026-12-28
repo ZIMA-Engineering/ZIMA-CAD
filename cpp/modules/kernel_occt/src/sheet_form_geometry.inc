@@ -272,32 +272,59 @@ bool corner_definition(const SheetFormRequest& request) {
     })==2);
 }
 
+// The tangent planes meet at R*tan(angle/2) from the first contact.
+// A fixed corner tool keeps the original right-angle contract.
+struct BendSection {
+    double cosine,sine,setback;
+    Vec3 end_normal;
+};
+BendSection bend_section(const SheetMaterialDefinition& bend) {
+    using namespace sheet_material;
+    if(std::abs(bend.angle-std::numbers::pi/2)<1e-12)return {0.,1.,1.,bend.tangent};
+    const auto c=std::cos(bend.angle),s=std::sin(bend.angle);
+    return {c,s,std::tan(bend.angle/2),add(mul(bend.radial,c),mul(bend.tangent,s))};
+}
+bool matches_corner(const SheetMaterialDefinition& bend,const SheetFormRequest& request,
+                    const HistoryOperation& operation) {
+    using namespace sheet_material;
+    const auto angle=request.outward&&request.solid_cut_snapshot&&operation.sheet_material&&operation.sheet_material->angle!=0.?
+        operation.sheet_material->angle:std::numbers::pi/2;
+    if(bend.kind!=SheetMaterialDefinition::Kind::Cylinder||bend.curved_source_id.empty()||bend.unfolded||
+       !(angle>0.&&angle<std::numbers::pi)||std::abs(bend.angle-angle)>1e-10||
+       std::abs(bend.thickness-request.thickness)>1e-10)return false;
+    const auto displacement=sub(request.position,bend.origin);
+    const auto r=dot(displacement,bend.radial),t=dot(displacement,bend.tangent);
+    const auto section=bend_section(bend);
+    const double offset=std::abs(r)<1e-7?0.:-bend.thickness;
+    return std::abs(r-offset)<1e-7&&std::abs(t-(bend.radius+offset)*section.setback)<1e-7&&
+        std::abs(dot(request.x_direction,bend.along))>1.-1e-10;
+}
+
 bool on_bend_corner(const SheetFormRequest& request,const TopoDS_Face& support,
         const std::vector<OwnedFace>& faces,const std::vector<HistoryOperation>& history,std::size_t index) {
     using namespace sheet_material;
     const auto regions=regions_before(history,index);
     for(const auto& bend:regions.regions) {
-        if(bend.kind!=SheetMaterialDefinition::Kind::Cylinder||bend.curved_source_id.empty()||bend.unfolded||
-           std::abs(bend.angle-std::numbers::pi/2)>1e-10||std::abs(bend.thickness-request.thickness)>1e-10)continue;
+        if(!matches_corner(bend,request,history[index]))continue;
+        const auto section=bend_section(bend);
         const auto displacement=sub(request.position,bend.origin);const auto station=dot(displacement,bend.along);
-        const auto radial=dot(displacement,bend.radial),tangent=dot(displacement,bend.tangent);
         const bool first_side=std::abs(dot(request.normal,bend.radial))>1.-1e-10;
-        if(!first_side&&std::abs(dot(request.normal,bend.tangent))<1.-1e-10)continue;
-        const bool inner=dot(request.normal,first_side?bend.radial:bend.tangent)<0.;
+        if(!first_side&&std::abs(dot(request.normal,section.end_normal))<1.-1e-10)continue;
+        const bool inner=dot(request.normal,first_side?bend.radial:section.end_normal)<0.;
+        const double offset=inner?-bend.thickness:0.;
         if((!inner&&!request.solid_cut_snapshot&&!request.outward)||(inner&&request.outward)||
-           std::abs(radial-(inner?-bend.thickness:0.))>1e-7||
-           std::abs(tangent-(inner?bend.radius-bend.thickness:bend.radius))>1e-7||
-           std::abs(dot(request.x_direction,bend.along))<1.-1e-10)continue;
-        const auto first_contact=add(add(bend.origin,mul(bend.along,station)),mul(bend.radial,radial));
-        const auto second_contact=add(add(bend.origin,mul(bend.along,station)),
-            add(mul(bend.radial,-bend.radius),mul(bend.tangent,tangent)));
+           std::abs(dot(displacement,bend.radial)-offset)>1e-7)continue;
+        const auto start=add(bend.origin,mul(bend.along,station));
+        const auto first_contact=add(start,mul(bend.radial,offset));
+        const auto second_contact=add(sub(start,mul(bend.radial,bend.radius)),mul(section.end_normal,bend.radius+offset));
         const auto contact=first_side?first_contact:second_contact;
         // The selected planar face must actually meet this Bend tangency.
         // Matching an infinite plane alone does not establish adjacency.
         BRepClass_FaceClassifier adjacent(support,gp_Pnt(contact.x,contact.y,contact.z),1e-7);
         if(adjacent.State()!=TopAbs_IN&&adjacent.State()!=TopAbs_ON)continue;
         bool has_other_side=false;
-        const auto other_normal=cross(request.normal,request.x_direction);
+        const auto other_normal=add(mul(request.normal,section.cosine),
+            mul(cross(request.normal,request.x_direction),section.sine));
         const auto other_contact=first_side?second_contact:first_contact;
         for(const auto& face:faces) {
             if(face.reference.sheet_owner.empty()||std::abs(face.reference.sheet_thickness-request.thickness)>1e-10||
@@ -444,7 +471,7 @@ PrimitiveData combine_many(const PrimitiveData& input,
 }
 
 // Remove only the material outside the real outer Bend cylinder in its
-// quarter-domain. The source Shell may close at the two virtual sharp planes;
+// angular domain. The source Shell may close at the virtual sharp planes;
 // those closing walls must not protrude through the destination's rounded side.
 PrimitiveData trim_corner_shell(const PrimitiveData& input,const PrimitiveData& formed,
         const SheetFormRequest& request,const HistoryOperation& operation,
@@ -452,12 +479,7 @@ PrimitiveData trim_corner_shell(const PrimitiveData& input,const PrimitiveData& 
     using namespace sheet_material;
     const auto regions=regions_before(history,index);
     const auto bend=std::ranges::find_if(regions.regions,[&](const auto& region) {
-        if(region.kind!=SheetMaterialDefinition::Kind::Cylinder||region.curved_source_id.empty()||region.unfolded||
-            std::abs(region.angle-std::numbers::pi/2)>1e-10||std::abs(region.thickness-request.thickness)>1e-10)return false;
-        const auto displacement=sub(request.position,region.origin);
-        const auto r=dot(displacement,region.radial),t=dot(displacement,region.tangent);
-        return (std::abs(r)<1e-7&&std::abs(t-region.radius)<1e-7)||
-            (std::abs(r+region.thickness)<1e-7&&std::abs(t-region.radius+region.thickness)<1e-7);
+        return matches_corner(region,request,operation);
     });
     if(bend==regions.regions.end())throw std::invalid_argument("FORM position and direction must follow the selected sheet side.");
     std::map<std::string,FaceReference> parents;
@@ -478,7 +500,9 @@ PrimitiveData trim_corner_shell(const PrimitiveData& input,const PrimitiveData& 
         throw std::runtime_error("FORM definition calculation failed.");
     const auto center=sub(bend->origin,mul(bend->radial,bend->radius));
     const auto point=[&](double r,double t,double x){return add(center,add(mul(bend->radial,r),add(mul(bend->tangent,t),mul(bend->along,x))));};
-    ExtrusionRequest box;box.outer_profile=ExtrusionRequest::PolygonProfile{{point(0,0,low),point(bend->radius,0,low),point(bend->radius,bend->radius,low),point(0,bend->radius,low)}};
+    const auto section=bend_section(*bend);
+    ExtrusionRequest box;box.outer_profile=ExtrusionRequest::PolygonProfile{{point(0,0,low),point(bend->radius,0,low),
+        point(bend->radius,bend->radius*section.setback,low),point(bend->radius*section.cosine,bend->radius*section.sine,low)}};
     box.direction=mul(bend->along,high-low);box.profile_region_id=parent+":quarter-region";box.outer_boundary_id=parent+":quarter-boundary";
     for(const auto* role:{"radial-low-tangent-low","radial-high-tangent-low","radial-high-tangent-high","radial-low-tangent-high"})box.outer_vertex_source_ids.push_back(parent+":point:"+role);
     for(const auto* role:{"tangent-low","radial-high","tangent-high","radial-low"})box.outer_edge_source_ids.push_back(parent+":edge:"+role);

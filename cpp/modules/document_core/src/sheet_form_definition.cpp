@@ -1,6 +1,8 @@
 #include <zima/document/sheet_form_definition.hpp>
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <zima/document/feature_sketches.hpp>
+#include <zima/document/relation_program.hpp>
+#include <numbers>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/kernel/sheet_material.hpp>
 #include <zima/kernel/stable_id.hpp>
@@ -261,7 +263,27 @@ SheetFormDefinition definition(PartDocument part,const std::vector<kernel::BodyR
             throw std::invalid_argument("FORM definition calculation failed.");
         }
         using namespace kernel::sheet_material;
-        for(const auto normal:{kernel::Vec3{0,0,1},kernel::Vec3{0,1,0}}) {
+        // Only a declared angular input opts a linked cutter in. Existing
+        // fixed definitions keep their original closing planes and angle.
+        double half=0.;
+        if(cut_solid&&part.user_parameters.contains("FORM_ANGLE")) {
+            const RelationProgram program(part.relations);
+            if(std::ranges::any_of(program.component_relations(),[](const auto& link) {
+                return link.occurrence.empty()&&link.input=="FORM_ANGLE"&&link.units==std::array{0,1,0};
+            })) {
+                const auto& text=part.user_parameters.at("FORM_ANGLE");
+                double angle{};
+                const auto parsed=std::from_chars(text.data(),text.data()+text.size(),angle);
+                if(part.document_units.at("Angle")!="rad")angle*=std::numbers::pi/180.;
+                if(parsed.ec!=std::errc{}||parsed.ptr!=text.data()+text.size()||
+                   !(angle>1e-8&&angle<std::numbers::pi-1e-8))
+                    throw std::invalid_argument("Invalid FORM definition.");
+                result.bend_angle=angle;
+                half=(std::numbers::pi/2-angle)/2;
+            }
+        }
+        const auto c=std::cos(half),s=std::sin(half);
+        for(const auto normal:{kernel::Vec3{0,s,c},kernel::Vec3{0,c,s}}) {
             std::map<std::pair<std::string,std::string>,kernel::FaceReference> closing;
             for(auto face:closed.mesh.triangle_references) {
                 // Display triangle tags persist identity; the matching native
@@ -278,6 +300,12 @@ SheetFormDefinition definition(PartDocument part,const std::vector<kernel::BodyR
             }
             if(closing.size()!=1)throw std::invalid_argument("Invalid FORM definition.");
             openings.push_back(closing.begin()->second);
+        }
+        if(result.bend_angle) {
+            const auto outward=[](const auto& f){return mul(unit(f.surface->axis),f.surface->reversed?-1.:1.);};
+            const auto a=outward(openings[0]),b=outward(openings[1]),axis=cross(a,b);
+            if(std::abs(std::atan2(std::sqrt(dot(axis,axis)),dot(a,b))-*result.bend_angle)>1e-10)
+                throw std::invalid_argument("Invalid FORM definition.");
         }
     }else if(result.cut_sketch.empty())throw std::invalid_argument("Invalid FORM definition.");
     result.part=std::move(part);
@@ -444,7 +472,7 @@ bool sheet_form_position_reference_available(ConstructionReference ref,
     const auto projected=cross(normal,direction);return dot(projected,projected)>1e-16;
 }
 bool sheet_form_corner_faces_available(const kernel::FaceReference& first,
-        const kernel::FaceReference& second,const kernel::ViewerReferenceGeometry& geometry) {
+        const kernel::FaceReference& second,const kernel::ViewerReferenceGeometry& geometry,bool adjustable) {
     using namespace kernel::sheet_material;
     const auto planar=[](const auto& face) {return face.surface&&
         face.surface->kind==kernel::SurfaceGeometry::Kind::Plane&&face.sheet_thickness>0.&&
@@ -453,7 +481,8 @@ bool sheet_form_corner_faces_available(const kernel::FaceReference& first,
         std::abs(first.sheet_thickness-second.sheet_thickness)>1e-10)return false;
     const auto a=mul(unit(first.surface->axis),first.surface->reversed?-1.:1.),
         b=mul(unit(second.surface->axis),second.surface->reversed?-1.:1.);
-    if(std::abs(dot(a,b))>1e-10)return false;
+    const auto axis=cross(a,b);
+    if(dot(axis,axis)<1e-16||(!adjustable&&std::abs(dot(a,b))>1e-10))return false;
     return std::ranges::any_of(geometry.triangle_references,[&](const auto& face) {
         if(!face.surface||face.surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder||
             face.instance_path!=first.instance_path||face.sheet_owner.empty()||
@@ -466,10 +495,27 @@ bool sheet_form_corner_faces_available(const kernel::FaceReference& first,
             std::abs(dot(sub(second.surface->origin,cylinder.origin),b)-cylinder.radius)<1e-7;
     });
 }
+std::optional<double> sheet_form_bend_angle(const Placement& placement,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    using namespace kernel::sheet_material;
+    const kernel::FaceReference* first=nullptr;
+    for(const auto& row:placement.references)if(!row.orientation_only) {
+        const auto found=std::ranges::find_if(geometry.triangle_references,[&](const auto& f) {
+            return f.owner_id==row.owner_id&&f.semantic_key==row.semantic_key&&f.instance_path==row.instance_path;
+        });
+        if(found==geometry.triangle_references.end()||row.offset!=0.)return {};
+        if(!first){first=&*found;continue;}
+        if(!sheet_form_corner_faces_available(*first,*found,geometry,true))return {};
+        const auto a=mul(unit(first->surface->axis),first->surface->reversed?-1.:1.),
+            b=mul(unit(found->surface->axis),found->surface->reversed?-1.:1.),axis=cross(a,b);
+        return std::atan2(std::sqrt(dot(axis,axis)),dot(a,b));
+    }
+    return {};
+}
 namespace {
 bool resolve_form_placement(Placement& placement,
         const kernel::ViewerReferenceGeometry& geometry,kernel::Vec3* base_rotation,
-        bool* orientation_from_reference,bool corner,bool outer_corner=false) {
+        bool* orientation_from_reference,bool corner,bool outer_corner=false,bool adjustable=false) {
     using namespace kernel::sheet_material;
     const auto fail=[&] {placement.reference_valid=false;return false;};
     const auto same=[](const auto& a,const auto& b) {return a.owner_id==b.owner_id&&
@@ -490,10 +536,10 @@ bool resolve_form_placement(Placement& placement,
            other->surface->kind!=kernel::SurfaceGeometry::Kind::Plane||rows[1].offset!=0.||
            std::abs(other->sheet_thickness-support->sheet_thickness)>1e-10||
            (other->sheet_role!=kernel::SheetFaceRole::SideA&&other->sheet_role!=kernel::SheetFaceRole::SideB)||
-           std::abs(dot(unit(support->surface->axis),unit(other->surface->axis)))>1e-10)return fail();
-        if(outer_corner&&!sheet_form_corner_faces_available(*support,*other,geometry))return fail();
+           (!adjustable&&std::abs(dot(unit(support->surface->axis),unit(other->surface->axis)))>1e-10))return fail();
+        if(outer_corner&&!sheet_form_corner_faces_available(*support,*other,geometry,adjustable))return fail();
         // The two actual sheet sides fix the corner frame. Local +Z faces
-        // opposite the second outward normal, so +X follows their intersection.
+        // opposite the projected second normal, so +X follows their intersection.
         auto top=rows[1];top.orientation_only=true;top.orientation_drives_rotation=true;
         top.orientation_role="top";top.flip=!top.flip;next.references.push_back(std::move(top));
         next.absolute_rotation_y=0.;next.rotation_offset_x=next.rotation_offset_y=next.rotation_offset_z=0.;
@@ -565,7 +611,7 @@ bool resolve_sheet_form_feature_placement(const SheetFormParameters& definition,
         bool* orientation_from_reference) {
     const auto source=stored_sheet_form_definition(definition);
     return resolve_form_placement(placement,geometry,base_rotation,orientation_from_reference,
-        source.corner(),source.part.form_outward||!source.solid_opening_faces.empty());
+        source.corner(),source.part.form_outward||!source.solid_opening_faces.empty(),source.bend_angle.has_value());
 }
 void validate_sheet_form_parameters(const SheetFormParameters& value) {
     if(!value.definition||value.definition->empty()||!value.surface.valid()||
@@ -585,6 +631,7 @@ kernel::HistoryOperation sheet_form_operation(const PartDocument& part,const His
     kernel::SheetMaterialDefinition material;material.kind=kernel::SheetMaterialDefinition::Kind::Form;
     material.owner_id=feature.id;material.feature_owner_id=feature.id;material.parent_owner_id=value.support.sheet_owner;
     material.origin={p.x,p.y,p.z};material.thickness=value.thickness;
+    if(source.bend_angle)material.angle=*source.bend_angle;
     material.along=construction_direction_from_local_axis("x",angles);
     material.radial=construction_direction_from_local_axis("y",angles);
     material.tangent=kernel::sheet_material::cross(material.radial,material.along);

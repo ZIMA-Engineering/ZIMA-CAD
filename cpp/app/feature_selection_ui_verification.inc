@@ -360,8 +360,13 @@ static void verify_feature_selection(QApplication& application, AssemblyWorkspac
             std::cout<<"Pure Sketch hover/LMB/Tree/double-click: exact native profile points, no duplicate calculated curve, no mutation or repeated upload passed"<<std::endl;
             continue;
         }
-        check(!selection_preview.empty()&&std::ranges::all_of(selection_preview,[](const auto& edge) {
-            return edge.reference.semantic_key.starts_with("preview:");
+        // Opposed live datum limits use the exact authored operand wire.
+        // Its edges keep their native IDs. Both generators must still match
+        // every stroke of the Properties preview below.
+        const bool exact_limits=modeling&&document::feature_up_to_requires_exact_preview(feature.feature);
+        check(!selection_preview.empty()&&std::ranges::all_of(selection_preview,[&](const auto& edge) {
+            return exact_limits?document::feature_material_wire_edge(feature,edge):
+                edge.reference.semantic_key.starts_with("preview:");
         }),"Feature selection used calculated topology instead of the command preview");
         if(modeling) {
             const auto dimensions=[&] {

@@ -3,6 +3,7 @@
 #include <zima/workspace/frame_regeneration.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
+#include <zima/workspace/sheet_form_operations.hpp>
 #include <zima/document/sheet_tab.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
@@ -1541,7 +1542,16 @@ calculate_part_reference_state(
                     placement_views.state_output_consumers);
             }
             phase("reference preparation");
-            if(!reuse_reference_resolution)document.resolve_constructions(std::move(reference_geometry),state_views);
+            if(!reuse_reference_resolution) {
+                const bool angular_form=std::ranges::any_of(document.history,[](const auto& feature) {
+                    return feature.feature_kind==document::FeatureKind::SheetForm&&!feature.suppressed&&
+                        feature.sheet_form.definition&&feature.sheet_form.definition->find("FORM_ANGLE")!=std::string::npos;
+                });
+                if(angular_form) {
+                    document.resolve_constructions(reference_geometry,state_views);
+                    refresh_sheet_form_angles(kernel,document,reference_geometry,state_views);
+                } else document.resolve_constructions(std::move(reference_geometry),state_views);
+            }
             phase("reference resolution");
         }
         const bool sheet_from_body_changed=

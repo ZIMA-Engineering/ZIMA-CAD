@@ -832,10 +832,24 @@ int verify_translations(QApplication& application, QWidget& parent) {
         {
             app::RelationsDialog dialog({},"",[](auto){},settings,&parent);
             dialog.setAttribute(Qt::WA_DeleteOnClose,false);
-            const auto* arrow=dialog.findChild<QPushButton*>("relationsPickDimension");
-            check(arrow&&arrow->text()==settings.qt_translations.value("Insert dimension from View"),"Relation picker is untranslated");
-            check(dialog.findChild<QPushButton*>("relationsImport")->text()==settings.qt_translations.value("Import text…"),"Relation import is untranslated");
-            check(dialog.findChild<QPushButton*>("relationsExport")->text()==settings.qt_translations.value("Export text…"),"Relation export is untranslated");
+            const auto localized_icon=[&](const char* id,const char* label){
+                const auto* button=dialog.findChild<QPushButton*>(id);
+                const auto expected=settings.qt_translations.value(label);
+                check(button&&!button->icon().isNull()&&!expected.isEmpty()&&
+                      button->toolTip()==expected&&button->accessibleName()==expected,id);
+            };
+            localized_icon("relationsPickDimension","Insert dimension from View");
+            localized_icon("relationsImport","Import text…");
+            localized_icon("relationsExport","Export text…");
+            localized_icon("relationsInsertText","Insert text…");
+            localized_icon("relationsMeasurements","Part measurements");
+            const auto* port=dialog.findChild<QPushButton*>("relationRoutingPort");
+            const auto* refs=dialog.findChild<QTableWidget*>("routingPortReferences");
+            check(port&&!port->icon().isNull()&&port->text()==settings.qt_translations.value("Routing port")&&refs,
+                  "Missing localized routing port");
+            int field=0;
+            for(const auto* label:{"Seating face","Axis or cylindrical face","Clocking direction (optional)"})
+                check(refs->item(field++,0)->text()==settings.qt_translations.value(label),label);
             auto* editor=dialog.findChild<QPlainTextEdit*>("relationsEditor");editor->setPlainText("d42 = 1\nlabel = d42 & model.mass\nmass = model.mass\n");
             dialog.set_relation_inputs({{"model.mass",{{1.,{0,0,1}},false,true}}});
             const auto* diagnostic=dialog.findChild<QLabel*>("relationsUnavailableDimensions");
@@ -848,7 +862,7 @@ int verify_translations(QApplication& application, QWidget& parent) {
             for(const auto* name:{"model.stock_length","model.box_x","model.box_y","model.box_z"})
                 inputs[name]={{1.,{1,0,0}},false,true};
             dialog.set_relation_inputs(inputs);
-            check(!lengths->isHidden()&&lengths->text()==settings.qt_translations.value("Part measurements"),
+            check(!lengths->isHidden()&&lengths->toolTip()==settings.qt_translations.value("Part measurements"),
                   "Missing localized Part measurements");
             const auto actions=lengths->menu()->actions();
             check(actions.size()==4&&actions[0]->text().startsWith(settings.qt_translations.value("Stock length including mitres")),

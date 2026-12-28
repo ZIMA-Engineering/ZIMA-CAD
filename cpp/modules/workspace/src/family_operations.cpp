@@ -311,6 +311,11 @@ template<class Doc> bool assign_dimension(Doc& doc,const FamilyColumn& binding,d
             return document::assign_pattern_dimension(*component->derived_copy,key,value);
     }
     if constexpr(requires {doc.history;}) {
+        if(binding.semantic_key.starts_with("parameter:placement:rotation_"))
+            for(auto& plane:doc.constructions)if(plane.id==binding.owner_id&&
+                plane.kind==document::ConstructionKind::Plane&&plane.references.empty()) {
+                return assign_placement_dimension(plane,{},binding.semantic_key.substr(20),value);
+            }
         for(auto& f:doc.history)if(f.id==binding.owner_id && binding.semantic_key.starts_with("parameter:")) {
             const auto key=binding.semantic_key.substr(10);
             if(key=="profile_offset" && (f.feature_kind==FeatureKind::Sketch||
@@ -505,6 +510,18 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
     else for(const auto& cut:doc.cuts)feature(cut.definition);
     if constexpr(requires {doc.history;})for(const auto& f:doc.history)
         loft_placement_values(doc,f,[&](const auto& owner,const auto&,const auto& key,double value,bool angular,bool writable){add(owner,key,value,angular,writable);});
+    // Independent datum planes already have stable angle identifiers. Leave
+    // reference-driven orientations to their existing placement solver.
+    if constexpr(requires {doc.history;})for(const auto& plane:doc.constructions) {
+        if(plane.kind!=document::ConstructionKind::Plane||!plane.references.empty())continue;
+        const auto rotation=plane.absolute_rotation;
+        const std::array values{rotation.x,rotation.y,rotation.z};
+        for(unsigned i=0;i<3;++i) {
+            const auto key=std::string("rotation_")+"xyz"[i];
+            auto trial=plane;
+            add(plane.id,"parameter:placement:"+key,values[i],true,assign_placement_dimension(trial,{},key,values[i]));
+        }
+    }
     for(const auto& s:doc.sketches)sketch(s);
     if constexpr(requires {doc.flexibility;})for(const auto& definition:doc.flexibility) {
         const bool angular=definition.kind!=mechanisms::FlexibilityKind::HelicalSpring&&definition.kind!=mechanisms::FlexibilityKind::Hose;

@@ -30,6 +30,7 @@ class QListWidget;
 
 namespace zima::app {
 class RelationTextEditor;
+class RoutingPortPanel;
 
 struct DocumentToolData {
     std::optional<zima::document::SheetMetalDefaults> sheet_metal;
@@ -101,6 +102,7 @@ public:
         const std::map<std::string,std::string>& values = {});
     std::function<void()> entry_changed;
     bool entering_dimension() const;
+    RoutingPortPanel* port_panel() const {return ports_;}
     void end_entry();
     void insert_dimension(const QString& identifier,const QString& value);
     void set_relation_inputs(zima::document::RelationInputs);
@@ -109,6 +111,7 @@ protected:
     bool submit() override;
 private:
     std::function<void(std::string)> accepted_;
+    RoutingPortPanel* ports_{};
     RelationTextEditor* editor_{};
     QPushButton* pick_dimension_{};
     QPushButton* measurements_{};

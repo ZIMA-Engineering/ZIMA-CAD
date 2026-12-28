@@ -293,6 +293,7 @@ RelationValue evaluate(const Node& node, const std::function<RelationValue(const
 } // namespace
 struct RelationProgramData {
     std::vector<ComponentRelation> components;
+    std::vector<RoutingPort> ports;
     std::vector<Assignment> assignments;
     std::vector<Requirement> requirements;
     std::vector<Node> conditions;
@@ -325,8 +326,29 @@ RelationProgram::RelationProgram(const std::string& source) {
             if(first.text=="endif")blocks.pop_back();else{++blocks.back().branch;blocks.back().otherwise=true;}
             continue;
         }
-        if(data->assignments.size()+data->requirements.size()+data->components.size()>=4096)
+        if(data->assignments.size()+data->requirements.size()+data->components.size()+data->ports.size()>=4096)
             throw RelationError(line,1,"Too many relations.");
+        if(!first.quoted&&first.text=="port"&&tokens.size()>1&&tokens[1].text=="("&&!tokens[1].quoted) {
+            // port("name", face("owner","key","path"), axis(...), [face(...)])
+            const auto invalid=[&] {throw RelationError(line,1,"Invalid routing port definition.");};
+            if(!blocks.empty()||(tokens.size()!=22&&tokens.size()!=31)||tokens.back().quoted||
+               tokens.back().text!=")"||!tokens[2].quoted||tokens[2].text.find_first_not_of(" \t")==std::string::npos||
+               tokens[2].text.find_first_of("\r\n")!=std::string::npos)invalid();
+            RoutingPort port{line,tokens[2].text};
+            for(std::size_t row=0,i=3;i<tokens.size()-1;++row,i+=9) {
+                const auto& kind=tokens[i+1].text;
+                if(tokens[i].text!=","||tokens[i+2].text!="("||tokens[i+4].text!=","||
+                   tokens[i+6].text!=","||tokens[i+8].text!=")"||
+                   (kind!="face"&&(kind!="axis"||row==0)))invalid();
+                for(unsigned j=0;j<9;++j)if(tokens[i+j].quoted!=(j==3||j==5||j==7))invalid();
+                if(tokens[i+3].text.empty()||tokens[i+5].text.empty())invalid();
+                port.references[row]={kind,tokens[i+3].text,tokens[i+5].text,tokens[i+7].text};
+            }
+            if(std::ranges::any_of(data->ports,[&](const auto& other){return port.name==other.name;}))
+                throw RelationError(line,1,"Routing port names must be unique.",port.name);
+            data->ports.push_back(std::move(port));
+            continue;
+        }
         if(!first.quoted&&(first.text=="input"||first.text=="drive")&&tokens.size()>1&&
            !tokens[1].quoted&&tokens[1].text=="(") {
             const bool drive=first.text=="drive";
@@ -497,6 +519,14 @@ void RelationProgram::validate(const RelationInputs& inputs) const {
     }
 }
 
+std::string routing_port_statement(const RoutingPort& port) {
+    auto line="port("+quote_relation_text(port.name);
+    for(const auto& ref:port.references)if(!ref.kind.empty())
+        line+=", "+ref.kind+"("+quote_relation_text(ref.owner_id)+", "+quote_relation_text(ref.semantic_key)+
+              ", "+quote_relation_text(ref.instance_path)+")";
+    return line+")";
+}
+const std::vector<RoutingPort>& RelationProgram::routing_ports() const {return data_->ports;}
 const std::vector<ComponentRelation>& RelationProgram::component_relations() const {
     return data_->components;
 }

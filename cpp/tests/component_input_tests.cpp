@@ -1,5 +1,8 @@
 #include <zima/workspace/component_inputs.hpp>
+#include <zima/workspace/routing_ports.hpp>
+#include <zima/assembly/scene_reference_geometry.hpp>
 #include <iostream>
+#include <source_location>
 #include "body_measurement_fixture.hpp"
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -11,7 +14,9 @@ namespace {
 using namespace zima;
 using namespace workspace::component_inputs;
 
-void check(bool value) {if(!value)throw std::runtime_error("Component input contract failed");}
+void check(bool value,std::source_location source=std::source_location::current()) {
+    if(!value)throw std::runtime_error("Component input contract failed on line "+std::to_string(source.line()));
+}
 template<class F> void reject(F attempt) {
     try {attempt();} catch(const std::invalid_argument&) {return;}
     throw std::runtime_error("Invalid binding accepted");
@@ -90,6 +95,89 @@ void run() {
 }
 
 namespace fs=std::filesystem;
+void routing_ports(const fs::path& directory) {
+    using namespace kernel::sheet_material;
+    workspace::Workspace live;
+    kernel::OcctKernel engine;
+    auto part=document::PartDocument::create_default();
+    const auto id=part.document_id;
+    document::BodyHistoryGraph graph;
+    (void)graph.create_body("Flange");part.set_body_history(graph);
+    part.name="Flange";
+    live.add_part(std::move(part),{},directory/"Flange.prtz");
+    auto sketch=sketcher::Sketch::create_default();
+    (void)sketch.add_circle(0,0,20);
+    (void)sketch.add_circle(0,0,6);
+    (void)sketch.add_circle(12,0,2);
+    auto feature=document::PartDocument::create_feature_container(sketch.id);
+    feature.feature.sides[0].length=8.;
+    workspace::commit_profile(live,engine,id,feature,workspace::ProfileEditMode::Create,sketch);
+    auto& session=live.open_part(id)->session;
+    const auto& references=session.calculated_boundaries().back().mesh.original_references;
+    document::RoutingPort port{1,"Výstup \"A\""};
+    for(const auto& face:references.triangle_references)if(face.surface) {
+        const auto& s=*face.surface;
+        const document::PortReference ref{"face",face.owner_id,face.semantic_key,{}};
+        if(s.kind==kernel::SurfaceGeometry::Kind::Plane&&std::abs(s.origin.z-8)<1e-8)port.references[0]=ref;
+        if(s.kind==kernel::SurfaceGeometry::Kind::Cylinder&&std::abs(s.radius-6)<1e-8)port.references[1]=ref;
+        if(s.kind==kernel::SurfaceGeometry::Kind::Cylinder&&std::abs(s.radius-2)<1e-8)port.references[2]=ref;
+    }
+    const auto text=document::routing_port_statement(port);
+    const auto verify=[&](const auto& frame,kernel::Vec3 point,kernel::Vec3 normal,kernel::Vec3 x) {
+        check(frame.has_value()&&frame->clocking.has_value());
+        const auto error=sub(frame->point,point);
+        check(dot(error,error)<1e-16&&dot(frame->outward,normal)>1.-1e-10&&dot(*frame->clocking,x)>1.-1e-10);
+    };
+    verify(workspace::resolve_routing_port(port,references),{0,0,8},{0,0,1},{1,0,0});
+    auto free=port;free.references[2]={};
+    check(!workspace::resolve_routing_port(free,references).value().clocking);
+    free.references[1]={"axis","axis","test",{}};
+    auto axes=references;axes.axes.push_back({{0,0,7},{0,0,-1},10,{"axis","test",{}}});
+    const auto axial=workspace::resolve_routing_port(free,axes);
+    check(axial&&std::abs(axial->point.z-8)<1e-8);
+    axes.axes.back().direction={0,1,0};
+    check(!workspace::resolve_routing_port(free,axes));
+    auto bad=port;bad.references[2]=bad.references[1];
+    check(!workspace::resolve_routing_port(bad,references));
+    bad.references[1].owner_id="missing";
+    check(!workspace::resolve_routing_port(bad,references));
+    reject([&]{(void)document::RelationProgram(text+"\n"+text);});
+    reject([&]{(void)document::RelationProgram("port(\"Bad\")");});
+    reject([&]{(void)document::RelationProgram("if true\n"+text+"\nendif");});
+    check(workspace::set_model_relations(live,id,text));
+    check(session.undo()&&session.document().relations.empty()&&session.redo());
+    check(!workspace::set_model_relations(live,id,text));
+    session.document().save(directory/"Flange.prtz",session.calculated_boundaries());
+    const auto saved=document::PartDocument::load(directory/"Flange.prtz");
+    check(document::RelationProgram(saved.relations).routing_ports().at(0)==port);
+    auto group=assembly::AssemblyDocument::create_default();
+    const auto owner=group.document_id;
+    live.add_assembly(std::move(group),directory/"Connections.asmz");
+    const auto first=live.insert_open_part(owner,id,"Left");
+    const auto second=live.insert_open_part(owner,id,"Right");
+    auto& parent=live.open_assembly(owner)->session;
+    auto exposed=workspace::occurrence_port(port,assembly::InstancePath{}.child(second));
+    reject([&]{(void)workspace::set_model_relations(live,id,document::routing_port_statement(exposed));});
+    const auto definition=document::routing_port_statement(exposed);
+    check(workspace::set_model_relations(live,owner,definition));
+    check(parent.undo()&&parent.document().relations.empty()&&parent.redo());
+    auto moved=parent.document();
+    moved.find_occurrence(second)->placement={55.,20.,5.,90.,0.,0.};
+    parent.commit(std::move(moved));
+    workspace::regenerate_assembly(live,engine,owner);
+    const auto& model=live.open_assembly(owner)->session.document();
+    const auto packet=assembly::scene_reference_geometry(model,model.build_scene().original_references);
+    verify(workspace::resolve_routing_port(exposed,packet),{55,12,5},{0,-1,0},{1,0,0});
+    verify(workspace::resolve_routing_port(workspace::occurrence_port(port,assembly::InstancePath{}.child(first)),packet),
+        {0,0,8},{0,0,1},{1,0,0});
+    model.save(directory/"Connections.asmz");
+    const auto loaded=assembly::AssemblyDocument::load(directory/"Connections.asmz");
+    check(document::RelationProgram(loaded.relations).routing_ports().at(0)==exposed);
+    const auto reopened=assembly::scene_reference_geometry(loaded,loaded.build_scene().original_references);
+    verify(workspace::resolve_routing_port(exposed,reopened),{55,12,5},{0,-1,0},{1,0,0});
+    std::cout<<"Part and assembly port geometry, occurrence paths, regeneration and native round trips passed\n";
+}
+
 void elbow(const fs::path& directory) {
     fs::create_directories(directory);
     const auto parameter=[](auto& doc,const std::string& name) {
@@ -214,7 +302,7 @@ void elbow(const fs::path& directory) {
 int main(int argc,char** argv) {
     try {run();
         const auto path=argc>1?std::filesystem::absolute(argv[1]):std::filesystem::temp_directory_path()/zima::kernel::make_stable_id();
-        elbow(path);
+        elbow(path);routing_ports(path);
         if(argc==1)std::filesystem::remove_all(path);
         std::cout<<"Component angle drafts and rejection checks passed\n";
         return 0;

@@ -7,6 +7,7 @@
 #include <QTabWidget>
 #include <QGridLayout>
 #include "relation_text_editor.hpp"
+#include "routing_port_panel.hpp"
 #include "numeric_expression_edit.hpp"
 #include <zima/document/relation_program.hpp>
 #include <zima/document/exact_unit_conversion.hpp>
@@ -437,7 +438,18 @@ RelationsDialog::RelationsDialog(
     components->setMenu(new QMenu(components));
     components->hide();
     actions->insertWidget(0,components);
-    editor_=new RelationTextEditor(this);editor_->setPlainText(QString::fromStdString(relations));content_layout()->addWidget(editor_,3);
+    auto* port=new QPushButton(resource_icon("centre-hole"),tr("Routing port"),this);
+    port->setObjectName("relationRoutingPort");actions->insertWidget(1,port);
+    // Keep the command strip compact even for long translated labels.
+    const auto compact=[](QPushButton* button,const char* icon) {
+        button->setIcon(resource_icon(icon));button->setToolTip(button->text());
+        button->setAccessibleName(button->text());button->setText({});
+    };
+    compact(import_button,"import");compact(export_button,"export");compact(insert_button,"sketch-text");
+    components->setIcon(resource_icon("insert-component"));
+    editor_=new RelationTextEditor(this);editor_->setPlainText(QString::fromStdString(relations));
+    ports_=new RoutingPortPanel(editor_,port,this);
+    content_layout()->addWidget(ports_);content_layout()->addWidget(editor_,3);
     unavailable_dimensions_=new QLabel(this);unavailable_dimensions_->setObjectName("relationsUnavailableDimensions");
     unavailable_dimensions_->setWordWrap(true);unavailable_dimensions_->hide();content_layout()->addWidget(unavailable_dimensions_);
     diagnostics_timer_=new QTimer(this);diagnostics_timer_->setSingleShot(true);diagnostics_timer_->setInterval(150);
@@ -445,7 +457,16 @@ RelationsDialog::RelationsDialog(
     connect(diagnostics_timer_,&QTimer::timeout,this,[this]{refresh_dimension_diagnostics();});
     pick_dimension_=new QPushButton(zima::ui::reference_arrow_icon(Qt::RightArrow),tr("Insert dimension from View"),this);
     pick_dimension_->setObjectName("relationsPickDimension");pick_dimension_->setCheckable(true);actions->insertWidget(0,pick_dimension_);
-    measurements_=new QPushButton(tr("Part measurements"),this);
+    compact(pick_dimension_,"drawing-dimension");
+    measurements_=new QPushButton(tr("Part measurements"),this);compact(measurements_,"measure");
+    ports_->changed=[this,import_button,export_button,insert_button,components] {
+        const bool editing=!ports_->isHidden();
+        if(editing)pick_dimension_->setChecked(false);
+        for(auto* button:{import_button,export_button,insert_button,components,pick_dimension_,measurements_})
+            button->setEnabled(!editing);
+        if(entry_changed)entry_changed();
+    };
+    ports_->report=[this](const QString& text){picked_dimension_->setText(text);};
     measurements_->setObjectName("relationsMeasurements");measurements_->hide();
     auto* lengths=new QMenu(measurements_);
     const auto add_length=[&](const QString& label,const QString& id){
@@ -590,13 +611,13 @@ void RelationsDialog::set_dimension_catalog(
 }
 
 bool RelationsDialog::submit() {
-    try { const auto source=editor_->toPlainText().toStdString();static_cast<void>(zima::document::RelationProgram(source));accepted_(source); }
+    try { ports_->write_draft();const auto source=editor_->toPlainText().toStdString();static_cast<void>(zima::document::RelationProgram(source));accepted_(source); }
     catch(const zima::document::RelationError& error){editor_->show_error(error.line);throw std::runtime_error(tr("Line %1: %2 %3").arg(error.line).arg(tr(error.message.c_str()),QString::fromStdString(error.detail)).toStdString());}
     catch(const std::exception& error){throw std::runtime_error(tr(error.what()).toStdString());}
     return true;
 }
 bool RelationsDialog::entering_dimension() const{return pick_dimension_->isChecked();}
-void RelationsDialog::end_entry(){pick_dimension_->setChecked(false);}
+void RelationsDialog::end_entry(){ports_->end_entry();pick_dimension_->setChecked(false);}
 void RelationsDialog::insert_dimension(const QString& identifier,const QString& value) {
     if(insertion_cursor_.isNull())insertion_cursor_=editor_->textCursor();
     insertion_cursor_.insertText(identifier);editor_->setTextCursor(insertion_cursor_);

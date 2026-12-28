@@ -33,6 +33,42 @@ Change ANGLE from 90 to 45 in the top-level parameters. Regenerate the top Assem
 
 Regenerate stages the reachable input graph, merges equal requests and calculates leaves before their owners. A conflicting open parent, incompatible input, failed requirement, indirect cycle, unsupported dependency or local writer blocks publication. The command modifies the shared source documents in memory. Review and save the changed documents individually. A closed unrelated Assembly cannot assert a competing request during this check. Opening a tab or saving alone never propagates the driver. Undo and Redo coordinate the affected sessions and check their revisions.
 
+## Routing ports
+
+In a Part or Assembly, open **Relations → Routing port → New routing port**.
+Enter a unique name. Pick the planar seating face and a perpendicular datum
+axis or cylindrical face. The axis intersects the seating plane at the port
+centre. The outward face normal gives the connection direction, even if the
+axis points the other way.
+
+To constrain rotation, click the optional third row. Pick a side plane, a
+transverse axis or a second parallel hole. A parallel hole points from the
+centre of the port towards the projected hole centre. Leave this row empty
+to keep rotation free. The eye inspects a reference, clicking its value arms
+replacement and a short middle click stops selection.
+
+**Insert into Relations** writes the declaration into the editor. Choose a
+named port from the same menu to edit it. Delete the declaration line to
+remove it. **OK** saves the draft, including a port still open in the panel.
+**Cancel** discards all pending edits. The text import, export, literal and
+dimension commands have icons with tooltips.
+
+A generated declaration has this form. The strings below illustrate local
+identities. Use the picker to capture the real identifiers of a model.
+
+```text
+port("Inlet", face("flange", "cap", ""), axis("bore", "axis", ""))
+```
+
+Each reference stores the geometry owner, semantic key and relative
+occurrence path. A Part uses an empty path. A published Assembly port can
+refer to a specific child occurrence. An assembly consuming a subassembly
+reads the declarations of that subassembly, without enumerating all its
+internal ports. A missing support leaves the declaration available for repair.
+No sampled point or arbitrary roll is substituted. The declarations supply
+geometry for a future route command. They do not insert components or mates.
+Older builds without the `port` statement cannot read documents that use it.
+
 ## Editing and regeneration
 
 The Relations window has a multiline editor with line numbers, syntax colours,

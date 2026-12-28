@@ -30,6 +30,8 @@
 #include "../solid_state_dialog.hpp"
 #include "../solid_state_selection.hpp"
 #include "../assembly_scene_reference.hpp"
+#include "../routing_port_panel.hpp"
+#include "../reference_display.hpp"
 
 namespace zima::app {
 using namespace workspace_detail;
@@ -879,21 +881,83 @@ void AssemblyWorkspaceWindow::edit_relations() {
         if(menu->isEmpty())menu->addAction(tr("Create a numeric parameter first."))->setEnabled(false);
     });
     dialog->setProperty("relationsOccurrence",QString::fromStdString(workspace_.active_occurrence_path()));
+    const auto parent=assembly::InstancePath::decode(workspace_.active_occurrence_path());
+    const auto geometry=[this]() -> const kernel::ViewerReferenceGeometry* {
+        if(workspace_.open_assembly(workspace_.displayed_document_id()))
+            return prepared_displayed_assembly_references(workspace_,*viewer_);
+        return &viewer_->mesh().original_references;
+    };
+    dialog->port_panel()->lookup=[parent,geometry](const document::PortReference& ref)->std::optional<workspace::PortSupport> {
+        const auto* packet=geometry();if(!packet)return {};
+        document::RoutingPort local;local.references[0]=ref;
+        return workspace::port_support(workspace::occurrence_port(local,parent).references[0],*packet);
+    };
+    dialog->port_panel()->label=[parent,geometry](const document::PortReference& local) {
+        if(const auto* packet=geometry()) {
+            auto ref=local;ref.instance_path=parent.encoded()+local.instance_path;
+            if(auto text=reference_display_label(ref,*packet))return *text;
+        }
+        return QString::fromStdString(local.semantic_key);
+    };
+    dialog->port_panel()->valid=[parent,geometry](const document::RoutingPort& port) {
+        const auto* packet=geometry();
+        return packet&&workspace::resolve_routing_port(workspace::occurrence_port(port,parent),*packet).has_value();
+    };
     dialog->entry_changed=[this]{update_relation_selection();};
     const auto previous_dimensions=construction_dimension_object_id_;
     properties_dialog_ = dialog;
     connect(dialog, &QObject::destroyed, this, [this, dialog,previous_dimensions] {
         if(properties_dialog_==dialog)properties_dialog_=nullptr;
         construction_dimension_object_id_=previous_dimensions;viewer_->set_candidate_filter({});viewer_->set_candidate_priority({});
+        viewer_->set_inspected_faces({});viewer_->set_constraint_reference_highlights({},{});
         viewer_->set_original_container_selection(false);viewer_->clear_selection();preserve_view_on_refresh_=true;refresh_scene();
         state_->setText(tr("Připraveno."));
     });
     dialog->show();update_relation_selection();
 }
 
+namespace {
+std::optional<document::PortReference> port_candidate(const viewer::ViewerCandidate& candidate,
+        const assembly::InstancePath& parent,bool assembly_owner) {
+    if(candidate.kind!=viewer::CandidateKind::Axis&&candidate.kind!=viewer::CandidateKind::Face)return {};
+    auto path=assembly::InstancePath::decode(candidate.instance_path);
+    if(path.occurrence_ids.size()<parent.occurrence_ids.size()||
+       !std::equal(parent.occurrence_ids.begin(),parent.occurrence_ids.end(),path.occurrence_ids.begin()))return {};
+    path.occurrence_ids.erase(path.occurrence_ids.begin(),path.occurrence_ids.begin()+parent.occurrence_ids.size());
+    if(!assembly_owner&&!path.occurrence_ids.empty())return {};
+    return document::PortReference{candidate.kind==viewer::CandidateKind::Axis?"axis":"face",
+        candidate.owner_id,candidate.semantic_key,path.encoded()};
+}
+}
 void AssemblyWorkspaceWindow::update_relation_selection() {
     auto* dialog=dynamic_cast<RelationsDialog*>(properties_dialog_);if(!dialog)return;
     const auto prefix=dialog->property("relationsOccurrence").toString().toStdString();
+    const auto* panel=dialog->port_panel();
+    viewer_->set_inspected_faces({});viewer_->set_constraint_reference_highlights({},{});
+    if(!panel->isHidden()) {
+        const auto parent=assembly::InstancePath::decode(prefix);
+        const bool assembly_owner=workspace_.open_assembly(workspace_.active_document_id())!=nullptr;
+        viewer_->set_original_container_selection(false);
+        viewer_->set_selection_contract({viewer::CandidateKind::Face,viewer::CandidateKind::Axis});
+        viewer_->set_candidate_filter([panel,parent,assembly_owner](const auto& candidate) {
+            if(panel->active_row()<0)return false;
+            const auto ref=port_candidate(candidate,parent,assembly_owner);
+            const auto support=ref?panel->lookup(*ref):std::nullopt;
+            return support&&workspace::port_support_allowed(panel->active_row(),*support);
+        },false);
+        viewer_->set_candidate_priority({});viewer_->clear_selection();
+        std::vector<viewer::ViewerCandidate> faces;
+        std::set<viewer::EdgeKey> axes;
+        for(const auto& selected:panel->inspected()) {
+            document::RoutingPort port;port.references[0]=selected;
+            const auto ref=workspace::occurrence_port(port,parent).references[0];
+            if(ref.kind=="axis")axes.insert({ref.owner_id,ref.semantic_key,ref.instance_path});
+            else faces.push_back({viewer::CandidateKind::Face,0,0,ref.owner_id,ref.semantic_key,
+                ref.instance_path,viewer::CandidateGeometry::OriginalReference});
+        }
+        viewer_->set_inspected_faces(std::move(faces));viewer_->set_constraint_reference_highlights({},std::move(axes));
+        return;
+    }
     std::set<std::pair<std::string,std::string>> dimensions;
     std::set<std::string> patterns;
     const auto collect=[&](const auto& doc){for(const auto& [name,d]:workspace::relation_dimensions(doc))dimensions.emplace(d.binding.owner_id,d.binding.semantic_key);};
@@ -919,6 +983,12 @@ void AssemblyWorkspaceWindow::update_relation_selection() {
 }
 bool AssemblyWorkspaceWindow::accept_relation_dimension(const viewer::ViewerCandidate& candidate) {
     auto* dialog=dynamic_cast<RelationsDialog*>(properties_dialog_);if(!dialog)return false;
+    if(dialog->port_panel()->active_row()>=0) {
+        const auto parent=assembly::InstancePath::decode(dialog->property("relationsOccurrence").toString().toStdString());
+        if(const auto ref=port_candidate(candidate,parent,workspace_.open_assembly(workspace_.active_document_id())!=nullptr))
+            dialog->port_panel()->pick(*ref);
+        return true;
+    }
     if(!dialog->entering_dimension())return true;
     if(const auto filter=viewer_->candidate_filter();filter&&!filter(candidate))return true;
     if(candidate.kind!=viewer::CandidateKind::Dimension) {

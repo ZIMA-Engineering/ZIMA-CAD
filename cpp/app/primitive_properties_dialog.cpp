@@ -3572,8 +3572,9 @@ bool PrimitivePropertiesDialog::sheet_reference_allowed(std::size_t index,const 
                 face.surface&&face.surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane&&
                 std::abs(face.sheet_thickness-support.sheet_thickness)<1e-10&&
                 (face.sheet_role==zima::kernel::SheetFaceRole::SideA||face.sheet_role==zima::kernel::SheetFaceRole::SideB)&&
-                std::abs(zima::kernel::sheet_material::dot(normal,face.surface->axis))<1e-10&&
-                ((!source.part.form_outward&&source.solid_opening_faces.empty())||zima::document::sheet_form_corner_faces_available(support,face,sheet_reference_geometry()));});
+                (source.bend_angle||std::abs(zima::kernel::sheet_material::dot(normal,face.surface->axis))<1e-10)&&
+                ((!source.part.form_outward&&source.solid_opening_faces.empty())||
+                 zima::document::sheet_form_corner_faces_available(support,face,sheet_reference_geometry(),source.bend_angle.has_value()));});
         }
         if(!zima::document::sheet_form_position_reference_available(reference,sheet_reference_geometry(),normal))return false;
         const auto other=index==1?2:1;

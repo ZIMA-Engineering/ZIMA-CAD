@@ -1680,6 +1680,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_operation_activity_tests PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.."
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT}" TIMEOUT 60 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_routing_ports_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory=Projects/test/routing-ports)
+    set_tests_properties(zima_cpp_routing_ports_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_ROUTING_PORTS_ONLY=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 90 RUN_SERIAL TRUE)
     add_test(NAME zima_cpp_relations_editor_contract COMMAND zima_cpp_ui_contract_tests)
     add_test(NAME zima_cpp_command_guidance_contract COMMAND zima_cpp_ui_contract_tests)
     set_tests_properties(zima_cpp_command_guidance_contract PROPERTIES
@@ -4183,6 +4188,11 @@ if(ZIMA_BUILD_TESTS)
     set(corner_form_library "cpp/tests/fixtures/form/CornerGusset90-inward-control.prtz")
     add_test(NAME zima_cpp_factory_finished_corner_tests COMMAND zima_cpp_sheet_form_geometry_tests
         --probe-native-outward-form "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz" 1 1)
+    foreach(angle IN ITEMS 60 120)
+        add_test(NAME zima_cpp_corner_form_angle_${angle}_tests COMMAND zima_cpp_sheet_form_geometry_tests
+            --verify-angle-form "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/CornerGusset90.prtz" "${angle}")
+        set_tests_properties(zima_cpp_corner_form_angle_${angle}_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 180)
+    endforeach()
     add_test(NAME zima_cpp_factory_outward_window_tests COMMAND zima_cpp_sheet_form_geometry_tests
         --probe-native-outward-form "config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM/VentilationWindow.prtz" 1 2)
     set_tests_properties(zima_cpp_factory_finished_corner_tests zima_cpp_factory_outward_window_tests PROPERTIES

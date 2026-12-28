@@ -8,9 +8,37 @@
 #include <zima/document/sheet_form_dimensions.hpp>
 #include <nlohmann/json.hpp>
 #include <cmath>
+#include <format>
+#include <numbers>
+#include <zima/workspace/relation_operations.hpp>
 namespace zima::workspace {
-bool resolve_sheet_form_draft(const document::DocumentSession& session,
-        document::HistoryContainer& feature) {
+namespace {
+void fit_corner(const kernel::OcctKernel& kernel,document::HistoryContainer& feature,
+                const kernel::ViewerReferenceGeometry& geometry) {
+    auto& value=feature.sheet_form;
+    if(!value.definition||value.definition->find("FORM_ANGLE")==std::string::npos)return;
+    auto source=document::stored_sheet_form_definition(value);
+    if(!source.bend_angle)return;
+    const auto angle=document::sheet_form_bend_angle(feature.placement,geometry);
+    if(!angle||std::abs(*angle-*source.bend_angle)<=1e-10)return;
+    auto& part=source.part;
+    const double input=part.document_units.at("Angle")=="rad"?*angle:*angle*180./std::numbers::pi;
+    part.user_parameters.at("FORM_ANGLE")=part.user_parameter_values["FORM_ANGLE"][""]=std::format("{}",input);
+    apply_relation_dimensions(part,{});
+    part.resolve_constructions();
+    // Native solid snapshots require the cutter's measured volume even
+    // when the destination runs an interactive geometry-only calculation.
+    PartCalculationPolicy policy;policy.reject_errors=true;policy.refresh_physical_properties=true;
+    const auto calculated=calculate_part_with_resolved_references(kernel,part,source.calculated.get(),policy);
+    const auto updated=document::sheet_form_definition(part,calculated);
+    if(updated.bodies!=value.bodies||!updated.bend_angle||std::abs(*updated.bend_angle-*angle)>1e-10)
+        throw std::invalid_argument("Invalid FORM definition.");
+    auto packet=std::make_shared<const std::string>(part.serialized(calculated).dump());
+    value.surface=updated.surface;
+    value.definition=std::move(packet);
+}
+bool resolve_draft(const document::DocumentSession& session,
+        document::HistoryContainer& feature,const kernel::OcctKernel* engine) {
     if(feature.feature_kind!=document::FeatureKind::SheetForm)return false;
     auto candidate=session.document();
     const bool editing=candidate.find_container(feature.id)!=nullptr;
@@ -51,7 +79,32 @@ bool resolve_sheet_form_draft(const document::DocumentSession& session,
     append_reference_geometry(references,candidate.construction_viewer_mesh().original_references);
     append_reference_geometry(references,candidate.history_origin_reference_geometry_before(feature.id));
     references=candidate.construction_reference_geometry_for(feature.id,std::move(references));
-    return document::resolve_sheet_form_feature_placement(feature.sheet_form,feature.placement,references);
+    if(!document::resolve_sheet_form_feature_placement(feature.sheet_form,feature.placement,references))return false;
+    if(engine)fit_corner(*engine,feature,references);
+    return true;
+}
+}
+bool resolve_sheet_form_draft(const document::DocumentSession& session,document::HistoryContainer& feature) {
+    return resolve_draft(session,feature,nullptr);
+}
+void refresh_sheet_form_angles(const kernel::OcctKernel& kernel,document::PartDocument& part,
+        const kernel::ViewerReferenceGeometry& references,const document::HistoryReferenceViews& views) {
+    const document::HistoryReferenceResolver resolver(references,views);
+    for(auto& feature:part.history) {
+        if(feature.feature_kind!=document::FeatureKind::SheetForm||feature.suppressed||
+           !feature.placement.reference_valid||part.removed_reference_states.contains(feature.id))continue;
+        const auto* body=part.body_owner_for_object(feature.id);
+        if(!body||body->suppressed)continue;
+        const auto row=std::ranges::find(body->entries,feature.id,&document::PartHistoryEntry::id);
+        if(row==body->entries.end()||static_cast<std::size_t>(row-body->entries.begin())>=body->cursor)continue;
+        // The angle is invariant under the owning Body's rigid transform.
+        if(views.empty())fit_corner(kernel,feature,references);
+        else {
+            auto input=references;
+            resolver.enter(feature.id,input);
+            fit_corner(kernel,feature,input);
+        }
+    }
 }
 namespace {
 bool commit_form(Workspace& live,const kernel::OcctKernel& kernel,
@@ -87,8 +140,8 @@ bool commit_form(Workspace& live,const kernel::OcctKernel& kernel,
     // before calculating. Viewer/display Euler angles may describe the same
     // frame with +180 rather than -180; settling them after calculation would
     // unnecessarily rebuild the same offset, boolean and result packets.
-    // Consume the existing resolver and cached boundaries without kernel work.
-    static_cast<void>(resolve_sheet_form_draft(state->session,*next.find_container(owner)));
+    // Rebuild a private cutter only when its input angle actually changes.
+    static_cast<void>(resolve_draft(state->session,*next.find_container(owner),&kernel));
     auto policy=feature_definition_calculation_policy(before,state->session.calculated_boundaries(),owner);
     if(existing){policy.edited_document_id=id;policy.edited_history_limit=before.history_index(owner);}
     if(strict){policy.reject_errors=true;policy.edited_history_limit.reset();}
@@ -109,6 +162,8 @@ bool set_sheet_form_dimension(Workspace& live,const kernel::OcctKernel& kernel,
     if(!document::edit_sheet_form_internal_dimension(source.part,key,value))return false;
     const auto expected=document::sheet_form_internal_dimension_value(source.part,key);
     PartCalculationPolicy policy;policy.reject_errors=true;
+    // A linked Shell needs a newly measured solid cutter after a section edit.
+    policy.refresh_physical_properties=!source.solid_cut_supports.empty();
     auto calculated=calculate_part_with_resolved_references(kernel,source.part,source.calculated.get(),policy);
     const auto actual=document::sheet_form_internal_dimension_value(source.part,key);
     if(!expected||!actual||std::abs(*actual-*expected)>1e-10*(1.+std::abs(*expected))||

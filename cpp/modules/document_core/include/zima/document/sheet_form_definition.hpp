@@ -14,9 +14,10 @@ struct SheetFormDefinition {
     // Two perpendicular profiles identify the 90-degree corner/Bend variant.
     std::vector<std::string> cut_sketches;
     // Solid-only corner roles derive their two closing faces from persisted
-    // calculated geometry on the native XY and XZ definition planes.
+    // calculated geometry on XY and XZ or their angle-driven counterparts.
     std::vector<kernel::FaceReference> solid_opening_faces;
     std::vector<kernel::FaceReference> solid_cut_supports;
+    std::optional<double> bend_angle; // radians, derived from the native FORM_ANGLE input
     [[nodiscard]] bool corner() const {return !solid_opening_faces.empty()||!solid_cut_supports.empty()||cut_sketches.size()==2;}
     kernel::FaceReference surface;
     std::shared_ptr<const std::vector<kernel::BodyResult>> calculated;
@@ -43,7 +44,9 @@ struct SheetFormDefinition {
 [[nodiscard]] bool sheet_form_position_reference_available(ConstructionReference,
     const kernel::ViewerReferenceGeometry&,kernel::Vec3 sheet_normal);
 [[nodiscard]] bool sheet_form_corner_faces_available(const kernel::FaceReference&,
-    const kernel::FaceReference&,const kernel::ViewerReferenceGeometry&);
+    const kernel::FaceReference&,const kernel::ViewerReferenceGeometry&,bool adjustable=false);
+[[nodiscard]] std::optional<double> sheet_form_bend_angle(const Placement&,
+    const kernel::ViewerReferenceGeometry&);
 // FORM has one sheet-normal angle, rather than the generic Euler angles.
 [[nodiscard]] std::vector<kernel::ViewerDimension> sheet_form_placement_dimensions(
     const HistoryContainer&,const kernel::ViewerReferenceGeometry&);

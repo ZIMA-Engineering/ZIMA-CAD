@@ -29,6 +29,8 @@
 #include "../tests/gui_profile_fixture.hpp"
 #include <QCheckBox>
 #include <QToolButton>
+#include <zima/document/component_source.hpp>
+#include <zima/document/relation_program.hpp>
 #include <QToolBar>
 #include <QRadioButton>
 #include <QStackedWidget>
@@ -153,6 +155,7 @@ int verify_render_body(QApplication&,AssemblyWorkspaceWindow&,const std::filesys
 #include "broken_reference_ui_verification.inc"
 #include "partial_generator_ui_verification.inc"
 #include "sheet_form_ui_verification.inc"
+#include "routing_port_ui_verification.inc"
 #include "sketch_exit_ui_verification.inc"
 #include "sketch_reference_retirement_ui_verification.inc"
 #include "sketch_toolbar_ui_verification.inc"
@@ -915,6 +918,7 @@ int verify_command_console(QApplication& application,AssemblyWorkspaceWindow& wi
         try {verify_feature_sketch_visibility(application,window,directory);std::cout<<"Feature type transitions, Sketcher round trip and Tree state passed\n";return 0;}
         catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}
     }
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTING_PORTS_ONLY"))return verify_routing_ports(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CORNER_FORM_ONLY"))return verify_corner_sheet_form_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHEET_FORM_ONLY"))return verify_sheet_form_ui(application,window,directory);
     if(qEnvironmentVariableIsSet("ZIMA_VERIFY_TWIST_AXES_ONLY")) {

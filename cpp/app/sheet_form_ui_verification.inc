@@ -302,7 +302,9 @@ Q_NEVER_INLINE static int verify_corner_sheet_form_ui(QApplication& application,
                 const auto second=std::ranges::find_if(faces,[&](const auto& face){return face.owner_id==r.owner_id&&face.semantic_key==r.semantic_key;});
                 check(second!=faces.end()&&second->surface,"Corner second face is missing from stock");
                 const auto n=kernel::sheet_material::mul(second->surface->axis,second->surface->reversed?-1.:1.);
-                check(kernel::sheet_material::dot(document::construction_direction_from_local_axis("z",{p.rotation_x,p.rotation_y,p.rotation_z}),n)<-1.+1e-8&&
+                const auto projected=kernel::sheet_material::unit(kernel::sheet_material::sub(n,
+                    kernel::sheet_material::mul(normal,kernel::sheet_material::dot(normal,n))));
+                check(kernel::sheet_material::dot(document::construction_direction_from_local_axis("z",{p.rotation_x,p.rotation_y,p.rotation_z}),projected)<-1.+1e-8&&
                     std::abs(kernel::sheet_material::dot(kernel::sheet_material::sub({p.x,p.y,p.z},second->surface->origin),n))<1e-7,
                     "Second corner face did not align and seat the pending FORM");
             }

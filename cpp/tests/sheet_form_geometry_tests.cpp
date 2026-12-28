@@ -217,7 +217,14 @@ void verify_corner_axis(const document::PartDocument& part,const document::Histo
 #include "planar_solid_form_experiment.inc"
 #include "corner_outward_form_experiment.inc"
 #include "dimpled_hole_form_verification.inc"
+#include "corner_angle_form.inc"
 int main(int argc,char** argv){try {
+    if(argc>=4&&std::string_view(argv[1])=="--verify-angle-form") {
+        verify_angle_form(argv[2],std::stod(argv[3]),argc>4&&std::string_view(argv[4])=="reverse",argc>5?std::stod(argv[5]):1.);return 0;
+    }
+    if(argc==4&&std::string_view(argv[1])=="--prepare-angle-form") {
+        prepare_angle_form(argv[2],argv[3]);return 0;
+    }
     if(argc==2&&std::string_view(argv[1])=="--verify-factory-preview-context") {
         for(const auto* name:{"BridgeLance","CornerGusset90","DimpledHole","VentilationWindow"}) {
             const auto part=document::PartDocument::load(std::filesystem::path("config/lib/01-ZIMA-CAD/01-SHEETMETAL/01-FORM")/(std::string(name)+".prtz"));

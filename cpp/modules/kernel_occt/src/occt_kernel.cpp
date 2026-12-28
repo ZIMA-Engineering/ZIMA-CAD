@@ -17496,14 +17496,10 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     using namespace sheet_material;
                     const auto regions=regions_before(operations,operation_index);
                     const auto bend=std::ranges::find_if(regions.regions,[&](const auto& region) {
-                        if(region.kind!=SheetMaterialDefinition::Kind::Cylinder||region.curved_source_id.empty()||region.unfolded||
-                            std::abs(region.angle-std::numbers::pi/2)>1e-10||std::abs(region.thickness-form->thickness)>1e-10)return false;
-                        const auto displacement=sub(form->position,region.origin);
-                        const auto r=dot(displacement,region.radial),t=dot(displacement,region.tangent);
-                        return (std::abs(r)<1e-7&&std::abs(t-region.radius)<1e-7)||
-                            (std::abs(r+region.thickness)<1e-7&&std::abs(t-region.radius+region.thickness)<1e-7);
+                        return sheet_form_geometry::matches_corner(region,*form,operation);
                     });
                     if(bend==regions.regions.end())throw std::runtime_error("FORM could not create a valid sheet.");
+                    const auto section=sheet_form_geometry::bend_section(*bend);
                     const auto support_side=[&](const TopoDS_Face& face)->std::optional<unsigned> {
                         BRepAdaptor_Surface surface(face);
                         if(surface.GetType()==GeomAbs_Plane) {
@@ -17515,8 +17511,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                 if(std::abs(level+bend->thickness)<1e-7)return 0;
                                 if(std::abs(level)<1e-7)return 1;
                             }
-                            if(std::abs(dot(normal,bend->tangent))>1.-1e-10) {
-                                const auto level=dot(delta,bend->tangent);
+                            if(std::abs(dot(normal,section.end_normal))>1.-1e-10) {
+                                const auto level=dot(delta,section.end_normal)+bend->radius*section.cosine;
                                 if(std::abs(level-bend->radius+bend->thickness)<1e-7)return 0;
                                 if(std::abs(level-bend->radius)<1e-7)return 1;
                             }
@@ -17574,7 +17570,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         const auto nominal=form->thickness*(side==0?.25:1.);
                         try {apply_edge_treatment(FilletRequest{routes[side],nominal},false);}
                         catch(const std::runtime_error& error) {
-                            if(std::string_view(error.what())=="OCCT Fillet failed or produced an invalid body")
+                            if(std::string_view(error.what())=="OCCT Fillet failed or produced an invalid body"||
+                               std::string_view(error.what())=="Sequential OCCT Fillet failed")
                                 throw std::runtime_error("Corner FORM cannot fit the prescribed transition radii. Change the bend radius or the definition.");
                             throw;
                         }

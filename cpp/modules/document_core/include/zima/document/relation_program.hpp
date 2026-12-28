@@ -49,11 +49,25 @@ struct ComponentRelation {
     std::string occurrence,input,driver;
     std::array<int,3> units{};
 };
+// References are relative to the document publishing the port. No sampled
+// coordinates or transient face indices participate in their identity.
+struct PortReference {
+    std::string kind,owner_id,semantic_key,instance_path;
+    bool operator==(const PortReference&) const = default;
+};
+struct RoutingPort {
+    int line{};
+    std::string name;
+    std::array<PortReference,3> references; // seat, axis, optional clocking
+    bool operator==(const RoutingPort&) const = default;
+};
+[[nodiscard]] std::string routing_port_statement(const RoutingPort&);
 struct RelationProgramData;
 class RelationProgram {
 public:
     explicit RelationProgram(const std::string& source);
     [[nodiscard]] const std::vector<ComponentRelation>& component_relations() const;
+    [[nodiscard]] const std::vector<RoutingPort>& routing_ports() const;
     [[nodiscard]] std::map<std::string,RelationValue> component_drivers(
         const RelationInputs&,int decimals,double degrees_per_angle_unit) const;
     // Preserve the authored source while disabling assignments whose persisted

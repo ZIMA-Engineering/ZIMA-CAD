@@ -627,6 +627,58 @@ int corner_outward_form_experiment(const std::filesystem::path& path) {
     return 0;
 }
 
+void verify_complete_corner(kernel::OcctKernel& engine,const document::PartDocument& stock,
+        const std::vector<kernel::BodyResult>& baseline,const std::vector<kernel::HistoryOperation>& operations) {
+    const auto& request=std::get<kernel::SheetFormRequest>(operations.back().primitive);
+    const auto thickness=request.thickness;
+    const auto position=request.position,normal=request.normal,along=request.x_direction;
+    // Independently execute the user's ordinary sequence, including the
+    // complete Bend domain: native solid Cut, outward thickness and Fuse.
+    auto authored=*request.definition;
+    const auto last=std::ranges::find_if(authored.rbegin(),authored.rend(),[&](const auto& value){return value.body.id==request.shape_body;});
+    check(last!=authored.rend(),"Linked surface history missing");
+    kernel::HistoryOperation wall{"independent-form-wall",kernel::SurfaceThickenRequest{request.surface,thickness,kernel::SurfaceThicknessSide::First,.001}};
+    wall.body=last->body;authored.insert(last.base(),wall);
+    const auto ordinary=engine.evaluate_history(authored);check(ordinary.back().calculation_errors.empty(),"Independent outward thickness failed");
+    gp_Trsf placement;placement.SetDisplacement(
+        gp_Ax3(gp_Pnt(request.source_origin.x,request.source_origin.y,request.source_origin.z),gp_Dir(request.source_normal.x,request.source_normal.y,request.source_normal.z),gp_Dir(request.source_x.x,request.source_x.y,request.source_x.z)),
+        gp_Ax3(gp_Pnt(position.x,position.y,position.z),gp_Dir(normal.x,normal.y,normal.z),gp_Dir(along.x,along.y,along.z)));
+    const auto cutter=BRepBuilderAPI_Transform(experiment_shape(ordinary.back().body_outputs.at(request.cut_body).get()),placement,false).Shape();
+    auto formed=BRepBuilderAPI_Transform(experiment_shape(ordinary.back().body_outputs.at(request.shape_body).get()),placement,false).Shape();
+    TopoDS_Compound walls;BRep_Builder builder;builder.MakeCompound(walls);
+    for(TopExp_Explorer solid(formed,TopAbs_SOLID);solid.More();solid.Next())builder.Add(walls,solid.Current());
+    const auto bend=experiment_corner_bend(stock);
+    using namespace kernel::sheet_material;
+    const auto center=sub(bend.origin,mul(bend.radial,bend.radius));
+    double low=std::numeric_limits<double>::infinity(),high=-low;
+    for(TopExp_Explorer vertex(walls,TopAbs_VERTEX);vertex.More();vertex.Next()) {
+        const auto p=BRep_Tool::Pnt(TopoDS::Vertex(vertex.Current()));
+        const auto x=dot(sub({p.X(),p.Y(),p.Z()},bend.origin),bend.along);
+        low=std::min(low,x);high=std::max(high,x);
+    }
+    const auto point=[&](double r,double t,double x){const auto p=add(center,add(mul(bend.radial,r),add(mul(bend.tangent,t),mul(bend.along,x))));return gp_Pnt(p.x,p.y,p.z);};
+    BRepBuilderAPI_MakePolygon polygon;
+    for(const auto p:{point(0,0,low),point(bend.radius,0,low),point(bend.radius,dot(sub(position,bend.origin),bend.tangent),low),
+            point(bend.radius*std::cos(bend.angle),bend.radius*std::sin(bend.angle),low)})polygon.Add(p);
+    polygon.Close();const auto quarter=BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire()).Face(),gp_Vec(bend.along.x,bend.along.y,bend.along.z)*(high-low)).Shape();
+    const auto cylinder=BRepPrimAPI_MakeCylinder(gp_Ax2(point(0,0,low),gp_Dir(bend.along.x,bend.along.y,bend.along.z)),bend.radius,high-low).Shape();
+    BRepAlgoAPI_Cut exterior(quarter,cylinder);check(exterior.IsDone(),"Independent Bend trim tool failed");
+    BRepAlgoAPI_Cut trimmed(walls,exterior.Shape());check(trimmed.IsDone(),"Independent outer Bend radius trim failed");
+    BRepAlgoAPI_Cut cut(experiment_shape(baseline.back()),cutter);cut.SetNonDestructive(true);cut.Build();check(cut.IsDone(),"Independent solid cut failed");
+    BRepAlgoAPI_Fuse joined(cut.Shape(),trimmed.Shape());joined.SetNonDestructive(true);joined.Build();check(joined.IsDone(),"Independent wall Fuse failed");
+    check(BRepCheck_Analyzer(joined.Shape(),true,false,true).IsValid()&&experiment_solids(joined.Shape())==1,"Independent FORM sequence is invalid/disconnected");
+    auto unrounded_operations=operations;
+    std::get<kernel::SheetFormRequest>(unrounded_operations.back().primitive).finish_corner=false;
+    const auto unrounded=engine.evaluate_history_incremental(unrounded_operations,baseline);
+    valid(unrounded.back());const auto actual=experiment_shape(unrounded.back());
+    for(const bool reverse:{false,true}) {
+        BRepAlgoAPI_Cut difference(reverse?actual:joined.Shape(),reverse?joined.Shape():actual);
+        difference.SetNonDestructive(true);difference.Build();check(difference.IsDone(),"Complete Bend equivalence check failed");
+        check(std::abs(experiment_volume(difference.Shape()))<1e-7,"FORM differs from ordinary Cut/thickness/Fuse in complete Bend domain");
+    }
+    std::cout<<"Independent solid Cut/outward thickness/Bend trim/Fuse equals unrounded FORM\n";
+}
+
 int native_outward_form_probe(const std::filesystem::path& path,double thickness=1.,double inner_radius=2.) {
     auto source=document::read_sheet_form_definition(path);
     if(!std::getenv("ZIMA_CPP_FORM_BASELINE"))source.part.form_outward=true;
@@ -700,50 +752,7 @@ int native_outward_form_probe(const std::filesystem::path& path,double thickness
     };
     verify_window_side(results.back());
     if(!source.solid_cut_supports.empty()) {
-        // Independently execute the user's ordinary sequence, including the
-        // complete Bend domain: native solid Cut, outward thickness and Fuse.
-        auto authored=*request.definition;
-        const auto last=std::ranges::find_if(authored.rbegin(),authored.rend(),[&](const auto& value){return value.body.id==request.shape_body;});
-        check(last!=authored.rend(),"Linked surface history missing");
-        kernel::HistoryOperation wall{"independent-form-wall",kernel::SurfaceThickenRequest{request.surface,thickness,kernel::SurfaceThicknessSide::First,.001}};
-        wall.body=last->body;authored.insert(last.base(),wall);
-        const auto ordinary=engine.evaluate_history(authored);check(ordinary.back().calculation_errors.empty(),"Independent outward thickness failed");
-        gp_Trsf placement;placement.SetDisplacement(
-            gp_Ax3(gp_Pnt(request.source_origin.x,request.source_origin.y,request.source_origin.z),gp_Dir(request.source_normal.x,request.source_normal.y,request.source_normal.z),gp_Dir(request.source_x.x,request.source_x.y,request.source_x.z)),
-            gp_Ax3(gp_Pnt(position.x,position.y,position.z),gp_Dir(normal.x,normal.y,normal.z),gp_Dir(along.x,along.y,along.z)));
-        const auto cutter=BRepBuilderAPI_Transform(experiment_shape(ordinary.back().body_outputs.at(request.cut_body).get()),placement,false).Shape();
-        auto formed=BRepBuilderAPI_Transform(experiment_shape(ordinary.back().body_outputs.at(request.shape_body).get()),placement,false).Shape();
-        TopoDS_Compound walls;BRep_Builder builder;builder.MakeCompound(walls);
-        for(TopExp_Explorer solid(formed,TopAbs_SOLID);solid.More();solid.Next())builder.Add(walls,solid.Current());
-        const auto bend=experiment_corner_bend(stock);
-        using namespace kernel::sheet_material;
-        const auto center=sub(bend.origin,mul(bend.radial,bend.radius));
-        double low=std::numeric_limits<double>::infinity(),high=-low;
-        for(TopExp_Explorer vertex(walls,TopAbs_VERTEX);vertex.More();vertex.Next()) {
-            const auto p=BRep_Tool::Pnt(TopoDS::Vertex(vertex.Current()));
-            const auto x=dot(sub({p.X(),p.Y(),p.Z()},bend.origin),bend.along);
-            low=std::min(low,x);high=std::max(high,x);
-        }
-        const auto point=[&](double r,double t,double x){const auto p=add(center,add(mul(bend.radial,r),add(mul(bend.tangent,t),mul(bend.along,x))));return gp_Pnt(p.x,p.y,p.z);};
-        BRepBuilderAPI_MakePolygon polygon;
-        for(const auto p:{point(0,0,low),point(bend.radius,0,low),point(bend.radius,bend.radius,low),point(0,bend.radius,low)})polygon.Add(p);
-        polygon.Close();const auto quarter=BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(polygon.Wire()).Face(),gp_Vec(bend.along.x,bend.along.y,bend.along.z)*(high-low)).Shape();
-        const auto cylinder=BRepPrimAPI_MakeCylinder(gp_Ax2(point(0,0,low),gp_Dir(bend.along.x,bend.along.y,bend.along.z)),bend.radius,high-low).Shape();
-        BRepAlgoAPI_Cut exterior(quarter,cylinder);check(exterior.IsDone(),"Independent Bend trim tool failed");
-        BRepAlgoAPI_Cut trimmed(walls,exterior.Shape());check(trimmed.IsDone(),"Independent outer Bend radius trim failed");
-        BRepAlgoAPI_Cut cut(experiment_shape(baseline.back()),cutter);cut.SetNonDestructive(true);cut.Build();check(cut.IsDone(),"Independent solid cut failed");
-        BRepAlgoAPI_Fuse joined(cut.Shape(),trimmed.Shape());joined.SetNonDestructive(true);joined.Build();check(joined.IsDone(),"Independent wall Fuse failed");
-        check(BRepCheck_Analyzer(joined.Shape(),true,false,true).IsValid()&&experiment_solids(joined.Shape())==1,"Independent FORM sequence is invalid/disconnected");
-        auto unrounded_operations=operations;
-        std::get<kernel::SheetFormRequest>(unrounded_operations.back().primitive).finish_corner=false;
-        const auto unrounded=engine.evaluate_history_incremental(unrounded_operations,baseline);
-        valid(unrounded.back());const auto actual=experiment_shape(unrounded.back());
-        for(const bool reverse:{false,true}) {
-            BRepAlgoAPI_Cut difference(reverse?actual:joined.Shape(),reverse?joined.Shape():actual);
-            difference.SetNonDestructive(true);difference.Build();check(difference.IsDone(),"Complete Bend equivalence check failed");
-            check(std::abs(experiment_volume(difference.Shape()))<1e-7,"FORM differs from ordinary Cut/thickness/Fuse in complete Bend domain");
-        }
-        std::cout<<"Independent solid Cut/outward thickness/Bend trim/Fuse equals unrounded FORM\n";
+        verify_complete_corner(engine,stock,baseline,operations);
     }
     const auto result_path=std::filesystem::path("build/form-diagnostic")/(source.corner()?"native-outward-corner-result.json":"native-outward-window-result.json");
     std::ofstream file(result_path);file<<document::serialize_body_result(results.back()).dump();
