@@ -37,3 +37,10 @@ dependency first. There is no auxiliary file.
   row, replaces it with a single member and cancels. It checks ordered IDs,
   copy volumes, changes to length and membership, native readback and
   Dissolve with Undo and Redo.
+- The 2026122801 candidate failed the extra Windows frame-copy check twice
+  in Qt while a test iterator outlived the Tree it was examining. It was
+  withheld. The test now obtains the coordinates before sending mouse
+  events. The iterator is destroyed before the preview can rebuild the
+  Tree. Both Windows reruns passed. A separate offscreen Qt run stopped
+  at the earlier section-selection fixture. Use the Windows platform
+  plugin for this native contract.

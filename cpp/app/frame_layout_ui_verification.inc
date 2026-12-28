@@ -661,24 +661,26 @@
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")) {
                 auto current=[&]() -> auto& {return window.workspace_.open_assembly(assembly_doc.document_id)->session;};
                 auto pick_row=[&](const std::string& id) {
-                    for(QTreeWidgetItemIterator it(window.tree_);*it;++it) {
-                        auto* row=*it;
-                        if(row->data(0,Qt::UserRole).toString().toStdString()!=id)continue;
-                        // Selection can synchronously publish a new preview Tree.
-                        // Let Qt deliver the click and release without reusing row.
-                        window.tree_->scrollToItem(row);
-                        const QPointF p=window.tree_->visualItemRect(row).center();
-                        auto* viewport=window.tree_->viewport();
-                        check(viewport->rect().contains(p.toPoint()),"Frame row is not visible");
-                        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
-                            QMouseEvent mouse(type,p,viewport->mapToGlobal(p),Qt::LeftButton,
-                                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
-                            QApplication::sendEvent(viewport,&mouse);
+                    // The click may clear and rebuild the Tree synchronously.
+                    // Finish iteration before delivering any mouse event to Qt.
+                    const auto locate=[&]() -> QPointF {
+                        for(QTreeWidgetItemIterator it(window.tree_);*it;++it) {
+                            auto* row=*it;
+                            if(row->data(0,Qt::UserRole).toString().toStdString()!=id)continue;
+                            window.tree_->scrollToItem(row);
+                            return window.tree_->visualItemRect(row).center();
                         }
-                        flush();
-                        return;
+                        throw std::runtime_error("Source not in Tree");
+                    };
+                    const auto p=locate();
+                    auto* viewport=window.tree_->viewport();
+                    check(viewport->rect().contains(p.toPoint()),"Frame row is not visible");
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                        QMouseEvent mouse(type,p,viewport->mapToGlobal(p),Qt::LeftButton,
+                            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(viewport,&mouse);
                     }
-                    check(false,"Source not in Tree");
+                    flush();
                 };
                 std::vector<std::string> copies;
                 for(bool pattern:{false,true}) {

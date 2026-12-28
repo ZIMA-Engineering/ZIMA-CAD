@@ -7,7 +7,7 @@ original scope; they are not the current feature backlog.
 
 ## Windows development build, 2026-12-28
 
-Windows build 2026122801 includes contextual Part and Assembly tools, [simulation diagnostics](development/20261228-simulations.md), [dependent profile reversal](verification/20261228-dependent-extrusions.md), [screw flight generation](development/20261228-screw-flight.md) and [component inputs](RELATIONS.md#component-inputs). Assembly Mirror and Pattern can follow a [frame as one source](verification/20261228-frame-sources.md). Assemblies saved with this build require support for format 69 (payload 83). Flexible route constraints remain experimental.
+Windows build 2026122802 includes contextual Part and Assembly tools, [simulation diagnostics](development/20261228-simulations.md), [dependent profile reversal](verification/20261228-dependent-extrusions.md), [screw flight generation](development/20261228-screw-flight.md) and [component inputs](RELATIONS.md#component-inputs). Assembly Mirror and Pattern can follow a [frame as one source](verification/20261228-frame-sources.md). Assemblies saved with this build require support for format 69 (payload 83). Flexible route constraints remain experimental.
 [Optional CAD converters](development/20261228-cad-interchange.md) and [IFC coordination](../tools/ifc/README.md) require external tools. The [roadmap](../ROADMAP.md) tracks remaining integration and verification.
 
 ## Earlier release boundary
