@@ -10,6 +10,7 @@ const char* source_kind(workspace::CopySourceKind kind) {
     case workspace::CopySourceKind::Boolean:return "boolean";
     case workspace::CopySourceKind::Solid:return "solid";
     case workspace::CopySourceKind::Component:return "component";
+    case workspace::CopySourceKind::Frame:return "frame";
     }
     throw std::logic_error("Unknown copy source kind");
 }

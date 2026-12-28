@@ -29,6 +29,8 @@ W widoku ogólnym kliknij **Znajdź dopasowania**. Sprawdź proponowane pary i k
 
 ![Rama prostokątna z czterema pozycjami i dwiema różnymi częściami](../images/pl/frame-copies.png)
 
+W poleceniu **Lustro** lub **Szyk** uaktywnij pole źródła i kliknij wiersz konstrukcji w drzewie. Cała konstrukcja zajmuje jeden wiersz. Po zmianie szkicu sprawdź nowe profile we właściwościach konstrukcji i potwierdź przyciskiem **OK**. Obie operacje automatycznie uwzględnią te profile. Aby skopiować tylko jeden profil, wybierz go osobno. Po rozłożeniu konstrukcji bieżące profile pozostaną oddzielnymi źródłami. Polecenie **Cofnij** przywraca powiązanie z konstrukcją.
+
 Aby umieścić otwór po przeciwnej stronie, wybierz kopię i zmień ustawienie **Orientacja kopii**. Sprawdź oba końce. Kopia zachowuje cięcia wspólnej części, co może spowodować powstanie szczeliny lub nakładanie się profili. Aby przywrócić cięcia zaprojektowane dla tej pozycji, wybierz **Niezależna** w polu **Przypisana część**.
 
 Po rozłożeniu ramy zwykłe wymiary edytujesz w wybranym wystąpieniu. Zmiany dotyczą wszystkich wystąpień tej samej części. Po otwarciu okna **Właściwości** elementu z odniesieniem zewnętrznym do złożenia ZC przechodzi do wystąpienia, w którym utworzono odniesienie.

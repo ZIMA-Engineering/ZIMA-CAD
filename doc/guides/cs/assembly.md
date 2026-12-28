@@ -34,6 +34,8 @@ V přehledu klikněte na **Najít shody**. Zkontrolujte navržené dvojice a kli
 
 ![Obdélníkový rám se čtyřmi pozicemi a dvěma různými díly](../images/cs/frame-copies.png)
 
+U příkazu **Zrcadlo** nebo **Pole** aktivujte pole zdroje a ve stromu klikněte na řádek konstrukce. Celá konstrukce zabere jeden řádek. Po změně skici zkontrolujte nové profily ve vlastnostech konstrukce a potvrďte **OK**. Zrcadlo i pole je automaticky převezmou. Kliknutím na jednotlivý profil zkopírujete jen ten. Po rozložení konstrukce zůstanou současné profily jako samostatné zdroje. Příkaz **Zpět** obnoví vazbu na konstrukci.
+
 Pokud má být otvor na opačné straně, vyberte kopii a změňte pole **Orientace kopie**. Zkontrolujte oba konce. Kopie si ponechá řezy sdíleného dílu, takže může vzniknout mezera nebo přesah. Chcete-li obnovit vlastní řezy pozice, nastavte v poli **Přiřazený díl** možnost **Samostatný díl**.
 
 Po rozložení rámu se změna běžné kóty provádí ve vybraném výskytu a projeví se ve všech výskytech téhož dílu. Když otevřete **Vlastnosti** prvku s externí vazbou na sestavu, ZC vás přenese do výskytu, ve kterém vazba vznikla.

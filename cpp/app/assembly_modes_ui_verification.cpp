@@ -2,6 +2,7 @@
 #include "file_manager_tab.hpp"
 #include "component_file_dialog.hpp"
 #include "frame_regeneration.hpp"
+#include "derived_copy_dialog.hpp"
 #include <zima/workspace/frame_layout.hpp>
 #include <zima/workspace/frame_source_stamp.hpp>
 #include <zima/workspace/file_rename_operations.hpp>

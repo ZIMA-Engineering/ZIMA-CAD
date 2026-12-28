@@ -29,6 +29,8 @@ Nella vista d’insieme fai clic su **Trova corrispondenze**. Controlla le coppi
 
 ![Telaio rettangolare con quattro posizioni e due parti distinte](../images/it/frame-copies.png)
 
+Per una **Specchiatura** o una **Serie**, attivate il campo di origine e fate clic sulla riga del telaio nell’albero. L’intero telaio occupa una riga. Dopo una modifica dello schizzo, controllate i nuovi profili nelle proprietà del telaio e confermate con **OK**. Entrambe le operazioni li includono automaticamente. Per copiare solo un profilo, selezionatelo singolarmente. Sciogliendo il telaio, i profili attuali restano come origini separate. **Annulla** ripristina il collegamento al telaio.
+
 Per portare un foro sul lato opposto, seleziona la copia e modifica **Orientamento copia**. Verifica entrambe le estremità. La copia mantiene i tagli della parte condivisa, quindi può rimanere uno spazio o crearsi una sovrapposizione. Per ripristinare i tagli previsti per quella posizione, scegli **Indipendente** in **Parte assegnata**.
 
 Dopo aver sciolto il telaio, puoi modificare le quote ordinarie nell’occorrenza selezionata. Le modifiche si applicano a tutte le occorrenze della stessa parte. Quando apri le **Proprietà** di una funzione con un riferimento esterno all’assieme, ZC torna all’occorrenza in cui hai creato il riferimento.

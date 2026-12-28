@@ -512,6 +512,9 @@ public:
     std::vector<FrameDefinition> frames;
     // Local occurrence identities only. Dissolved copies have no placement constraint.
     std::map<std::string,std::string> frame_copy_origins;
+    // Authored rows for copies that follow whole frames. Ordinary sources
+    // and downstream consumers continue to use resolved occurrence IDs.
+    std::map<std::string,std::vector<std::string>> frame_copy_sources;
     std::vector<zima::document::ConstructionObject> constructions;
     std::vector<ComponentDependency> dependencies;
     std::vector<PlanarMechanismDefinition> mechanisms;

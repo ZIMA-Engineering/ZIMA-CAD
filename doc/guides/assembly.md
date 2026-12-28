@@ -33,6 +33,8 @@ In the overview click **Find matches**. Review the proposed pairs and click **Us
 
 ![Rectangular frame with four positions and two distinct Parts](images/en/frame-copies.png)
 
+For a **Mirror** or **Pattern**, activate the source field and click the frame row in the Tree. The whole frame occupies one row. After changing a sketch, review new members in Frame Properties and confirm with **OK**. Both copies follow the new membership automatically. Pick a member instead to copy it alone. Dissolving the frame keeps the current members as separate sources. **Undo** restores the link to the frame.
+
 To put a hole on the opposite side, select the copy and change **Copy orientation**. Inspect both ends. The copy keeps the cuts of the shared Part, which can leave a gap or an overlap. To restore the cuts designed for that position, set **Assigned part** to **Independent**.
 
 After dissolving the frame, edit ordinary dimensions at the selected occurrence. The changes affect all occurrences of the same Part. Opening **Properties** for a feature with an external assembly reference takes you to the occurrence where that reference was created.

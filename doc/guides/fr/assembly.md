@@ -36,6 +36,8 @@ Dans la vue d’ensemble, cliquez sur **Chercher les correspondances**. Vérifie
 
 ![Ossature rectangulaire comportant quatre positions et deux pièces distinctes](../images/fr/frame-copies.png)
 
+Dans **Symétrie** ou **Répétition**, activez le champ source et cliquez sur la ligne de l’ossature dans l’arbre. L’ossature entière occupe une ligne. Après modification de l’esquisse, vérifiez les nouveaux profilés dans les propriétés de l’ossature et validez avec **OK**. La symétrie et la répétition les reprennent automatiquement. Cliquez sur un seul profilé pour le copier séparément. Après dissolution, les profilés actuels restent des sources distinctes. **Annuler** rétablit le lien avec l’ossature.
+
 Pour placer un trou du côté opposé, sélectionnez la copie et modifiez le champ **Orientation de la copie**. Vérifiez les deux extrémités. La copie conserve les coupes de la pièce partagée, ce qui peut créer un jeu ou un chevauchement. Pour rétablir les coupes prévues à cette position, sélectionnez **Indépendant** dans **Pièce affectée**.
 
 Après dissolution de l’ossature, vous modifiez les cotes ordinaires sur l’occurrence sélectionnée. La modification s’applique à toutes les occurrences de la même pièce. Si vous ouvrez les **Propriétés** d’une fonction avec une référence externe à l’assemblage, ZC revient à l’occurrence où cette référence a été créée.

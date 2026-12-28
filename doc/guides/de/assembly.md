@@ -37,6 +37,8 @@ Klicken Sie in der Übersicht auf **Treffer suchen**. Prüfen Sie die vorgeschla
 
 ![Rechteckrahmen mit vier Positionen und zwei unterschiedlichen Teilen](../images/de/frame-copies.png)
 
+Aktivieren Sie beim **Spiegeln** oder im **Muster** das Quellfeld und klicken Sie im Baum auf die Zeile der Rahmenkonstruktion. Der gesamte Rahmen belegt eine Zeile. Prüfen Sie nach einer Skizzenänderung die neuen Profile in den Rahmeneigenschaften und bestätigen Sie mit **OK**. Spiegelung und Muster übernehmen sie automatisch. Für eine Einzelkopie wählen Sie nur das Profil. Beim Auflösen bleiben die aktuellen Profile als einzelne Quellen erhalten. **Rückgängig** stellt die Verknüpfung zum Rahmen wieder her.
+
 Soll eine Bohrung auf der anderen Seite liegen, wählen Sie die Kopie aus und ändern Sie die Einstellung **Ausrichtung der Kopie**. Prüfen Sie beide Enden. Die Kopie übernimmt die Schnitte des gemeinsam genutzten Teils. Dabei kann ein Spalt oder eine Überlappung entstehen. Um die für diese Position vorgesehenen Schnitte wiederherzustellen, wählen Sie unter **Zugewiesenes Teil** die Option **Eigenständig**.
 
 Nach dem Auflösen des Rahmens bearbeiten Sie normale Maße am ausgewählten Vorkommen. Die Änderungen gelten für alle Vorkommen desselben Teils. Öffnen Sie die **Eigenschaften** eines Elements mit einem externen Baugruppenbezug, wechselt ZC zu dem Vorkommen, in dem dieser Bezug erstellt wurde.

@@ -19,6 +19,7 @@
 #include <zima/workspace/origin_display_operations.hpp>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -100,30 +101,131 @@ bool follows_projected_faces(const sketcher::Sketch& before,const sketcher::Sket
     return true;
 }
 
-bool reflect_profile_coordinates(sketcher::Sketch& s,int sx,int sy) {
-    if(sx==1&&sy==1)return true;
-    if(!s.arcs.empty()||!s.ellipses.empty()||!s.elliptical_arcs.empty()||!s.bsplines.empty()||
-       !s.offsets.empty()||!s.import_blocks.empty()||!s.curve_supports.empty()||!s.curve_trims.empty()||
-       !s.texts.empty()||!s.symbols.empty()||!s.reference_images.empty()||
-       !s.corner_radii.empty()||s.drawing_template)return false;
-    // A tangent carries additional solution-side information.
-    if(std::ranges::any_of(s.constraints,[](const auto& c){return c.kind==sketcher::ConstraintKind::Tangent;}))return false;
+// A reflected work plane may reverse one local coordinate, both or neither.
+// Preserve point IDs (including shared junctions), curve intervals and the
+// side of directed constraints. Never solve from a partially reflected profile.
+bool reflect_profile_coordinates(sketcher::Sketch& s,const sketcher::Sketch& resolved,int sx,int sy) {
+    constexpr double pi=std::numbers::pi;
+    const int hand=sx*sy;
+    if(s.drawing_template||std::ranges::any_of(s.import_blocks,[](const auto& b){return b.external_profile.has_value();}))return false;
+    const auto angle=[&](double a){return std::remainder((sx<0?pi:0.)+hand*a,2*pi);};
+    const auto label_angle=[&](double a){return std::remainder((sy<0?180.:0.)+hand*a,360.);};
+    const auto xy=[&](auto& p){p[0]*=sx;p[1]*=sy;};
+    const auto line_direction=[&](const std::string& id) {
+        if(id=="sketch_axis:x")return sx;
+        if(id=="sketch_axis:y")return sy;
+        const auto ref=std::ranges::find(s.external_references,id,&sketcher::SketchExternalReference::id);
+        if(ref==s.external_references.end())return 1;
+        const auto other=std::ranges::find(resolved.external_references,id,&sketcher::SketchExternalReference::id);
+        const auto u=sketcher::external_reference_line(*ref)->second;
+        const auto v=sketcher::external_reference_line(*other)->second;
+        return sx*u[0]*v[0]+sy*u[1]*v[1]<0?-1:1;
+    };
     using D=sketcher::DimensionKind;
-    for(const auto& d:s.dimensions) {
-        if(d.kind!=D::DistanceX&&d.kind!=D::DistanceY&&d.kind!=D::Distance&&d.kind!=D::Radius&&d.kind!=D::Diameter)return false;
-        if(d.lower_limit||d.upper_limit)return false;
-    }
-    for(auto& p:s.points) {
-        if(sx<0&&p.x!=0)p.x=-p.x;
-        if(sy<0&&p.y!=0)p.y=-p.y;
-    }
     for(auto& d:s.dimensions) {
         if(d.kind==D::DistanceX)d.value*=sx;
         if(d.kind==D::DistanceY)d.value*=sy;
-        if(d.placement) {
-            (*d.placement)[0]*=sx;
-            (*d.placement)[1]*=sy;
+        if(d.kind==D::DistancePointLine||d.kind==D::DistanceLine)
+            d.solution_side*=hand*line_direction(d.geometry_id);
+        if(d.kind==D::Angle||d.kind==D::EllipseRotation)
+            d.value=std::remainder((sx<0?180.:0.)+hand*d.value,360.);
+        if(d.kind==D::AngleBetween&&line_direction(d.geometry_id)!=line_direction(d.second_geometry_id))
+            d.angle_sector=1; // Allow the complementary ray of a fixed or reprojected line.
+        const double value=sketcher::dimension_display_value(d,resolved.plane);
+        if((d.lower_limit&&value<*d.lower_limit)||(d.upper_limit&&value>*d.upper_limit))return false;
+        if(d.placement)xy(*d.placement);
+    }
+    if(sx==1&&sy==1)return true;
+    for(auto& p:s.points){p.x*=sx;p.y*=sy;}
+    for(auto& arc:s.arcs) {
+        // Circular arcs always run CCW. Reverse traversal, never the sweep.
+        const double span=arc.end_angle-arc.start_angle;
+        arc.start_angle=angle(hand<0?arc.end_angle:arc.start_angle);
+        arc.end_angle=arc.start_angle+span;
+        if(hand<0)std::swap(arc.start_point_id,arc.end_point_id);
+    }
+    const auto ellipse=[&](auto& e){
+        e.rotation=angle(e.rotation);
+        if(hand<0)e.reversed=!e.reversed;
+    };
+    for(auto& e:s.ellipses)ellipse(e);
+    for(auto& e:s.elliptical_arcs)ellipse(e);
+    for(auto& corner:s.corner_radii)if(corner.dimension_placement)xy(*corner.dimension_placement);
+    const auto negate=[](std::string& expression){
+        // Only unwrap a single enclosing pair, never a subexpression.
+        if(expression.starts_with("-(")&&expression.ends_with(')')) {
+            int depth=1;
+            for(std::size_t i=2;i+1<expression.size()&&depth;++i)
+                depth+=(expression[i]=='(')-(expression[i]==')');
+            if(depth==1) {expression=expression.substr(2,expression.size()-3);return;}
         }
+        expression="-("+expression+")";
+    };
+    for(auto& spline:s.bsplines) {
+        for(auto& [id,handle]:spline.handles)xy(handle);
+        if(spline.equation) {
+            if(sx<0)negate(spline.equation->x);
+            if(sy<0)negate(spline.equation->y);
+        }
+    }
+    for(auto& support:s.curve_supports)for(auto& p:support.geometry.poles){p.x*=sx;p.y*=sy;}
+    // Offset chains inherit their root's parameterization. Circles have a
+    // fixed +X seam and four equal rational spans. Other conics keep their
+    // parameterization except for CCW circular arcs.
+    const auto root=[&](std::string id) {
+        for(std::size_t i=0;i<s.offsets.size();++i) {
+            const auto* offset=s.find_offset(id);
+            if(!offset)break;
+            id=offset->source_id;
+        }
+        return id;
+    };
+    const auto circle=[&](const auto& id){return std::ranges::find(s.circles,id,&sketcher::SketchCircle::id)!=s.circles.end();};
+    const auto reverse=[&](const auto& id){
+        if(id=="__sketch_axis_x__")return sx<0;
+        if(id=="__sketch_axis_y__")return sy<0;
+        return hand<0&&(circle(id)||std::ranges::find(s.arcs,id,&sketcher::SketchArc::id)!=s.arcs.end());
+    };
+    const auto parameter=[&](const std::string& id,double t){
+        if(sx<0&&circle(id)) {
+            const double mapped=.5+hand*t;
+            return mapped-std::floor(mapped);
+        }
+        return reverse(id)?1.-t:t;
+    };
+    const auto anchor=[&](auto& a){if(a)a->parameter=parameter(root(a->curve_id),a->parameter);};
+    for(auto& trim:s.curve_trims){anchor(trim.start_anchor);anchor(trim.end_anchor);}
+    for(auto& offset:s.offsets) {
+        const auto id=root(offset.source_id);
+        if((hand<0)!=reverse(id))offset.flipped=!offset.flipped;
+        anchor(offset.start_anchor);anchor(offset.end_anchor);
+        if(reverse(id))std::swap(offset.start_anchor,offset.end_anchor);
+        const double span=offset.end-offset.start;
+        if(span<1.) {
+            offset.start=parameter(id,reverse(id)?offset.end:offset.start);
+            if(offset.start+span>1.+1.e-12)return false; // Would require two pieces across the seam.
+            offset.end=std::min(1.,offset.start+span);
+        }
+    }
+    for(auto& c:s.constraints) {
+        if(c.kind==sketcher::ConstraintKind::Tangent&&!c.first_point_id.empty()&&!c.second_point_id.empty()&&
+           s.derived_circle_tangent_pair(c.geometry_id,c.second_geometry_id)&&
+           (hand<0)!=reverse(root(c.geometry_id)))c.tangent_internal=!c.tangent_internal;
+    }
+    for(auto& block:s.import_blocks) {
+        block.translation_x*=sx;block.translation_y*=sy;block.rotation*=hand;
+    }
+    for(auto& text:s.texts) {
+        text.anchor_x*=sx;text.anchor_y*=sy;text.angle_degrees=label_angle(text.angle_degrees);
+        if(hand<0)text.flipped=!text.flipped;
+        for(auto& contour:text.contours)for(auto& p:contour)xy(p);
+    }
+    for(auto& image:s.reference_images) {
+        image.x*=sx;image.y*=sy;image.rotation_degrees=label_angle(image.rotation_degrees);
+        if(hand<0)image.template_coordinates=!image.template_coordinates;
+    }
+    for(auto& symbol:s.symbols) {
+        symbol.x*=sx;symbol.y*=sy;symbol.angle_degrees=label_angle(symbol.angle_degrees);
     }
     return true;
 }
@@ -192,14 +294,18 @@ void follow_reversed_extrusion(const document::PartDocument& before,document::Pa
             return assigned.contains(before.dimension_identifiers.identifier(a->id,"dimension:"+d.id));
         }))continue;
         if(!follows_projected_faces(*a,*b,before.document_id,branch,sx,sy))continue;
-        if(!a->external_references.empty()) {
-            // The first solve may already have moved a constrained corner.
-            // Start from the authored profile to avoid reflecting it twice.
-            auto profile=*a;
-            if(!reflect_profile_coordinates(profile,sx,sy))continue;
-            b->points=std::move(profile.points);
-            b->dimensions=std::move(profile.dimensions);
-        } else if(!reflect_profile_coordinates(*b,sx,sy))continue;
+        // A projected corner may already have moved during the first solve.
+        // Transfer the authored profile as one unit and retain the resolved
+        // frame and read-only projections produced by the reference solver.
+        auto profile=*a;
+        if(!reflect_profile_coordinates(profile,*b,sx,sy))continue;
+        profile.plane=b->plane;
+        profile.resolved_origin=b->resolved_origin;
+        profile.resolved_x_axis=b->resolved_x_axis;
+        profile.resolved_y_axis=b->resolved_y_axis;
+        profile.resolved_normal=b->resolved_normal;
+        profile.external_references=std::move(b->external_references);
+        *b=std::move(profile);
         if(sz<0)child->feature.reversed_sides=!old.feature.reversed_sides;
         branch.insert(old.id);
         dirty=true;

@@ -1602,7 +1602,16 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         fr::Output output;
         attempt.validate_frame(frame,[&]{
             if(errors)throw std::runtime_error("Invalid planar frame layout");
-            try {fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);}
+            try {
+                fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);
+                // A direct edit publishes its dependent copies in the same transaction.
+                if(std::ranges::any_of(next.components,[&](const auto& c) {
+                    return c.derived_copy&&std::ranges::any_of(frame.positions,[&](const auto& p) {
+                        const auto& ids=c.derived_copy->source_ids;
+                        return std::ranges::find(ids,p.occurrence)!=ids.end();
+                    });
+                }))next.calculate_derived_copies(kernel_);
+            }
             catch(const std::invalid_argument& error){throw std::runtime_error(error.what());}
         });
         if(attempt.accepted(frame.id)){
@@ -1674,6 +1683,7 @@ void AssemblyWorkspaceWindow::dissolve_frame(const std::string& id){
     if(frame==next.frames.end())return;
     for(const auto& p:frame->positions)if(!p.master.empty())
         next.frame_copy_origins[p.occurrence]=p.master;
+    assembly::dissolve_frame_sources(next,*frame);
     next.frames.erase(frame);
     state->session.commit(std::move(next));
     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();

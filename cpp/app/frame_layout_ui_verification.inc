@@ -658,6 +658,98 @@
                 check(groups==int(grouped)&&occurrences==4,"Lost or duplicate frame rows");
             };
             check_frame_tree(true);
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")) {
+                auto current=[&]() -> auto& {return window.workspace_.open_assembly(assembly_doc.document_id)->session;};
+                auto pick_row=[&](const std::string& id) {
+                    for(QTreeWidgetItemIterator it(window.tree_);*it;++it) {
+                        auto* row=*it;
+                        if(row->data(0,Qt::UserRole).toString().toStdString()!=id)continue;
+                        // Selection can synchronously publish a new preview Tree.
+                        // Let Qt deliver the click and release without reusing row.
+                        window.tree_->scrollToItem(row);
+                        const QPointF p=window.tree_->visualItemRect(row).center();
+                        auto* viewport=window.tree_->viewport();
+                        check(viewport->rect().contains(p.toPoint()),"Frame row is not visible");
+                        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
+                            QMouseEvent mouse(type,p,viewport->mapToGlobal(p),Qt::LeftButton,
+                                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                            QApplication::sendEvent(viewport,&mouse);
+                        }
+                        flush();
+                        return;
+                    }
+                    check(false,"Source not in Tree");
+                };
+                std::vector<std::string> copies;
+                for(bool pattern:{false,true}) {
+                    std::cout<<"Starting frame copy, pattern="<<pattern<<std::endl;
+                    window.show_derived_copy_properties({},pattern);flush();
+                    auto* editor=dynamic_cast<DerivedCopyDialog*>(window.properties_dialog_);
+                    check(editor,"Missing copy editor");
+                    editor->request_input(DerivedCopyDialog::first_source_field);flush();
+                    pick_row(frame.id);
+                    check(editor->derived_copy.source_ids==std::vector{frame.id},"Frame did not occupy one source row");
+                    if(pattern)editor->findChild<QDoubleSpinBox*>("patternSpacing0")->setValue(800.);
+                    else editor->findChild<QToolButton*>("copyReferencePresetYZ")->click();
+                    flush();
+                    auto* buttons=editor->findChild<QDialogButtonBox*>();
+                    check(buttons&&buttons->button(QDialogButtonBox::Ok),"Missing copy confirmation");
+                    buttons->button(QDialogButtonBox::Ok)->click();flush();
+                    const auto& last=current().document().components.back();
+                    check(last.derived_copy&&last.derived_copy->pattern.has_value()==pattern,"Cannot commit frame copy");
+                    copies.push_back(last.occurrence_id);
+                }
+                auto verify=[&](std::size_t count,bool grouped) {
+                    const auto& doc=current().document();
+                    check(doc.frames.size()==std::size_t(grouped),"Unexpected frame state");
+                    for(const auto& id:copies) {
+                        const auto* result=doc.find_occurrence(id);
+                        check(result&&result->derived_copy,"Lost frame copy");
+                        const auto& copy=*result->derived_copy;
+                        check(copy.source_ids.size()==count,"Wrong expanded source count");
+                        check(doc.frame_copy_sources.contains(id)==grouped,"Wrong grouped state");
+                        if(grouped)check(doc.frame_copy_sources.at(id)==std::vector{frame.id},"Lost group reference");
+                        double volume=0;
+                        for(std::size_t i=0;i<count;++i) {
+                            if(grouped)check(copy.source_ids[i]==doc.frames.front().positions[i].occurrence,"Wrong source identity");
+                            volume+=doc.find_occurrence(copy.source_ids[i])->calculated_source->volume;
+                        }
+                        if(copy.pattern)volume*=copy.pattern->count-1;
+                        check(volume>0&&std::abs(result->calculated_source->volume-volume)<volume*1.e-7,"Wrong frame copy volume");
+                    }
+                    const auto path=directory/(grouped?"copied.asmz":"released.asmz");
+                    doc.save(path);
+                    const auto reloaded=assembly::AssemblyDocument::load(path);
+                    check(reloaded.frame_copy_sources==doc.frame_copy_sources,"Lost frame binding on reopen");
+                    for(const auto& id:copies)check(reloaded.find_occurrence(id)->derived_copy->source_ids==
+                        doc.find_occurrence(id)->derived_copy->source_ids,"Lost member list on reopen");
+                };
+                verify(4,true);
+                window.show_derived_copy_properties(copies.front(),false);flush();
+                auto* edit=dynamic_cast<DerivedCopyDialog*>(window.properties_dialog_);
+                check(edit&&edit->derived_copy.source_ids==std::vector{frame.id},"Edit lost group");
+                edit->request_input(DerivedCopyDialog::first_source_field);flush();
+                pick_row(frame.positions.front().occurrence);
+                check(edit->derived_copy.source_ids==std::vector{frame.positions.front().occurrence},"Member selection failed");
+                edit->reject();flush();
+                verify(4,true);
+                const auto initial=current().document().find_occurrence(copies.front())->calculated_source->volume;
+                auto longer=current().document();
+                for(auto& sketch:longer.sketches)for(auto& point:sketch.points)if(point.x>399.)point.x=520.;
+                current().commit(std::move(longer));window.regenerate_active_document();flush();
+                verify(4,true);
+                check(current().document().find_occurrence(copies.front())->calculated_source->volume>initial,"Stale frame copy");
+                auto extra=current().document();
+                (void)extra.sketches.front().add_segment(0,600,520,600);
+                current().commit(std::move(extra));window.refresh_scene();flush();
+                auto* revised=open_frame(frame.id);
+                save_frame(revised);verify(5,true);
+                window.dissolve_frame(frame.id);flush();verify(5,false);
+                check(current().undo(),"Cannot undo dissolution");verify(5,true);
+                check(current().redo(),"Cannot redo dissolution");verify(5,false);
+                std::cout<<"Whole Frame Mirror and Pattern, member edit, expansion, dissolve and reopen passed\n";
+                return 0;
+            }
             const auto& parts=session.document().components;
             check(parts[0].source_path==parts[1].source_path&&parts[2].source_path==parts[3].source_path&&
                 parts[0].source_path!=parts[2].source_path,"Wrong number of generated files");

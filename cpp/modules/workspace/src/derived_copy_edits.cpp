@@ -1,3 +1,4 @@
+#include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/derived_copy_operations.hpp>
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/feature_reference_input.hpp>
@@ -268,6 +269,11 @@ bool commit_derived_copy(Workspace& live,const kernel::OcctKernel& kernel,const 
         part->session.commit(std::move(next),std::move(calculated));return true;
     }
     auto* assembly=live.open_assembly(edit.document_id);auto next=assembly->session.document();
+    if(assembly::follows_frame(next,value.parameters.source_ids)) {
+        next.frame_copy_sources[value.id]=value.parameters.source_ids;
+        try {value.parameters.source_ids=assembly::expand_frame_sources(next,value.parameters.source_ids);}
+        catch(const std::invalid_argument&){throw DerivedCopyError("invalid_source","Select an available source before this copy in its owning document.");}
+    } else next.frame_copy_sources.erase(value.id);
     const auto* source=next.find_occurrence(
         document::primary_derived_copy_source(value.parameters));
     if(!source)throw DerivedCopyError("invalid_source",

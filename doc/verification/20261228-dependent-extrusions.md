@@ -26,13 +26,41 @@ using internal profiles without draft or profile offset. Children must belong
 to the same Body and use resolved, unoffset references exclusively within
 the affected branch. External, mixed and ambiguous references, offsets,
 special solution branches and direction locks are excluded. Local coordinate
-changes cover basic point, line and circle profiles and ordinary linear,
-radius and diameter dimensions. Restrictions include tangent branches,
-limited or expression-driven dimensions and complex Sketch elements.
+changes include points, segments, circles, circular arcs, ellipses, elliptical
+arcs, polynomial and rational B-splines and interpolated curves. Circular
+arcs exchange their endpoint roles when handedness changes. Ellipses keep
+their parameter interval and reverse their local minor direction. Preserve
+the original point IDs, knots, weights, trim supports and outgoing handles.
+Signed coordinates, normal-side choices and orientation angles follow the
+new basis. Keep authored limits. An out-of-range value, an expression-driven
+dimension, a circular offset crossing its parameter seam, a linked external
+profile or a drawing template prevents automatic reflection.
 Unsupported cases retain the ordinary regeneration behavior. Reversal through
 a relation assignment is outside this path.
 
 A locally projected line from an exact planar face on the same affected branch is eligible when it resolves in the settled frame. Recompute the projection from its support and reflect the original native coordinates and dimension layout once. Never modify the referenced face. An already misplaced profile saved in an older build needs restoration from its last correct state.
+
+## Verification matrix
+
+The Windows regression uses the same direct feature edit for a cap, a side
+and a cap with a projected face line. Each configuration runs once with a
+rectangle and once with a curved profile. It alternates 12 → 17 → 12 → 17 mm
+while reversing the extrusion on every edit. Each intermediate state is
+checked after Undo and Redo, and the final one after native save, reopen and
+regeneration.
+
+| Case | Independent checks |
+| --- | --- |
+| All six fixtures | World positions of persisted points and swept ends, signed X/Y dimensions, attachment identity and selected side, successful calculation |
+| Curved fixtures | Five positions on each arc, ellipse, elliptical arc and B-spline, taking endpoint order into account, within 1e-7 mm of the reflected original |
+| Editable profile details | Locked driving arc radius, driving major and reference minor ellipse radii, ellipse rotation, line angle, tangent circle diameter, point-to-line distance, corner identity, explicit interpolation handle and rotated text contours |
+| Derived curves | Re-evaluate the equation against the stored poles and refresh the trimmed offset from its original source. Compare three positions of the refreshed offset. |
+| Projected face | Stable document, feature, face and reference IDs and point incidence on the resolved support |
+
+The GUI reversal and Sketcher manipulation tests are separate from this
+matrix. The matrix does not cover every dimension selection order, contact
+branch, fully constrained drag, annotation, imported block or image. It
+does not exercise all combinations of these cases through the GUI.
 
 ## Evidence
 

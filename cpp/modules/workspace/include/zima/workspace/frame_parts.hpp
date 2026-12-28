@@ -1,4 +1,5 @@
 #pragma once
+#include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_draft.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -454,6 +455,8 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         assembly::AssemblyDocument& next,assembly::FrameDefinition frame,const StockPaths& paths,
         std::span<const Member> members,Output& output){
     using namespace assembly;
+    const auto frame_id=frame.id;
+    std::set<std::string> added;
     auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
     std::map<std::string,FramePosition> previous;
     decltype(previous_secondary_cuts(frame)) secondary;
@@ -558,6 +561,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         item.body_color_override=current?current->body_color_override:std::nullopt;
         if(current)*current=std::move(item);
         else{
+            if(!next.frame_copy_sources.empty())added.insert(item.occurrence_id);
             next.insert_history_entry(AssemblyDocument::HistoryKind::Component,item.occurrence_id);
             next.components.push_back(std::move(item));
         }
@@ -565,6 +569,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     // Deselected sketches release their occurrences as ordinary Parts.
     if(saved==next.frames.end())next.frames.push_back(std::move(frame));
     else *saved=std::move(frame);
+    refresh_frame_sources(next,frame_id,added);
 }
 
 // Preserve the identities and order of existing positions. The user must

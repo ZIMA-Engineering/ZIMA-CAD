@@ -4,6 +4,9 @@
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/document/feature_direction.hpp>
+#include <zima/sketcher/curve_geometry.hpp>
+#include <zima/sketcher/equation_curve.hpp>
+#include <zima/sketcher/text_geometry.hpp>
 #include <zima/document/feature_rotation_span.hpp>
 #include <iostream>
 #include <cmath>
@@ -12,7 +15,7 @@
 using namespace zima;using commands::Json;namespace fs=std::filesystem;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
-void dependent_profile(bool side,const fs::path& directory,bool projected=false) {
+void dependent_profile(bool side,const fs::path& directory,bool projected=false,bool curves=false) {
     using namespace zima;
     kernel::OcctKernel kernel;
     auto doc=document::PartDocument::create_default();
@@ -63,6 +66,47 @@ void dependent_profile(bool side,const fs::path& directory,bool projected=false)
         (void)sketch.add_point_on_line_constraint(sketch.points.front().id,line.id);
         (void)sketch.add_point_on_line_constraint(sketch.points.front().id,"sketch_axis:y");
     }
+    if(curves) {
+        // Three different closed cut-outs plus a construction arc and an
+        // interpolating cubic with an explicitly authored tangent handle.
+        const double y=projected?9.:1.;
+        const auto arc=sketch.add_arc(.5,y,.8,y,.2,y);
+        (void)sketch.add_segment(.2,y,.8,y);
+        const auto oval=sketch.add_ellipse(1.5,y,1.82,y+.24,1.38,y+.16);
+        (void)sketch.add_bspline({{2.1,y},{2.2,y+.45},{2.65,y+.3},{2.85,y}},3);
+        (void)sketch.add_segment(2.85,y,2.1,y);
+        (void)sketch.add_elliptical_arc(7,y,9,y,7,y-1,9,y,7,y+1,true,true);
+        (void)sketch.add_bspline({{-6,y},{-4,y+.6},{-3,y-.4},{-2,y}},3,false,true,1.e-6,true);
+        auto& spline=sketch.bsplines.back();
+        spline.handles[spline.control_point_ids.at(1)]={.12,.4};
+        auto radius=sketch.create_arc_radius_dimension(arc);
+        radius.locked=true;
+        sketch.dimensions.push_back(radius);
+        sketch.dimensions.push_back(sketch.create_ellipse_radius_dimension(oval,true));
+        auto minor=sketch.create_ellipse_radius_dimension(oval,false);
+        minor.driving=false;
+        sketch.dimensions.push_back(minor);
+        sketch.dimensions.push_back(sketch.create_ellipse_rotation_dimension(oval));
+        const auto axis=sketch.add_segment(-8,y+4,-5,y+5,1.e-6,true);
+        const auto offset=sketch.add_offset(axis,.5,side);
+        (void)sketch.retain_curve_intervals(offset,{{.2,.7}});
+        sketch.set_geometry_role({offset},sketcher::GeometryRole::Construction);
+        sketch.dimensions.push_back(sketch.create_segment_dimension(axis,sketcher::DimensionKind::Angle));
+        const auto circle=sketch.add_circle(6,y+5,.75,true);
+        sketch.dimensions.push_back(sketch.create_circle_diameter_dimension(circle));
+        const auto tangent=sketch.add_segment(4,y+5.75,8,y+5.75,1.e-6,true);
+        (void)sketch.add_tangent_constraint(tangent,circle);
+        const auto point=sketch.circles.front().center_point_id;
+        sketch.dimensions.push_back(sketch.create_point_line_dimension(point,axis));
+        const auto equation=sketcher::set_equation(sketch,{},{"12+2*t","3+t*t","0","1",""});
+        sketch.set_geometry_role({equation},sketcher::GeometryRole::Construction);
+        auto label=sketcher::Sketch::create_text();
+        label.value="F";label.angle_degrees=26.;label.anchor_x=2.;label.anchor_y=-7.;
+        label.modeling_geometry=false;
+        sketcher::rebuild_text_contours(label);
+        sketch.add_text(label);
+        (void)sketch.add_corner_fillet(lines[1],lines[2],.14);
+    }
     workspace::commit_profile(live,kernel,id,child,workspace::ProfileEditMode::Create,sketch);
     const auto snapshot=session().document();
     const auto sample=[&](const document::PartDocument& d) {
@@ -85,6 +129,36 @@ void dependent_profile(bool side,const fs::path& directory,bool projected=false)
             end.x+=s.resolved_normal.x*v;end.y+=s.resolved_normal.y*v;end.z+=s.resolved_normal.z*v;
             points.push_back(end);
         }
+        if(curves) {
+            const auto& original=*std::ranges::find(snapshot.sketches,sketch.id,&sketcher::Sketch::id);
+            check(s.arcs.size()==1&&s.ellipses.size()==1&&s.elliptical_arcs.size()==1&&
+                s.bsplines.size()==4&&s.dimensions[2].locked&&!s.dimensions[4].driving,"Lost curve definition");
+            const auto sample_curve=[&](const std::string& id,bool swapped=false) {
+                const auto curve=sketcher::sketch_curve_geometry(s,id);
+                for(const double t:{0.,.17,.5,.81,1.}) {
+                    const auto p=kernel::bspline_value(curve,swapped?1.-t:t);
+                    points.push_back(s.world_point(p.x,p.y));
+                }
+            };
+            for(const auto& a:original.arcs)sample_curve(a.id,a.start_point_id!=s.arcs.front().start_point_id);
+            for(const auto& e:original.ellipses)sample_curve(e.id);
+            for(const auto& e:original.elliptical_arcs)sample_curve(e.id);
+            for(const auto& sp:original.bsplines)sample_curve(sp.id);
+            check(s.corner_radii.size()==1&&s.corner_radii.front().id==original.corner_radii.front().id,
+                "Lost rounded junction");
+            const auto eq=std::ranges::find_if(s.bsplines,[](const auto& sp){return sp.equation.has_value();});
+            check(eq!=s.bsplines.end()&&sketcher::matches_equation(s,*eq),"Equation no longer drives its own poles");
+            for(const auto& contour:s.texts.at(0).contours)
+                for(const auto& p:contour)points.push_back(s.world_point(p[0],p[1]));
+            auto checked=s;
+            checked.refresh_curve_dependencies();
+            const auto offset=checked.offsets.at(0);
+            check(!offset.broken&&offset.source_id==original.offsets.at(0).source_id,"Offset reference lost");
+            for(const auto t:{0.,.5,1.}) {
+                const auto p=kernel::bspline_value(sketcher::sketch_curve_geometry(checked,offset.id),t);
+                points.push_back(s.world_point(p.x,p.y));
+            }
+        }
         return points;
     };
     const auto initial=sample(snapshot);
@@ -94,7 +168,7 @@ void dependent_profile(bool side,const fs::path& directory,bool projected=false)
         const auto& s=*std::ranges::find(d.sketches,sketch.id,&sketcher::Sketch::id);
         check(std::abs(s.dimensions[0].value-(s.points[1].x-s.points[0].x))<1e-8 &&
               std::abs(s.dimensions[1].value-(s.points[2].y-s.points[1].y))<1e-8,"Signed dimension drifted");
-        check(actual.size()==8&&actual.size()==initial.size(),"Dependent point count changed");
+        check(actual.size()>=8&&actual.size()==initial.size(),"Dependent point count changed");
         for(std::size_t i=0;i<actual.size();++i) {
             const auto a=actual[i],b=initial[i];
             check(std::hypot(a.x-b.x,a.y-b.y,a.z-(reversed?-1:1)*(b.z+height-12))<1e-7,
@@ -121,6 +195,8 @@ void dependent_profile(bool side,const fs::path& directory,bool projected=false)
 
 void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     dependent_profile(true,directory);dependent_profile(false,directory);dependent_profile(false,directory,true);
+    dependent_profile(true,directory,false,true);dependent_profile(false,directory,false,true);
+    dependent_profile(false,directory,true,true);
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
     command_host::Host host(live,kernel,directory,options);

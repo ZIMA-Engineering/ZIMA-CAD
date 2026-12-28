@@ -192,6 +192,21 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         if(!retain_creation_scene)derived_copy_assembly_preview_=std::move(preview);
         const auto source_document=std::make_shared<assembly::AssemblyDocument>(document);
         for(const auto& choice:choices.items) {
+            if(choice.kind==workspace::CopySourceKind::Frame) {
+                const auto frame=std::ranges::find(document.frames,choice.id,&assembly::FrameDefinition::id);
+                const auto label=tr("Frame structure %1").arg(int(frame-document.frames.begin())+1);
+                sources.emplace(choice.id,MirrorSource{label,{},false,[source_document,frame_id=choice.id] {
+                    auto isolated=*source_document;
+                    const auto group=std::ranges::find(isolated.frames,frame_id,&assembly::FrameDefinition::id);
+                    std::set<std::string> ids;
+                    for(const auto& position:group->positions)ids.insert(position.occurrence);
+                    std::erase_if(isolated.components,[&](const auto& c){return !ids.contains(c.occurrence_id);});
+                    for(auto& c:isolated.components)c.visible=true;
+                    isolated.dependencies.clear();isolated.constructions.clear();
+                    return isolated.build_scene();
+                }});
+                continue;
+            }
             const auto& source=*document.find_occurrence(choice.id);
             sources.emplace(source.occurrence_id,MirrorSource{QString::fromStdString(source.name),{},false,
                 [source_document,occurrence=source.occurrence_id] {
@@ -220,6 +235,13 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
                 ?feature->mechanics_binding().parent_id:candidate.owner_id;
             if(sources.contains(owner))return owner;
             return {};
+        }
+        if(candidate.instance_path==prefix&&candidate.kind==viewer::CandidateKind::Container&&
+           sources.contains(candidate.owner_id)) {
+            const auto* owner=workspace_.open_assembly(document_id);
+            if(owner&&std::ranges::any_of(owner->session.document().frames,[&](const auto& frame) {
+                return frame.id==candidate.owner_id;
+            }))return candidate.owner_id;
         }
         const auto path=assembly::InstancePath::decode(candidate.instance_path),parent=assembly::InstancePath::decode(prefix);
         if(path.occurrence_ids.size()!=parent.occurrence_ids.size()+1||!std::equal(parent.occurrence_ids.begin(),parent.occurrence_ids.end(),path.occurrence_ids.begin()))return {};
@@ -825,7 +847,11 @@ bool AssemblyWorkspaceWindow::accept_derived_copy_tree_reference(QTreeWidgetItem
     auto* dialog=dynamic_cast<DerivedCopyDialog*>(properties_dialog_);if(!dialog||dialog->active_input()<0||!feature_reference_pick_)return false;
     viewer::ViewerCandidate candidate;candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
     candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();const auto kind=item->data(0,Qt::UserRole+3).toString();
-    if(dialog->is_source_input(dialog->active_input()))
+    if(kind=="assembly-frame"&&dialog->is_source_input(dialog->active_input())) {
+        if(item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id()||
+           candidate.instance_path!=workspace_.active_occurrence_path())return true;
+        candidate.kind=viewer::CandidateKind::Container;
+    } else if(dialog->is_source_input(dialog->active_input()))
         candidate.kind=candidate.instance_path.empty()?
             viewer::CandidateKind::Container:viewer::CandidateKind::Occurrence;
     else if(dialog->active_input()==DerivedCopyDialog::path_field) {

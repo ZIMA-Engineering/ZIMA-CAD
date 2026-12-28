@@ -1,3 +1,4 @@
+#include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/cfd_study_storage.hpp>
 #include "scene_validation.hpp"
@@ -3800,6 +3801,24 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
             std::map<std::string, std::string>{});
         document.components.push_back(std::move(component));
     }
+    // 82 -> 83. Earlier documents always have explicit occurrence rows,
+    // even if the list happens to equal the members of a complete frame.
+    if(root.contains("frame_copy_sources")) {
+        const auto& links=root.at("frame_copy_sources");
+        if(conversion.source_version<83||!links.is_object())throw std::runtime_error("Invalid Assembly Container data");
+        links.get_to(document.frame_copy_sources);
+        for(const auto& [id,rows]:document.frame_copy_sources) {
+            const auto* copy=document.find_occurrence(id);
+            if(!copy||!copy->derived_copy||!follows_frame(document,rows))
+                throw std::runtime_error("Invalid Assembly Container data");
+            // Failed edits keep the previous published occurrences for repair.
+            const bool failed=std::ranges::any_of(rows,[&](const auto& row) {
+                const auto* f=source_frame(document,row);return f&&f->unresolved;
+            });
+            if(!failed&&expand_frame_sources(document,rows)!=copy->derived_copy->source_ids)
+                throw std::runtime_error("Invalid Assembly Container data");
+        }
+    }
     for (const auto& source : root.at("dependencies")) {
         ComponentDependency dependency;
         dependency.dependency_id = source.at("dependency_id").get<std::string>();
@@ -3997,7 +4016,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 82},
+        {"format", "zima-cad-cpp"}, {"format_version", 83},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4031,6 +4050,7 @@ nlohmann::json AssemblyDocument::serialized(
         {"dependencies", std::move(dependencies_json)},
     };
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
+    if(!frame_copy_sources.empty())root["frame_copy_sources"]=frame_copy_sources;
     for(const auto& [copy,origin]:frame_copy_origins){
         const auto* a=find_occurrence(copy);
         const auto* b=find_occurrence(origin);
@@ -4052,7 +4072,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "68"},
+        {"format_version", "69"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

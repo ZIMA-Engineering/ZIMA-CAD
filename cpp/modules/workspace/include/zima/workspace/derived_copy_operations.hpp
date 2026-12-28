@@ -8,7 +8,7 @@ public:
     DerivedCopyError(const char* code,const char* message):std::runtime_error(message),code(code){}
     const char* code;
 };
-enum class CopySourceKind { Body, Boolean, Solid, Component };
+enum class CopySourceKind { Body, Boolean, Solid, Component, Frame };
 struct CopySource {
     std::string id,name;
     CopySourceKind kind{};

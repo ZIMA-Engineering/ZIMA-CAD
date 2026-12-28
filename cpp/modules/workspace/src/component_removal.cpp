@@ -41,6 +41,7 @@ assembly::AssemblyDocument prepare_component_removal(const Workspace& live,const
             extrusion.extent=document::ExtrusionExtent::Blind;extrusion.target_face={};extrusion.target_surface_triangles.clear();
         }
     }
+    for(const auto& id:selected)next.frame_copy_sources.erase(id);
     std::erase_if(next.frame_copy_origins,[&](const auto& link){
         return selected.contains(link.first)||selected.contains(link.second);
     });

@@ -177,7 +177,8 @@ Start/End, together with the factory and release acceptance boundary.
 - Activate the filename to see document tools. The [Simulations](doc/development/20261228-simulations.md) group opens FEM, CFD, Analysis and Assembly Mechanisms. Inspect vorticity and Q or combine pressure resultants from distinct bodies.
 - [Component inputs](doc/RELATIONS.md#component-inputs) carry a typed angle or length from an Assembly through a subassembly to an explicitly enabled Part on Regenerate.
 - [Screw flight](doc/development/20261228-screw-flight.md) produces an independent formed Part, a sheet blank or a cutting DXF with diameter corrections and an optional single slit.
-- Direct reversal of a simple one-sided extrusion can reflect eligible [dependent cap and side profiles](doc/verification/20261228-dependent-extrusions.md), including supported projected face references.
+- Direct reversal of a simple one-sided extrusion can reflect eligible [dependent cap and side profiles](doc/verification/20261228-dependent-extrusions.md), including arcs, ellipses, splines and supported projected face references.
+- Assembly Mirror and Pattern can follow a [complete frame](doc/guides/assembly.md#trim-and-reuse-frame-members) as its membership changes. Dissolve keeps the current members as individual sources. Saving writes Assembly format 69 (payload 83).
 
 ## Build and run
 

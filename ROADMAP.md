@@ -2,6 +2,8 @@
 
 ## Development checklist, 2026-12-28
 
+- [x] Allow Assembly Mirror and Pattern to track membership of a frame, including newly confirmed profiles. Convert the selection to individual members on Dissolve.
+
 - [x] Unify Simulations and separate model, file and individual study activation. Add pressure summation, vorticity and Q diagnostics.
 - [ ] Follow the [solver and results plan](doc/development/20261228-simulations.md) for field transfer, transient coupling, multiple layers and free surfaces.
 - [x] Generate [screw flights](doc/development/20261228-screw-flight.md) and corrected sector or slit blanks. Verify production allowances with trial pieces before reusing them.

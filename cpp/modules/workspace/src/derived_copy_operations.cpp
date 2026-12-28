@@ -1,3 +1,4 @@
+#include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/derived_copy_operations.hpp>
 #include <algorithm>
 namespace zima::workspace {
@@ -31,7 +32,10 @@ DerivedCopyDefinition derived_copy_definition(const Workspace& live,const std::s
         const auto* component=assembly->session.document().find_occurrence(object);
         if(!component)throw DerivedCopyError("object_not_found","The requested derived copy does not exist in this document.");
         if(!component->derived_copy)throw DerivedCopyError("wrong_feature","This object is not a Mirror or Pattern.");
-        return {component->occurrence_id,component->name,component->visible,component->copy_placement,*component->derived_copy};
+        auto parameters=*component->derived_copy;
+        const auto& groups=assembly->session.document().frame_copy_sources;
+        if(auto it=groups.find(object);it!=groups.end())parameters.source_ids=it->second;
+        return {component->occurrence_id,component->name,component->visible,component->copy_placement,std::move(parameters)};
     }
     throw DerivedCopyError("unsupported_document","Derived copies require an open Part or Assembly.");
 }
@@ -88,6 +92,14 @@ CopySources derived_copy_sources(const Workspace& live,const std::string& id,con
             ++result.boundary;
             if(!component.suppressed&&(object.empty()?assembly->session.document().history_visible(component.occurrence_id):true))
                 result.items.push_back({component.occurrence_id,component.name,CopySourceKind::Component,component.visible});
+        }
+        const auto& doc=assembly->session.document();
+        if(!doc.frames.empty()) {
+            std::set<std::string> allowed;
+            for(const auto& source:result.items)allowed.insert(source.id);
+            for(const auto& frame:doc.frames)if(!frame.unresolved&&!frame.positions.empty()&&
+                std::ranges::all_of(frame.positions,[&](const auto& p){return allowed.contains(p.occurrence);}))
+                result.items.push_back({frame.id,frame.id,CopySourceKind::Frame,true});
         }
         return result;
     }
