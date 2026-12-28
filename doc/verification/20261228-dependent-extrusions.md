@@ -64,6 +64,17 @@ does not exercise all combinations of these cases through the GUI.
 
 ## Evidence
 
+- Additional Windows checks exercised native tangency, offset tangency on
+  circular and noncircular supports and Undo after deleting an offset. An
+  older UI test looked for Construction Properties after finishing a Sketch.
+  It never confirmed Sketch Properties. With the test corrected on main, the
+  Windows run confirmed the restored 3 mm offset after saving and reopening.
+  This changes only the test driver after the 2026122801 application snapshot.
+- The Qt offscreen plugin failed to pick an endpoint in the spline tangency
+  fixture. The Windows platform plugin passed endpoint picking, repeated
+  dragging, tangency, closure, Undo/Redo and reopen for both spline types.
+  Offscreen picking is still unverified.
+
 - A three-extrusion sample with a projected face line failed the cap check before this fix. After reversal, save and reopen on a copy, independent OCCT subtraction of the two corresponding solid pairs against reflected originals left zero volume in both directions. Pairwise checks avoided compound contact warnings. The largest analytical bound error was below 7e-11 mm. The new regression also checks the projected reference after Undo and Redo.
 
 - `zima_cpp_feature_direction_command_tests` creates a 20 × 16 × 12 mm

@@ -8006,7 +8006,16 @@ int verify_sketch_offset_ui(QApplication& application,const std::filesystem::pat
     auto* undo=window.findChild<QAction*>("undoAction");if(!verify(undo&&undo->isEnabled(),"Offset delete is not undoable"))return 1;undo->trigger();flush();
     if(!verify(std::ranges::any_of(view->mesh().edges,[&](const auto& edge){return edge.reference.semantic_key==key;})&&analysis_rows()==0,"Undo failed to restore offset or inserted model analysis into Sketcher"))return 1;
     window.findChild<QAction*>("finishSketchAction")->trigger();flush();
-    for(auto* candidate:window.findChildren<QDialog*>())if(auto* parent=dynamic_cast<zima::app::ConstructionPropertiesDialog*>(candidate);parent&&parent->isVisible())parent->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+    QPointer<zima::app::SketchPropertiesDialog> properties;
+    for(auto* candidate:window.findChildren<QDialog*>())
+        if(auto* parent=dynamic_cast<zima::app::SketchPropertiesDialog*>(candidate);parent&&parent->isVisible())
+            properties=parent;
+    if(!verify(properties,"Offset did not return to Sketch Properties"))return 1;
+    auto* buttons=properties->findChild<QDialogButtonBox*>();
+    auto* confirm=buttons?buttons->button(QDialogButtonBox::Ok):nullptr;
+    if(!verify(confirm&&confirm->isEnabled(),"Offset Sketch Properties cannot be confirmed"))return 1;
+    confirm->click();flush();
+    if(!verify(!properties||!properties->isVisible(),"Offset Sketch Properties rejected OK"))return 1;
     window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
     const auto saved=PartDocument::load(path);
     if(!verify(saved.sketches.front().offsets.size()==1&&saved.sketches.front().offsets.front().distance==3,"Offset edit/Cancel/persistence transaction failed"))return 1;
