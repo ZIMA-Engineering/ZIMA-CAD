@@ -1,0 +1,59 @@
+# Reflecting dependent extrusion profiles, 2026-12-28
+
+A direct edit in the shared profile commit path can reverse an existing
+one-sided solid extrusion. Its Sketch frame must remain unchanged.
+The ordinary placement solver recomputes the settled frames of dependent
+features. For a unit normal `n` to the parent's Sketch, the reflected
+vector is `v - 2 n (n · v)`. Compare that result for each old child axis
+with the positive and negative settled axis to a tolerance of 1e-10.
+Only a signed axis mapping with determinant -1 qualifies. Check the origin
+separately, allowing travel along the parent normal by the change in depth,
+with a 1e-7 mm positional tolerance.
+
+The edit changes the remaining local Sketch signs and the child's extrusion
+direction as required. Signed X/Y dimensions and their layout positions
+follow the same basis change. A deeper descendant sees the recalculated
+parent before its own mapping. Siblings can share a calculation. The change
+lives in the original edit transaction. No new history entry, reference
+type, native format or shared placement behavior is required.
+
+## Boundaries
+
+The entry condition is a change in the parent's side reversal flag in
+`workspace::commit_profile`. A same-direction length edit retains normal
+regeneration. Both features must be active one-sided blind solid extrusions
+using internal profiles without draft or profile offset. Children must belong
+to the same Body and use resolved, unoffset references exclusively within
+the affected branch. External, mixed and ambiguous references, offsets,
+special solution branches and direction locks are excluded. Local coordinate
+changes cover basic point, line and circle profiles and ordinary linear,
+radius and diameter dimensions. Restrictions include tangent branches,
+limited or expression-driven dimensions and complex Sketch elements.
+Unsupported cases retain the ordinary regeneration behavior. Reversal through
+a relation assignment is outside this path.
+
+## Evidence
+
+- `zima_cpp_feature_direction_command_tests` creates a 20 × 16 × 12 mm
+  parent with an asymmetric 3 × 2 × 4 mm child. One case references the
+  cap. The other references two side planes and uses the cap for position.
+  Alternating between opposite sides at 17 and 12 mm checks eight world
+  corners, signed dimensions, exact reference identity, calculation errors,
+  Undo, Redo, save/reopen and explicit regeneration.
+- A separate two-extrusion Part was tested on a copy. The previous behavior
+  reduced two solids to one. The new result preserved two solids and the
+  five placement references. Independent OCCT checks reflected the original
+  STEP solids and subtracted each corresponding pair in both directions.
+  Both subtractions returned zero residual solids without warnings for each
+  pair, also after reopening. The maximum difference of analytical bounds
+  was below 8e-11 mm. A compound comparison produced warnings at the shared
+  boundary, so individual solid comparisons are the reported check.
+- The Windows unit-entry and side-reversal GUI contracts passed. The latter
+  drives the actual mouse handle through zero on a separate Feature fixture
+  and checks repeated swaps, locks, Cancel, OK, Undo/Redo and native reopen.
+- The two-extrusion sample was edited through commands. The original model
+  and library were left untouched. Mouse dragging on that sample, nested
+  generations, different selected contact sides, angled supports, external
+  references, cuts, driven parameter variants, complex Sketch constraints,
+  mixed attachment types and Linux require separate verification. No change
+  to Sketcher dragging or constraint solving is claimed.

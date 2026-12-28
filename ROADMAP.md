@@ -1,5 +1,32 @@
 # ZIMA-CAD Roadmap
 
+## Development checklist, 2026-12-28
+
+- [x] Group FEM and CFD under Simulations in Parts and Assemblies. Keep
+  Part document tools accessible from the filename and the Tree.
+- [x] Support [direct reversal of eligible dependent profiles](doc/verification/20261228-dependent-extrusions.md)
+  without changing the placement contract or native document schema.
+- [ ] Test mouse gestures on dependent profiles, deeper branches, angular and
+  tangent constraints, mixed supports, external references, cuts and offsets.
+- [x] Add [optional SolidWorks, Fusion and Inventor transfers](doc/development/20261228-cad-interchange.md)
+  with checked recovery of simple extrusions.
+- [ ] Verify larger assemblies, translated names, configurations and
+  vendor reference solids. Evaluate NX, Creo and CATIA beyond neutral input.
+  Include independent Linux verification and converter packaging review.
+- [x] Import grouped IFC files through isolated IfcConvert. Verify the
+  [standalone IFC4 technology handoff](tools/ifc/README.md) on two pipe occurrences.
+- [ ] Add read-only groups, transparency, selection and collision controls,
+  typed BIM attributes, GlobalId updates with separate topology matching,
+  PDM revision tracking and explicit survey transforms. Extend analytical
+  export beyond straight pipes. Verify Archicad MEP editing, Revit and Tekla round trips.
+- [x] Exercise [declared component input and flexible route experiments](doc/development/20261228-component-inputs-and-flexible-routes.md)
+  without writing shared sources.
+- [ ] Complete dependency discovery, Family overrides, geometry inputs,
+  atomic cross-document Undo/Redo and GUI binding on explicit Regenerate.
+- [ ] Resolve Sweep faces, constrained routes and parallel conductors.
+  Stop the mechanism at the first infeasible pose and report the limit.
+  Reuse spring motion for extensible straight spans.
+
 ## FEM parallelism — planned
 
 Measure a serial baseline on representative Parts and Assemblies, then try

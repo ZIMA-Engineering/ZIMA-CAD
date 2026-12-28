@@ -164,6 +164,24 @@ The current [Feature direction verification](doc/verification/20261022-feature-s
 documents physical side reversal with stable parameter panels and logical
 Start/End, together with the factory and release acceptance boundary.
 
+## Development build, 2026-12-28
+
+- [CAD exchange](doc/development/20261228-cad-interchange.md) adds optional
+  SolidWorks Part and Assembly conversion through OpenSWX, Fusion F3D and
+  Inventor IPT conversion through MitCad, and checked recovery of selected
+  extrusions. See the [import instructions](doc/IMPORT_COMMANDS.md) for setup.
+- [IFC coordination](tools/ifc/README.md) imports a building file as a
+  grouped reference snapshot. A separate experimental tool can export
+  selected technology with IFC4 meshes, analytical straight pipes, materials,
+  systems and ports.
+- Parts and Assemblies group FEM and CFD under **Simulations**. In a Part,
+  activate the filename to see document tools or enter a mode from its Tree
+  group. The Part node keeps modeling commands in focus.
+- Direct reversal of a simple one-sided extrusion can reflect eligible
+  [dependent cap and side profiles](doc/verification/20261228-dependent-extrusions.md).
+  The [component inputs and flexible span experiments](doc/development/20261228-component-inputs-and-flexible-routes.md)
+  run in tests only.
+
 ## Build and run
 
 The C++ build requires CMake 3.24+, a C++20 compiler, Qt 6.5+ (Core, Gui,

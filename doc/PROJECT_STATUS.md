@@ -5,6 +5,17 @@ retain their earlier finite verification, including the 2026-11-23 Render/FEM
 review. Dated proposals and historical release records remain evidence for their
 original scope; they are not the current feature backlog.
 
+## Windows development build, 2026-12-28
+
+The current branch adds the Simulations Tree group, contextual Part tools,
+[dependent profile reversal](verification/20261228-dependent-extrusions.md)
+and [optional CAD converters](development/20261228-cad-interchange.md).
+[IFC coordination](../tools/ifc/README.md) includes grouped import and a
+separate experimental IFC4 exporter. The
+[component input and route solvers](development/20261228-component-inputs-and-flexible-routes.md)
+are test prototypes. The [roadmap](../ROADMAP.md) tracks remaining integration
+and verification. These changes have no new release tag.
+
 ## Current release boundary
 
 Signed Windows [2026121101](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026121101)
