@@ -151,7 +151,11 @@ class Fasteners(unittest.TestCase):
             ('05-NUTS/12-WHEEL/02-CONICAL',2),('06-WASHERS/07-SPHERICAL',5)]
         for path,count in families:
             page=pages[path];self.assertEqual(len(page['rows']),count)
-            folder=ROOT/self.data['root']/path;models=list(folder.glob('*.prtz'));self.assertEqual(len(models),count)
+            folder=ROOT/self.data['root']/path
+            # The generated Family sits beside its individual catalogue rows.
+            models=list(folder.glob('*.prtz'))
+            self.assertEqual(len([m for m in models if not m.stem.endswith('-generated')]),count)
+            self.assertEqual(len([m for m in models if m.stem.endswith('-generated')]),1)
             for model in models:
                 doc=configparser.RawConfigParser();doc.read(model,encoding='utf-8')
                 values=json.loads(doc['UserParameterValues']['Data'])
@@ -238,6 +242,33 @@ class Fasteners(unittest.TestCase):
         normal=next(f for f in reviewed['families'] if f['standard']=='ISO 7089')
         self.assertEqual(next(s for s in normal['sizes'] if s['nominal_mm']==5)['thickness_mm'],1)
         self.assertEqual(next(s for s in normal['sizes'] if s['nominal_mm']==64)['bore_mm'],70)
+
+    def test_iso4017_family_lengths_and_clearance(self):
+        from fastener_set_rows import entries
+        page=next(p for p in self.data["pages"] if p["path"].endswith("01-HEX-HEAD/03-FULL-AB"))
+        lengths={}
+        suppliers=set()
+        for section in page["sections"]:
+            if not section["source_table"].endswith("#1"):
+                continue
+            for i,label in enumerate(section["headers"][3:],3):
+                d=float(label.split("M")[1].rstrip(")").replace(",","."))
+                lengths[d]=[int(r[0]) for r in section["rows"] if r[i].startswith("+")]
+                suppliers.update((d,int(r[0])) for r in section["rows"] if r[i]=="*")
+        self.assertEqual(suppliers,{(16,180),(16,200),(18,200)})
+        self.assertEqual(len(lengths),29)
+        for item in entries():
+            if item["role"]!="screw":
+                continue
+            path=ROOT/self.data["root"]/item["file"]
+            table=json.loads(next(line[13:] for line in path.read_text(encoding="utf-8").splitlines()
+                                   if line.startswith("family_table=")))
+            rows=[int(r["values"]["d12"]) for r in table["instances"]]
+            self.assertEqual(rows,item["lengths"])
+            self.assertEqual(rows,lengths[item["size"]])
+            self.assertLessEqual(max(rows),min(10*item["size"],200))
+            if item["size"]==10:
+                self.assertEqual(item["clearance"],[10.5,11.,12.])
 
     def test_all_split_cells_reassemble_without_loss(self):
         restored = {}

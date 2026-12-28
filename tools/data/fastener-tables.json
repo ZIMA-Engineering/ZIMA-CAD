@@ -17415,6 +17415,15 @@
       "Поиск",
       "Szukaj",
       "Cerca"
+    ],
+    "iso4017_lengths": [
+      "ISO 4017:2022, obr. 1. Značka + označuje délku pro automatický výběr. Hvězdička * označuje delší dodavatelské provedení mimo normalizovaný rozsah. Před objednáním ověřte konkrétní provedení.",
+      "ISO 4017:2022, Figure 1. A + marks a length for automatic selection. An asterisk * marks a longer supplier item outside the standard range. Check the exact specification before ordering.",
+      "ISO 4017:2022, Bild 1. Ein + kennzeichnet eine Länge für die automatische Auswahl. Ein Stern * kennzeichnet eine längere Lieferantenausführung außerhalb des Normbereichs. Ausführung vor der Bestellung prüfen.",
+      "ISO 4017:2022, figure 1. Le signe + indique une longueur pour la sélection automatique. Un astérisque * indique une longueur supérieure à la plage normalisée, proposée par un fournisseur. Vérifiez la référence avant de commander.",
+      "ISO 4017:2022, рисунок 1. Знак + отмечает длину для автоматического выбора. Звёздочка * отмечает более длинный винт из каталога поставщика за пределами стандартного диапазона. Перед заказом проверьте исполнение.",
+      "ISO 4017:2022, rys. 1. Znak + oznacza długość do wyboru automatycznego. Gwiazdka * oznacza dłuższą śrubę z oferty dostawcy poza zakresem normy. Przed zamówieniem sprawdź wersję.",
+      "ISO 4017:2022, figura 1. Il segno + indica una lunghezza per la selezione automatica. Un asterisco * indica una vite più lunga a catalogo, fuori dall’intervallo normato. Verificare la versione prima di ordinare."
     ]
   },
   "sources": {
@@ -17793,6 +17802,18 @@
     "iso2982_sec": {
       "label": "ISO 2982-2:2013",
       "url": "https://www.iso.org/standard/60131.html"
+    },
+    "wuerth_16_180": {
+      "label": "Würth M16 × 180",
+      "url": "https://eshop.wuerth.de/Hexagonal-bolt-with-thread-up-to-head-ISO-4017-hot-dip-galvanised-88U-steel-TZN-SCR-HEX-ISO4017-88U-HDG-WS24-M16X180/415316%20180.sku/en/US/EUR/"
+    },
+    "wuerth_16_200": {
+      "label": "Würth M16 × 200",
+      "url": "https://eshop.wuerth.de/Hexagon-bolt-with-thread-up-to-the-head-ISO-4017-steel-88-plain-SCR-HEX-ISO4017-88-WS24-M16X200/005516%20200.sku/en/US/EUR/"
+    },
+    "contorion_18_200": {
+      "label": "Contorion M18 × 200",
+      "url": "https://www.contorion.de/p/iso-4017-sechskantschraube-vg-m18x200-stahl-8-8-blank-54337186"
     }
   },
   "pages": [
@@ -23632,11 +23653,15 @@
         "pair_order",
         "brackets",
         "shade_B",
-        "product_grade_explanation"
+        "product_grade_explanation",
+        "iso4017_lengths"
       ],
       "sources": [
         "iso4017_2022",
-        "iso4759-1_2000"
+        "iso4759-1_2000",
+        "wuerth_16_180",
+        "wuerth_16_200",
+        "contorion_18_200"
       ],
       "figures": [
         {
@@ -23873,7 +23898,7 @@
               "2",
               "±0,2",
               "−",
-              "+",
+              "—",
               "—",
               "—",
               "—",
@@ -24846,7 +24871,7 @@
               "±2 [B]",
               "—",
               "—",
-              "+ [B]",
+              "*",
               "+ [B]",
               "+ [B]",
               "+ [B]",
@@ -24861,8 +24886,8 @@
               "±2,3 [B]",
               "—",
               "—",
-              "+ [B]",
-              "+ [B]",
+              "*",
+              "*",
               "+ [B]",
               "+ [B]",
               "+ [B]",
@@ -66864,7 +66889,7 @@
           "2",
           "±0,2",
           "−",
-          "+",
+          "",
           "",
           "",
           "",
@@ -67772,7 +67797,7 @@
           "±2 [B]",
           "",
           "",
-          "+ [B]",
+          "*",
           "+ [B]",
           "+ [B]",
           "+ [B]",
@@ -67787,8 +67812,8 @@
           "±2,3 [B]",
           "",
           "",
-          "+ [B]",
-          "+ [B]",
+          "*",
+          "*",
           "+ [B]",
           "+ [B]",
           "+ [B]",

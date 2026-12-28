@@ -3,6 +3,7 @@
 #include <zima/workspace/native_documents.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/workspace/routing_ports.hpp>
+#include <zima/workspace/component_set.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
@@ -221,8 +222,13 @@ void inspect(const fs::path& path) {
 #include "engineering_bearings.inc"
 #include "engineering_sections.inc"
 #include "engineering_heating.inc"
+#include "engineering_fastener_sets.inc"
 }
 int main(int argc,char** argv) try {
+    if(argc==4&&(std::string_view(argv[1])=="fastener-sets"||std::string_view(argv[1])=="verify-fastener-sets")){
+        fastener_sets::run(argv[2],argv[3],std::string_view(argv[1])=="verify-fastener-sets");
+        return 0;
+    }
     if((argc==4||argc==5)&&(std::string_view(argv[1])=="heating"||std::string_view(argv[1])=="verify-heating")) {
         heating::run(argv[2],argv[3],std::string_view(argv[1])=="verify-heating",argc==5?argv[4]:"");
         return 0;

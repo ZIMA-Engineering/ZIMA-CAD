@@ -27,6 +27,24 @@ void near(double a,double b){if(!(std::abs(a-b)<1.e-7))throw std::runtime_error(
 #include "crossing_profile_tests.inc"
 #include "frame_parts_tests.inc"
 #include "heating_route_tests.inc"
+void select_component_length(){
+    using namespace workspace::component_set;
+    const auto a=Option{"A","M10x30",{10,1.5},30.,{10.5,11,12}};
+    const auto b=Option{"A","M10x25",{10,1.5},25.,{10.5,11,12}};
+    const auto c=Option{"A","M10x40",{10,1.5},40.,{10.5,11,12}};
+    const auto d=Option{"B","M10x35",{10,1.25},35.,{10.5,11,12}};
+    const std::array series{a,c,b};
+    check(select_screw(series,{},11.,25.,1.e-6)==2,"Exact grip length");
+    check(select_screw(series,{},10.5,25.01,1.e-6)==0,"Next available screw");
+    check(select_screw(series,{},12.,30.01,1.e-6)==1,"Gap between Family rows");
+    check(!select_screw(series,{},11.,40.01,1.e-6),"Shorter screw accepted");
+    check(!select_screw(series,{},10.,23.,1.e-6),"Unrecognized hole treated as clearance");
+    check(!select_screw(std::array{a,b,c,d},{},11.,34.,1.e-6),"Ambiguous clearance");
+    check(select_screw(std::array{a,b,c,d},Size{10,1.25},{},34.,1.e-6)==3,"Fine thread lost");
+    check(!select_screw(std::array{a,b,c,d},Size{10,1.25},{},36.,1.e-6),"Thread pitch changed");
+    check(!select_screw(std::array{a,b,a,c},{},11.,26.,1.e-6),"Ambiguous Family rows");
+    check(!select_screw(series,Size{8,1.25},11.,24.,1.e-6),"Mismatched nominal accepted");
+}
 void curves(const std::filesystem::path& path,bool rotate,bool reverse_axis){
     workspace::Workspace live;
     kernel::OcctKernel engine;
@@ -115,6 +133,7 @@ int main(int argc,char** argv){
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
+        select_component_length();
         route_tee_bores(std::filesystem::path(tmp.path().toStdWString()));
         spatial_tube_ends(std::filesystem::path(tmp.path().toStdWString()));
         automatic_flange_set(std::filesystem::path(tmp.path().toStdWString()));

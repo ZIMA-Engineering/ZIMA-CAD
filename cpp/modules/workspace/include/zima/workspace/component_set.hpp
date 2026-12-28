@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/workspace/routing_ports.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <algorithm>
 #include <numbers>
 #include <span>
 
@@ -8,6 +9,83 @@ namespace zima::workspace::component_set {
 // Draft calculation only. Use port planes and axes in the component's own
 // frame. Neither the source document nor its evaluated Family row is edited.
 using kernel::Vec3;
+// Resolve the two outward-facing bearings in the assembly frame. A selected
+// second plane supplies the grip. A numeric grip is measured into the material
+// from the first bearing and is never substituted for a lost reference.
+struct Grip {
+    PortFrame first,second;
+    double length{};
+    std::optional<double> bore;
+};
+inline std::optional<Grip> grip(const document::RoutingPort& first,
+        const std::optional<document::PortReference>& opposite,std::optional<double> length,
+        const kernel::ViewerReferenceGeometry& geometry) {
+    using namespace kernel::sheet_material;
+    if(bool(opposite)==bool(length))return {};
+    auto a=resolve_routing_port(first,geometry);
+    if(!a)return {};
+    const auto normal=a->outward;
+    if(!a->clocking){
+        const Vec3 datum=std::abs(normal.x)<.9?Vec3{1,0,0}:Vec3{0,1,0};
+        a->clocking=unit(sub(datum,mul(normal,dot(normal,datum))));
+    }
+    if(opposite){
+        const auto plane=port_support(*opposite,geometry);
+        if(!plane||plane->kind!=PortSupport::Kind::Plane||
+           dot(add(normal,plane->direction),add(normal,plane->direction))>1.e-16)return {};
+        length=dot(sub(a->point,plane->origin),normal);
+    }
+    if(!std::isfinite(*length)||!(*length>1.e-8))return {};
+    Grip result{*a,{sub(a->point,mul(normal,*length)),mul(normal,-1.),a->clocking},*length};
+    const auto& axis=first.references[1];
+    if(axis.kind=="face"){
+        for(const auto& f:geometry.triangle_references)if(f.owner_id==axis.owner_id&&
+                f.semantic_key==axis.semantic_key&&f.instance_path==axis.instance_path&&f.surface){
+            if(f.surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder||!f.surface->reversed||
+               !(f.surface->radius>0.))return {};
+            result.bore=2.*f.surface->radius;break;
+        }
+        if(!result.bore)return {};
+    }
+    return result;
+}
+
+struct Size {
+    double diameter{},pitch{};
+    bool operator==(const Size&) const = default;
+};
+struct Option {
+    std::string source,row;
+    Size nominal;
+    double length{};
+    std::vector<double> clearance;
+};
+// Ambiguous sizes and equally suitable rows must be resolved by the designer.
+// Never round down to a shorter screw or change the pitch to reach the length.
+inline std::optional<std::size_t> select_screw(std::span<const Option> rows,
+        std::optional<Size> thread,std::optional<double> clearance,double required,double tolerance){
+    if(!(required>0.)||!std::isfinite(required)||!(tolerance>=0.)||!std::isfinite(tolerance)||
+       (!thread&&!clearance))return {};
+    std::optional<Size> size;
+    std::optional<std::size_t> selected;
+    bool tied=false;
+    for(std::size_t i=0;i<rows.size();++i){
+        const auto& row=rows[i];
+        if(!(row.nominal.diameter>0.)||!(row.nominal.pitch>0.)||row.source.empty()||row.row.empty()||
+            !std::isfinite(row.length)||!(row.length>0.))continue;
+        if(thread&&*thread!=row.nominal)continue;
+        if(clearance&&!std::ranges::any_of(row.clearance,[&](double d){
+            return d>row.nominal.diameter&&std::abs(d-*clearance)<=tolerance;
+        }))continue;
+        if(size&&*size!=row.nominal)return {};
+        size=row.nominal;
+        if(row.length<required)continue;
+        if(!selected||rows[*selected].length>row.length){selected=i;tied=false;}
+        else if(rows[*selected].length==row.length)tied=true;
+    }
+    return tied?std::nullopt:selected;
+}
+
 struct Layer {
     PortFrame contact;
     PortFrame outside;
