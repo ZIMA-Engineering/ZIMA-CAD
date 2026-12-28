@@ -450,3 +450,78 @@ void spatial_tube_ends(const std::filesystem::path& directory){
     near(middle.slope[0],0.);near(middle.slope[1],0.);
     std::cout<<"Spatial end planes, rolls, elbow seats and reopen passed\n";
 }
+
+void spline_tube_run(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    using namespace kernel::sheet_material;
+    const auto factory=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/08-TUBES/02-SEAMLESS/PT-EN10216-1-generated.prtz");
+    const std::string stock="PT-EN10216-1 60.3x2.9";
+    const StockPaths paths{{stock,factory}};
+    const auto file=directory/"SplineRoute.asmz";
+    auto doc=assembly::AssemblyDocument::create_default();
+    auto path=document::PartDocument::create_construction(document::ConstructionKind::Curve3D);
+    path.curve_type=document::Curve3DType::InterpolatingSpline;
+    path.origin={20.,35.,70.};path.rotation={20.,40.,35.};
+    for(auto p:{Point{0,0,0},Point{0,30,320},Point{80,50,680},Point{0,0,1020}}){
+        auto child=document::PartDocument::create_construction(document::ConstructionKind::Point);
+        child.parent_construction_id=path.id;
+        child.origin=p;
+        path.curve_points.push_back(child);
+    }
+    path.curve_points.front().curve_tangent_enabled=true;
+    path.curve_points.front().curve_tangent=document::Curve3DTangentMode::PositiveZ;
+    doc.constructions.push_back(path);
+    doc.synchronize_history();
+    doc.save(file);
+    assembly::FrameDefinition frame;
+    frame.id=kernel::make_stable_id();frame.route.emplace();frame.route->maximum_mm=100.;
+    workspace::Workspace live;
+    kernel::OcctKernel engine;
+    auto build=[&](bool changed){
+        std::vector<SketchSource> sources;
+        append_route_sources(sources,doc);
+        check(sources.size()==1&&sources.front().lines.size()==1,"Expected one continuous spline");
+        auto layout=prepare(sources.front().lines,true);
+        Draft draft(doc.frames.empty()?frame:route_input(doc.frames.front()));
+        draft.defaults={{stock,60.3,60.3}};draft.selected={path.id};
+        draft.restore(layout);draft.remember(layout);
+        const auto members=solve(layout,draft.defaults,draft.edits);
+        int errors=0;
+        auto input=draft.definition(layout,members,errors);
+        check(!errors&&members.size()==1&&members.front().spline,"Spline layout");
+        const auto& spline=*members.front().spline;
+        check(spline.length>1020.&&spline.length<1200.,"Spline was replaced by a chord");
+        Output output;
+        check(prepare_route(live,file,engine,doc,input,paths,members,output)==changed,"Spline reuse");
+        output.committed=true;
+        check(doc.components.size()==1,"Spline must ignore max stock length");
+        const auto& tube=doc.components.front();
+        check(tube.placement==spline_placement(spline),"Spline 3D placement");
+        const auto part=document::PartDocument::load(tube.source_path);
+        check(part.history.size()==1&&same_spline(*spline.path,part.history.front().sweep3d.path),"Exact path not saved");
+        check(std::abs(tube.calculated_source->volume/(spline.length*std::numbers::pi*57.4*2.9)-1.)<1.e-4,"Spline wall volume");
+        const auto ports=document::RelationProgram(part.relations).routing_ports();
+        check(ports.size()==2,"Spline ports");
+        const auto route=document::curve3d_route(part.history.front().sweep3d.path);
+        for(int i:{0,1}){
+            const auto port=workspace::resolve_routing_port(ports[i],tube.calculated_source->mesh.original_references);
+            check(bool(port),"Missing spline seat");
+            const auto& span=i?route.segments.back():route.segments.front();
+            const auto& c=span.bezier_control_points;
+            const auto tangent=i?unit(sub(c[3],c[2])):unit(sub(c[0],c[1]));
+            near(dot(tangent,port->outward),1.);
+            check(spline_detail::distance(port->point,i?span.end:span.start)<1.e-5,"Bad spline port location");
+        }
+    };
+    build(true);
+    const auto first=doc.components.front().source_path;
+    const auto occurrence=doc.components.front().occurrence_id;
+    build(false);
+    doc.constructions.front().curve_points[2].origin.x*=-1.;
+    build(true);
+    check(first!=doc.components.front().source_path&&doc.components.front().occurrence_id==occurrence,"Spline shape or identity was stale");
+    doc.save(file);
+    auto reopened=assembly::AssemblyDocument::load(file,native_source_resolver(live));
+    check(reopened.frames==doc.frames&&reopened.components.size()==1,"Spline route reopen");
+    std::cout<<"Spline ports, shape edit at constant length and reopen passed\n";
+}

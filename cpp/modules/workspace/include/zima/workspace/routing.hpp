@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/frame_draft.hpp>
+#include <zima/workspace/route_spline.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/routing_ports.hpp>
@@ -30,8 +31,19 @@ inline void append_route_sources(std::vector<SketchSource>& sources,const assemb
     const auto mm=document::length_unit_mm(doc.document_units.at("Length"));
     for(const auto& path:doc.constructions){
         if(path.kind!=document::ConstructionKind::Curve3D||path.suppressed||!path.reference_valid||
-           !doc.history_visible(path.id)||path.curve_type==document::Curve3DType::InterpolatingSpline)continue;
+           !doc.history_visible(path.id))continue;
         SketchSource source{path.id,path.name.empty()?path.id:path.name,path.entity_id,{}};
+        if(path.curve_type==document::Curve3DType::InterpolatingSpline){
+            if(path.curve_points.size()<2)continue;
+            const auto spline=route_spline(path,mm);
+            Line line{{{},doc.document_id,path.id,"curve:spline:"+path.id},
+                spline->display.front().point,spline->display.back().point,
+                path.curve_points.front().id,path.curve_points.back().id};
+            line.spline=spline;
+            source.lines.push_back(std::move(line));
+            sources.push_back(std::move(source));
+            continue;
+        }
         const auto frame=annotation_frame(path.origin,path.rotation);
         const auto place=[&](Point p){return dimension_scale(frame.world(p),mm);};
         const auto route=document::curve3d_route(path);
@@ -246,7 +258,7 @@ inline SeatLayout inspect_seats(std::span<const Member> members,const Fittings& 
             bool found=false;
             for(std::size_t i=0;i<members.size();++i){
                 const auto& m=members[i];
-                if(m.bend_radius_mm||distance(dimension_cross(m.tangent,port.outward))>1.e-8)continue;
+                if(m.spline||m.bend_radius_mm||distance(dimension_cross(m.tangent,port.outward))>1.e-8)continue;
                 const auto v=dimension_sub(port.point,m.midpoint);
                 const auto t=dimension_dot(v,m.tangent);
                 if(distance(dimension_sub(v,dimension_scale(m.tangent,t)))>tolerance)continue;
@@ -476,7 +488,7 @@ inline RoutePlan divide_route(assembly::FrameDefinition input,std::span<const Me
             frame.positions.push_back(std::move(p));
             plan.pieces.push_back(std::move(piece));
         };
-        if(member.bend_radius_mm){emit_piece(member,0,false);continue;}
+        if(member.spline||member.bend_radius_mm){emit_piece(member,0,false);continue;}
         auto divide_span=[&](const Member& span,bool trimmed){
             const auto sizes=stock_lengths(span.blank_mm(),limits(span.settings.section));
             if(sizes.size()==1){emit_piece(span,0,trimmed);return;}

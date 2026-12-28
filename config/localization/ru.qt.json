@@ -109,6 +109,7 @@
   "Include fittings (%1)": "Учесть фитинги (%1)",
   "Unavailable component": "Недоступный компонент",
   "Check the selected components. Each port must match a single straight run.": "Проверьте выбранные компоненты. Каждый порт должен соответствовать одному прямому участку.",
+  "Spline %1": "Сплайн %1",
   "Open tee branches": "Вырезать отверстия для Т-ответвлений",
   "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Проверьте положение и внутренний диаметр ответвления. Отверстие должно помещаться на одной прямой трубе и не превышать её внутренний диаметр.",
   "Use round tubes for connected runs in different planes.": "Для соединённых участков в разных плоскостях используйте круглые трубы.",

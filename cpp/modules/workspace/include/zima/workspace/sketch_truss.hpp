@@ -23,12 +23,14 @@ struct CircularPath {
     bool operator==(const CircularPath&) const = default;
 };
 Point on_path(Point a,Point b,const CircularPath&,double t);
+struct RouteSpline;
 struct Line {
     Source source;
     Point a,b;
     std::string first_point,second_point;
     CircularPath arc{};
     Point sketch_normal{}; // Frame source in Assembly space. Point extrusions have no support plane.
+    std::shared_ptr<const RouteSpline> spline{};
 };
 struct MaterialInput {
     document::MemberMaterial material;

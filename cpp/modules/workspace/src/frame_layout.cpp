@@ -45,6 +45,7 @@ double Settings::depth() const {
     return section.tube()?section.height_mm:std::abs(sine())*section.width_mm+std::abs(cosine())*section.height_mm;
 }
 double path_length(const Line& line){
+    if(line.spline)return line.spline->length;
     return line.arc.sweep?norm(dimension_sub(line.a,line.arc.center))*std::abs(line.arc.sweep):
         norm(dimension_sub(line.b,line.a));
 }
@@ -125,6 +126,7 @@ double Member::rim_reach(int end,double across,double depth) const {
     return reach;
 }
 double Member::blank_mm() const {
+    if(spline)return spline->length;
     if(bend_radius_mm)return arc_blank_reach(0)+arc_blank_reach(1);
     if(outline.empty())return 0.;
     double lo=dimension_dot(dimension_sub(outline.front(),midpoint),tangent),hi=lo;
@@ -137,6 +139,20 @@ double Member::blank_mm() const {
 
 Layout prepare(std::span<const Line> lines,bool routing){
     require(!lines.empty());
+    if(std::ranges::any_of(lines,[](const auto& l){return bool(l.spline);})){
+        // A spline is a single continuous run. Its chord must never
+        // participate in line intersections, mitres or branch drilling.
+        require(routing&&lines.size()==1);
+        const auto& line=lines.front();
+        require(!line.spline->display.empty()&&line.spline->length>tolerance_mm);
+        Layout g;
+        g.lines.push_back(line);
+        g.nodes={{line.a,Joint::Free,{0}},{line.b,Joint::Free,{0}}};
+        g.stations={{0,1}};
+        g.normal=line.spline->display.front().normal;
+        g.independent=true;g.spatial=true;
+        return g;
+    }
     const auto mesh=truss::split_frame_paths(lines);
     Layout g;
     g.lines.assign(lines.begin(),lines.end());
@@ -322,6 +338,18 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
         validate(s);
         const auto a=g.nodes[key.first].location,b=g.nodes[key.last].location;
         const auto& line=g.lines[i];
+        if(line.spline){
+            const bool compatible=s.section.tube()&&s.height_offset_mm==0.&&
+                s.correction_mm[0]==0.&&s.correction_mm[1]==0.&&!s.profile_gap_mm[0]&&!s.profile_gap_mm[1];
+            const auto& samples=line.spline->display;
+            const auto& mid=samples[samples.size()/2];
+            const auto h=line.spline->length*.5;
+            Member m{key,s,mid.point,mid.tangent,mid.normal,{},{h,h},{0.,0.}};
+            m.endpoint_reach_mm=h;m.spline=line.spline;m.manual=!compatible;
+            for(const auto& p:samples)m.outline.push_back(shift(p.point,p.normal,.5*s.width()));
+            for(auto j=samples.rbegin();j!=samples.rend();++j)m.outline.push_back(shift(j->point,j->normal,-.5*s.width()));
+            return {std::move(m)};
+        }
         const auto t=path_tangent(line,.5);
         const auto h=line.arc.sweep?path_length(line)*.5:dimension_dot(dimension_sub(b,a),t)*.5;
         require(h>tolerance_mm*.5);

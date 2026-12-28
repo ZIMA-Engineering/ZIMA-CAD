@@ -332,6 +332,78 @@ inline void tube_interfaces(document::PartDocument& part,const kernel::ViewerRef
     }
 }
 
+inline assembly::ComponentPlacement spline_placement(const truss::RouteSpline& spline){
+    const auto& p=*spline.path;
+    return {p.origin.x,p.origin.y,p.origin.z,p.rotation.x,p.rotation.y,p.rotation.z};
+}
+
+inline assembly::PartOccurrence make_spline_member(const kernel::OcctKernel& engine,
+        document::PartDocument stock,const fs::path& path,const assembly::FramePosition& p,
+        const truss::RouteSpline& spline){
+    using namespace document;
+    const auto bore=tube_bore_mm(p);
+    if(!bore)throw std::invalid_argument("Invalid route geometry");
+    const auto table=parse_family_table(stock.family_table);
+    const auto row=std::ranges::find(table.instances,p.section.substr(p.section.find(' ')+1),&FamilyInstance::name);
+    if(row==table.instances.end())throw std::invalid_argument("Invalid route geometry");
+    apply_family_variant(stock,table,*row);
+    apply_relation_dimensions(stock,physical_values(stock,{}));
+    // Check both circles of the selected stock against the nominal dimensions.
+    // The Sweep owns an independent profile and no library length constraints.
+    if(stock.sketches.empty())throw std::invalid_argument("Invalid route geometry");
+    const auto& circles=stock.sketches.back().circles;
+    const auto matches=[&](double d){
+        return std::ranges::any_of(circles,[&](const auto& c){return !c.construction&&std::abs(2*c.radius-d)<1.e-6;});
+    };
+    if(!matches(p.width)||!matches(*bore))throw std::invalid_argument("Invalid route geometry");
+    auto part=PartDocument::create_default();
+    part.name=path_to_utf8(path.stem());
+    part.physical_parameters=stock.physical_parameters;
+    part.physical_parameter_units=stock.physical_parameter_units;
+    part.material_parameter_descriptions=stock.material_parameter_descriptions;
+    for(const auto* key:{"name","standard","material","stock"})
+        if(stock.user_parameters.contains(key))part.user_parameters[key]=stock.user_parameters.at(key);
+    part.user_parameters["stock"]=row->name;
+    part.appearance=stock.appearance;part.body_color=stock.body_color;
+    auto c=PartDocument::create_sweep3d_container();
+    PartDocument::set_sweep3d_owned_path(c,*spline.path);
+    auto& sweep=c.sweep3d;
+    sweep.result_type=ProfileResultType::Thin;
+    sweep.thin_mode=ThinMode::OneSide;
+    sweep.thickness=(p.width-*bore)*.5;
+    auto sketch=sketcher::Sketch::create_default();
+    sketch.owner_container_id=c.id;
+    static_cast<void>(sketch.add_circle(0,0,p.width*.5));
+    sweep.profiles.push_back({kernel::make_stable_id(),sweep.path.curve_points.front().id,sketch.id,sketch.serialized()});
+    part.insert_history_entry(PartHistoryKind::Feature,c.id);
+    part.history.push_back(std::move(c));
+    part.resolve_constructions();
+    part.synchronize_dimension_identifiers();
+    PartCalculationPolicy policy;policy.reject_errors=true;policy.refresh_physical_properties=true;
+    auto results=calculate_part_with_resolved_references(engine,part,nullptr,policy);
+    if(results.empty()||!results.back().calculation_errors.empty())throw std::runtime_error("Invalid route geometry");
+    auto& solid=results.back();
+    const auto nominal=std::numbers::pi*.25*(p.width*p.width-(*bore)*(*bore))*spline.length;
+    if(!(std::abs(solid.volume-nominal)<nominal*1.e-4))throw std::runtime_error("Invalid route geometry");
+    for(bool start:{true,false}){
+        document::RoutingPort port;
+        port.name=start?"A":"B";
+        const auto side=std::string(start?"start:from:":"end:from:")+
+            (start?spline.segment_keys.front():spline.segment_keys.back());
+        const auto& id=part.history.front().id;
+        port.references[0]={"face",id,"sweep:cap:"+side,{}};
+        port.references[1]={"axis",id,"axis:section:"+side,{}};
+        if(!resolve_routing_port(port,solid.mesh.original_references))invalid_seat();
+        part.relations+=document::routing_port_statement(port)+"\n";
+    }
+    part.save(path,results);
+    solid.body_boundaries.clear();solid.body_inputs.clear();
+    auto item=assembly::AssemblyDocument::create_part_occurrence(path_to_utf8(path.filename()),part.document_id,path,std::move(solid));
+    item.source_name=part.name;assembly::capture_part_mass(item,part);
+    item.body_color=part.body_color;item.appearance=part_appearance(part);
+    return item;
+}
+
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m,
         const std::function<const document::PartDocument&(const std::string&)>& rail_stock={}){
@@ -552,7 +624,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         const bool elbow=frame.route&&std::ranges::any_of(frame.route->elbows,[&](const auto& e){return e.occurrence==p.occurrence;});
         const auto layer=std::ranges::find_if(layers,[&](const auto& a){return a.position.occurrence==p.occurrence;});
         const bool stacked=layer!=layers.end();
-        const auto fit=elbow||stacked?std::optional{Match{}}:
+        const auto fit=elbow||stacked||m.spline?std::optional{Match{}}:
             p.copy_orientation?std::optional{Match::from_orientation(p.copy_orientation)}:match(members[master],m);
         if(!fit)throw std::invalid_argument("Invalid planar frame layout");
         auto* current=next.find_occurrence(p.occurrence);
@@ -620,13 +692,14 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
                 };
                 const auto previous_file=current&&old->second.master.empty()?current->source_path:fs::path{};
                 const auto target=output.next(assembly_path,i,previous_file);
-                item=elbow||stacked?make_route_fitting(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
+                item=m.spline?make_spline_member(engine,stock(key),target,p,*m.spline):
+                    elbow||stacked?make_route_fitting(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
                 p.source_stamp=source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
         }
         item.occurrence_id=p.occurrence;
-        item.placement=stacked?layer->placement:elbow?elbow_placement(p):member_placement(members[master],m,*fit);
+        item.placement=m.spline?spline_placement(*m.spline):stacked?layer->placement:elbow?elbow_placement(p):member_placement(members[master],m,*fit);
         item.grounded=true;
         item.suppressed=current&&current->suppressed;
         item.visible=!current||current->visible;
@@ -650,6 +723,8 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
 inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
         assembly::AssemblyDocument& next,const assembly::FrameDefinition& input,const StockPaths& paths,
         std::span<const Member> members,Output& output){
+    if(members.empty()||(members.front().spline&&(!input.route->elbows.empty()||
+            !input.route->flange_sets.empty()||!input.route->included.empty())))throw std::invalid_argument("Invalid route geometry");
     const auto row=std::ranges::find(next.frames,input.id,&assembly::FrameDefinition::id);
     const auto* previous=row==next.frames.end()?nullptr:&*row;
     std::map<std::string,StockLimits> limits;
@@ -693,7 +768,18 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
         plan.frame.positions.push_back(p);
         plan.pieces.push_back(std::move(m));
     }
-    if(previous&&*previous==plan.frame)return false;
+    if(previous&&*previous==plan.frame){
+        if(!members.front().spline)return false;
+        // A shape can change without altering either endpoint or even the
+        // total length. Compare the full input against the native Sweep.
+        const auto* old=next.find_occurrence(previous->positions.front().occurrence);
+        if(!old)throw std::runtime_error("Frame source changed.");
+        const auto& curve=*members.front().spline;
+        const auto source=document::PartDocument::load(old->source_path);
+        if(old->placement==spline_placement(curve)&&source.history.size()==1&&
+           source.history.front().feature_kind==document::FeatureKind::Sweep3D&&
+           same_spline(*curve.path,source.history.front().sweep3d.path))return false;
+    }
     // A shortened run must not leave the former tail overlaid on new stock.
     // Keep user-edited or independently referenced Parts intact on failure.
     if(previous){

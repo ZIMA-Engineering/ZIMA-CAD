@@ -53,6 +53,11 @@ QString elbow_message(const std::exception& e){
 }
 QString stock_name(const fr::Settings& s){return QString::fromStdString(s.section.stock);}
 std::vector<fr::Point> preview_axis(const fr::Line& line){
+    if(line.spline){
+        std::vector<fr::Point> axis;
+        for(const auto& p:line.spline->display)axis.push_back(p.point);
+        return axis;
+    }
     if(!line.arc.sweep)return {line.a,line.b};
     const int steps=std::max(2,int(std::ceil(std::abs(line.arc.sweep)*90./std::numbers::pi)));
     std::vector<fr::Point> result;
@@ -210,7 +215,7 @@ public:
         for(const auto& [id,bend]:elbows)include(bend);
         for(const auto& [i,parts]:tails)for(const auto& shape:set_outlines(i,project,project))box|=shape.boundingRect();
         for(auto& n:graph.nodes)box|=QRectF(project(n.location),QSizeF(.01,.01));
-        if(members.empty())for(const auto& l:graph.lines)if(l.arc.sweep)
+        if(members.empty())for(const auto& l:graph.lines)if(l.arc.sweep||l.spline)
             for(auto v:preview_axis(l))box|=QRectF(project(v),QSizeF(.01,.01));
         double factor=std::min((width()-48.)/box.width(),(height()-48.)/box.height());
         auto map=[&](Vec3 v){return QPointF(rect().center())+(project(v)-box.center())*factor;};
@@ -235,7 +240,7 @@ public:
                 p.setPen(QPen(i==selected?color:palette().text().color(),i==selected?2.:1.));
                 p.drawPath(path);
                 const auto text=position_number(i);
-                const auto middle=workspace::truss::on_path(line.a,line.b,line.arc,.5);
+                const auto middle=line.spline?line.spline->display[line.spline->display.size()/2].point:workspace::truss::on_path(line.a,line.b,line.arc,.5);
                 const auto at=label_point(i,map(middle))+QPointF(5,-5);
                 p.drawText(at,text);
                 QPainterPathStroker stroke;stroke.setWidth(2.);
@@ -858,7 +863,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }
         for(int i=0;i<int(view->graph.lines.size());++i){
             const auto& line=view->graph.lines[i];
-            const auto name=line.arc.sweep?tr("Arc %1"):tr("Line %1");
+            const auto name=line.spline?tr("Spline %1"):line.arc.sweep?tr("Arc %1"):tr("Line %1");
             auto* item=new QTreeWidgetItem(segments,{name.arg(position_number(i))+"  ·  "+
                 QLocale().toString(fr::path_length(line),'f',2)+" mm"});
             item->setData(0,Qt::UserRole,item->text(0));
@@ -969,8 +974,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         QScopedValueRollback guard(busy,true);
         const auto& members=view->members;
         if(members.empty())return;
-        fit_all->setVisible(view->graph.independent);
-        fit_one->setVisible(view->graph.independent);
+        fit_all->setVisible(view->graph.independent&&!members.front().spline);
+        fit_one->setVisible(view->graph.independent&&!members.front().spline);
         const bool overview=modes->currentIndex()==0;
         if(overview)rows->setRowCount(int(members.size()));
         view->copies.clear();
@@ -1020,7 +1025,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 rows->setCellWidget(i,9,open);
             }
         }
-        const bool needs_tubes=view->graph.spatial&&!view->graph.independent&&
+        const bool needs_tubes=view->graph.spatial&&(!view->graph.independent||members.front().spline)&&
             std::ranges::any_of(members,[](const auto& m){return !m.settings.section.tube();});
         status->setText(needs_tubes?tr("Use round tubes for connected runs in different planes."):
             !elbow_error.isEmpty()?elbow_error:errors?tr("Positions to review: %1").arg(errors):
@@ -1265,7 +1270,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         QScopedValueRollback guard(busy,true);
         const auto& m=view->members.at(view->selected);
         const auto& run=cached.at(key(view->graph.lines[m.position.source]));
-        add_set->setVisible(!m.bend_radius_mm&&m.settings.section.tube()&&!m.manual);
+        add_set->setVisible(!m.spline&&!m.bend_radius_mm&&m.settings.section.tube()&&!m.manual);
         set_list->clear();
         for(const auto& s:flange_sets)if(s.run==run.occurrence){
             set_list->addItem(tr("Set %1").arg(set_list->count()+1),QString::fromStdString(s.occurrences[1]));
@@ -1378,7 +1383,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 variants(profile,stock_name(s));
                 for(int end:{0,1}){
                     const bool fixed=view->elbow_at.contains(end?m.position.last:m.position.first);
-                    distance(4+end)->setEnabled(!fixed);
+                    distance(4+end)->setEnabled(!fixed&&!m.spline);
                     distance(4+end)->setValue(fixed?0.:s.correction_mm[end]);
                 }
                 auto* master=combo(6);
@@ -1478,7 +1483,8 @@ public:
         if(it==pick_ids.end())return nullptr;
         if(c.kind==viewer::CandidateKind::Edge||c.semantic_key.starts_with("curve:from:")){
             const auto& lines=inputs.at(it->second).lines;
-            if(!std::ranges::any_of(lines,[&](const auto& l){return l.source.segment==c.semantic_key;}))return nullptr;
+            if(!std::ranges::any_of(lines,[&](const auto& l){return l.source.segment==c.semantic_key||
+                (l.spline&&std::ranges::find(l.spline->segment_keys,c.semantic_key)!=l.spline->segment_keys.end());}))return nullptr;
         }else if(c.kind!=viewer::CandidateKind::SketchSegment&&c.kind!=viewer::CandidateKind::SketchCurve)return nullptr;
         return &it->second;
     }
@@ -1549,6 +1555,23 @@ public:
         using namespace kernel;
         const auto& s=m.settings;
         const double r=.5*s.section.width_mm;
+        if(m.spline){
+            const auto& stations=m.spline->display;
+            const auto point=[&](const auto& p,int i){
+                const auto angle=std::numbers::pi*(i%64)/32.;
+                const auto v=dimension_cross(p.tangent,p.normal);
+                return dimension_add(p.point,dimension_add(dimension_scale(p.normal,r*std::cos(angle)),dimension_scale(v,r*std::sin(angle))));
+            };
+            for(const auto* end:{&stations.front(),&stations.back()}){
+                stroke(point(*end,0),point(*end,1));
+                for(int i=2;i<=64;++i)edges.back().points.push_back(point(*end,i));
+            }
+            for(int i:{0,16,32,48}){
+                stroke(point(stations[0],i),point(stations[1],i));
+                for(std::size_t j=2;j<stations.size();++j)edges.back().points.push_back(point(stations[j],i));
+            }
+            return;
+        }
         const auto normal=dimension_cross(m.tangent,m.transverse);
         const auto rim=[&](double fraction,int i){
             const double angle=std::numbers::pi*(i%64)/32.;
@@ -1777,6 +1800,10 @@ public:
         for(const auto& id:selected)if(inspected.contains(id)||id==last_pick){
             const auto& sk=inputs.at(id);
             for(const auto& line:sk.lines){
+                if(line.spline){
+                    for(const auto& id:line.spline->segment_keys)keys.insert({sk.sketch,id,sk.occurrence});
+                    continue;
+                }
                 if(line.source.segment.starts_with("curve:")&&!line.source.segment.starts_with("curve:from:")){
                     keys.insert({sk.sketch,line.source.segment,sk.occurrence});
                     continue;

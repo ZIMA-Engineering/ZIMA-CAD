@@ -109,6 +109,7 @@
   "Include fittings (%1)": "Include fittings (%1)",
   "Unavailable component": "Unavailable component",
   "Check the selected components. Each port must match a single straight run.": "Check the selected components. Each port must match a single straight run.",
+  "Spline %1": "Spline %1",
   "Open tee branches": "Open tee branches",
   "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.",
   "Use round tubes for connected runs in different planes.": "Use round tubes for connected runs in different planes.",

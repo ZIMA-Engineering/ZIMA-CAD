@@ -326,6 +326,33 @@
                     std::cout<<"Connected spatial tube elbows passed"<<std::endl;
                 }
                 {
+                    auto source=session.document();
+                    auto spatial=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+                    spatial.curve_type=document::Curve3DType::InterpolatingSpline;
+                    for(const auto point:{kernel::Vec3{30,55,0},kernel::Vec3{180,65,5},
+                                          kernel::Vec3{350,55,25},kernel::Vec3{500,35,0}}){
+                        auto child=document::create_owned_point(spatial.id);child.origin=point;
+                        spatial.curve_points.push_back(child);
+                    }
+                    source.constructions.push_back(spatial);
+                    source.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Construction,spatial.id);
+                    session.commit(std::move(source));window.refresh_scene();flush();clicks.clear();
+                    action->trigger();flush();
+                    auto* route=dialog();choose40(route,false,true);
+                    route->findChild<QComboBox*>("frameAllSection")->setCurrentText("CHS-EN10219 42.4x2.6");flush();
+                    const auto calls=kernel::body_calculation_count.load();
+                    pick(spatial.entity_id);flush();
+                    check(kernel::body_calculation_count.load()==calls,"Spline preview recalculated material");
+                    route->grab().save(QString::fromStdWString((directory/"spline.png").wstring()));
+                    confirm(route);
+                    const auto saved=session.document().frames.at(0);
+                    check(saved.positions.size()==1&&session.undo()&&session.document().frames.empty()&&
+                          session.redo()&&session.document().frames.at(0)==saved&&session.undo()&&session.undo(),
+                          "Spline route Undo/Redo");
+                    window.refresh_scene();flush();clicks.clear();
+                    std::cout<<"Spatial spline route passed"<<std::endl;
+                }
+                {
                     action->trigger();flush();
                     auto* route=dialog();choose40(route,false,true);
                     route->findChild<QComboBox*>("frameAllSection")->setCurrentText("CHS-EN10219 42.4x2.6");flush();

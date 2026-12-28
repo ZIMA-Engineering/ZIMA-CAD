@@ -5,6 +5,18 @@
 #include <string_view>
 
 namespace zima::assembly {class AssemblyDocument;}
+namespace zima::document {struct ConstructionObject;}
+namespace zima::workspace::truss {
+struct RouteSpline {
+    std::shared_ptr<const document::ConstructionObject> path;
+    std::vector<std::string> segment_keys;
+    double length{};
+    // Only the display uses these samples. Stock length and the native
+    // sweep are derived from the analytical cubic spans and authored Points.
+    struct Station {Point point,tangent,normal;};
+    std::vector<Station> display;
+};
+}
 namespace zima::workspace::frame {
 using truss::Point;
 using truss::Line;
@@ -118,6 +130,7 @@ struct Member {
     std::array<std::optional<Tee>,2> tees{};
     struct Opening {double station,angle,radius,depth;};
     std::vector<Opening> openings;
+    std::shared_ptr<const truss::RouteSpline> spline{};
     double arc_reach(int end,double across) const;
     double arc_cut_margin(int end) const;
     double arc_blank_reach(int end) const;

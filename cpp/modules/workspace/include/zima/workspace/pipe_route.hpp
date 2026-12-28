@@ -64,6 +64,7 @@ inline Model route_model(const assembly::FrameDefinition& route,const frame::Fit
     std::vector<frame::Line> lines;
     std::vector<frame::Member> spans;
     for(const auto& p:runs){
+        if(p.segment.starts_with("curve:spline:"))throw Error::Geometry;
         const auto& arc=p.arc;
         lines.push_back({{{},route.id,p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point,
                          {arc.center,arc.normal,arc.sweep},arc.normal});

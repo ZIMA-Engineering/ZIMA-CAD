@@ -109,6 +109,7 @@
   "Include fittings (%1)": "Includi raccordi (%1)",
   "Unavailable component": "Componente non disponibile",
   "Check the selected components. Each port must match a single straight run.": "Controllare i componenti selezionati. Ogni attacco deve corrispondere a un solo tratto rettilineo.",
+  "Spline %1": "Spline %1",
   "Open tee branches": "Apri le derivazioni a T",
   "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Controllare la posizione e il diametro interno della derivazione. L’apertura deve rientrare in un singolo tubo diritto e non superarne il diametro interno.",
   "Use round tubes for connected runs in different planes.": "Per i tratti collegati su piani diversi usare tubi a sezione circolare.",

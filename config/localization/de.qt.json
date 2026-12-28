@@ -109,6 +109,7 @@
   "Include fittings (%1)": "Formstücke einbeziehen (%1)",
   "Unavailable component": "Nicht verfügbare Komponente",
   "Check the selected components. Each port must match a single straight run.": "Prüfen Sie die gewählten Komponenten. Jeder Anschluss muss genau einem geraden Abschnitt entsprechen.",
+  "Spline %1": "Spline %1",
   "Open tee branches": "T-Abzweige öffnen",
   "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Position und Innendurchmesser des Abzweigs prüfen. Die Öffnung muss in ein gerades Rohr passen und darf dessen Innendurchmesser nicht überschreiten.",
   "Use round tubes for connected runs in different planes.": "Verwenden Sie für verbundene Abschnitte in verschiedenen Ebenen Rundrohre.",

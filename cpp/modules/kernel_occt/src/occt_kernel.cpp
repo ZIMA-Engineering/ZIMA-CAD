@@ -766,6 +766,25 @@ std::vector<ViewerAxis> axes_for_operation(
         } else if constexpr (std::is_same_v<Request, Sweep3DRequest>) {
             std::vector<ViewerAxis> axes;
             if(primitive.rotation_axis)axes.push_back(*primitive.rotation_axis);
+            // End seats of a thin round spline sweep have no cylindrical
+            // support. Use endpoint derivatives of the actual cubic spans.
+            if(primitive.attachment_endpoints&&primitive.thin&&primitive.make_solid&&
+               primitive.sections.size()==1&&!primitive.path_segments.empty()){
+                const auto* circle=std::get_if<ExtrusionRequest::CircleProfile>(&primitive.sections.front().profile.outer_profile);
+                const auto& first=primitive.path_segments.front();
+                if(circle&&dimension_dot(dimension_sub(circle->center,first.start),
+                        dimension_sub(circle->center,first.start))<1.e-16){
+                    for(bool start:{true,false}){
+                        const auto& span=start?first:primitive.path_segments.back();
+                        const auto& p=span.bezier_control_points;
+                        if(p.size()!=4)continue;
+                        const auto tangent=start?dimension_sub(p[1],p[0]):dimension_sub(p[3],p[2]);
+                        if(dimension_dot(tangent,tangent)<1.e-20)continue;
+                        axes.push_back({start?span.start:span.end,dimension_unit(tangent),2.*circle->radius,
+                            {operation.owner_id,std::string("axis:section:")+(start?"start:from:":"end:from:")+span.source_id,{}}});
+                    }
+                }
+            }
             for(const auto& edge:centerlines) {
                 const auto& start=edge.points.front();const auto& end=edge.points.back();
                 const Vec3 delta{end.x-start.x,end.y-start.y,end.z-start.z};

@@ -109,6 +109,7 @@
   "Include fittings (%1)": "Zahrnout armatury (%1)",
   "Unavailable component": "Nedostupná komponenta",
   "Check the selected components. Each port must match a single straight run.": "Zkontrolujte vybrané komponenty. Každá přípojka musí odpovídat právě jednomu přímému úseku.",
+  "Spline %1": "Spline %1",
   "Open tee branches": "Vyříznout otvory odboček T",
   "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Zkontrolujte polohu a vnitřní průměr odbočky. Otvor se musí vejít do jedné přímé trubky a nesmí být větší než její vnitřní průměr.",
   "Use round tubes for connected runs in different planes.": "Pro spojené úseky v různých rovinách použijte kruhové trubky.",

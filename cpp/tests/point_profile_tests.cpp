@@ -135,6 +135,7 @@ int main(int argc,char** argv){
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
         select_component_length();
         route_tee_bores(std::filesystem::path(tmp.path().toStdWString()));
+        spline_tube_run(std::filesystem::path(tmp.path().toStdWString()));
         spatial_tube_ends(std::filesystem::path(tmp.path().toStdWString()));
         automatic_flange_set(std::filesystem::path(tmp.path().toStdWString()));
         automatic_elbow(std::filesystem::path(tmp.path().toStdWString()));

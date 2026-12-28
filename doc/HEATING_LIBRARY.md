@@ -54,6 +54,22 @@ no square outlet on its cut side.
   solver requires a positive pipe segment between fittings. The check is
   axial and does not replace solid interference detection.
 
+## Spatial spline tube
+
+Pick an interpolating 3D spline as the only source of a Route. A circular
+hollow profile follows the entire curve as one member. The tube inherits
+the authored points and tangent directions. Stock splitting, mitres,
+branch bores and inline seats do not apply to this run. The two end ports
+remain available. Use a separate Route for straight runs or elbows. The
+1D flow tool currently excludes spline members.
+
+The generated Part contains a native circular thin-wall Sweep. The route
+length is computed from its cubic spans by averaging chord and control
+polygon bounds after subdivision to a total error budget of 0.00001 mm.
+The display samples do not set the length or define the end axes.
+Regeneration compares the interior points and their tangent frames as well
+as the end stations so an equal-length change can replace the sweep.
+
 ## Elbows at route nodes
 
 In Assembly **Route**, assign the same tube outside diameter and wall
