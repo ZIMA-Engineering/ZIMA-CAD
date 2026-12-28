@@ -1,5 +1,7 @@
 """Signing input gates; all repositories, archives and reports are disposable."""
+import hashlib
 import json
+import zlib
 from pathlib import Path
 import runpy
 import tempfile
@@ -12,6 +14,30 @@ ROOT = Path(__file__).resolve().parents[2]
 PUBLISH = runpy.run_path(str(ROOT / 'tools/distribution/update-release.py'))
 PACKAGE = PUBLISH['PACKAGE']
 VERSION = '2026091504'
+
+
+class ArchiveCompression(unittest.TestCase):
+    def test_deflate_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = b'12345678' * 131072
+            block = zlib.compress(data)[2:-4]
+            path = root / (hashlib.sha256(data).hexdigest() + '.deflate')
+            archive = root / 'test.zip'
+            with zipfile.ZipFile(archive, 'w', allowZip64=False) as output:
+                for name in ['normal', 'cached']:
+                    PUBLISH['write_deflated'](output, zipfile.ZipInfo(name), data, root)
+                    path.write_bytes(block)
+                for bad in (block[:-1], block + b'x', zlib.compress(b'other')[2:-4],
+                            zlib.compress(data + b'x')[2:-4]):
+                    path.write_bytes(bad)
+                    with self.assertRaises((ValueError, zlib.error)):
+                        PUBLISH['write_deflated'](output, zipfile.ZipInfo('wrong'), data, root)
+            with zipfile.ZipFile(archive) as check:
+                self.assertEqual(check.namelist(), ['normal', 'cached'])
+                self.assertEqual(check.getinfo('cached').compress_size, len(block))
+                for name in check.namelist():
+                    self.assertEqual(check.read(name), data)
 
 
 class PublisherInputs(unittest.TestCase):

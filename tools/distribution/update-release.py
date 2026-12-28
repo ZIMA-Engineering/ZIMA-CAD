@@ -16,6 +16,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+import zlib
 import runpy
 import configparser
 
@@ -231,6 +232,45 @@ def finalize(args):
     print('Prepared signed assets (not published):', output)
 
 
+class _VerifiedDeflate:
+    """Single write for a validated raw DEFLATE block, with CRC handled by zipfile."""
+    def __init__(self, data, block):
+        decoder = zlib.decompressobj(-15)
+        if (decoder.decompress(block, len(data) + 1) != data or not decoder.eof
+                or decoder.unused_data or decoder.unconsumed_tail):
+            raise ValueError('Precompressed entry differs from the original')
+        self.data = data
+        self.block = block
+
+    def compress(self, data):
+        if self.data is None or data != self.data:
+            raise ValueError('Unexpected archive entry data')
+        self.data = None
+        return self.block
+
+    def flush(self):
+        return b''
+
+
+def write_deflated(zipped, info, data, cache=None):
+    info.compress_type = zipfile.ZIP_DEFLATED
+    if cache is not None and len(data) >= 1024 * 1024:
+        path = cache / (hashlib.sha256(data).hexdigest() + '.deflate')
+        if path.is_file():
+            if path.stat().st_size >= len(data):
+                raise ValueError('Invalid precompressed entry size')
+            compressor = _VerifiedDeflate(data, path.read_bytes())
+            with zipped.open(info, 'w') as stream:
+                # CPython has no public interface for raw deflated members.
+                # Preserve zipfile's own headers, CRC, offsets and size checks.
+                if not hasattr(stream, '_compressor'):
+                    raise RuntimeError('This Python cannot use a DEFLATE cache')
+                stream._compressor = compressor
+                stream.write(data)
+            return
+    zipped.writestr(info, data, compresslevel=9)
+
+
 def prepare_assets(args, version, package, output, assembled):
     if output.exists():
         raise ValueError('Output must be a new directory')
@@ -345,10 +385,7 @@ def prepare_assets(args, version, package, output, assembled):
             info.create_system = 3
             permissions = 0o755 if path.is_dir() or files[path.relative_to(assembled).as_posix()]['executable'] else 0o644
             info.external_attr = ((stat.S_IFDIR if path.is_dir() else stat.S_IFREG) | permissions) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            # Explicit ZipInfo entries do not inherit the archive compression
-            # level. Keep all source and runtime files under the updater cap.
-            zipped.writestr(info, path.read_bytes(), compresslevel=9)
+            write_deflated(zipped, info, path.read_bytes(), getattr(args, 'deflate_cache', None))
     if archive.stat().st_size >= 2 * 1024**3:
         raise ValueError('Protocol 1 archives must be smaller than 2 GiB')
     source_files = inventory(assembled / 'source' / version)
@@ -382,6 +419,7 @@ def main():
     release.add_argument('--output', type=Path, required=True)
     release.add_argument('--version', required=True)
     release.add_argument('--development', action='store_true')
+    release.add_argument('--deflate-cache', type=Path, help='Optional verified raw DEFLATE blocks from prepare-deflate.py')
     release.add_argument('--repo', type=Path, default=ROOT)
     release.add_argument('--validation', type=Path, action='append', default=[])
     args = parser.parse_args()

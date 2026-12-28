@@ -1098,6 +1098,17 @@ requires a new full bundle.
 python tools/distribution/update-release.py finalize --version <build> --package <candidate.zip> --output <new-assets-directory> --private <protected-publisher-key> --validation <candidate.validation.json>
 ```
 
+When approaching the 2 GiB limit, prepare optional raw DEFLATE blocks in a
+separate environment with `deflate==0.9.0`. Run
+`python tools/distribution/prepare-deflate.py <candidate.zip> <cache>` and
+append `--deflate-cache <cache>` to the finalizer command above. The cache
+is disposable. The publisher uses only the standard library for decompression,
+checks each block against the complete original bytes and rejects trailing
+data. Missing blocks use the normal level 9 compression. The optional writer
+requires a compatible CPython zipfile implementation (tested with CPython 3.13
+on Windows). The inventory, signature, archive limits and updater protocol
+are unchanged.
+
 The finalizer requires a clean repository, exact tag/VERSION/commit, byte-identical
 Git-exported sources and runtimes/root launcher matching the smoke-tested candidate.
 Its key must already be trusted by the packaged source. It accepts
