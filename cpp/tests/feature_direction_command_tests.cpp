@@ -2,6 +2,7 @@
 #include "body_measurement_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/relation_operations.hpp>
+#include <zima/workspace/profile_operations.hpp>
 #include <zima/document/feature_direction.hpp>
 #include <zima/document/feature_rotation_span.hpp>
 #include <iostream>
@@ -11,7 +12,94 @@
 using namespace zima;using commands::Json;namespace fs=std::filesystem;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void dependent_profile(bool side,const fs::path& directory) {
+    using namespace zima;
+    kernel::OcctKernel kernel;
+    auto doc=document::PartDocument::create_default();
+    const auto id=doc.document_id;
+    document::BodyHistoryGraph graph;
+    (void)graph.create_body("Stock");
+    doc.set_body_history(graph);
+    workspace::Workspace live;
+    live.add_part(std::move(doc));
+    const auto session=[&]()->document::DocumentSession&{return live.open_part(id)->session;};
+    auto base=sketcher::Sketch::create_default();
+    (void)base.add_rectangle(-10,-8,10,8);
+    auto parent=document::PartDocument::create_feature_container(base.id);
+    parent.feature.sides[0].length=12;
+    workspace::commit_profile(live,kernel,id,parent,workspace::ProfileEditMode::Create,base);
+    auto sketch=sketcher::Sketch::create_default();
+    const auto lines=sketch.add_rectangle(0,0,3,2);
+    sketch.dimensions.push_back(sketch.create_segment_dimension(lines[0],sketcher::DimensionKind::DistanceX));
+    sketch.dimensions.push_back(sketch.create_segment_dimension(lines[1],sketcher::DimensionKind::DistanceY));
+    auto child=document::PartDocument::create_feature_container(sketch.id);
+    child.feature.sides[0].length=4;
+    std::string cap,x,y;
+    for(const auto& face:session().calculated_boundaries().back().mesh.original_references.triangle_references) {
+        if(face.owner_id!=parent.id||!face.surface)continue;
+        const auto& p=*face.surface;
+        if(std::abs(p.axis.z)>.999&&std::abs(p.origin.z-12)<1e-8)cap=face.semantic_key;
+        if(std::abs(p.axis.x)>.999&&std::abs(p.origin.x-10)<1e-8)x=face.semantic_key;
+        if(std::abs(p.axis.y)>.999&&std::abs(p.origin.y-8)<1e-8)y=face.semantic_key;
+    }
+    check(!cap.empty()&&!x.empty()&&!y.empty(),"Missing authored parent planes");
+    auto& refs=child.placement.references;
+    refs.push_back({{},parent.id,side?x:cap,0,true,"top",true});
+    if(side) {
+        refs.push_back({{},parent.id,y,0,true,"front",true});
+        refs.push_back({{},parent.id,cap,0,true,"position_only"});
+    }
+    workspace::commit_profile(live,kernel,id,child,workspace::ProfileEditMode::Create,sketch);
+    const auto snapshot=session().document();
+    const auto sample=[&](const document::PartDocument& d) {
+        const auto& s=*std::ranges::find(d.sketches,sketch.id,&sketcher::Sketch::id);
+        const auto& c=*d.find_container(child.id);
+        check(c.placement.reference_valid&&c.placement.references==snapshot.find_container(child.id)->placement.references,
+            "Attachment changed identity or side");
+        std::vector<kernel::Vec3> points;
+        for(const auto& p:s.points) {
+            points.push_back(s.world_point(p.x,p.y));
+            auto end=points.back();
+            const auto v=c.feature.side_direction_sign(0)*c.feature.sides[0].length;
+            end.x+=s.resolved_normal.x*v;end.y+=s.resolved_normal.y*v;end.z+=s.resolved_normal.z*v;
+            points.push_back(end);
+        }
+        return points;
+    };
+    const auto initial=sample(snapshot);
+    const auto verify=[&](const document::PartDocument& d,bool reversed) {
+        const auto actual=sample(d);
+        const auto height=d.find_container(parent.id)->feature.sides[0].length;
+        const auto& s=*std::ranges::find(d.sketches,sketch.id,&sketcher::Sketch::id);
+        check(std::abs(s.dimensions[0].value-(s.points[1].x-s.points[0].x))<1e-8 &&
+              std::abs(s.dimensions[1].value-(s.points[2].y-s.points[1].y))<1e-8,"Signed dimension drifted");
+        check(actual.size()==8&&actual.size()==initial.size(),"Dependent point count changed");
+        for(std::size_t i=0;i<actual.size();++i) {
+            const auto a=actual[i],b=initial[i];
+            check(std::hypot(a.x-b.x,a.y-b.y,a.z-(reversed?-1:1)*(b.z+height-12))<1e-7,
+                side?"Side attachment did not reflect":"Cap attachment did not reflect");
+        }
+    };
+    for(bool reverse:{true,false,true}) {
+        auto edited=*session().document().find_container(parent.id);
+        edited.feature.reversed_sides=reverse;
+        edited.feature.sides[0].length=reverse?17:12;
+        workspace::commit_profile(live,kernel,id,edited,workspace::ProfileEditMode::Replace);
+        verify(session().document(),reverse);
+        check(session().calculated_boundaries().back().calculation_errors.empty(),"Dependent extrusion failed");
+        check(session().undo(),"Missing reversal Undo");verify(session().document(),!reverse);
+        check(session().redo(),"Missing reversal Redo");verify(session().document(),reverse);
+    }
+    auto path=directory/(side?"side.prtz":"cap.prtz");
+    session().document().save(path,session().calculated_boundaries());
+    auto reopened=document::PartDocument::load(path);
+    auto calculated=workspace::calculate_part_with_resolved_references(kernel,reopened);
+    check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Reopened reversal failed");
+    verify(reopened,true);
+}
+
 void verify(const kernel::OcctKernel& kernel,fs::path directory) {
+    dependent_profile(true,directory);dependent_profile(false,directory);
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
     command_host::Host host(live,kernel,directory,options);

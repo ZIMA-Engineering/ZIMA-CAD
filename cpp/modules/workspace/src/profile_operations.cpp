@@ -1,4 +1,7 @@
 #include <zima/document/feature_rotation_axis.hpp>
+#include <zima/document/relation_program.hpp>
+#include <set>
+#include <map>
 #include <zima/document/unified_profile.hpp>
 #include <zima/document/sketch_placement.hpp>
 #include <zima/document/feature_serialization.hpp>
@@ -55,6 +58,118 @@ local_sketch_reference_projection_state(const document::PartDocument& document) 
     if(!local)return std::nullopt;
     std::ranges::sort(result,{},&SketchReferenceProjectionState::id);
     return result;
+}
+
+// A reflection reverses handedness. Let the ordinary reference resolver own
+// the new frame. Only reflect the remaining local coordinates of profiles
+// whose placement is entirely defined by this extrusion branch.
+bool plain_extrusion(const document::HistoryContainer& c) {
+    const auto& f=c.feature;
+    return c.feature_kind==document::FeatureKind::Feature&&!c.suppressed&&c.placement.reference_valid&&
+        f.type==document::FeatureType::Modeling&&f.result_type==document::ProfileResultType::Solid&&
+        f.profile_source==document::ProfileSource::Internal&&!f.linked_sketch&&
+        !f.symmetric&&f.profile_plane_offset==0&&f.sides[0].operation==document::FeatureSideOperation::Extrusion&&
+        f.sides[0].extrusion_extent==document::EndCondition::Length&&f.sides[0].draft_angle_degrees==0&&
+        f.sides[1].operation==document::FeatureSideOperation::None;
+}
+
+bool reflect_profile_coordinates(sketcher::Sketch& s,int sx,int sy) {
+    if(sx==1&&sy==1)return true;
+    if(!s.arcs.empty()||!s.ellipses.empty()||!s.elliptical_arcs.empty()||!s.bsplines.empty()||
+       !s.offsets.empty()||!s.import_blocks.empty()||!s.curve_supports.empty()||!s.curve_trims.empty()||
+       !s.texts.empty()||!s.symbols.empty()||!s.external_references.empty()||!s.reference_images.empty()||
+       !s.corner_radii.empty()||s.drawing_template)return false;
+    // A tangent carries additional solution-side information.
+    if(std::ranges::any_of(s.constraints,[](const auto& c){return c.kind==sketcher::ConstraintKind::Tangent;}))return false;
+    using D=sketcher::DimensionKind;
+    for(const auto& d:s.dimensions) {
+        if(d.kind!=D::DistanceX&&d.kind!=D::DistanceY&&d.kind!=D::Distance&&d.kind!=D::Radius&&d.kind!=D::Diameter)return false;
+        if(d.lower_limit||d.upper_limit)return false;
+    }
+    for(auto& p:s.points) {
+        if(sx<0&&p.x!=0)p.x=-p.x;
+        if(sy<0&&p.y!=0)p.y=-p.y;
+    }
+    for(auto& d:s.dimensions) {
+        if(d.kind==D::DistanceX)d.value*=sx;
+        if(d.kind==D::DistanceY)d.value*=sy;
+        if(d.placement) {
+            (*d.placement)[0]*=sx;
+            (*d.placement)[1]*=sy;
+        }
+    }
+    return true;
+}
+
+void follow_reversed_extrusion(const document::PartDocument& before,document::PartDocument& next,
+        const document::HistoryContainer& root,const kernel::OcctKernel& kernel,
+        std::vector<kernel::BodyResult>& calculated,const PartCalculationPolicy& policy) {
+    const auto* edited=next.find_container(root.id);
+    if(!edited||!plain_extrusion(root)||!plain_extrusion(*edited)||
+       root.feature.reversed_sides==edited->feature.reversed_sides)return;
+    const auto parent=std::ranges::find(before.sketches,root.feature.sketch_id,&sketcher::Sketch::id);
+    if(parent==before.sketches.end())return;
+    const auto* body=before.body_owner_for_object(root.id);
+    const auto travel=std::abs(edited->feature.sides[0].length-root.feature.sides[0].length);
+    const auto n=parent->resolved_normal;
+    const auto reflect=[n](kernel::Vec3 v) {
+        const double twice=2*(n.x*v.x+n.y*v.y+n.z*v.z);
+        return kernel::Vec3{v.x-twice*n.x,v.y-twice*n.y,v.z-twice*n.z};
+    };
+    const auto sign=[&](kernel::Vec3 old_axis,kernel::Vec3 new_axis) {
+        const auto v=reflect(old_axis);
+        for(int s:{1,-1})if(std::hypot(v.x-s*new_axis.x,v.y-s*new_axis.y,v.z-s*new_axis.z)<=1e-10)return s;
+        return 0;
+    };
+    std::map<std::string,std::string> assigned;
+    if(!before.relations.empty()) {
+        try { assigned=document::RelationProgram(before.relations).target_expressions(); }
+        catch(const document::RelationError&) { return; }
+    }
+    std::set<std::string> branch{root.id};
+    bool dirty=false;
+    const auto settle=[&] {
+        if(!dirty)return;
+        calculated=calculate_part_with_resolved_references(kernel,next,&calculated,policy);
+        dirty=false;
+    };
+    for(const auto& old:before.history) {
+        if(old.id==root.id||!plain_extrusion(old)||old.placement.references.empty()||
+           before.body_owner_for_object(old.id)!=body||old.value_locks.contains("direction"))continue;
+        bool descendant=false;
+        if(!std::ranges::all_of(old.placement.references,[&](const auto& ref) {
+            descendant|=ref.owner_id!=root.id;
+            return branch.contains(ref.owner_id)&&ref.instance_path.empty()&&!ref.external_source&&
+                ref.offset==0&&!ref.use_angle&&!ref.perpendicular_distance&&ref.branch_sources.empty();
+        }))continue;
+        // A deeper generation must see the final cap and side references
+        // of its parent. Independent siblings share the same calculation.
+        if(descendant)settle();
+        auto* child=next.find_container(old.id);
+        if(!child||!plain_extrusion(*child))continue;
+        const auto a=std::ranges::find(before.sketches,old.feature.sketch_id,&sketcher::Sketch::id);
+        auto b=std::ranges::find(next.sketches,old.feature.sketch_id,&sketcher::Sketch::id);
+        if(a==before.sketches.end()||b==next.sketches.end()||a->owner_container_id!=old.id||
+           !a->plane_reference_owner_id.empty()||a->plane_offset!=0||!a->external_references.empty())continue;
+        const auto sx=sign(a->resolved_x_axis,b->resolved_x_axis),sy=sign(a->resolved_y_axis,b->resolved_y_axis);
+        const auto sz=sign(a->resolved_normal,b->resolved_normal);
+        if(sx*sy*sz!=-1)continue;
+        const auto p=parent->resolved_origin;
+        const auto r=reflect({a->resolved_origin.x-p.x,a->resolved_origin.y-p.y,a->resolved_origin.z-p.z});
+        const auto q=b->resolved_origin;
+        const double dx=q.x-p.x-r.x,dy=q.y-p.y-r.y,dz=q.z-p.z-r.z;
+        const double delta=dx*n.x+dy*n.y+dz*n.z;
+        if(std::hypot(dx-delta*n.x,dy-delta*n.y,dz-delta*n.z)>1e-7||std::abs(delta)>travel+1e-7)continue;
+        if(sz<0&&assigned.contains(before.dimension_identifiers.identifier(old.id,"parameter:direction")))continue;
+        if(std::ranges::any_of(a->dimensions,[&](const auto& d) {
+            return assigned.contains(before.dimension_identifiers.identifier(a->id,"dimension:"+d.id));
+        }))continue;
+        if(!reflect_profile_coordinates(*b,sx,sy))continue;
+        if(sz<0)child->feature.reversed_sides=!old.feature.reversed_sides;
+        branch.insert(old.id);
+        dirty=true;
+    }
+    settle();
 }
 
 bool last_profile_has_no_reference_consumers(
@@ -403,7 +518,8 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
         default:return false;
         }
     };
-    const bool reuse_resolved_profile_frame=unchanged_profile_frame_definition()&&
+    const bool frame_unchanged=unchanged_profile_frame_definition();
+    const bool reuse_resolved_profile_frame=frame_unchanged&&
         before_projection_state&&next_projection_state&&
         *before_projection_state==*next_projection_state;
     if(!reuse_resolved_profile_frame) {
@@ -461,6 +577,9 @@ void commit_profile(Workspace& live, const kernel::OcctKernel& kernel, const std
     }
     refresh_linked_sketch_profiles(live,next,container_id);
     auto calculated = calculate_part_with_resolved_references(kernel, next, &previous, policy);
+    if(existing&&frame_unchanged&&existing->feature_kind==document::FeatureKind::Feature&&
+       existing->feature.reversed_sides!=next.find_container(container_id)->feature.reversed_sides)
+        follow_reversed_extrusion(before,next,*existing,kernel,calculated,policy);
     phase("settled calculation");
     // Settling returns only after Sketch references stop changing. Section
     // placements are finalized at that return boundary, so retain their later
