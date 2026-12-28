@@ -52,8 +52,6 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id,bool file_over
     const bool leave_empty_mode=id.empty()&&part->session.document().body_history.active_body_id().empty()&&
         active_application_!=ApplicationMode::Modeling;
     const bool overview_changed=file_overviews_.contains(owner)!=file_overview;
-    if(file_overview)file_overviews_.insert(owner);
-    else file_overviews_.erase(owner);
     const auto& graph=part->session.document().body_history;
     const auto* target=graph.find(id);
     const bool setup=target&&target->kind()!=document::BodyKind::Material;
@@ -61,12 +59,22 @@ void AssemblyWorkspaceWindow::activate_body(const std::string& id,bool file_over
         set_active_application(ApplicationMode::Modeling);
         return;
     }
-    if(id.empty()||active_application_==ApplicationMode::Cfd)document_application_modes_[owner]=ApplicationMode::Modeling;
-    // Navigating to a setup is the same transient switch as its mode button.
+    // A protected Part can be inspected like a setup. Changing the visible
+    // scope must not attempt a metadata commit or create an Undo entry.
     const auto* previous=graph.find(graph.active_body_id());
-    const bool navigate=setup||(id.empty()&&previous&&previous->kind()!=document::BodyKind::Material);
-    const bool changed=navigate?id!=graph.active_body_id():workspace::activate_part_body(workspace_,owner,id);
-    if(navigate&&changed)part->session.activate_body(id);
+    bool changed=id!=graph.active_body_id();
+    try {
+        if(setup||(id.empty()&&previous&&previous->kind()!=document::BodyKind::Material)||
+           workspace_.part_read_only(owner)) {
+            if(changed)part->session.activate_body(id);
+        } else if(changed)changed=workspace::activate_part_body(workspace_,owner,id);
+    } catch(const std::exception& error) {
+        state_->setText(QString::fromUtf8(error.what()));
+        return;
+    }
+    if(file_overview)file_overviews_.insert(owner);
+    else file_overviews_.erase(owner);
+    if(id.empty()||active_application_==ApplicationMode::Cfd)document_application_modes_[owner]=ApplicationMode::Modeling;
     if(changed||leave_empty_mode){
         viewer_->clear_selection();
         preserve_view_on_refresh_ = true; refresh_tabs(); refresh_scene();

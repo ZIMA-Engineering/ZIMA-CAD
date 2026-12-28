@@ -179,5 +179,38 @@ void verify_component_browser_workspace(QApplication& application) {
           parts[2].source_document_id!=member&&parts[2].source_document_id==parts[3].source_document_id&&
           parts[4].source_document_id!=member&&parts[4].source_document_id!=parts[2].source_document_id&&
           QFileInfo::exists(directory.filePath("bar-2.prtz"))&&bytes()==protected_data,"Part links/copies lost identity");
+    // A real Part from a protected source must be navigable without committing
+    // metadata. Exercise the menu action, the double click and a rejected write.
+    command("new part navcheck");command("save");
+    tabs->tabCloseRequested(tabs->currentIndex());flush();
+    source=storage+"/navcheck.prtz";
+    check(QFile::copy(directory.filePath("navcheck.prtz"),source),"Cannot isolate protected navigation fixture");
+    const auto protected_bytes=bytes();
+    check(window.open_document_path(source),"Cannot open protected Part");flush();
+    const auto bodies=[&]{
+        const auto result=window.execute_console_command("body.list");
+        check(result.ok,"Cannot inspect protected Part");return result.data;
+    };
+    const auto initial=bodies();
+    const auto body_id=initial.at("active_body").get<std::string>();
+    check(!body_id.empty()&&!window.execute_console_command("save").ok,"Expected protected Part with active Body");
+    const auto verify_scope=[&](const std::string& id){
+        const auto current=bodies();
+        check(current.at("active_body")==id&&current.at("revision")==initial.at("revision")&&
+            !tabs->tabText(tabs->currentIndex()).contains('*')&&bytes()==protected_bytes,
+            "Protected navigation changed revision, file or active scope");
+    };
+    check(app::activate_test_body(application,window,{}),"Protected Part activation unavailable");verify_scope({});
+    check(app::activate_test_body(application,window,body_id),"Protected Body activation unavailable");verify_scope(body_id);
+    auto* tree=window.findChild<QTreeWidget*>("documentTree");
+    tree->itemDoubleClicked(app::model_tree_root(tree),0);flush();verify_scope({});
+    check(app::activate_test_body(application,window,body_id),"Protected Body reactivation unavailable");verify_scope(body_id);
+    check(!window.execute_console_command("save").ok&&bytes()==protected_bytes,"Navigation unlocked protected Part");
+    tabs->tabCloseRequested(tabs->currentIndex());flush();
+    command("new part writablecheck");command("save");
+    const auto writable=bodies();
+    check(app::activate_test_body(application,window,{})&&bodies().at("revision")!=writable.at("revision"),
+        "Writable Body activation lost its Undo transaction");
+    command("undo");check(bodies().at("active_body")==writable.at("active_body"),"Writable activation Undo failed");
     std::cout<<"Component browser workspace: internal chooser, Cancel, root/nested target tabs, insertion, Undo/Redo and native Save passed\n";
 }

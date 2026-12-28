@@ -3377,6 +3377,23 @@ void AssemblyWorkspaceWindow::create_layout() {
                 return;
             }
             if (!tree_item_context_menu_enabled(item)) {
+                const auto& owner=workspace_.active_document_id();
+                if(workspace_.part_read_only(owner)) {
+                    // The ordinary Body menu contains write operations. Offer
+                    // just navigation for the active read-only occurrence.
+                    if(!item||properties_dialog_||!active_sketch_id_.empty()||
+                       item->data(0,Qt::UserRole+3)!="part-body"||
+                       item->data(0,Qt::UserRole+1).toString().toStdString()!=workspace_.active_occurrence_path())return;
+                    const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                    const auto& graph=workspace_.open_part(owner)->session.document().body_history;
+                    const auto* body=graph.find(id);
+                    if(!body||body->suppressed||body->derived_copy||body->scale||body->link)return;
+                    QMenu menu(this);menu.setObjectName("partActivationMenu");
+                    auto* activate=add_activation_action(menu,item->icon(0),graph.active_body_id()==id);
+                    activate->setObjectName("activateBodyAction");
+                    if(menu.exec(tree_->viewport()->mapToGlobal(position))==activate)activate_body(id);
+                    return;
+                }
                 QMenu menu(this);add_tree_rename_action(menu,item);
                 if(!menu.isEmpty())menu.exec(tree_->viewport()->mapToGlobal(position));
                 return;
@@ -3473,6 +3490,16 @@ void AssemblyWorkspaceWindow::create_layout() {
                 const bool active=body_list&&(file_menu==file_overviews_.contains(workspace_.displayed_document_id()));
                 auto* activate = add_activation_action(menu,item->icon(0),active);
                 activate->setObjectName("activatePartAction");
+                if(workspace_.part_read_only(workspace_.displayed_document_id())) {
+                    auto* family=link_target&&!link_target->session.document().family_table.empty()&&
+                        !is_part_family_member(workspace_,workspace_.displayed_document_id())
+                        ?menu.addAction(resource_icon("family-table"),family_table_action_->text()):nullptr;
+                    if(family)family->setObjectName("treeFamilyTableAction");
+                    const auto selected=menu.exec(tree_->viewport()->mapToGlobal(position));
+                    if(selected==activate)activate_body({},file_menu);
+                    else if(family&&selected==family)edit_family_table_for_document(workspace_.displayed_document_id());
+                    return;
+                }
                 auto* create_body = menu.addAction(resource_icon("result-body"), tr("Vytvořit těleso"));
                 create_body->setObjectName("createBodyFromPartAction");
                 auto* insert_body=menu.addAction(resource_icon("insert-component"),tr("Insert Body from Part…"));
