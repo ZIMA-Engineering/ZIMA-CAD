@@ -1,0 +1,70 @@
+{
+  "name": "Feed line",
+  "project_uuid": "835a5dda-b16a-4aeb-b00f-b36582942b30",
+  "level": "L1",
+  "products": [
+    {
+      "id": "A",
+      "source": "SKETCH_CONCENTRIC_RING.prtz",
+      "class": "IfcPipeSegment",
+      "system": "Feed",
+      "origin_mm": [
+        100,
+        200,
+        3000
+      ],
+      "parameters": [
+        "material"
+      ],
+      "manufacturer": "Demo",
+      "article": "P-20-10",
+      "ports": [
+        {
+          "id": "A-out",
+          "origin_mm": [
+            0,
+            0,
+            10
+          ],
+          "z": [
+            0,
+            0,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "source": "SKETCH_CONCENTRIC_RING.prtz",
+      "class": "IfcPipeSegment",
+      "system": "Feed",
+      "origin_mm": [
+        100,
+        200,
+        3010
+      ],
+      "ports": [
+        {
+          "id": "B-in",
+          "origin_mm": [
+            0,
+            0,
+            0
+          ],
+          "z": [
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    }
+  ],
+  "connections": [
+    [
+      "A-out",
+      "B-in"
+    ]
+  ]
+}
