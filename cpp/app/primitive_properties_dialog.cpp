@@ -1757,10 +1757,15 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         if (fillet) {
             treatment_type_->addItem(tr("Konstantní"), "constant");
             treatment_type_->addItem(tr("Proměnlivé R1 → R2"), "linear");
-            treatment_type_->setCurrentIndex(treatment_type_->findData(
-                initial.edge_treatment.fillet_mode ==
-                        zima::document::EdgeTreatmentParameters::FilletMode::Linear
-                    ? "linear" : "constant"));
+            for(int order=2;order<=4;++order)
+                treatment_type_->addItem(tr("Přechod ploch G%1").arg(order),
+                    QStringLiteral("blend_g%1").arg(order));
+            const auto mode=initial.edge_treatment.fillet_mode;
+            const auto order=zima::kernel::FilletRequest::blend_order(mode);
+            treatment_type_->setCurrentIndex(treatment_type_->findData(order
+                ? QStringLiteral("blend_g%1").arg(order)
+                : mode==zima::document::EdgeTreatmentParameters::FilletMode::Linear
+                    ? QStringLiteral("linear") : QStringLiteral("constant")));
         } else {
             treatment_type_->addItem(tr("A × A"), "equal_distance");
             treatment_type_->addItem(tr("A × B"), "two_distances");
@@ -2268,9 +2273,10 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
                result.feature_kind != zima::document::FeatureKind::SheetForm) {
         const auto mode = treatment_type_->currentData().toString();
         if (result.feature_kind == zima::document::FeatureKind::Fillet) {
-            result.edge_treatment.fillet_mode = mode == "linear"
-                ? zima::document::EdgeTreatmentParameters::FilletMode::Linear
-                : zima::document::EdgeTreatmentParameters::FilletMode::Constant;
+            using FilletMode=zima::document::EdgeTreatmentParameters::FilletMode;
+            result.edge_treatment.fillet_mode = mode=="linear"?FilletMode::Linear:
+                mode=="blend_g2"?FilletMode::BlendG2:mode=="blend_g3"?FilletMode::BlendG3:
+                mode=="blend_g4"?FilletMode::BlendG4:FilletMode::Constant;
         } else {
             result.edge_treatment.chamfer_mode = mode == "two_distances"
                 ? zima::document::EdgeTreatmentParameters::ChamferMode::TwoDistances
@@ -2391,7 +2397,7 @@ void PrimitivePropertiesDialog::set_edge_groups(std::vector<EdgeGroup> groups,
     if (edge_list_ == nullptr) return;
     edge_list_->clear();
     if(treatment_method_occt_) {
-        treatment_method_occt_->setEnabled(true);
+        treatment_method_occt_->setEnabled(!treatment_type_->currentData().toString().startsWith("blend_g"));
         treatment_method_occt_->setToolTip({});
     }
     for (std::size_t group_index = 0; group_index < edge_groups_.size(); ++group_index) {
@@ -3194,7 +3200,13 @@ void PrimitivePropertiesDialog::refresh_edge_treatment_fields() {
     const QString mode = treatment_type_->currentData().toString();
     const bool second = fillet ? mode == "linear" : mode == "two_distances";
     const bool angle = !fillet && mode == "distance_angle";
-    treatment_primary_label_->setText(fillet
+    const bool blend=fillet&&mode.startsWith("blend_g");
+    if(blend&&!treatment_method_zima_->isChecked()) {
+        const QSignalBlocker first(treatment_method_occt_),second_method(treatment_method_zima_);
+        treatment_method_zima_->setChecked(true);
+    }
+    treatment_method_occt_->setEnabled(!blend);
+    treatment_primary_label_->setText(blend?tr("Poloměr uprostřed R"):fillet
         ? (second ? tr("R1") : tr("Poloměr R")) : tr("Vzdálenost A"));
     treatment_secondary_label_->setText(fillet ? tr("R2") : tr("Vzdálenost B"));
     treatment_secondary_label_->setVisible(second);

@@ -2879,7 +2879,16 @@ int main(int argc, char* argv[]) {
             fillet_occt->click();
             require(!fillet_zima->isChecked()&&fillet_occt->isChecked(),
                 "Fillet method checkboxes are not mutually exclusive");
-            fillet_zima->click();
+            for(unsigned order=2;order<=4;++order) {
+                const auto row=fillet_mode->findData(QStringLiteral("blend_g%1").arg(order));
+                require(row>=0,"Missing surface contact mode");
+                fillet_mode->setCurrentIndex(row);
+                const auto parameters=fillet->pending_value().edge_treatment;
+                require(fillet_zima->isChecked()&&!fillet_occt->isEnabled()&&
+                    zima::kernel::FilletRequest::blend_order(parameters.fillet_mode)==order&&
+                    parameters.calculation_method==zima::document::EdgeTreatmentParameters::CalculationMethod::Zima,
+                    "Surface contact mode did not select the native calculation");
+            }
             fillet_mode->setCurrentIndex(
                 fillet_mode->findData("linear"));
             require(fillet_zima->isChecked()&&fillet_occt->isEnabled(),

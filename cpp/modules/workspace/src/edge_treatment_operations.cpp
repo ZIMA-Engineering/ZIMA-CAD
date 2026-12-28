@@ -176,7 +176,8 @@ bool commit_edge_treatment(Workspace& live,const kernel::OcctKernel& kernel,cons
             throw Error("invalid_arguments","Edge treatment sizes must be between 0.001 and 1000000 mm.");
     if(!std::isfinite(parameters.angle_degrees)||parameters.angle_degrees<.1||parameters.angle_degrees>89.9)
         throw Error("invalid_arguments","Chamfer angle must be between 0.1 and 89.9 degrees.");
-    if((fillet&&parameters.fillet_mode!=Parameters::FilletMode::Constant&&parameters.fillet_mode!=Parameters::FilletMode::Linear)||
+    if((fillet&&parameters.fillet_mode!=Parameters::FilletMode::Constant&&parameters.fillet_mode!=Parameters::FilletMode::Linear&&
+            !kernel::FilletRequest::blend_order(parameters.fillet_mode))||
         (!fillet&&parameters.chamfer_mode!=Parameters::ChamferMode::EqualDistance&&parameters.chamfer_mode!=Parameters::ChamferMode::TwoDistances&&parameters.chamfer_mode!=Parameters::ChamferMode::DistanceAngle))
         throw Error("invalid_arguments","Unsupported edge treatment mode.");
     const auto* input=calculated_operation_input(state->session,stored?feature.id:std::string{});

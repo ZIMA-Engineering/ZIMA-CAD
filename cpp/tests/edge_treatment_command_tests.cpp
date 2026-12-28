@@ -1661,7 +1661,40 @@ void verify_saved_nodes(const kernel::OcctKernel& kernel,const fs::path& path,
     }
 }
 }
+static void verify_sheet_blend_preview(){
+    using namespace zima;
+    kernel::ViewerEdge edge;
+    edge.reference={"sheet","common-edge",{}};
+    edge.points={{0.,0.,0.},{0.,0.,80.}};
+    edge.edge_treatment_side_directions={{{1.,0.,0.},{1.,0.,0.}},
+        {{0.,1.,0.},{0.,1.,0.}}};
+    edge.edge_treatment_side_references={{"sheet","first",{}},{"sheet","last",{}}};
+    using Mode=kernel::FilletRequest::Mode;
+    for(const auto [mode,factor]:{std::pair{Mode::BlendG2,1.5},
+            std::pair{Mode::BlendG3,1.875},std::pair{Mode::BlendG4,2.1875}}) {
+        auto round=document::PartDocument::create_fillet_container({edge.reference});
+        auto& p=round.edge_treatment;
+        p.primary_size=5.;p.fillet_mode=mode;
+        p.calculation_method=document::EdgeTreatmentParameters::CalculationMethod::Zima;
+        const auto count=kernel::body_calculation_count.load();
+        const auto wire=app::workspace_detail::edge_treatment_preview_wire(
+            {{edge}},p,round.feature_kind,round.id,nullptr);
+        require(count==kernel::body_calculation_count.load()&&wire.dimensions.size()==1,
+            "The blend preview calculated a shape or lost its dimension");
+        const auto& d=wire.dimensions.front();
+        const auto a=d.witness_first,b=d.witness_second;
+        require(std::abs(d.value-5.)<1.e-8&&std::abs(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)-5.)<1.e-8,
+            "Surface blend preview misplaced the middle radius");
+        double extent=0.;
+        for(const auto& stroke:wire.edges)for(const auto& v:stroke.points)
+            extent=std::max({extent,v.x,v.y});
+        require(std::abs(extent-5.*std::sqrt(2.)*factor)<1.e-7,
+            "Contact preview used a circular setback");
+    }
+}
+
 int main(){try{kernel::OcctKernel kernel;
+    verify_sheet_blend_preview();
     if(const auto* directory=std::getenv("ZIMA_VERIFY_CONICAL_RUNOUT")) {
         fs::create_directories(fs::u8path(directory));verify_conical_runout_fillet(kernel,fs::u8path(directory));return 0;
     }

@@ -123,7 +123,9 @@ Json details(const workspace::PartState& state,const document::HistoryContainer&
             params.calculation_method)},
         {"value_locks",feature.value_locks},{"revision",state.session.revision()}};
     if(fillet) {
-        data["mode"]=params.fillet_mode==Parameters::FilletMode::Linear?"linear":"constant";
+        const auto order=kernel::FilletRequest::blend_order(params.fillet_mode);
+        data["mode"]=order?"blend_g"+std::to_string(order):
+            params.fillet_mode==Parameters::FilletMode::Linear?"linear":"constant";
         data["radius_mm"]=params.primary_size;data["radius_end_mm"]=params.secondary_size;data["reverse"]=params.reverse;
     }else {
         data["mode"]=params.chamfer_mode==Parameters::ChamferMode::TwoDistances?"two_distances":params.chamfer_mode==Parameters::ChamferMode::DistanceAngle?"distance_angle":"equal_distance";
@@ -203,6 +205,9 @@ void Host::register_edge_treatment_commands() {
                         const auto mode=args.at("mode").get<std::string>();
                         if(fillet&&mode=="constant")params.fillet_mode=Parameters::FilletMode::Constant;
                         else if(fillet&&mode=="linear")params.fillet_mode=Parameters::FilletMode::Linear;
+                        else if(fillet&&mode=="blend_g2")params.fillet_mode=Parameters::FilletMode::BlendG2;
+                        else if(fillet&&mode=="blend_g3")params.fillet_mode=Parameters::FilletMode::BlendG3;
+                        else if(fillet&&mode=="blend_g4")params.fillet_mode=Parameters::FilletMode::BlendG4;
                         else if(!fillet&&mode=="equal_distance")params.chamfer_mode=Parameters::ChamferMode::EqualDistance;
                         else if(!fillet&&mode=="two_distances")params.chamfer_mode=Parameters::ChamferMode::TwoDistances;
                         else if(!fillet&&mode=="distance_angle")params.chamfer_mode=Parameters::ChamferMode::DistanceAngle;

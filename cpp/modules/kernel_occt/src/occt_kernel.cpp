@@ -15702,9 +15702,12 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                 };
                 if constexpr (std::is_same_v<Treatment, FilletRequest>) {
                     treatment_phase("selection");
-                    const bool zima_only=treatment.calculation_method==
+                    const auto blend_order=FilletRequest::blend_order(treatment.mode);
+                    if(blend_order&&treatment.calculation_method==EdgeTreatmentCalculationMethod::Occt)
+                        throw std::invalid_argument("Unsupported edge treatment mode.");
+                    const bool zima_only=blend_order||treatment.calculation_method==
                         EdgeTreatmentCalculationMethod::Zima;
-                    if(zima_only&&treatment.mode!=FilletRequest::Mode::Constant)
+                    if(zima_only&&treatment.mode==FilletRequest::Mode::Linear)
                         throw std::invalid_argument(
                             "ZIMA Fillet currently supports only a constant radius; use OCCT for a variable radius");
                     BRepFilletAPI_MakeFillet algorithm(result_shape);
@@ -15871,7 +15874,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             EdgeTreatmentCalculationMethod::Occt||
                         custom_planar_environment_requested;
                     const bool try_custom_planar=
-                        treatment.mode==FilletRequest::Mode::Constant&&
+                        (blend_order||treatment.mode==FilletRequest::Mode::Constant)&&
                         custom_planar_requested&&
                         !requires_support_driven_blend;
                     // ZIMA consumes only the exact route fragments persisted
@@ -16033,7 +16036,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                                         AutomaticBodyEnvelope
                                     :OcctPlanarEdgeFilletEndMode::
                                         Perpendicular,
-                                custom_route_counts,custom_supports);
+                                custom_route_counts,custom_supports,blend_order);
                             if(trace_treatment)std::fprintf(stderr,
                                 "Edge treatment %s custom planar Fillet edges=%zu tools=%zu preparation=%.3f ms boolean=%.3f ms validation=%.3f ms\n",
                                 operation.owner_id.c_str(),custom_edges.size(),
@@ -16049,9 +16052,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             if(trace_treatment)std::fprintf(stderr,
                                 "Edge treatment %s custom planar Fillet fallback: %s\n",
                                 operation.owner_id.c_str(),error.what());
-                            if(treatment.calculation_method==
-                                    EdgeTreatmentCalculationMethod::Zima||
-                               has_authored_end_faces)
+                            if(zima_only||has_authored_end_faces)
                                 throw std::runtime_error(
                                     std::string("ZIMA Fillet rejected the selected geometry: ")+
                                     error.what());

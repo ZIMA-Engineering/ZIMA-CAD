@@ -326,7 +326,7 @@ container_placement_dimensions(
 
 
 struct EdgeTreatmentParameters {
-    enum class FilletMode { Constant, Linear };
+    using FilletMode = zima::kernel::FilletRequest::Mode;
     enum class ChamferMode { EqualDistance, TwoDistances, DistanceAngle };
     enum class CalculationMethod { Automatic, Zima, Occt };
     enum class RouteEndMode { NoCut, Cut, RoundedJoin, RoundedArc };

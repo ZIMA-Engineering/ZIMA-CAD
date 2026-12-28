@@ -52,4 +52,19 @@ struct PlanarBlend {
     return strip;
 }
 
+// For symmetric contact order p, the profile has degree 2p. At the
+// midpoint the first derivative is B-A. Only the central second difference
+// is nonzero, giving 2(2p-1) binom(2p-2,p-1) (A+B) / 4^(p-1).
+// Scale the offsets so the osculating circle there has the requested radius.
+[[nodiscard]] inline double planar_blend_setback(double half_angle,double radius,unsigned order) {
+    constexpr double factors[]{0.,0.,1.5,1.875,2.1875};
+    if(order<2||order>4||!(half_angle>0.&&half_angle<1.5707963267948966)||
+            !std::isfinite(radius)||!(radius>0.))
+        throw std::invalid_argument("Invalid planar blend parameters");
+    const double sine=std::sin(half_angle);
+    const auto distance=radius*factors[order]*std::cos(half_angle)/(sine*sine);
+    if(!std::isfinite(distance))throw std::invalid_argument("Invalid planar blend parameters");
+    return distance;
+}
+
 } // namespace zima::kernel

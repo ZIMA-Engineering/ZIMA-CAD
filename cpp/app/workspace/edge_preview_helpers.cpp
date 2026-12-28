@@ -2,6 +2,7 @@
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/kernel/oversized_fillet_corner.hpp>
+#include <zima/kernel/planar_blend.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -256,9 +257,12 @@ std::optional<EdgeTreatmentSection> edge_treatment_section(
         std::abs(std::tan(half_angle)) <= 1.0e-9) return std::nullopt;
     double first_distance{};
     double second_distance{};
+    const auto order=fillet?zima::kernel::FilletRequest::blend_order(parameters.fillet_mode):0u;
     if (fillet) {
         if (!std::isfinite(radius) || radius <= 1.0e-9) return std::nullopt;
-        first_distance = radius / std::tan(half_angle);
+        if(order&&std::abs(raw_cosine)>=1.-1.e-12)return std::nullopt;
+        first_distance = order?zima::kernel::planar_blend_setback(
+            .5*std::acos(raw_cosine),radius,order):radius/std::tan(half_angle);
         second_distance = first_distance;
     } else {
         first_distance = parameters.primary_size;
@@ -302,6 +306,27 @@ std::optional<EdgeTreatmentSection> edge_treatment_section(
         first_direction->y + second_direction->y,
         first_direction->z + second_direction->z});
     if (!bisector || std::sin(half_angle) <= 1.0e-9) return std::nullopt;
+    if(order) {
+        const auto law=zima::kernel::planar_blend(point,result.plane_normal,
+            zima::kernel::dimension_scale(*first_direction,first_distance),
+            zima::kernel::dimension_scale(*second_direction,second_distance),
+            order,order,1.e-10,1.e-10);
+        constexpr int samples=32;
+        auto work=law.section;
+        result.wire.points.reserve(samples+1);
+        for(int i=0;i<=samples;++i) {
+            work=law.section;
+            for(auto n=work.size();n>1;--n)
+                for(std::size_t j=0;j+1<n;++j)
+                    work[j]=zima::kernel::dimension_add(work[j],zima::kernel::dimension_scale(
+                        edge_preview_difference(work[j+1],work[j]),double(i)/samples));
+            result.wire.points.push_back(zima::kernel::dimension_add(point,work.front()));
+        }
+        result.radius_rim=result.wire.points[samples/2];
+        result.radius_center=edge_preview_offset(result.wire.points[samples/2],*bisector,radius);
+        result.plane_normal=zima::kernel::dimension_scale(result.plane_normal,-1.);
+        return result;
+    }
     const auto center = edge_preview_offset(
         point, *bisector, radius / std::sin(half_angle));
     const auto first_radius = edge_preview_difference(
@@ -2043,7 +2068,8 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
             std::optional<EdgeTreatmentSection> last_measurable_section;
             bool rails_valid = true;
             double traversed{};
-            const auto rolling=fillet&&!linear_fillet&&input_mesh?
+            const bool smooth=fillet&&zima::kernel::FilletRequest::blend_order(parameters.fillet_mode);
+            const auto rolling=fillet&&!linear_fillet&&!smooth&&input_mesh?
                 rolling_preview_path(path,*input_mesh,parameters):std::vector<RollingPreviewMember>{};
             const auto chamfer=!fillet&&input_mesh&&!group.empty()?
                 support_chamfer_preview::prepare(path,*input_mesh,group.front(),parameters.flip,!open):
@@ -2068,7 +2094,7 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                         const auto surface=edge_preview_surface(*input_mesh,face);
                         return surface&&surface->kind==zima::kernel::SurfaceGeometry::Kind::Plane;
                     });
-                if(fillet&&input_mesh&&!planar_pair)
+                if(fillet&&!smooth&&input_mesh&&!planar_pair)
                     if(auto curved=edge_treatment_curved_section(*input_mesh,
                             edge,point_index,section_radius))
                         return curved;
@@ -2102,7 +2128,7 @@ EdgeTreatmentPreviewGeometry edge_treatment_preview_wire(
                 return section;
             };
             std::optional<zima::kernel::OversizedFilletCorner> oversized;
-            if(fillet&&!linear_fillet&&input_mesh&&parameters.calculation_method!=
+            if(fillet&&!linear_fillet&&!smooth&&input_mesh&&parameters.calculation_method!=
                     zima::document::EdgeTreatmentParameters::CalculationMethod::Occt) {
                 const auto initial=section_at(path.edges.front(),0,parameters.primary_size);
                 if(initial)oversized=edge_preview_oversized_corner(path,*input_mesh,*initial,parameters.primary_size);

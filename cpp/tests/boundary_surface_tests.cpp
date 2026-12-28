@@ -506,6 +506,58 @@ int main(int argc,char** argv){try{
         const std::vector<kernel::HistoryOperation> ops{{"floor",rectangle()},{"wall",wall},
             {"sewn",sign<0.?reordered_sew:sew},{"native-round",native_round}};
         verify_sheet_round(k.evaluate_history(ops).back(),angle,5.,80.,sign);
+        // Read the calculated B-rep independently of the polynomial builder.
+        // On this ruled surface all mixed derivatives are zero. Test the
+        // actual transverse derivative jets along both rails and the radius
+        // of the middle osculating circle for each requested contact order.
+        using Fillet=kernel::FilletRequest;
+        for(auto mode:{Fillet::Mode::BlendG2,Fillet::Mode::BlendG3,Fillet::Mode::BlendG4}) {
+            auto blend=native_round;blend.mode=mode;
+            auto history=ops;history.back()={"native-round",blend};
+            const auto body=k.evaluate_history(history).back();
+            require(body.calculation_errors.empty()&&std::abs(body.volume)<1.e-9&&
+                std::ranges::all_of(body.mesh.triangle_references,[](const auto& face){
+                    return face.surface_result;}),"Smooth Fillet published material");
+            TopoDS_Shape shape;BRep_Builder builder;
+            std::istringstream input(body.kernel_shape);BRepTools::Read(shape,input,builder);
+            require(BRepCheck_Analyzer(shape,true,false,true).IsValid(),"Invalid smooth sheet");
+            int strips=0;
+            for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()) {
+                const auto face=TopoDS::Face(it.Current());
+                const auto surface=BRep_Tool::Surface(face);
+                double a,b,c,d;BRepTools::UVBounds(face,a,b,c,d);
+                const auto mid=(a+b)*.5;
+                const auto velocity=surface->DN(mid,(c+d)*.5,1,0);
+                const auto acceleration=surface->DN(mid,(c+d)*.5,2,0);
+                const auto bend=velocity.Crossed(acceleration).Magnitude();
+                if(bend<1.e-8)continue;
+                ++strips;
+                const auto r=5.;
+                require(std::abs(std::pow(velocity.Magnitude(),3)/bend-r)<1.e-6,
+                    "The middle curvature does not match the entered radius");
+                const int order=static_cast<int>(Fillet::blend_order(mode));
+                for(double v:{c,(c+d)*.5,d}) {
+                    int floor_contacts=0;
+                    for(double u:{a,b}) {
+                        const auto pt=surface->Value(u,v);
+                        const bool floor=std::abs(pt.Z())<1.e-7;
+                        if(floor)++floor_contacts;
+                        const gp_Vec normal=floor?gp_Vec(0,0,1):
+                            gp_Vec(std::sin(angle),0,sign*std::cos(angle));
+                        require(std::abs(normal.Dot(gp_Vec(gp_Pnt(100,0,0),pt)))<1.e-7&&
+                            surface->DN(u,v,1,0).Magnitude()>1.e-6,
+                            "The contact rail left the supporting plane or stalled");
+                        for(int k=1;k<=order;++k)
+                            require(std::abs(normal.Dot(surface->DN(u,v,k,0)))<1.e-6,
+                                "The finished surface lost the requested contact order");
+                        require(std::abs(normal.Dot(surface->DN(u,v,order+1,0)))>1.e-6,
+                            "Unexpected contact order on the transition");
+                    }
+                    require(floor_contacts==1,"Smooth rails both meet the same plane");
+                }
+            }
+            require(strips==1,"Expected exactly one smooth transition");
+        }
     }
     auto changed_history=sewing_history(90,reordered_sew);
     auto changed_round=native_round;changed_round.radius_start=changed_round.radius_end=8.;
@@ -842,6 +894,35 @@ int main(int argc,char** argv){try{
             "Cold Surface Fillet lost its shared edge or calculation method");
         kernel::OcctKernel fresh;
         check_result(fresh.evaluate_history(reopened.kernel_operations()).back(),8.);
+        using Fillet=kernel::FilletRequest;
+        auto previous=measured_area(sewing_cold,session.calculated_boundaries().back());
+        for(auto mode:{Fillet::Mode::BlendG2,Fillet::Mode::BlendG3,Fillet::Mode::BlendG4}) {
+            round.edge_treatment.fillet_mode=mode;
+            require(workspace::commit_edge_treatment(rounds,sewing_cold,id,round,Mode::Replace),
+                "Changing surface contact order did not commit");
+            const auto& body=session.calculated_boundaries().back();
+            const auto area=measured_area(sewing_cold,body);
+            require(body.calculation_errors.empty()&&area>0.&&std::abs(area-previous)>.01,
+                "Surface contact change reused an earlier geometry");
+            const auto revision=session.revision(),calls=kernel::body_calculation_count.load();
+            require(!workspace::commit_edge_treatment(rounds,sewing_cold,id,round,Mode::Replace)&&
+                revision==session.revision()&&calls==kernel::body_calculation_count.load(),
+                "Unchanged blend recalculated geometry or created an Undo entry");
+            require(workspace::step_part_document_history(rounds,id,false)&&
+                std::abs(measured_area(sewing_cold,session.calculated_boundaries().back())-previous)<.001&&
+                workspace::step_part_document_history(rounds,id,true)&&
+                std::abs(measured_area(sewing_cold,session.calculated_boundaries().back())-area)<.001,
+                "Changing the order lost geometry during Undo/Redo");
+            saved=session.document();saved.save(sewing_file,session.calculated_boundaries());
+            reopened=document::PartDocument::load(sewing_file);std::filesystem::remove(sewing_file);
+            const auto* after=reopened.find_container(round.id);
+            require(after&&after->edge_treatment==round.edge_treatment,"Cold blend lost its contact order");
+            kernel::OcctKernel rebuilt;
+            const auto regenerated=rebuilt.evaluate_history(reopened.kernel_operations()).back();
+            require(regenerated.calculation_errors.empty()&&std::abs(measured_area(rebuilt,regenerated)-area)<.001,
+                "Cold contact order regeneration changed the shape");
+            previous=area;
+        }
     }
     auto missing_sewing=sewing_feature;missing_sewing.surface_sewing.faces[0].semantic_key="missing";
     const auto sewing_before=sewing_session.document().serialized();bool sewing_edit_rejected=false;

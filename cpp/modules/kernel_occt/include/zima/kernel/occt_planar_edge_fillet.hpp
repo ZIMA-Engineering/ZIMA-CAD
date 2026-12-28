@@ -114,6 +114,7 @@ struct OcctPlanarEdgeSupport {
     OcctPlanarEdgeFilletEndMode end_mode =
         OcctPlanarEdgeFilletEndMode::Perpendicular,
     std::span<const std::size_t> route_edge_counts = {},
-    std::span<const OcctPlanarEdgeSupport> supports = {});
+    std::span<const OcctPlanarEdgeSupport> supports = {},
+    unsigned blend_order = 0);
 
 } // namespace zima::kernel

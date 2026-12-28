@@ -1045,7 +1045,15 @@ struct EdgeTreatmentRouteEndFaces {
 };
 
 struct FilletRequest {
-    enum class Mode { Constant, Linear };
+    enum class Mode { Constant, Linear, BlendG2, BlendG3, BlendG4 };
+    [[nodiscard]] static constexpr unsigned blend_order(Mode mode) noexcept {
+        switch(mode) {
+        case Mode::BlendG2:return 2;
+        case Mode::BlendG3:return 3;
+        case Mode::BlendG4:return 4;
+        default:return 0;
+        }
+    }
     FilletRequest() = default;
     FilletRequest(std::vector<EdgeReference> selected_edges, double radius)
         : edges(std::move(selected_edges)), radius_start(radius),

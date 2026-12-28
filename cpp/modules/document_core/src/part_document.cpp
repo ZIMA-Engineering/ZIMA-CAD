@@ -828,6 +828,9 @@ const char* fillet_mode_name(EdgeTreatmentParameters::FilletMode mode) {
     switch (mode) {
     case Mode::Constant: return "constant";
     case Mode::Linear: return "linear";
+    case Mode::BlendG2: return "blend_g2";
+    case Mode::BlendG3: return "blend_g3";
+    case Mode::BlendG4: return "blend_g4";
     }
     throw std::invalid_argument("Invalid Fillet mode");
 }
@@ -836,6 +839,9 @@ EdgeTreatmentParameters::FilletMode fillet_mode(const std::string& name) {
     using Mode = EdgeTreatmentParameters::FilletMode;
     if (name == "constant") return Mode::Constant;
     if (name == "linear") return Mode::Linear;
+    if (name == "blend_g2") return Mode::BlendG2;
+    if (name == "blend_g3") return Mode::BlendG3;
+    if (name == "blend_g4") return Mode::BlendG4;
     throw std::runtime_error("Invalid persisted Fillet mode");
 }
 
@@ -12828,10 +12834,7 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             primitive = std::move(step);
         } else if (container.feature_kind == FeatureKind::Fillet) {
             require_default_sketch_feature_placement(container.placement);
-            const auto mode = container.edge_treatment.fillet_mode ==
-                    EdgeTreatmentParameters::FilletMode::Linear
-                ? zima::kernel::FilletRequest::Mode::Linear
-                : zima::kernel::FilletRequest::Mode::Constant;
+            const auto mode = container.edge_treatment.fillet_mode;
             std::vector<zima::kernel::VertexReference> contour_starts;
             std::vector<zima::kernel::EdgeReference> calculation_edges;
             std::vector<std::size_t> route_edge_counts;

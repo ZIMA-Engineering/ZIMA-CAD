@@ -33,6 +33,31 @@ with a measured in radians. A sheet has zero volume. On a Part with both
 solid and sheet geometry, the solid retains its mass and classification.
 Only the existing edge, radius and method are stored in the Part.
 
+### Smooth contact on both faces
+
+With a straight shared edge on two sewn planar faces, choose **Surface
+blend G2**, **G3** or **G4** under **Type** in Fillet. The command uses
+ZIMA for these options. Enter the **midpoint radius** of the transverse
+section. Inspect the wire on both faces before accepting. A higher order
+can require more room on each face even when the midpoint radius stays
+the same. Use **View → Zebra stripes** to inspect reflections.
+
+The center of curvature belongs to the middle of the section. The strip
+has zero normal curvature at both contact rails. For contact order p,
+the section is a Bézier curve of degree 2p. At the middle the curvature
+is k(p) cos(a/2) / (s sin²(a/2)), where s is the setback and a is the
+included angle. The factors k(2), k(3) and k(4) are 1.5, 1.875 and
+2.1875. At 90° and R5 the setbacks are approximately 10.607 mm,
+13.258 mm and 15.468 mm respectively. Compare 5 mm for the circular
+G1 option. The derivation is in [Surface continuity](SURFACE_CONTINUITY.md).
+
+The native Fillet mode and command argument use `blend_g2`, `blend_g3` or
+`blend_g4`. The usual `radius_mm` is the midpoint radius. Specify
+`calculation_method` as `zima`. Changing contact order invalidates the
+calculation fingerprint. The modes `constant` and `linear` retain their
+stored meaning. An older reader that lacks the new modes cannot rebuild
+such a feature.
+
 ## Edges
 
 `edge_treatment.edges` supports `owner`, `offset` (0–100000000) and `limit`
@@ -117,8 +142,10 @@ at this milestone: 195 commands. Earlier results above concern queries only.
 {"command":"chamfer.create","arguments":{"calculation_method":"occt","mode":"two_distances","distance_a_mm":2,"distance_b_mm":5,"flip":false,"routes":[{"edges":[{"owner":"SOURCE-ID","key":"EDGE-KEY"}],"first_face":null,"last_face":null}]}}
 ```
 
-- Fillet `mode`: `constant` or `linear`. `radius_mm` is R/R1, `radius_end_mm` R2;
-  `reverse` swaps R1/R2 assignment between endpoints.
+- Fillet accepts `constant` and `linear`. The first radius is `radius_mm` and
+  the second is `radius_end_mm`. Use `reverse` to swap endpoint assignments.
+  For two sewn planar faces, `blend_g2`, `blend_g3` and `blend_g4` use the
+  [midpoint radius](#smooth-contact-on-both-faces).
 - Chamfer `mode`: `equal_distance`, `two_distances`, `distance_angle`.
   `distance_a_mm`/`distance_b_mm` are A/B, `angle_degrees` the angle. `flip` selects
   the other support face using existing stable original-face identity ordering.

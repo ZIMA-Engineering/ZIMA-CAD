@@ -5,9 +5,10 @@
 [Fillet](EDGE_TREATMENT_COMMANDS.md) works on a shared edge, including a
 feasible edge of a sewn shell. The OCCT path accepts a linear radius law
 with an explicit start vertex. The constant-radius ZIMA path also trims and rounds
-the shared straight edge of a pair of sewn planar faces. The contact is
-circular G1. The polynomial section builder is a separate native geometry
-test. It does not expose a new persisted Fillet option yet.
+the shared straight edge of a pair of sewn planar faces. The circular section gives G1. The same Fillet command
+offers symmetric G2, G3 and G4 polynomial sections between these supports.
+They use a specified midpoint radius and compute the required setback.
+Independent setbacks and unequal orders remain design targets.
 
 [General Surface and Fill Surface](NETWORK_SURFACE.md) already have different
 jobs. Fill Surface can constrain individual boundaries to G0, G1 or G2 on
@@ -75,13 +76,32 @@ term, tests reversal and samples regularity for 128 angle/order combinations.
 It includes a large translation and degenerate inputs. This test covers a
 strip before trimming. It does not establish G4 on curved supports.
 
-## Acceptance before exposing further orders
+### Setting the middle curvature
 
-Keep the section solver independent of OCCT. For circular G1 on two planes,
+Write p for the common contact order, s for the length of each setback
+vector, and h for half the angle between them. The 2p first differences
+are −A/p followed by B/p, each repeated p times. At parameter 1/2 the
+derivative is B−A. The only nonzero second difference is (A+B)/p. At
+the middle the second derivative is 2k(A+B), where
+
+    k = (2p−1) binom(2p−2, p−1) / 4^(p−1)
+
+Here A+B and B−A are perpendicular. The velocity magnitude is 2s sin h.
+The acceleration magnitude is 4ks cos h. Therefore the middle radius R
+requires s = R k cos h / sin² h. The preview and the kernel use the same
+scale and poles. The preview samples the section for display. The adapter
+builds the exact extrusion and trims the source B-reps.
+
+## Acceptance for further supports
+
+Keep the section solver independent of OCCT. For circular G1 and symmetric G2 through G4 on two planes,
 the [sheet adapter](../cpp/modules/kernel_occt/src/occt_planar_edge_fillet.cpp)
 builds the exact surface, trims both supports, checks the removed areas,
 sews and validates the result and publishes ancestry in the ordinary
-modeling transaction. The polynomial profiles need the same checks.
+modeling transaction. The [boundary tests](../cpp/tests/boundary_surface_tests.cpp)
+read the finished geometry, check rail derivatives at both ends and the
+center, and recover the middle radius from the first two derivatives.
+This scope excludes curved supports, gaps and multi-edge corners.
 Inspect derivatives of the resulting faces in a shared tangent coordinate
 system with consistent normal orientation. On general surfaces, compare
 the complete local graphs after regular reparameterization. A single section

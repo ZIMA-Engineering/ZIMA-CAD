@@ -1,4 +1,5 @@
 #include <zima/kernel/occt_planar_edge_fillet.hpp>
+#include <zima/kernel/planar_blend.hpp>
 #include "occt_edge_treatment_terminals.hpp"
 #include "occt_edge_treatment_nodes.hpp"
 
@@ -3287,11 +3288,11 @@ Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
 }
 
 // An open sheet has no material side. Trim each support in its own plane,
-// then sew the exact contact rails to the cylindrical strip. Only replace
+// then sew the exact contact rails to the transition strip. Only replace
 // the selected shell, retaining other bodies and sheets in the compound.
 OcctPlanarEdgeFilletResult round_sheet_edge(
         const TopoDS_Shape& input,const TopoDS_Edge& edge,
-        const std::vector<TopoDS_Face>& faces,double radius,double tolerance) {
+        const std::vector<TopoDS_Face>& faces,double radius,double tolerance,unsigned order) {
     constexpr auto selection_error="Select a straight shared edge on a sewn pair of planar faces.";
     constexpr auto bounds_error="The fillet does not fit on both faces. Reduce the radius or check their boundaries.";
     constexpr auto construction_error=
@@ -3343,14 +3344,26 @@ OcctPlanarEdgeFilletResult round_sheet_edge(
             throw std::invalid_argument(selection_error);
     }
     const auto half=directions[0].Angle(directions[1])*.5;
-    const auto setback=radius/std::tan(half);
+    const auto setback=order?planar_blend_setback(half,radius,order):radius/std::tan(half);
     if(!(half>1.e-9&&half<std::numbers::pi/2.-1.e-9&&
             std::isfinite(setback)&&setback>tolerance))
         throw std::invalid_argument(selection_error);
-    const auto profile=fillet_profile(path.first,directions[0],directions[1],
-        gp_Vec(directions[0])+gp_Vec(directions[1]),setback,radius/std::sin(half),radius);
     const gp_Vec span(path.first,path.last);
-    const auto strip=BRepPrimAPI_MakePrism(profile.circular_edge,span).Shape();
+    TopoDS_Edge section;
+    if(order) {
+        const auto law=planar_blend(vector(path.first.XYZ()),vector(span.XYZ()),
+            vector((gp_Vec(directions[0])*setback).XYZ()),
+            vector((gp_Vec(directions[1])*setback).XYZ()),order,order,tolerance,1.e-9);
+        NCollection_Array1<gp_Pnt> poles(1,static_cast<int>(law.section.size()));
+        int index=1;
+        for(const auto offset:law.section)
+            poles(index++)=path.first.Translated(gp_Vec(offset.x,offset.y,offset.z));
+        section=BRepBuilderAPI_MakeEdge(new Geom_BezierCurve(poles)).Edge();
+    } else {
+        section=fillet_profile(path.first,directions[0],directions[1],
+            gp_Vec(directions[0])+gp_Vec(directions[1]),setback,radius/std::sin(half),radius).circular_edge;
+    }
+    const auto strip=BRepPrimAPI_MakePrism(section,span).Shape();
     const auto crease=BRepBuilderAPI_MakeEdge(path.first,path.last).Edge();
     const auto prepared=Clock::now();
     const auto area=[](const TopoDS_Shape& shape) {
@@ -3447,7 +3460,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         std::span<const OcctPlanarEdgeEndFaces> end_faces,
         OcctPlanarEdgeFilletEndMode end_mode,
         std::span<const std::size_t> route_edge_counts,
-        std::span<const OcctPlanarEdgeSupport> supports) {
+        std::span<const OcctPlanarEdgeSupport> supports,unsigned blend_order) {
     if(input.IsNull()||edges.empty())
         throw std::invalid_argument(
             "Planar edge Fillet requires a Body and selected edges");
@@ -3528,7 +3541,9 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
              end_faces.front().last.IsNull()&&!end_faces.front().rounded_first&&
              !end_faces.front().rounded_last&&!end_faces.front().arc_first&&
              !end_faces.front().arc_last)))
-            return round_sheet_edge(input,edge,faces,radius,tolerance);
+            return round_sheet_edge(input,edge,faces,radius,tolerance,blend_order);
+        if(blend_order)
+            throw std::invalid_argument("Select a straight shared edge on a sewn pair of planar faces.");
         if(faces.size()!=2||solids.size()!=1)
             throw std::invalid_argument(
                 "Planar edge Fillet requires one manifold solid edge");
