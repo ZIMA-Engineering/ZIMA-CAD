@@ -69,12 +69,17 @@ void embedded_formats(const kernel::OcctKernel& kernel,fs::path dir) {
         Json{{"kind","curve_point"},{"reference",reference},{"parameter",0}},
         Json{{"kind","curve_point"},{"reference",reference},{"parameter",1}}})},{"placements",Json::array({Json::array({0,-10})})}});
     const auto bytes=[](const fs::path& path){std::ifstream input(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(input),{});};
-    for(const auto* from:{"A4","A3","A2","A1","A0"})for(const auto* to:{"A4","A3","A2","A1","A0"}) {
+    const auto frame_id=[](std::string name) {
+        if(name.starts_with("ANSI "))name[4]='_';
+        return "ze-frame-variant-"+name;
+    };
+    for(const auto& source:drawing::sheet_sizes)for(const auto& target:drawing::sheet_sizes) {
+        const std::string from(source.name),to(target.name);
         run(host,"drawing.sheet.set",{{"sheet",sid},{"format",from}});
         const auto before=state->document();const auto revision=state->revision();
         run(host,"drawing.sheet.set",{{"sheet",sid},{"format",to}});
         const auto after=state->document();const auto& sheet=after.sheets.front();
-        require(!sheet.frame_lines.empty()&&sheet.frame_variant==std::string("ze-frame-variant-")+to,"Sheet format did not select its embedded Family frame");
+        require(!sheet.frame_lines.empty()&&sheet.frame_variant==frame_id(to),"Sheet format did not select its embedded Family frame");
         auto normalized=after;auto& comparable=normalized.sheets.front();const auto& original=before.sheets.front();
         comparable.format=original.format;comparable.frame_lines=original.frame_lines;comparable.frame_texts=original.frame_texts;
         comparable.frame_circles=original.frame_circles;comparable.frame_trimming_marks=original.frame_trimming_marks;comparable.frame_variant=original.frame_variant;
@@ -82,13 +87,14 @@ void embedded_formats(const kernel::OcctKernel& kernel,fs::path dir) {
         require(bytes(dir/"before-format.drwz")==bytes(dir/"after-format.drwz"),"Format change altered title-block geometry, fields, data, anchor or other sheet contents");
         if(std::string(from)!=to) {
             require(state->revision()==revision+1,"Format change did not create exactly one transaction");
-            run(host,"undo");require(state->document().sheets.front().frame_variant==std::string("ze-frame-variant-")+from,"Format Undo lost the old frame");
+            run(host,"undo");require(state->document().sheets.front().frame_variant==frame_id(from),"Format Undo lost the old frame");
             run(host,"redo");require(state->document().sheets.front().frame_variant==sheet.frame_variant,"Format Redo lost the new frame");
         } else require(state->revision()==revision,"Unchanged format created a transaction");
         run(host,"save");const auto loaded=drawing::DrawingDocument::load(state->path);
         require(loaded.sheets.front().frame_variant==sheet.frame_variant&&loaded.sheets.front().title_block_definition==doc.sheets.front().title_block_definition,
             "Save/reopen lost the selected frame or embedded title block");
     }
+    run(host,"drawing.sheet.set",{{"sheet",sid},{"format","A0"}});
     for(bool duplicate:{false,true}) {
         auto rejected=state->document();auto& value=rejected.sheets.front();
         auto definition=document::PartDocument::from_serialized(Json::parse(value.frame_definition));
@@ -103,7 +109,7 @@ void embedded_formats(const kernel::OcctKernel& kernel,fs::path dir) {
         require(failed&&value.format==drawing::SheetFormat::A0&&value.frame_variant==frame&&
             value.title_block_definition==title&&value.frame_definition==embedded,"Missing/ambiguous embedded Family variant partially changed the sheet");
     }
-    std::cout<<"25 embedded format pairs: Family selection, unchanged title block/data/anchor, Undo/Redo and persistence passed\n";
+    std::cout<<"100 embedded format pairs: Family selection, unchanged title block/data/anchor, Undo/Redo and persistence passed\n";
 }
 void portable_bom(const fs::path& dir) {
     auto doc=drawing::DrawingDocument::create_default();

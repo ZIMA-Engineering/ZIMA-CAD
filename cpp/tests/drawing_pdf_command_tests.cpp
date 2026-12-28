@@ -42,8 +42,24 @@ void verify_export_contexts(const fs::path& directory) {
     require(drawing_render::sheet_export_context(doc,0,{},nullptr,&next).parameters.at("property0")=="Changed between exports",
         "A later export reused stale source metadata");
 }
+void verify_ansi_pdf(fs::path directory) {
+    auto doc=drawing::DrawingDocument::load("config/templates/START_DRAWING_in_en.drwz");
+    workspace::Workspace live;kernel::OcctKernel kernel;command_host::Host host(live,kernel,directory);
+    live.add_drawing(doc,directory/"inch.drwz");live.activate(doc.document_id);live.display_top_level(doc.document_id);
+    const int paper[][2]={{612,792},{1224,792},{1584,1224},{2448,1584},{3168,2448}};
+    for(int i=0;i<5;++i) {
+        const auto format=std::string("ANSI ")+char('A'+i);
+        run(host,"drawing.sheet.set",{{"sheet",doc.sheets.front().id},{"format",format}});
+        const auto file=directory/(format+".pdf");
+        run(host,"export.pdf",{{"path",document::path_to_utf8(file)},{"overwrite",true}});
+        const auto media=QRegularExpression(R"(/MediaBox\s*\[\s*0(?:\.0+)?\s+0(?:\.0+)?\s+([0-9.]+)\s+([0-9.]+))")
+            .match(QString::fromLatin1(read(file)));
+        require(media.hasMatch()&&std::abs(media.captured(1).toDouble()-paper[i][0])<0.1&&
+            std::abs(media.captured(2).toDouble()-paper[i][1])<0.1,"Incorrect ANSI PDF page dimensions");
+    }
+}
 void verify(){
-    auto directory=fs::absolute("Projects/test/drawing-pdf-command");fs::create_directories(directory);verify_export_contexts(directory);
+    auto directory=fs::absolute("Projects/test/drawing-pdf-command");fs::create_directories(directory);verify_export_contexts(directory);verify_ansi_pdf(directory);
     workspace::Workspace live;kernel::OcctKernel kernel;command_host::Host host(live,kernel,directory);
     auto part=document::PartDocument::create_default();part.user_parameters["name"]="Neuložený díl";part.user_parameter_labels["name"]["cs"]="Název";part.user_parameter_values["name"][""]="Neuložený díl";live.add_part(part,{},directory/"unsaved.prtz");
     auto doc=drawing::DrawingDocument::create_default();doc.name="PDF drawing";doc.source_document_id=part.document_id;doc.source_path=directory/"unsaved.prtz";

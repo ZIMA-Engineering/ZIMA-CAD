@@ -1,6 +1,7 @@
 #include <zima/ui/decimal_spin_box.hpp>
 #include <zima/ui/reference_cell.hpp>
 #include "global_settings_dialog.hpp"
+#include "../common/factory_template.hpp"
 #include "directory_prototypes.hpp"
 #include "backup_page.hpp"
 #include "resource_icon.hpp"
@@ -399,9 +400,17 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     if(!system_setup_)
         drawing_form->addRow(tr("Startovací výkres"),template_row(drawing_template_,"Drawing",settings_.drawing_template,drawing_page));
     connect(language_,&QComboBox::currentTextChanged,this,[this,previous=settings_.language](const QString& language) mutable {
-        if(drawing_template_->currentText()=="START_DRAWING_"+previous+".drwz")
-            drawing_template_->setCurrentText("START_DRAWING_"+language+".drwz");
+        for(const bool inches:{false,true})
+            if(drawing_template_->currentText()==QString::fromStdString(distribution::start_drawing(previous.toStdString(),inches)))
+                drawing_template_->setCurrentText(QString::fromStdString(distribution::start_drawing(language.toStdString(),inches)));
         previous=language;
+    });
+    connect(unit_fields_["Length"],&QComboBox::currentTextChanged,this,[this](const QString& unit) {
+        const auto language=language_->currentText().toStdString();
+        const auto old=QString::fromStdString(distribution::start_drawing(language,unit!="in"));
+        const auto next=QString::fromStdString(distribution::start_drawing(language,unit=="in"));
+        if(drawing_template_->currentText()==old && drawing_template_->findText(next)>=0)
+            drawing_template_->setCurrentText(next);
     });
     drawing_view_orientation_=new QComboBox(drawing_page);drawing_view_orientation_->setObjectName("globalDrawingViewOrientation");
     for(const auto* key:{"front","back","left","right","top","bottom","isometric"})
@@ -872,6 +881,7 @@ void GlobalSettingsDialog::edit_template(QComboBox* field,const QString& kind,bo
             if(kind=="Drawing") {
                 auto pending=settings_;
                 pending.language=language_->currentText();
+                pending.units["Length"]=unit_fields_["Length"]->currentText();
                 pending.resolved_paths["Formats"]=QDir(QFileInfo(settings_.config_path).absolutePath()).absoluteFilePath(path_fields_["Formats"]->text());
                 workspace::NativeTemplateSettings templates;
                 templates.first_sheet_name=tr("List %1").arg(1).toStdString();

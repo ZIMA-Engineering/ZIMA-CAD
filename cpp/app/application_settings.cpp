@@ -264,7 +264,9 @@ ApplicationSettings ApplicationSettings::load(const QString& working_directory, 
     result.part_template = value("Templates/Part", result.units.value("Length")=="in"?"START_PART_in.prtz":"START_PART_mm.prtz");
     result.assembly_template = value("Templates/Assembly", result.units.value("Length")=="in"?"START_ASSEMBLY_in.asmz":"START_ASSEMBLY_mm.asmz");
     result.skeleton_template = value("Templates/Skeleton", result.units.value("Length")=="in"?"START_SKELETON_in.prtz":"START_SKELETON_mm.prtz");
-    result.drawing_template = value("Templates/Drawing", "START_DRAWING_"+result.language+".drwz");
+    result.drawing_template = value("Templates/Drawing",QString::fromStdString(distribution::default_drawing(
+        std::filesystem::path(result.resolved_paths.value("Templates").toStdU16String()),
+        result.language.toStdString(),result.units.value("Length")=="in")));
     for(auto* selected:{&result.part_template,&result.assembly_template,&result.skeleton_template})
         *selected=qpath(distribution::updated_factory_template(
             std::filesystem::u8path(result.resolved_paths.value("Templates").toUtf8().toStdString()),

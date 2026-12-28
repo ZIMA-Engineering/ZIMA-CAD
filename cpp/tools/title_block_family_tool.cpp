@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <set>
 #include <tuple>
@@ -76,6 +77,107 @@ document::PartDocument make_family() {
     document::validate_family_table(table,part.name);part.family_table=document::serialize_family_table(table);
     part.resolve_constructions();part.validate_body_ownership();return part;
 }
+// Author ordinary frame sketches in right-to-left paper coordinates. Keep
+// the ZE title block's bottom/right inset and use a nominal two-inch zone grid.
+void add_ansi_frames(document::PartDocument& part) {
+    auto table=document::parse_family_table(part.family_table);
+    auto graph=part.body_history;
+    for(const auto& size:drawing::sheet_sizes) {
+        const std::string name=size.name;
+        if(!name.starts_with("ANSI "))continue;
+        const auto key="ANSI_"+name.substr(5);
+        if(table.bindings.contains(key))continue;
+        auto container=document::PartDocument::create_sketch_container();
+        container.name=name;container.suppressed=true;
+        auto sketch=drawing::create_template_sketch(false,name);
+        sketch.id="ze-frame-sketch-"+key;sketch.owner_container_id=container.id;
+        auto& data=*sketch.drawing_template;
+        data.sections["Format"]["SheetFormat"]=name;
+        data.sections["Format"]["Orientation"]=size.width_mm>size.height_mm?"landscape":"portrait";
+        data.sections["Frame"]["TrimmingMarks"]="true";
+        const auto point=[&](double x,double y) {
+            const auto id="p"+std::to_string(sketch.points.size()+1);
+            sketch.points.push_back({id,x,y});return id;
+        };
+        const auto line=[&](double a,double b,double c,double d,const char* pen="GREEN") {
+            const auto id="s"+std::to_string(sketch.segments.size()+1);
+            sketch.segments.push_back({id,point(a,b),point(c,d)});data.pens[id]=pen;
+        };
+        const auto label=[&](double x,double y,const std::string& value) {
+            sketcher::SketchText t;
+            t.id="t"+std::to_string(sketch.texts.size()+1);t.modeling_geometry=false;
+            t.value=value;t.height=3.0;t.flipped=true;t.anchor_x=x;t.anchor_y=y;
+            t.horizontal=sketcher::TextHorizontalAlignment::Center;
+            t.vertical=sketcher::TextVerticalAlignment::Middle;t.anchor_point_id=point(x,y);
+            sketcher::rebuild_text_contours(t,true);sketch.texts.push_back(std::move(t));
+        };
+        const double left=size.width_mm-20,top=size.height_mm-10;
+        for(double margin:{0.,5.}) {
+            const auto pen=margin==0?"WHITE":"GREEN";
+            const auto start=10-margin;
+            line(start,start,left+margin,start,pen);line(left+margin,start,left+margin,top+margin,pen);
+            line(left+margin,top+margin,start,top+margin,pen);line(start,top+margin,start,start,pen);
+        }
+        const int nx=static_cast<int>(std::round(size.width_mm/50.8));
+        const int ny=static_cast<int>(std::round(size.height_mm/50.8));
+        const double dx=(left-10)/nx,dy=(top-10)/ny;
+        for(int i=0;i<nx;++i) {
+            const double x=left-i*dx;
+            if(i){line(x,5,x,10);line(x,top,x,top+5);}
+            for(double y:{7.5,top+2.5})label(x-dx/2,y,std::to_string(i+1));
+        }
+        constexpr std::string_view letters="ABCDEFGHJKLMNPQRSTUVWXYZ";
+        for(int j=0;j<ny;++j) {
+            const double y=top-j*dy;
+            if(j){line(5,y,10,y);line(left,y,left+5,y);}
+            for(double x:{7.5,left+2.5})label(x,y-dy/2,std::string(1,letters.at(j)));
+        }
+        sketch.validate();
+        graph.insert({document::PartHistoryKind::Feature,container.id});
+        part.history.push_back(container);part.sketches.push_back(std::move(sketch));
+        for(auto& row:table.instances)row.values[key]="no";
+        table.columns.push_back(key);table.bindings[key]={"feature",container.id,{}};
+        document::FamilyInstance variant;variant.name=name;variant.id="ze-frame-variant-"+key;
+        for(const auto& column:table.columns)variant.values[column]=column==key?"yes":"no";
+        table.instances.push_back(std::move(variant));
+    }
+    part.set_body_history(std::move(graph));document::validate_family_table(table,part.name);
+    part.family_table=document::serialize_family_table(table);
+    part.resolve_constructions();part.validate_body_ownership();
+}
+
+// Retain the localized ZE lettering, geometry, projection symbol and BOM.
+// Resolve units from the actual source, including mixed-unit BOM rows.
+void make_inch_title(document::PartDocument& part) {
+    part.name="ZE-TITLE-BLOCK-IN";part.document_id="ze-title-block-family-in";
+    auto table=document::parse_family_table(part.family_table);
+    for(auto& row:table.instances)row.id="ze-title-block-in-variant-"+row.name;
+    part.family_table=document::serialize_family_table(table);
+    for(auto& sketch:part.sketches) {
+        auto& data=*sketch.drawing_template;
+        for(auto& t:sketch.texts) {
+            const auto old=t.value;
+            if(old=="&sheet.format")t.value="&sheet.format  &document.length_unit";
+            else if(old=="ISO 2768-m"||old=="ISO 8015:2011")t.value="-";
+            else if(old=="&hmotnost"&&t.anchor_y>60) {
+                t.value="&hmotnost &document.mass_unit";t.height=2;
+            } else if(old=="[Kg]"||old=="[kg]")t.value="–";
+            else for(const std::string unit:{"[Kg]","[kg]"}) {
+                if(auto pos=t.value.find(unit);pos!=std::string::npos)
+                    t.value.replace(pos,unit.size(),"[&document.mass_unit]");
+            }
+            if(t.value==old)continue;
+            if(auto it=data.field_ids.find(t.id);it!=data.field_ids.end()) {
+                auto& field=data.sections.at("Field."+it->second);
+                field["Text"]=t.value;field["Default"]=it->second=="SHEET_FORMAT"?"ANSI A":t.value;
+            }
+            sketcher::rebuild_text_contours(t,true);
+        }
+        sketch.validate();
+    }
+    part.resolve_constructions();part.validate_body_ownership();
+}
+
 document::PartDocument make_frames() {
     auto part=document::PartDocument::create_default();part.document_id="ze-drawing-frame-family";part.name="ZE-DRAWING-FRAME";
     document::BodyHistoryGraph bodies;static_cast<void>(bodies.create_body("Frame"));document::FamilyTable table;
@@ -112,6 +214,11 @@ void verify_frames_and_bom(const fs::path& directory) {
     const auto balloons=sheet.balloons;
     for(const auto& row:document::parse_family_table(frames.family_table).instances) {
         workspace::load_drawing_template(doc,sheet.id,frame_path,false,nullptr,{},row.id);
+        if(row.name.starts_with("ANSI ")) {
+            check(!sheet.frame_lines.empty()&&!sheet.frame_texts.empty()&&row.name==drawing::sheet_size(sheet.format).name,"Invalid ANSI family member");
+            check(sheet.title_block_variant=="ze-title-block-variant-CS"&&sheet.balloons==balloons,"ANSI frame changed the title block or positions");
+            continue;
+        }
         drawing::DrawingSheet legacy;legacy.format=sheet.format;drawing::load_frame_template(legacy,fs::path("tests/fixtures/drawing-library")/("ZE-"+row.name+".frmz"));
         check(sheet.frame_lines.size()==legacy.frame_lines.size()&&sheet.frame_texts.size()==legacy.frame_texts.size(),"Frame family geometry differs from original format");
         check(sheet.title_block_variant=="ze-title-block-variant-CS"&&sheet.balloons==balloons,"Frame replacement changed title block or positions");
@@ -302,11 +409,25 @@ document::PartDocument regenerate_library(const fs::path& output,const fs::path&
         part.user_parameter_labels=authored.user_parameter_labels;
         part.user_parameter_values=authored.user_parameter_values;
     }
-    if(!frame){add_localized_variant(part,false);add_localized_variant(part,true);}
+    if(frame)add_ansi_frames(part);
+    else {
+        add_localized_variant(part,false);add_localized_variant(part,true);
+        if(output.filename()=="ZE-TITLE-BLOCK-IN.tblz")make_inch_title(part);
+    }
     return part;
 }
 }
 int main(int argc,char** argv){try{
+    if(argc==3&&std::string_view(argv[1])=="--inch-library") {
+        const auto dest=fs::path(argv[2]);
+        auto frame=document::PartDocument::load("config/formats/ZE-DRAWING-FRAME.frmz");
+        auto title=document::PartDocument::load("config/formats/ZE-TITLE-BLOCK.tblz");
+        add_ansi_frames(frame);make_inch_title(title);
+        fs::create_directories(dest);
+        check(!fs::exists(dest/"ZE-DRAWING-FRAME.frmz")&&!fs::exists(dest/"ZE-TITLE-BLOCK-IN.tblz"),"Choose a fresh output directory");
+        frame.save(dest/"ZE-DRAWING-FRAME.frmz");title.save(dest/"ZE-TITLE-BLOCK-IN.tblz");
+        return 0;
+    }
     if(argc==3&&(std::string(argv[1])=="--add-polish"||std::string(argv[1])=="--add-italian")) {
         const bool italian=std::string(argv[1])=="--add-italian";
         const bool frame=fs::path(argv[2]).extension()==".frmz";

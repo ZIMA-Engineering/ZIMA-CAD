@@ -330,6 +330,21 @@ int main(int argc, char** argv) {
             require(gui.part_template=="START_PART_in.prtz"&&gui.assembly_template=="START_ASSEMBLY_in.asmz"&&gui.skeleton_template=="START_SKELETON_in.prtz"&&
                 console.documents.templates.part_template=="START_PART_in.prtz"&&console.documents.templates.assembly_template=="START_ASSEMBLY_in.asmz"&&
                 console.documents.templates.skeleton_template=="START_SKELETON_in.prtz","Removed factory settings did not select the unit variants equally in GUI/CLI");
+            // The previous test persisted a personal template at installation level.
+            // Test the fallback using a configuration without that explicit override.
+            write(root+"/config/config.ini","[Paths]\nTemplates=new-templates\n");
+            write(templates+"/START_DRAWING_in_en.drwz","fixture");
+            for(const auto* chosen:{"","personal.drwz","START_DRAWING_en.drwz"}) {
+                QByteArray config="[Application]\nLanguage=en\n[Units]\nLength=in\n";
+                if(*chosen)config+=QByteArray("[Templates]\nDrawing=")+chosen+"\n";
+                write(root+"/Projects/config.ini",config);
+                const auto expected=*chosen?chosen:"START_DRAWING_in_en.drwz";
+                const auto settings=zima::app::ApplicationSettings::load(root+"/Projects",exe);
+                const auto command=zima::cli::load_settings(std::filesystem::u8path(exe.toStdString()),std::filesystem::u8path((root+"/Projects").toStdString()),{});
+                require(settings.drawing_template==expected&&command.documents.templates.drawing_template==expected,
+                    "Inch drawing default or explicit template disagrees between GUI and CLI");
+            }
+            write(root+"/Projects/config.ini","[Units]\nLength=in\n[Templates]\nPart=START_PART.prtz\nAssembly=START_ASSEMBLY.asmz\nSkeleton=START_SKELETON.prtz\n");
             write(templates+"/START_PART.prtz","user template");
             require(zima::app::ApplicationSettings::load(root+"/Projects",exe).part_template=="START_PART.prtz",
                 "An existing custom template was replaced by the factory rename");

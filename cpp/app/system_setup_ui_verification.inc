@@ -158,6 +158,7 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
             const auto folder=root+"/locale-"+language;QDir().mkpath(folder);
             QSettings config(folder+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
             config.setValue("Paths/Localization",settings.resolved_paths.value("Localization"));
+            config.setValue("Paths/Templates",settings.resolved_paths.value("Templates"));
             config.setValue("Templates/Drawing","START_DRAWING_"+language+".drwz");config.sync();
             auto localized=ApplicationSettings::load(folder);apply_application_translations(application,localized);
             GlobalSettingsDialog dialog(localized,&owner,true,false,&context);dialog.show();flush();
@@ -172,6 +173,11 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
             auto* drawing=dialog.findChild<QComboBox*>("setupDrawingTemplate");
             auto* tabs=dialog.findChild<QTabWidget*>("globalSettingsSections");tabs->setCurrentIndex(1);flush();
             check(drawing&&drawing->isVisible()&&drawing->currentText()=="START_DRAWING_"+language+".drwz","Localized Start Drawing is missing");
+            auto* units=dialog.findChild<QComboBox*>("setupUnitPreset");
+            units->setCurrentIndex(units->findData("in"));flush();
+            check(drawing->currentText()=="START_DRAWING_in_"+language+".drwz","Missing localized inch drawing");
+            units->setCurrentIndex(units->findData("mm"));flush();
+            check(drawing->currentText()==localized.drawing_template,"Metric drawing was not restored");
             for(const auto* theme:{"light","dark","light"}) {
                 auto appearance=localized;appearance.theme=theme;apply_application_appearance(application,appearance);flush();
                 check(drawing->isVisible()&&drawing->currentText()==localized.drawing_template,"Theme change reset the Start Drawing");

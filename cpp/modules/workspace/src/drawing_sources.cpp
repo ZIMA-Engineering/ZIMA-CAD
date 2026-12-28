@@ -117,6 +117,7 @@ zima::drawing::TitleBlockContext build_title_block_context_for_source(
     const auto use_parameters=[&](const auto& document) {
         if(context.file_stem.empty()||!document.family.parent_id.empty())context.file_stem=document.name;
         context.mass_unit = document.document_units.at("Mass");
+        context.length_unit = document.document_units.at("Length");
         context.parameters = document.user_parameters;
         context.parameter_values = document.user_parameter_values;
         context.parameter_labels = document.user_parameter_labels;

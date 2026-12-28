@@ -1,5 +1,48 @@
 void verify_start_drawings(const std::filesystem::path& directory,const std::filesystem::path& templates) {
     using namespace zima;
+    for(const auto* locale:{"cs","en","de","fr","ru","it","pl"}) {
+        workspace::NativeTemplateSettings settings;settings.directory=templates;
+        settings.drawing_template=std::string("START_DRAWING_in_")+locale+".drwz";
+        auto doc=workspace::drawing_from_template(settings);
+        const auto initial=doc.sheets.front();
+        require(initial.format==drawing::SheetFormat::AnsiA&&initial.title_block_locale==locale&&
+            initial.projection_method==drawing::ProjectionMethod::ThirdAngle&&!initial.title_block_images.empty(),
+            "Invalid ANSI A starter");
+        drawing::TitleBlockContext context;context.mass_unit="lb";context.length_unit="in";
+        const auto field=std::ranges::find(initial.title_block_fields,"SHEET_FORMAT",&drawing::TitleBlockField::id);
+        require(field!=initial.title_block_fields.end()&&drawing::resolve_title_block_text(*field,context,initial)=="ANSI A  in",
+            "Inch title did not use the paper name and source unit");
+        require(drawing::resolve_title_block_text(*field,{},initial)=="ANSI A  in",
+            "Blank inch starter omitted its units");
+        auto mass=*field;mass.expression="&document.mass_unit";
+        require(drawing::resolve_title_block_text(mass,{},initial)=="lb","Blank inch starter used kg");
+        context.length_unit="mm";context.mass_unit="kg";
+        require(drawing::resolve_title_block_text(mass,context,initial)=="kg","Metric model lost its mass unit");
+        require(drawing::resolve_title_block_text(*field,context,initial)=="ANSI A  mm","Mixed-unit title mislabeled the source");
+        if(std::string(locale)!="en")continue;
+        const double widths[]{8.5,17,22,34,44},heights[]{11,11,17,22,34};
+        for(int i:{1,2,3,4,0}) {
+            auto properties=workspace::sheet_settings(doc.sheets.front());
+            properties.format=static_cast<drawing::SheetFormat>(5+i);
+            require(workspace::set_drawing_sheet(doc,initial.id,properties),"ANSI frame selection failed");
+            const auto path=directory/"ansi.drwz";doc.save(path);
+            auto copy=drawing::DrawingDocument::load(path);
+            const auto& sheet=copy.sheets.front();
+            require(sheet.format==properties.format&&std::abs(sheet.width_mm()-25.4*widths[i])<1e-9&&
+                std::abs(sheet.height_mm()-25.4*heights[i])<1e-9&&!sheet.frame_lines.empty()&&!sheet.frame_texts.empty(),
+                "Wrong paper size or missing ANSI border");
+            require(sheet.title_block_definition==initial.title_block_definition&&
+                sheet.title_block_lines.size()==initial.title_block_lines.size(),"ANSI resize lost the title");
+            for(std::size_t j=0;j<sheet.title_block_lines.size();++j) {
+                const auto& a=initial.title_block_lines[j];const auto& b=sheet.title_block_lines[j];
+                require(a.first.x==b.first.x&&a.first.y==b.first.y&&a.second.x==b.second.x&&a.second.y==b.second.y,
+                    "ANSI resize moved the title from its right-hand anchor");
+            }
+        }
+        auto iso=workspace::sheet_settings(initial);iso.format=drawing::SheetFormat::A3;
+        require(workspace::set_drawing_sheet(doc,initial.id,iso)&&doc.sheets.front().frame_variant=="ze-frame-variant-A3",
+                "ISO format missing from inch starter");
+    }
     for(const auto* locale:{"cs","en","de","fr","ru"}) {
         workspace::NativeTemplateSettings settings;settings.directory=templates;
         settings.drawing_template=std::string("START_DRAWING_")+locale+".drwz";

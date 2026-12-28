@@ -17,11 +17,29 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace zima::drawing {
 
-enum class SheetFormat { A4, A3, A2, A1, A0 };
+enum class SheetFormat { A4, A3, A2, A1, A0, AnsiA, AnsiB, AnsiC, AnsiD, AnsiE };
+
+// Keep the original ISO indices. Paper geometry is always in mm, regardless
+// of model units. A4 and ANSI A are portrait, larger factory sheets landscape.
+struct SheetSize { const char* name; double width_mm, height_mm; };
+inline constexpr std::array<SheetSize,10> sheet_sizes{{
+    {"A4",210,297}, {"A3",420,297}, {"A2",594,420}, {"A1",841,594}, {"A0",1189,841},
+    {"ANSI A",215.9,279.4}, {"ANSI B",431.8,279.4}, {"ANSI C",558.8,431.8},
+    {"ANSI D",863.6,558.8}, {"ANSI E",1117.6,863.6}
+}};
+inline constexpr std::optional<SheetFormat> sheet_format(std::string_view name) {
+    for(std::size_t i=0;i<sheet_sizes.size();++i)
+        if(name==sheet_sizes[i].name)return static_cast<SheetFormat>(i);
+    return std::nullopt;
+}
+inline constexpr const SheetSize& sheet_size(SheetFormat format) {
+    return sheet_sizes.at(static_cast<std::size_t>(format));
+}
 enum class ProjectionMethod { FirstAngle, ThirdAngle };
 enum class ViewOrientation { Front, Back, Left, Right, Top, Bottom, Isometric };
 enum class DisplayStyle { VisibleEdges, HiddenEdges, ShadedWithEdges, Shaded };
@@ -499,6 +517,7 @@ struct TitleBlockContext {
     int sheet_count{1};
     std::map<std::string,std::map<std::string,std::string>> parameter_labels;
     std::vector<std::string> parameter_order;
+    std::string length_unit;
 };
 
 struct TitleBlockTextTarget {

@@ -10,8 +10,7 @@
 #include <zima/document/file_path.hpp>
 namespace zima::command_host {
 namespace {
-constexpr std::array formats{"A4","A3","A2","A1","A0"};
-Json sheet_json(const drawing::DrawingSheet& s){return {{"sheet",s.id},{"name",s.name},{"format",formats.at(static_cast<std::size_t>(s.format))},{"width_mm",s.width_mm()},{"height_mm",s.height_mm()},
+Json sheet_json(const drawing::DrawingSheet& s){return {{"sheet",s.id},{"name",s.name},{"format",drawing::sheet_size(s.format).name},{"width_mm",s.width_mm()},{"height_mm",s.height_mm()},
     {"projection",s.projection_method==drawing::ProjectionMethod::FirstAngle?"first_angle":"third_angle"},{"scale",s.default_scale},{"thick_line_mm",s.thick_line_mm},{"thin_line_mm",s.thin_line_mm},{"red_line_mm",s.red_line_mm},{"locale",s.title_block_locale},
     {"views",s.views.size()},{"dimensions",s.dimensions.size()},{"frame_lines",s.frame_lines.size()},{"frame_circles",s.frame_circles.size()},{"frame_texts",s.frame_texts.size()},
     {"title_lines",s.title_block_lines.size()},{"title_circles",s.title_block_circles.size()},{"title_texts",s.title_block_texts.size()},{"title_fields",s.title_block_fields.size()},{"title_images",s.title_block_images.size()},{"repeat_regions",s.repeat_regions.size()}};}
@@ -133,7 +132,7 @@ void view_settings(drawing::DrawingView& value,const Json& args) {
 }
 workspace::SheetSettings settings(const Json& args,workspace::SheetSettings value){
     if(args.contains("name"))value.name=args["name"].get<std::string>();
-    if(args.contains("format")){const auto name=args["format"].get<std::string>();const auto found=std::ranges::find(formats,name);if(found==formats.end())throw workspace::DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");value.format=static_cast<drawing::SheetFormat>(found-formats.begin());}
+    if(args.contains("format")){const auto name=args["format"].get<std::string>();const auto found=drawing::sheet_format(name);if(!found)throw workspace::DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");value.format=*found;}
     if(args.contains("projection")){const auto name=args["projection"].get<std::string>();if(name!="first_angle"&&name!="third_angle")throw workspace::DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");value.projection=name=="first_angle"?drawing::ProjectionMethod::FirstAngle:drawing::ProjectionMethod::ThirdAngle;}
     value.scale=args.value("scale",value.scale);value.thick_line_mm=args.value("thick_line_mm",value.thick_line_mm);value.thin_line_mm=args.value("thin_line_mm",value.thin_line_mm);value.red_line_mm=args.value("red_line_mm",value.red_line_mm);value.locale=args.value("locale",value.locale);return value;
 }

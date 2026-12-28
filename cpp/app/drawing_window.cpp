@@ -702,7 +702,7 @@ public:
         setObjectName("drawingSheetProperties");
         auto* content = new QWidget(this); auto* form = new QFormLayout(content);
         format_ = new QComboBox(content);
-        for (const auto& name : {"A4", "A3", "A2", "A1", "A0"}) format_->addItem(name);
+        for (const auto& size : zima::drawing::sheet_sizes) format_->addItem(QString::fromLatin1(size.name));
         format_->setObjectName("drawingSheetFormat");format_->setCurrentIndex(static_cast<int>(value_.format));
         projection_ = new QComboBox(content);
         projection_->addItem(QObject::tr("První kvadrant"), 0);
@@ -2571,8 +2571,8 @@ void DrawingWindow::create_layout() {
     scale_numerator_->setObjectName("drawingSheetScaleNumerator");scale_denominator_->setObjectName("drawingSheetScaleDenominator");
     sheet_format_ = new SheetControlCombo(central);
     sheet_format_->setObjectName("drawingFormatCombo");
-    for (const auto* format : {"A4", "A3", "A2", "A1", "A0"})
-        sheet_format_->addItem(QString::fromLatin1(format));
+    for (const auto& size : zima::drawing::sheet_sizes)
+        sheet_format_->addItem(QString::fromLatin1(size.name));
     auto* add_format = new QPushButton(tr("Přidat formát"), central);
     add_format->setObjectName("drawingAddFormatButton");
     auto* remove_format = new QPushButton(tr("Odebrat formát"), central);

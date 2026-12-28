@@ -50,22 +50,13 @@ std::string make_id() {
 }
 
 const char* format_name(SheetFormat value) {
-    switch (value) {
-        case SheetFormat::A4: return "A4";
-        case SheetFormat::A3: return "A3";
-        case SheetFormat::A2: return "A2";
-        case SheetFormat::A1: return "A1";
-        case SheetFormat::A0: return "A0";
-    }
-    throw std::runtime_error("Invalid Drawing sheet format");
+    return sheet_size(value).name;
 }
 
-SheetFormat parse_format(const std::string& value) {
-    if (value == "A4") return SheetFormat::A4;
-    if (value == "A3") return SheetFormat::A3;
-    if (value == "A2") return SheetFormat::A2;
-    if (value == "A1") return SheetFormat::A1;
-    if (value == "A0") return SheetFormat::A0;
+SheetFormat parse_format(const std::string& value,int version) {
+    // v14..16 store only ISO names. Their five existing values map 1:1
+    // to the current table and retain the original orientation and size.
+    if (auto format=sheet_format(value); format && (version>=17 || *format<=SheetFormat::A0)) return *format;
     throw std::runtime_error("Unsupported Drawing sheet format: " + value);
 }
 
@@ -252,27 +243,9 @@ void parse_geometry(const std::map<std::string,std::string>& values,
 
 }  // namespace
 
-double DrawingSheet::width_mm() const {
-    switch (format) {
-        case SheetFormat::A4: return 210.0;
-        case SheetFormat::A3: return 420.0;
-        case SheetFormat::A2: return 594.0;
-        case SheetFormat::A1: return 841.0;
-        case SheetFormat::A0: return 1189.0;
-    }
-    return 210.0;
-}
+double DrawingSheet::width_mm() const { return sheet_size(format).width_mm; }
 
-double DrawingSheet::height_mm() const {
-    switch (format) {
-        case SheetFormat::A4: return 297.0;
-        case SheetFormat::A3: return 297.0;
-        case SheetFormat::A2: return 420.0;
-        case SheetFormat::A1: return 594.0;
-        case SheetFormat::A0: return 841.0;
-    }
-    return 297.0;
-}
+double DrawingSheet::height_mm() const { return sheet_size(format).height_mm; }
 
 ProjectionCamera standard_camera(ViewOrientation orientation) {
     switch (orientation) {
@@ -901,6 +874,12 @@ void DrawingDocument::save(const std::filesystem::path& path,
         serialized["dimensions"]=nlohmann::json::parse(serialize_drawing_dimensions(sheet.dimensions));
         root["sheets"].push_back(std::move(serialized));
     }
+    // Only opt into v17 when the sheet requires ANSI paper or dynamic length units.
+    if(std::ranges::any_of(sheets,[](const auto& sheet){
+        return sheet.format>SheetFormat::A0 || std::ranges::any_of(sheet.title_block_fields,[](const auto& field){
+            return field.expression.find("&document.length_unit")!=std::string::npos;
+        });
+    }))root["version"]=17;
     zima::document::apply_document_copy_identity(root, copy);
     profile("prepared");
     auto temporary=path;temporary+=".tmp";
@@ -1037,7 +1016,7 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
             std::string("Invalid C++ Drawing payload: ") + error.what());
     }
     const int version=root.value("version",0);
-    if (root.value("format", "") != "zima-cad-drawing" || (version!=14&&version!=15&&version!=16))
+    if (root.value("format", "") != "zima-cad-drawing" || (version!=14&&version!=15&&version!=16&&version!=17))
         throw std::runtime_error("Unsupported C++ Drawing payload");
     std::map<std::string,std::shared_ptr<const MeasurementGeometry>> measurement_sources;
     std::map<std::string,std::shared_ptr<const kernel::ViewerMesh>> output_sources;
@@ -1072,7 +1051,7 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
         DrawingSheet sheet;
         sheet.id = serialized.at("id").get<std::string>();
         sheet.name = serialized.at("name").get<std::string>();
-        sheet.format = parse_format(serialized.at("format").get<std::string>());
+        sheet.format = parse_format(serialized.at("format").get<std::string>(),version);
         sheet.projection_method = serialized.value("projection_method", "first_angle") == "third_angle"
             ? ProjectionMethod::ThirdAngle : ProjectionMethod::FirstAngle;
         sheet.default_scale = serialized.value("default_scale", 1.0);
@@ -1507,12 +1486,14 @@ std::string resolve_title_block_text(
             continue;
         }
         if (token == "document.file_stem") { resolved << context.file_stem; continue; }
-        if (token == "document.mass_unit") { resolved << context.mass_unit; continue; }
+        // The empty starter has no source document. Once placed, each model
+        // (including individual BOM rows) supplies its own units.
+        const bool blank_inch=context.length_unit.empty()&&!context.has_bom_row&&
+            context.file_stem.empty()&&sheet.title_block_variant.starts_with("ze-title-block-in-variant-");
+        if (token == "document.length_unit") { resolved << (blank_inch?"in":context.length_unit); continue; }
+        if (token == "document.mass_unit") { resolved << (blank_inch?"lb":context.mass_unit); continue; }
         if (token == "sheet.format") {
-            resolved << (sheet.format == SheetFormat::A4 ? "A4"
-                : sheet.format == SheetFormat::A3 ? "A3"
-                : sheet.format == SheetFormat::A2 ? "A2"
-                : sheet.format == SheetFormat::A1 ? "A1" : "A0");
+            resolved << format_name(sheet.format);
             continue;
         }
         if (token == "sheet.position") {

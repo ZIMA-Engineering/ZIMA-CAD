@@ -31,7 +31,8 @@ int verify_new_document_options(QApplication& application) {
             config.setValue("Templates/Part","START_PART_"+length+".prtz");
             config.setValue("Templates/Skeleton","START_SKELETON_"+length+".prtz");
             config.setValue("Templates/Assembly","START_ASSEMBLY_"+length+".asmz");
-            config.setValue("Templates/Drawing","START_DRAWING_"+language+".drwz");
+            // Override any personal installation-level drawing choice for each language.
+            config.setValue("Templates/Drawing",QString(length=="in"?"START_DRAWING_in_":"START_DRAWING_")+language+".drwz");
             config.setValue("Drawing/ViewOrientation","isometric");config.setValue("Drawing/TangentEdges","hidden");
             config.setValue("Drawing/PropertiesAfterPlacement",true);
             if(language=="cs") {
@@ -248,6 +249,11 @@ int verify_new_document_options(QApplication& application) {
                 check(view,"Drawing workspace is missing");
                 const auto& sheet=view->document_for_test().sheets.front();
                 check(sheet.format==expected&&!sheet.frame_lines.empty()&&!sheet.title_block_lines.empty(),"New Drawing lacks selected frame or title block");
+                if(length=="in") {
+                    check(sheet.projection_method==drawing::ProjectionMethod::ThirdAngle,"Wrong inch projection");
+                    check(std::ranges::any_of(sheet.title_block_fields,[](const auto& f){return f.expression.find("&document.length_unit")!=std::string::npos;}),
+                          "Inch start drawing lost its model units field");
+                }
                 check(sheet.title_block_locale==language.toStdString(),"New Drawing has the wrong title-block language");
                 check(!sheet.frame_definition.empty()&&!sheet.title_block_definition.empty(),"New Drawing did not use native library Families");
                 check(!sheet.title_block_images.empty(),"New Drawing did not embed the company logo");
@@ -305,7 +311,7 @@ int verify_new_document_options(QApplication& application) {
             }
             check(!model.user_parameters.contains("general_tolerance")&&!model.user_parameters.contains("tolerancing"),"Drawing tolerances leaked into new Part parameters");
             window.findChild<QToolButton*>("documentKindButton")->click();flush();
-            check_drawing(drawing::SheetFormat::A4,"model");
+            check_drawing(length=="in"?drawing::SheetFormat::AnsiA:drawing::SheetFormat::A4,"model");
             create("part","sheet",1);
             check(window.findChild<QToolButton*>("sheetMetalModeButton")->isChecked(),"Sheet Metal selection was ignored");
             const auto sheet=document::PartDocument::load(std::filesystem::u8path(directory.filePath("sheet.prtz").toStdString()));
@@ -399,7 +405,7 @@ int verify_new_document_options(QApplication& application) {
             check(saved_assembly.components.size()==1&&assembly::is_skeleton(saved_assembly.components.front()),"Skeleton was lost on native reopen");
 
             window.findChild<QToolButton*>("documentKindButton")->click();flush();
-            check_drawing(drawing::SheetFormat::A4,"assembly");
+            check_drawing(length=="in"?drawing::SheetFormat::AnsiA:drawing::SheetFormat::A4,"assembly");
             create("drawing","chosen-format",0,true);
             check_drawing(drawing::SheetFormat::A3,"chosen-format");
             #include "start_file_ui_verification.inc"

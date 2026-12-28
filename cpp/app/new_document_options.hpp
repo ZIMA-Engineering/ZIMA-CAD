@@ -16,22 +16,26 @@ struct NewDrawingFormat {
     QString selection_key() const {return variant.empty()?path:path+"#"+QString::fromStdString(variant);}
 };
 struct NewDrawingOptions {
+    drawing::SheetFormat preferred{drawing::SheetFormat::A4};
     std::vector<NewDrawingFormat> formats;
     QString title_block;
     std::string title_block_variant;
 };
 inline NewDrawingOptions new_drawing_options(const ApplicationSettings& settings) {
     NewDrawingOptions result;
+    const bool inches=settings.units.value("Length")=="in";
+    if(inches)result.preferred=drawing::SheetFormat::AnsiA;
     const auto directory=settings.resolved_paths.value("Formats");
     if(directory.isEmpty()||!QDir(directory).exists())return result;
     const QDir folder(directory);
-    QString signature=folder.absolutePath()+"|"+settings.language;
+    QString signature=folder.absolutePath()+"|"+settings.language+"|"+settings.units.value("Length");
     for(const auto& file:folder.entryInfoList({"*.frmz","*.tblz"},QDir::Files,QDir::Name))
         signature+="|"+file.fileName()+":"+QString::number(file.size())+":"+QString::number(file.lastModified().toMSecsSinceEpoch());
     static std::optional<std::pair<QString,NewDrawingOptions>> cached;
     if(cached&&cached->first==signature)return cached->second;
     const auto finish=[&]{cached=std::pair{signature,result};return result;};
-    const QStringList sizes{"A4","A3","A2","A1","A0"};
+    QStringList sizes;
+    for(const auto& size:drawing::sheet_sizes)sizes.append(QString::fromLatin1(size.name));
     for(const auto& file:folder.entryInfoList({"*.frmz"},QDir::Files,QDir::Name)) {
         const auto path=std::filesystem::path(file.absoluteFilePath().toStdU16String());
         if(drawing::is_native_template_file(path)) {
@@ -57,7 +61,8 @@ inline NewDrawingOptions new_drawing_options(const ApplicationSettings& settings
     }
     std::stable_sort(result.formats.begin(),result.formats.end(),[](const auto& a,const auto& b){
         return a.format!=b.format?a.format<b.format:!a.variant.empty()&&b.variant.empty();});
-    const auto family=folder.filePath("ZE-TITLE-BLOCK.tblz");
+    auto family=folder.filePath("ZE-TITLE-BLOCK.tblz");
+    if(inches&&folder.exists("ZE-TITLE-BLOCK-IN.tblz"))family=folder.filePath("ZE-TITLE-BLOCK-IN.tblz");
     if(QFileInfo(family).isFile()&&drawing::is_native_template_file(std::filesystem::path(family.toStdU16String()))) {
         const auto part=document::PartDocument::load(std::filesystem::path(family.toStdU16String()));const auto table=document::parse_family_table(part.family_table);
         const auto row=std::ranges::find(table.instances,settings.language.toUpper().toStdString(),&document::FamilyInstance::name);
@@ -81,12 +86,12 @@ inline NewDrawingOptions new_drawing_options(const ApplicationSettings& settings
 }
 inline void configure_new_drawing(workspace::NativeTemplateSettings& templates,
         const NewDrawingOptions& options,const QString& selected_frame={}) {
-    templates.drawing_format=drawing::SheetFormat::A4;
+    templates.drawing_format=options.preferred;
     templates.drawing_frame_template.clear();
     templates.drawing_frame_variant.clear();templates.drawing_title_block_variant=options.title_block_variant;
     templates.drawing_title_block_template=std::filesystem::u8path(options.title_block.toStdString());
     for(const auto& format:options.formats)
-        if(selected_frame.isEmpty()?format.format==drawing::SheetFormat::A4:format.selection_key()==selected_frame) {
+        if(selected_frame.isEmpty()?format.format==options.preferred:format.selection_key()==selected_frame) {
             templates.drawing_format=format.format;
             templates.drawing_frame_template=std::filesystem::u8path(format.path.toStdString());
             templates.drawing_frame_variant=format.variant;

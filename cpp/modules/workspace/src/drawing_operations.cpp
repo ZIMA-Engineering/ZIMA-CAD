@@ -173,7 +173,7 @@ void adapt_frame_format(drawing::DrawingSheet& target,drawing::SheetFormat reque
 SheetSettings sheet_settings(const drawing::DrawingSheet& s){return {s.name,s.format,s.projection_method,s.default_scale,s.thick_line_mm,s.thin_line_mm,s.red_line_mm,s.title_block_locale};}
 void validate_sheet_settings(const SheetSettings& v){
     text(v.name,256);text(v.locale,32);
-    if(v.format<drawing::SheetFormat::A4||v.format>drawing::SheetFormat::A0||v.projection<drawing::ProjectionMethod::FirstAngle||v.projection>drawing::ProjectionMethod::ThirdAngle)
+    if(static_cast<std::size_t>(v.format)>=drawing::sheet_sizes.size()||v.projection<drawing::ProjectionMethod::FirstAngle||v.projection>drawing::ProjectionMethod::ThirdAngle)
         throw DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");
     if(!std::isfinite(v.scale)||v.scale<.001||v.scale>1000)throw DrawingOperationError("invalid_arguments","Drawing sheet scale must be from 0.001 to 1000.");
     for(double width:{v.thick_line_mm,v.thin_line_mm,v.red_line_mm})if(!std::isfinite(width)||width<.05||width>2)throw DrawingOperationError("invalid_arguments","Drawing line widths must be from 0.05 to 2 mm.");
@@ -239,9 +239,9 @@ void set_frame_variant(drawing::DrawingDocument& doc,const std::string& id,const
         if(sketch.suppressed||(container&&container->suppressed)||(body&&body->suppressed)||
             !sketch.drawing_template||sketch.drawing_template->kind!="drawing_format")continue;
         const auto data=drawing::template_sketch_data(sketch);
-        const std::map<std::string,drawing::SheetFormat> formats{{"A4",drawing::SheetFormat::A4},{"A3",drawing::SheetFormat::A3},
-            {"A2",drawing::SheetFormat::A2},{"A1",drawing::SheetFormat::A1},{"A0",drawing::SheetFormat::A0}};
-        const auto selected=formats.at(data.at("Format").at("SheetFormat"));
+        const auto size=drawing::sheet_format(data.at("Format").at("SheetFormat"));
+        if(!size)throw DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");
+        const auto selected=*size;
         if(format&&*format!=selected)throw DrawingOperationError("invalid_arguments","Invalid drawing sheet format or projection method.");
         format=selected;drawing::DrawingSheet layer;layer.format=selected;drawing::load_template_data(layer,data,false);
         next.frame_lines.insert(next.frame_lines.end(),layer.frame_lines.begin(),layer.frame_lines.end());
