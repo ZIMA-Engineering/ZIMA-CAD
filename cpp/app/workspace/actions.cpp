@@ -605,6 +605,10 @@ void AssemblyWorkspaceWindow::create_actions() {
             dialog->show();
         });
     };
+    add_cfd_dialog(tr("Pipe network (1D)"),"pipeNetworkAction",[this](const QTreeWidgetItem*)->QDialog* {
+        if(!workspace_.open_assembly(workspace_.active_document_id()))return nullptr;
+        return make_pipe_study(this,workspace_);
+    });
     add_cfd_dialog(tr("Create 3D study…"),"externalFlowAction",[this](const QTreeWidgetItem* item)->QDialog* {
         std::string frame;
         if(!editing_cfd_study_.empty()) {
@@ -627,6 +631,10 @@ void AssemblyWorkspaceWindow::create_actions() {
     // from Applications in Part mode without disabling the Tree commands.
     const auto commands=applications->actions();
     file_tool_actions_=commands.mid(commands.indexOf(application_actions_[static_cast<std::size_t>(ApplicationMode::Simulations)]));
+    add_cfd_dialog(tr("Pipe network (1D)"),"pipeNetworkAction",[this](const QTreeWidgetItem*)->QDialog* {
+        if(!workspace_.open_assembly(workspace_.active_document_id()))return nullptr;
+        return make_pipe_study(this,workspace_);
+    });
     add_cfd_dialog(tr("Create 3D study…"),"finiteWingAction",[this](const QTreeWidgetItem* item) {
         return create_finite_wing_dialog(this,workspace_,item?item->data(0,Qt::UserRole).toString():QString{},
             application_settings_.translations);

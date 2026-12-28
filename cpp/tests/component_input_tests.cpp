@@ -1,5 +1,6 @@
 #include <zima/workspace/component_inputs.hpp>
 #include <zima/workspace/routing_ports.hpp>
+#include <zima/workspace/pipe_route.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <iostream>
 #include <source_location>
@@ -114,11 +115,13 @@ void routing_ports(const fs::path& directory) {
     workspace::commit_profile(live,engine,id,feature,workspace::ProfileEditMode::Create,sketch);
     auto& session=live.open_part(id)->session;
     const auto& references=session.calculated_boundaries().back().mesh.original_references;
+    document::PortReference inlet;
     document::RoutingPort port{1,"Výstup \"A\""};
     for(const auto& face:references.triangle_references)if(face.surface) {
         const auto& s=*face.surface;
         const document::PortReference ref{"face",face.owner_id,face.semantic_key,{}};
         if(s.kind==kernel::SurfaceGeometry::Kind::Plane&&std::abs(s.origin.z-8)<1e-8)port.references[0]=ref;
+        if(s.kind==kernel::SurfaceGeometry::Kind::Plane&&std::abs(s.origin.z)<1e-8)inlet=ref;
         if(s.kind==kernel::SurfaceGeometry::Kind::Cylinder&&std::abs(s.radius-6)<1e-8)port.references[1]=ref;
         if(s.kind==kernel::SurfaceGeometry::Kind::Cylinder&&std::abs(s.radius-2)<1e-8)port.references[2]=ref;
     }
@@ -175,6 +178,16 @@ void routing_ports(const fs::path& directory) {
     check(document::RelationProgram(loaded.relations).routing_ports().at(0)==exposed);
     const auto reopened=assembly::scene_reference_geometry(loaded,loaded.build_scene().original_references);
     verify(workspace::resolve_routing_port(exposed,reopened),{55,12,5},{0,-1,0},{1,0,0});
+    auto entry=port;entry.name="B";entry.references[0]=inlet;
+    check(workspace::set_model_relations(live,id,text+"\n"+document::routing_port_statement(entry)+"\nFLOW_ZETA = 2 * 1.5"));
+    const auto resistance=workspace::pipe::fitting_losses(live.open_part(id)->session.document());
+    check(resistance.size()==2&&resistance.front().zeta==3.&&resistance.back().zeta==0.);
+    assembly::FrameDefinition route;
+    route.route.emplace().included.push_back(second);
+    const auto fixed=workspace::frame::fixed_fittings(live,live.open_assembly(owner)->session.document(),route);
+    check(fixed.size()==1&&fixed.at(second).size()==2);
+    verify(std::optional{fixed.at(second)[0]},{55,12,5},{0,-1,0},{1,0,0});
+    verify(std::optional{fixed.at(second)[1]},{55,20,5},{0,1,0},{1,0,0});
     std::cout<<"Part and assembly port geometry, occurrence paths, regeneration and native round trips passed\n";
 }
 

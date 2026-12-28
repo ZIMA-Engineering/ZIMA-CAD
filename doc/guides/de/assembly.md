@@ -91,3 +91,17 @@ Siehe [Baugruppenablauf](../../USER_MANUAL.md#basic-assembly-workflow) und
 [Baugruppenreferenzen](../../ASSEMBLY_REFERENCES.md).
 
 [FEM in der Baugruppe](assembly-fem.md)
+
+## Route und Rohrströmung
+
+Speichern Sie die Baugruppe. Wählen Sie unter **Route** eine Skizze und eine 3D-Kurve. Verwenden Sie für einen zusammenhängenden Verlauf Geraden und Kreisbögen in einer Ebene. Wählen Sie ein Rundrohr wie CHS 42,4 × 2,5. Geben Sie die Mindest- und Höchstlänge gerader Stücke ein oder übernehmen Sie diese vom Profil. Binden Sie vorhandene Armaturen über ihre Anschlüsse ein. Prüfen Sie die tatsächlichen Öffnungen der T-Abzweige.
+
+Wählen Sie unter **Simulationen → CFD → Rohrnetz (1D)** die Route und eine Flüssigkeit. Stellen Sie für einen horizontalen T-Abzweig mit drei je 200 mm langen Schenkeln am Einlass 250 Pa Gesamtdruck und an beiden Auslässen **Offen zur Atmosphäre** ein. Mit **Berechnen** sehen Sie, wie sich der Zufluss von 4,392 m³/h gleichmäßig aufteilt. Positive Werte bedeuten Zufluss. Im getrennten Rohr im Bild ruht die Flüssigkeit.
+
+![Durchfluss und Druck an fünf Rohrenden](../images/de/pipe-network.png)
+
+Die Dichte bleibt konstant, auch bei langsam strömender Luft. Armaturen können `FLOW_ZETA` oder bei Flüssigkeiten `FLOW_KV` liefern. Aktivieren Sie bei geraden Rohren vor **OK** die FEM-Übertragung des mittleren statischen Drucks auf jede Innenwand. Ergänzen Sie Lager und Verbindungen in FEM. Wiederholen Sie die Übertragung nach Strömungsänderungen.
+
+## Schraubenförmiges Muster
+
+Richten Sie für acht Viertelwindungen einschließlich Original Z an der Welle aus. Deaktivieren Sie im kreisförmigen **Muster** die Option **Vollkreis**. Stellen Sie für 300 mm Steigung 90° und **Axialversatz je Schritt** 75 mm ein. Im linearen Muster entlang Z verwenden Sie 75 mm Abstand und **Drehung je Schritt** 90°.

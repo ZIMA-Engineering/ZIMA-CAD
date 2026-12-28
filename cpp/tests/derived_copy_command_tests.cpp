@@ -133,15 +133,17 @@ void verify_solid_sources(const kernel::OcctKernel& kernel,fs::path dir) {
     for(const auto& invalid:{owner,other,foreign.id})require(!host.execute({{"command","pattern.create"},{"arguments",{{"source",invalid}}}}).ok,
         "Active Body accepted its whole Body or a foreign source");
     run(host,"body.activate",{{"body",""}});
-    const auto linear=run(host,"pattern.create",{{"source",solid.id},{"linear",Json::array({{{"axis","x"},{"count",3},{"spacing_mm",20}}})}}).data.at("object").get<std::string>();
+    const auto linear=run(host,"pattern.create",{{"source",solid.id},{"linear",Json::array({{{"axis","x"},{"count",3},{"spacing_mm",20},{"twist_degrees",90}}})}}).data.at("object").get<std::string>();
     const auto result=[&]()->const kernel::BodyResult& {return part->session.calculated_boundaries().back().body_outputs.at(linear).get();};
     near(result().volume,96);near(extent(result(),0).first,35);near(extent(result(),0).second,59);
     require(part->session.document().body_history.find(linear)->derived_copy->source_ids==
         std::vector<std::string>{solid.id},"Copy stored the Body instead of its solid source");
-    run(host,"pattern.set",{{"object",linear},{"mode","circular"},{"count",4}});
+    run(host,"pattern.set",{{"object",linear},{"mode","circular"},{"count",4},{"axial_step_mm",75}});
     near(result().volume,144);near(extent(result(),0).first,-19);near(extent(result(),0).second,4);
     const auto file=dir/"solid-pattern.prtz";part->session.document().save(file,part->session.calculated_boundaries());
     std::vector<kernel::BodyResult> saved;auto loaded=document::PartDocument::load(file,&saved);
+    near(loaded.body_history.find(linear)->derived_copy->pattern->axial_step,75);
+    near(loaded.body_history.find(linear)->derived_copy->pattern->linear[0].twist_degrees,90);
     require(loaded.body_history.find(linear)->derived_copy->source_ids==
         std::vector<std::string>{solid.id},"Reload lost the solid source identity");
     near(saved.back().body_outputs.at(linear)->volume,144);

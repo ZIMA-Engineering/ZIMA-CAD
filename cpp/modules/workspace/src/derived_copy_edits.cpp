@@ -117,7 +117,9 @@ void validate(const DerivedCopyEdit& edit,const DerivedCopyDefinition& value) {
             !std::isfinite(pattern.path->spacing)||pattern.path->spacing<=0||
             (value.parameters.path_plane&&!std::isfinite(value.parameters.path_plane->offset))))
         throw DerivedCopyError("invalid_arguments","Invalid Pattern path distribution.");
-    if(pattern.count<2||pattern.count>1000||!std::isfinite(pattern.angle_degrees)||std::abs(pattern.angle_degrees)>359.999)
+    try{kernel::validate_pattern_increments(pattern);}
+    catch(const std::invalid_argument& e){throw DerivedCopyError("invalid_arguments",e.what());}
+    if(pattern.count<2||pattern.count>1000||!std::isfinite(pattern.angle_degrees)||std::abs(pattern.angle_degrees)>360.)
         throw DerivedCopyError("invalid_arguments","Pattern count or angle is outside the supported range.");
     for(const auto& direction:pattern.linear) {
         if(direction.local_axis< -1||direction.local_axis>2||direction.count<2||direction.count>1000||direction.reverse_count<1||direction.reverse_count>999||
@@ -136,6 +138,9 @@ void validate(const DerivedCopyEdit& edit,const DerivedCopyDefinition& value) {
         if(!before.path&&!pattern.path)locked("pattern:angle",before.full_circle?360.0/before.count:before.angle_degrees,
             pattern.full_circle?360.0/pattern.count:pattern.angle_degrees);
         locked("pattern:angle",before.angle_degrees,pattern.angle_degrees);
+        locked("pattern:axial_step",before.axial_step,pattern.axial_step);
+        for(std::size_t i=0;i<pattern.linear.size();++i)
+            locked("pattern:twist:"+std::to_string(i),before.linear[i].twist_degrees,pattern.linear[i].twist_degrees);
         if(before.path&&pattern.path) {
             locked("pattern:path:start",before.path->start,pattern.path->start);
             locked("pattern:path:spacing",before.path->spacing,pattern.path->spacing);

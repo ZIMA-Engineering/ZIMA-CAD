@@ -1427,7 +1427,7 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
     // history ordering so rollback shading and the insertion cursor stay intact.
     int frame_index=0;
     for(const auto& frame:assembly->session.document().frames) {
-        auto* group=new QTreeWidgetItem(QStringList{tr("Frame structure %1").arg(++frame_index)});
+        auto* group=new QTreeWidgetItem(QStringList{(frame.route?tr("Route %1"):tr("Frame structure %1")).arg(++frame_index)});
         group->setData(0,Qt::UserRole,QString::fromStdString(frame.id));
         group->setData(0,Qt::UserRole+1,QString::fromStdString(parent_path.encoded()));
         group->setData(0,Qt::UserRole+2,QString::fromStdString(assembly_document_id));
@@ -1688,7 +1688,7 @@ void AssemblyWorkspaceWindow::populate_occurrence_history(QTreeWidgetItem* item)
             for(const auto& c:source->cuts)feature(&pending,c.definition,source->sketches,"assembly-cut");
             for(const auto& c:source->constructions)construction(&pending,c);
             int n=0;
-            for(const auto& f:source->frames)add(&pending,f.id,tr("Frame structure %1").arg(++n),"assembly-frame",resource_tree_icon("frame-layout"));
+            for(const auto& f:source->frames)add(&pending,f.id,(f.route?tr("Route %1"):tr("Frame structure %1")).arg(++n),"assembly-frame",resource_tree_icon("frame-layout"));
             n=0;
             for(const auto& w:source->welds)add(&pending,w.id,tr("Weld %1").arg(++n),"assembly-weld",resource_tree_icon("fillet"));
         }

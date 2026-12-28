@@ -48,14 +48,14 @@ Json derived_copy_details(const workspace::Workspace& live,const std::string& id
     const auto& request=*p.pattern;auto linear=Json::array();
     for(const auto& direction:request.linear)linear.push_back({
         {"axis",direction.local_axis>=0&&direction.local_axis<3?Json(std::string(1,"xyz"[direction.local_axis])):Json(nullptr)},
-        {"spacing_mm",direction.spacing},{"count",direction.count},{"reverse_count",direction.reverse_count},
+        {"spacing_mm",direction.spacing},{"twist_degrees",direction.twist_degrees},{"count",direction.count},{"reverse_count",direction.reverse_count},
         {"distribution",distribution(direction.distribution)},{"resolved_direction",xyz(direction.direction)}});
     Json count=nullptr,enabled=nullptr;
     try {count=kernel::pattern_instance_count(request);
         enabled=1+kernel::pattern_enabled_copy_count(kernel::validated_pattern(request));
     }catch(const std::invalid_argument&){}
     result["pattern"]={{"mode",request.path?"path":request.circular?"circular":"linear"},{"count",request.count},
-        {"instance_count",std::move(count)},{"full_circle",request.full_circle},{"angle_degrees",request.angle_degrees},
+        {"instance_count",std::move(count)},{"full_circle",request.full_circle},{"angle_degrees",request.angle_degrees},{"axial_step_mm",request.axial_step},
         {"resolved_origin",xyz(request.origin)},{"resolved_axis",xyz(request.axis)},{"linear",std::move(linear)},
         {"enabled_instance_count",std::move(enabled)},{"excluded_copies",request.excluded_copies}};
     if(request.path) {

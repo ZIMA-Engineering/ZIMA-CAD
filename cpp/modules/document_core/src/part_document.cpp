@@ -9833,6 +9833,8 @@ void PartDocument::resolve_copy_reference(DerivedCopyParameters& mirror,const st
             if(direction.local_axis<0||direction.local_axis>2)throw std::invalid_argument("Vyberte osu X, Y nebo Z počátku Pole.");
             direction.direction=rotated_vector(basis[direction.local_axis],{placement.rotation_x,placement.rotation_y,placement.rotation_z});
         }
+        if(!pattern.circular&&!pattern.path&&kernel::pattern_has_screw_motion(pattern))
+            pattern.origin={placement.x,placement.y,placement.z};
         if(pattern.circular) {
             if(has_reference_geometry) {
                 const auto axis=placement_reference_axis(

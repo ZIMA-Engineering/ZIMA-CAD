@@ -16,6 +16,7 @@
 #include <QDoubleSpinBox>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMenu>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPointer>
@@ -442,6 +443,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     Commit commit;
     fr::StockPaths paths;
     bool missing{};
+    QDoubleSpinBox *minimum_length{},*maximum_length{};
+    QMenu* fittings{};
     bool submit() override{
         if(missing){show_submission_error(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));return false;}
         if(view->graph.lines.empty()||stock.empty()){show_submission_error(status->text());return false;}
@@ -452,12 +455,26 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         int errors=0;
         auto frame=definition(view->graph,members,errors);
         for(const auto& p:frame.positions)if(!paths.contains(p.section))++errors;
+        if(frame.route){
+            const auto limit=[](const QDoubleSpinBox* box)->std::optional<double>{
+                if(box->value()==box->minimum())return {};
+                return box->value();
+            };
+            frame.route->included.clear();
+            for(auto* action:fittings->actions())if(action->isChecked())
+                frame.route->included.push_back(action->data().toString().toStdString());
+            std::ranges::sort(frame.route->included);
+            frame.route->minimum_mm=limit(minimum_length);
+            frame.route->maximum_mm=limit(maximum_length);
+        }
         if(frame==original&&!errors)return true;
         try{commit(std::move(frame),members,paths,errors,confirmation);return true;}
         catch(const std::exception& e){
             qWarning()<<"Frame structure:"<<e.what();
             const std::string_view error(e.what());
             const auto reason=errors?tr("Positions to review: %1").arg(errors):
+                error=="Unmatched fitting ports."?tr("Check the selected components. Each port must match a single straight run."):
+                error=="No feasible stock lengths."?tr("The run cannot be divided within the stock length limits."):
                 error=="Frame source changed."?tr("Frame source changed."):
                 error=="Save the assembly first."?tr("Save the assembly first."):
                 tr("Cannot create frame parts. Check the sections, cuts and output folder.");
@@ -566,7 +583,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 rebuild();
             });
             ui::set_reference_row_populated(indicator,filled);
-            indicator->setToolTip(filled?tr("Remove this source from the selection."):tr("Pick a sketch or a straight point extrusion in the 3D view."));
+            indicator->setToolTip(filled?tr("Remove this source from the selection."):original.route?tr("Pick a sketch or a 3D curve in the view."):tr("Pick a sketch or a straight point extrusion in the 3D view."));
             if(filled)indicator->findChild<QPushButton*>()->setToolTip(indicator->toolTip());
             references->setCellWidget(row,1,indicator);
             auto* field=new ui::ReferenceCellItem;
@@ -659,7 +676,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }
         else{
             rows->setRowCount(0);
-            status->setText(lines.empty()?tr("Click a line or arc in the 3D view to select its sketch."):tr("Connected members must share a plane. Check for overlapping segments."));
+            status->setText(lines.empty()?(original.route?tr("Pick a sketch or a 3D curve in the view."):tr("Click a line or arc in the 3D view to select its sketch.")):tr("Connected members must share a plane. Check for overlapping segments."));
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
@@ -1337,6 +1354,10 @@ public:
         for(const auto& id:selected)if(inspected.contains(id)||id==last_pick){
             const auto& sk=inputs.at(id);
             for(const auto& line:sk.lines){
+                if(line.source.segment.starts_with("curve:")&&!line.source.segment.starts_with("curve:from:")){
+                    keys.insert({sk.sketch,line.source.segment,sk.occurrence});
+                    continue;
+                }
                 if(line.source.segment.starts_with("curve:from:")){
                     for(const auto& key:{line.source.segment,line.first_point,line.second_point})
                         keys.insert({sk.sketch,key,sk.occurrence});
@@ -1352,23 +1373,23 @@ public:
     FrameDialog(QWidget* parent,const ApplicationSettings& config,
             std::function<FileManagerNativeParameters(const QString&)> metadata,std::vector<fr::SketchSource> sources,
             const std::string& prefix,
-            assembly::FrameDefinition saved,Commit callback)
-        :PropertiesSubWindow(tr("Frame structure"),parent),Draft(std::move(saved)),settings(config),parameters(std::move(metadata)),commit(std::move(callback)){
+            assembly::FrameDefinition saved,Commit callback,const assembly::AssemblyDocument& doc)
+        :PropertiesSubWindow(saved.route?tr("Route"):tr("Frame structure"),parent),Draft(fr::route_input(std::move(saved))),settings(config),parameters(std::move(metadata)),commit(std::move(callback)){
         for(auto& sk:sources){
             sk.occurrence=prefix+sk.occurrence;
             pick_ids.emplace(SourceKey{sk.occurrence,sk.sketch},sk.id);
             inputs.emplace(sk.id,std::move(sk));
         }
         active=selected.empty()?0:-1;
-        setObjectName("frameLayoutDialog");setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName(original.route?"routeLayoutDialog":"frameLayoutDialog");setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
         load_sections(settings.file_manager,paths,&stock);
         profile->setPlaceholderText(tr("Choose profile…"));
         auto* body=content_layout();
-        auto* note=new QLabel(tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
+        auto* note=new QLabel(original.route?tr("Select sketches and 3D curves. OK creates stock pieces beside the saved assembly."):tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
         note->setWordWrap(true);body->addWidget(note);
         references->setObjectName("frameSketchReferences");
-        references->setHorizontalHeaderLabels({"#",{},tr("Sketches"),{}});
+        references->setHorizontalHeaderLabels({"#",{},original.route?tr("Sketches and 3D curves"):tr("Sketches"),{}});
         references->verticalHeader()->hide();references->verticalHeader()->setDefaultSectionSize(34);
         references->setSelectionMode(QAbstractItemView::NoSelection);
         references->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1423,7 +1444,7 @@ public:
         tools_panel->addWidget(section_tools);tools_panel->addStretch();
         editor->addLayout(tools_panel,1);
         modes->setObjectName("frameModes");
-        auto* help=new QLabel(tr("Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end."));
+        auto* help=new QLabel(original.route?tr("Straight runs use MIN_LENGTH and MAX_LENGTH from the profile unless overridden here. Curved members stay in one piece."):tr("Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end."));
         help->setWordWrap(true);
         auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height."));
         hint->setWordWrap(true);
@@ -1431,6 +1452,62 @@ public:
         auto* global=new QVBoxLayout(overview);
         global->addWidget(help);
         global->addWidget(hint);
+        if(original.route){
+            auto* limits=new QHBoxLayout;
+            auto add_limit=[&](const QString& label,const char* name,double minimum,std::optional<double> initial){
+                auto* field=new QDoubleSpinBox;
+                field->setObjectName(name);
+                field->setDecimals(6);
+                field->setRange(minimum,1.e9);
+                field->setSpecialValueText(tr("From profile"));
+                field->setSuffix(" mm");
+                field->setValue(initial.value_or(minimum));
+                field->setKeyboardTracking(false);
+                limits->addWidget(new QLabel(label));
+                limits->addWidget(field);
+                connect(field,&QDoubleSpinBox::valueChanged,this,[this]{confirmation.clear();show_submission_error({});});
+                return field;
+            };
+            minimum_length=add_limit(tr("Minimum piece length"),"routeMinimum",0.,original.route->minimum_mm);
+            maximum_length=add_limit(tr("Maximum piece length"),"routeMaximum",0.,original.route->maximum_mm);
+            auto* include=new QToolButton;
+            include->setObjectName("routeFittings");
+            include->setPopupMode(QToolButton::InstantPopup);
+            fittings=new QMenu(include);
+            include->setMenu(fittings);
+            std::set<std::string> pending(original.route->included.begin(),original.route->included.end());
+            auto offer_component=[&](const std::string& id,const QString& name){
+                auto* item=fittings->addAction(name);
+                item->setCheckable(true);item->setChecked(pending.erase(id)>0);
+                item->setData(QString::fromStdString(id));
+            };
+            std::set<std::string> generated;
+            for(const auto& frame:doc.frames)for(const auto& p:frame.positions)generated.insert(p.occurrence);
+            int number=0;
+            for(const auto& component:doc.components){
+                ++number;
+                if(component.derived_copy||component.source_kind==assembly::ComponentSourceKind::Pattern||
+                   generated.contains(component.occurrence_id)||component.suppressed)continue;
+                offer_component(component.occurrence_id,QString::number(number)+"  ·  "+QString::fromStdString(component.name));
+            }
+            while(!pending.empty()){
+                const auto id=*pending.begin();
+                offer_component(id,tr("Unavailable component")+"  ·  "+QString::fromStdString(id));
+            }
+            const auto update_count=[this,include]{
+                int count=0;
+                for(auto* item:fittings->actions())if(item->isChecked())++count;
+                include->setText(tr("Include fittings (%1)").arg(count));
+                confirmation.clear();show_submission_error({});
+            };
+            include->setEnabled(!fittings->isEmpty());
+            connect(fittings,&QMenu::triggered,this,update_count);
+            update_count();
+            limits->addWidget(include);
+            limits->addStretch();
+            global->addLayout(limits);
+            find_matches->hide();accept_pairs->hide();
+        }
         auto* tools=new QHBoxLayout;
         global->addLayout(tools);
         tools->addWidget(new QLabel(tr("All members")));
@@ -1546,7 +1623,9 @@ void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel&
     std::vector<std::unique_ptr<fr::Output>> pending;
     workspace::regenerate_assembly(live,engine,id,policy,[&](workspace::Workspace& staged,assembly::AssemblyDocument& next){
         try{
-            const auto sources=fr::sketch_sources(staged,id,&next);
+            auto sources=fr::sketch_sources(staged,id,&next);
+            if(std::ranges::any_of(next.frames,[](const auto& f){return f.route.has_value();}))
+                fr::append_route_sources(sources,next);
             fr::SourceLines lines;
             for(const auto& sk:sources)for(const auto& line:sk.lines)lines.emplace(fr::Draft::key(line),&line);
             std::optional<fr::StockPaths> paths;
@@ -1573,7 +1652,7 @@ void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel&
     for(auto& output:pending)output->committed=true;
 }
 
-void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
+void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool routing){
     if(properties_dialog_||!active_sketch_id_.empty()||section_dialog_)return;
     const auto id=workspace_.active_document_id();
     const auto* state=workspace_.open_assembly(id);
@@ -1589,6 +1668,11 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         if(found==frames.end())return;
         saved=*found;
     }
+    if(routing)saved.route.emplace();
+    if(saved.route){
+        try{fr::append_route_sources(sources,state->session.document());}
+        catch(const std::exception&){state_->setText(tr("Check the working plane and overlapping segments."));return;}
+    }
     auto publish=[this,id,identity=state->runtime_identity,generation=state->session.data_generation()]
             (assembly::FrameDefinition frame,std::span<const fr::Member> members,const fr::StockPaths& paths,
              int errors,workspace::ModelingConfirmation& confirmation){
@@ -1603,10 +1687,12 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
         attempt.validate_frame(frame,[&]{
             if(errors)throw std::runtime_error("Invalid planar frame layout");
             try {
-                fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);
+                if(frame.route)fr::prepare_route(workspace_,current->path,kernel_,next,frame,paths,members,output);
+                else fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);
+                const auto& calculated=*std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
                 // A direct edit publishes its dependent copies in the same transaction.
                 if(std::ranges::any_of(next.components,[&](const auto& c) {
-                    return c.derived_copy&&std::ranges::any_of(frame.positions,[&](const auto& p) {
+                    return c.derived_copy&&std::ranges::any_of(calculated.positions,[&](const auto& p) {
                         const auto& ids=c.derived_copy->source_ids;
                         return std::ranges::find(ids,p.occurrence)!=ids.end();
                     });
@@ -1619,6 +1705,11 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
             // Retain the last valid occurrences and their source stamps on edit.
             frame.unresolved=true;
             auto row=std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
+            if(frame.route){
+                frame.route->runs=std::move(frame.positions);
+                if(row!=next.frames.end())frame.positions=row->positions;
+                else frame.positions.clear();
+            }
             if(row==next.frames.end())next.frames.push_back(std::move(frame));
             else if(*row==frame)return;
             else *row=std::move(frame);
@@ -1628,7 +1719,7 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id){
     };
     const auto prefix=workspace_.active_occurrence_path();
     auto* dialog=new FrameDialog(this,application_settings_,
-        [this](const QString& path){return file_manager_native_parameters(path);},std::move(sources),prefix,std::move(saved),publish);
+        [this](const QString& path){return file_manager_native_parameters(path);},std::move(sources),prefix,std::move(saved),publish,state->session.document());
     dialog->neighbours=[this,id,frame_id]{
         return fr::NeighbourPlanes(workspace_,workspace_.open_assembly(id)->session.document(),frame_id);
     };

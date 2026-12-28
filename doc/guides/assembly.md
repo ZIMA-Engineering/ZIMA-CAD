@@ -85,3 +85,17 @@ See [Assembly workflow](../USER_MANUAL.md#basic-assembly-workflow) and
 [Assembly references](../ASSEMBLY_REFERENCES.md).
 
 [Assembly FEM](assembly-fem.md)
+
+## Route and pipe flow
+
+Save the assembly. In **Route**, select a sketch and a 3D curve. Use lines and circular bends in one plane for a connected run. Choose a round tube such as CHS 42.4 × 2.5. Set minimum and maximum lengths for straight pieces or inherit them from the profile. Include existing fittings by their ports. Check the physical opening at each tee.
+
+In **Simulations → CFD → Pipe network (1D)**, choose the route and liquid. For a horizontal tee with three 200 mm legs, set the inlet total pressure to 250 Pa and both outlets to **Open to atmosphere**. Click **Calculate**. The inlet flow of 4.392 m³/h divides equally. Positive values indicate inflow. The separate pipe in the image has no flow.
+
+![Flow and pressure at the five ends](images/en/pipe-network.png)
+
+Use constant density only, including for low-speed air. A fitting can supply `FLOW_ZETA` or, for liquids, `FLOW_KV`. For straight tubes, tick the FEM option before **OK** to copy mean static pressure to each inner wall. Add supports and connections in FEM. Repeat the transfer after flow changes.
+
+## Pattern along a screw
+
+For eight quarter flights including the original, align Z with the shaft. In a circular **Pattern**, clear **Full circle** and set 90° and **Axial step** 75 mm for a 300 mm pitch. In a linear pattern along Z, set 75 mm spacing and **Rotation per step** 90°.

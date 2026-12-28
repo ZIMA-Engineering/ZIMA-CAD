@@ -1,9 +1,93 @@
 # Routing design
 
-This is a working specification for a future Assembly command. The current
-[Relations editor](RELATIONS.md#routing-ports) already defines named routing
-ports in Parts and Assemblies. The routing behaviors below are design decisions,
-not a shipped route generator.
+The first Assembly Route command reuses Frame layout and the
+[Relations editor](RELATIONS.md#routing-ports). It accepts a mixed selection of
+Sketches and 3D Curves with straight segments and circular bends. Connected
+members currently use the planar frame solver. Independent spans may lie in
+different planes. Interpolating splines are excluded. Explicitly included
+two- and three-port components on straight runs trim stock at their seats.
+The design below also covers follow-up work such as inserting new fittings,
+port creation on the generated members and more general spatial paths.
+
+## Network simulation and measured component characteristics
+
+Use **Simulations → CFD → Pipe network (1D)** for steady network studies.
+Select a Route and define boundary conditions at its free ends. Use the
+original run IDs and point identities, independent of changes to stock splits.
+A junction has one hydraulic potential. Conserve mass there and solve all
+branch flows together. Add pressure losses along a series path at the solved
+flow rate. Downstream FEM should receive wall pressure relative to the outside,
+fluid weight and momentum reactions on bends, with occurrence identity,
+units and coordinate frame. Structural supports and material then determine
+stress. Avoid double counting end thrust or any detailed CFD contribution.
+
+### Planned workflow from 3D CFD to a library characteristic
+
+1. On a Part or subassembly lacking catalogue data, select its named ports.
+   Run a detailed **Internal flow (3D)** study on the connected fluid volume.
+   Check its closure, cap the intended openings, and verify outward normals.
+2. Sweep flow rate in both applicable directions at a specified medium,
+   temperature and valve position. For a tee also sweep the branch split.
+   Use area or mass-flow averaged port measurements with a documented
+   convention. Correct for elevation and velocity head when converting static
+   pressures to irreversible loss. Retain the reference section for each ζ.
+3. Review the pressure-loss curve Δp(Q), residuals, mesh convergence, mass
+   balance and valid operating range. Show the resulting ζ or Kv only where
+   applicable. Keep separate curves for direction, position and fluid as needed.
+4. On explicit confirmation, write the characteristic with units, port IDs,
+   source study, geometry revision, configuration and provenance back to the
+   owning native document. Respect read-only libraries and support Undo/Redo.
+   Do not overwrite catalogue values automatically.
+5. The 1D study can reuse this data without meshing that component again.
+   Flag changed geometry, ports, media, missing samples and requests outside
+   the measured range. Never silently extrapolate or charge both an internal
+   3D loss and its reduced 1D characteristic on the same component.
+
+The 3D sweep and characteristic write-back remain design targets.
+The first structural transfer creates an independent Assembly FEM study
+with one mean static gauge pressure per straight stock piece. Inspect the
+inner cylindrical faces and add supports and connections. No automatic
+bend reactions, momenta, fluid weight or end closures are included.
+Recreate the snapshot after hydraulic changes.
+
+### Current 1D calculation
+
+The versioned `pipe1d-v1` Assembly study saves the Route ID and the
+conditions at each run endpoint in the existing CFD study table. Inputs
+use SI units internally. The editor uses Pa, m³/h, m/s, mm and mPa·s.
+Positive flow and velocity enter the network. A fixed total pressure or
+an atmospheric opening supplies a reference in each connected network.
+An outlet to atmosphere has zero static gauge pressure. On inflow this
+boundary represents a still reservoir at zero total gauge pressure.
+The positive Z direction is up. Liquid defaults approximate water at 20 °C.
+Air uses constant density with a model limit of 0.3 Mach at 343 m/s and
+5% of standard atmospheric pressure in static gauge magnitude. This excludes
+compressed air systems with substantial density changes.
+
+The network uses round CHS and PT family sizes, the internal diameter
+OD − 2t, the centreline lengths of authored lines and arcs, and a common
+absolute wall roughness. Stock splits leave hydraulic resistance unchanged.
+The model assumes hydraulically connected intersections and ideal junctions
+unless an included fitting specifies losses. This does not certify CAD
+fluid volume closure. In particular a T joint still needs a physical opening.
+
+Two-port components may supply a nonnegative dimensionless `FLOW_ZETA`
+(referenced to the first declared port), or a positive `FLOW_KV` in the
+catalogue convention of m³/h of water at 1 bar pressure drop, for liquids
+only. A relation may compute the scalar for the active valve position.
+Alternatively declare one nonnegative `FLOW_ZETA_<port name>` per leg,
+for example `FLOW_ZETA_A`, `FLOW_ZETA_B`, `FLOW_ZETA_C`. Use identifier-safe
+port names for that convention. A three-port fitting requires all three
+leg values. They are series losses to an ideal common junction. A measured
+flow-split-dependent tee requires a more general characteristic.
+
+Solve continuity and the signed energy equation together. A Newton update
+reduces the system to a weighted nodal Laplacian solved with preconditioned
+conjugate gradients. Use the Darcy–Weisbach pressure drop and the Churchill
+friction factor with the analytic laminar limit. The calculation checks
+flow, energy and step residuals. An invalid network or unconverged solve
+does not publish results. See the [Pipe Flow Module theory](https://doc.comsol.com/6.4/doc/com.comsol.help.pipe/PipeFlowModuleUsersGuide.pdf#page=55)
+and [KSB loss coefficient definition](https://www.ksb.com/en-global/centrifugal-pump-lexicon/article/loss-coefficient-1118308).
 
 ## Paths and nodes
 
@@ -65,7 +149,7 @@ end adjustments where applicable.
 ## Straight stock
 
 Expose minimum and maximum lengths of a single straight piece in the
-library profile's Relations. The proposed names are `MIN_LENGTH` and
+library profile's Relations. The supported names are `MIN_LENGTH` and
 `MAX_LENGTH`. These limits are separate from the existing actual length
 `L` used by the stock description. Avoid any fixed assumption about
 commercial lengths across the engineering tables.
@@ -76,7 +160,7 @@ remainder. Introduce a route node at each joint. A 13,200 mm line with a
 two pieces without a zero-length third member. Recompute the split when the
 source length changes. Preserve the single authored line.
 
-Proposed rule for a short remainder after fitting seats have been resolved:
+Rule for a short remainder after fitting seats have been resolved:
 use the smallest possible piece count, then keep the earliest pieces as long
 as possible. A 12,200 mm run with limits of 500 and 6,000 mm produces
 6,000 + 5,700 + 500 mm. If necessary, borrow from several previous pieces.

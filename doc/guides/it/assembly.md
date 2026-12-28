@@ -68,3 +68,17 @@ Le occorrenze mostrano la geometria calcolata della parte. Usa **Rigenera** per 
 Vedi [Procedura per gli assiemi](../../USER_MANUAL.md#basic-assembly-workflow) e [Riferimenti di assieme](../../ASSEMBLY_REFERENCES.md).
 
 [FEM di assieme](assembly-fem.md)
+
+## Percorso e flusso nei tubi
+
+Salvare l’assieme. In **Percorso** selezionare uno schizzo e una curva 3D. Per un percorso continuo usare segmenti e archi di cerchio complanari. Scegliere un tubo tondo, ad esempio CHS 42,4 × 2,5. Impostare le lunghezze minima e massima dei tratti rettilinei oppure ereditarle dal profilo. Includere i raccordi esistenti tramite le porte. Verificare che ogni giunto a T abbia un foro passante.
+
+In **Simulazioni → CFD → Rete di tubazioni (1D)** scegliere il percorso e un liquido. Per una T orizzontale con tre rami da 200 mm, impostare la pressione totale in ingresso a 250 Pa ed entrambe le uscite su **In atmosfera**. Fare clic su **Calcola**. La portata in ingresso di 4,392 m³/h si divide in parti uguali. I valori positivi indicano un afflusso. Nel tubo isolato in figura la portata è nulla.
+
+![Portata e pressione alle cinque estremità](../images/it/pipe-network.png)
+
+La densità rimane costante anche per l’aria a bassa velocità. Un raccordo può fornire `FLOW_ZETA` oppure, per i liquidi, `FLOW_KV`. Per i tubi diritti selezionare l’opzione FEM prima di **OK** per trasferire la pressione statica media su ciascuna parete interna. Aggiungere vincoli e collegamenti in FEM. Ripetere il trasferimento se il flusso cambia.
+
+## Ripetizione elicoidale
+
+Per otto quarti di spira incluso l’originale, allineare Z all’albero. In **Ripetizione** circolare deselezionare **Cerchio pieno**. Per un passo di 300 mm indicare 90° e impostare **Avanzamento assiale per passo** a 75 mm. Per la ripetizione lineare lungo Z inserire una distanza di 75 mm e **Rotazione per passo** di 90°.

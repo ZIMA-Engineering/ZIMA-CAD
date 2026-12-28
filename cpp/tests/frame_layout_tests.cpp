@@ -1,4 +1,5 @@
 #include <zima/workspace/frame_layout.hpp>
+#include <zima/workspace/pipe_route.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
 #include <chrono>
@@ -19,6 +20,143 @@ Settings shs{{"SHS40",40,40}};
 Node& node(Layout& g,Joint kind){
     auto it=std::ranges::find(g.nodes,kind,&Node::kind);
     check(it!=g.nodes.end());return *it;
+}
+void pipe_network(){
+    using namespace zima;
+    namespace flow=workspace::pipe;
+    using B=flow::Boundary;
+    const flow::Fluid water;
+    flow::Network network{{{0,{B::Flow,.000001}},{0,{B::Pressure,0}}},{{0,1,10,.02,.00001}}};
+    auto r=flow::solve(network,water);
+    near(r.flow.at(0),.000001);
+    const auto friction=128.*water.viscosity*10*.000001/(std::numbers::pi*std::pow(.02,4));
+    near(r.total[0],friction);
+    network.nodes[0].condition={B::Pressure,friction};
+    near(flow::solve(network,water).flow[0]*1.e6,1.);
+    network.nodes[1].condition={B::Atmosphere,0.};
+    const auto free_exit=flow::solve(network,water);
+    const auto speed=free_exit.flow[0]/network.edges[0].area();
+    near(free_exit.total[1],.5*water.density*speed*speed);
+    near(free_exit.total[0]-free_exit.total[1],flow::loss(network.edges[0],water,free_exit.flow[0]));
+    network.nodes[1].condition={B::Pressure,0.};
+    network.nodes[1].elevation=1.;
+    network.nodes[0].condition={B::Pressure,9.80665*water.density};
+    near(flow::solve(network,water).flow[0],0.);
+    network.nodes[0].condition={B::Velocity,-.01};
+    near(flow::solve(network,water).flow[0],-.01*network.edges[0].area());
+    const auto rejects=[&](auto&& test,flow::Error reason){
+        try{test();check(false);}catch(flow::Error e){check(e==reason);}
+    };
+    network.nodes[1].condition={B::Flow,0.};
+    rejects([&]{flow::solve(network,water);},flow::Error::Boundary);
+    near(flow::loss({0,1,0.,.02,0.,0.,3.6},water,.001),99820.);
+    const flow::Fluid air{1.204,.0000181,true};
+    network.nodes[1].condition={B::Pressure,0};
+    network.nodes[0].condition={B::Pressure,10000.};
+    rejects([&]{flow::solve(network,air);},flow::Error::AirRange);
+    network.nodes[0].condition={B::Pressure,50.};
+    check(flow::solve(network,air).flow[0]>0.);
+    flow::Network parallel{{{0,{B::Pressure,18000}},{0,{}},{0,{B::Pressure,0}}},
+        {{0,1,5.,.04,.00001},{0,1,5.,.04,.00001},{1,2,5.,.04,.00001}}};
+    const auto loop=flow::solve(parallel,water);
+    near(loop.flow[0],loop.flow[1]);near(loop.flow[0]*2.,loop.flow[2]);
+    for(std::size_t i=0;i<parallel.edges.size();++i){
+        const auto& e=parallel.edges[i];
+        near(loop.total[e.a]-loop.total[e.b],flow::loss(e,water,loop.flow[i]));
+    }
+    assembly::FrameDefinition route;route.id="pipe";
+    auto& runs=route.route.emplace().runs;
+    for(const auto& l:{segment(1,{0,0,0},{1000,0,0}),segment(2,{500,0,0},{500,500,0})}){
+        auto& p=runs.emplace_back();p.section="CHS-EN10219 42.4x2.5";p.width=p.height=42.4;
+        p.occurrence=l.source.segment;p.segment=l.source.segment;p.sketch=l.source.sketch;
+        p.first=l.a;p.last=l.b;p.first_point="a";p.last_point="b";
+    }
+    auto tee=flow::route_model(route,{},{},.01);
+    check(tee.ends().size()==3&&tee.net.edges.size()==3);
+    for(auto end:tee.ends())tee.net.nodes[end].condition={B::Pressure,tee.points[end].x==0.?1000.:0.};
+    const auto t=flow::solve(tee.net,water);
+    near(t.flow[0],2*t.flow[1]);near(t.flow[1],t.flow[2]);
+    runs.pop_back();
+    auto valve=flow::route_model(route,{{"v",{{{200,0,0},{-1,0,0}},{{300,0,0},{1,0,0}}}}},
+        {{"v",{{4.,0.},{0.,0.}}}},.01);
+    near(valve.net.edges[0].length,.2);near(valve.net.edges[1].length,.7);
+    near(valve.net.edges[0].bore,.0374);
+    valve.net.nodes.front().condition={B::Velocity,1.};
+    valve.net.nodes.back().condition={B::Pressure,0.};
+    const auto v=flow::solve(valve.net,water);
+    near(v.total[0],flow::loss({0,1,.9,.0374,.00001},water,v.flow[0])+4.*water.density/2.);
+    std::cout<<"1D pipe flow passed, tee in "<<t.iterations<<" iterations\n";
+}
+void routing(){
+    using namespace zima;
+    check(stock_lengths(13200,{500,6000})==std::vector<double>{6000,6000,1200});
+    check(stock_lengths(12200,{500,6000})==std::vector<double>{6000,5700,500});
+    check(stock_lengths(12000,{500,6000})==std::vector<double>{6000,6000});
+    check(stock_lengths(20000,{5000,6000})==std::vector<double>{5000,5000,5000,5000});
+    check(stock_lengths(12000+1.e-9,{500,6000}).size()==2);
+    check(stock_lengths(12000,{})==std::vector<double>{12000});
+    for(auto invalid:{StockLimits{5000,6000},StockLimits{0,0},StockLimits{-1,6},StockLimits{2,1}}){
+        try{(void)stock_lengths(12200,invalid);check(false);}catch(const std::runtime_error& e){
+            check(std::string_view(e.what())=="No feasible stock lengths.");
+        }
+    }
+    auto stock=document::PartDocument::create_default();
+    stock.relations="MIN_LENGTH = 250 * 2\nMAX_LENGTH = MIN_LENGTH * 12\n";
+    auto limit=stock_limits(stock,shs.section,{});
+    near(limit.minimum,500);near(limit.maximum,6000);
+    auto doc=assembly::AssemblyDocument::create_default();
+    auto curve=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+    curve.origin={7200,0,0};curve.rotation={90,0,0};curve.curve_rounding_enabled=true;
+    for(Point p:{Point{0,0,0},Point{0,600,0},Point{300,600,0}}){
+        auto child=document::create_owned_point(curve.id);child.origin=p;child.curve_radius=100.;
+        curve.curve_points.push_back(child);
+    }
+    doc.constructions.push_back(curve);
+    doc.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Construction,curve.id);
+    std::vector<SketchSource> sources;
+    append_route_sources(sources,doc);
+    check(sources.size()==1&&sources.front().lines.size()==3);
+    auto lines=sources.front().lines;
+    near(lines[0].a.x,7200);near(lines[0].b.z,500);
+    near(path_length(lines[1]),std::numbers::pi*50.);
+    near(dimension_dot(path_tangent(lines[1],0.),path_tangent(lines[0],1.)),1.);
+    const auto rail=segment(0,{0,0,0},{12200,0,0});
+    lines.insert(lines.begin(),rail);
+    auto layout=prepare(lines);
+    Draft draft({});
+    draft.original.route.emplace();draft.defaults=shs;draft.selected={rail.source.sketch,curve.id};
+    draft.restore(layout);draft.remember(layout);
+    const auto members=solve(layout,shs,draft.edits);
+    check(node(layout,Joint::Tee).through==0);
+    near(members[1].span_mm(),480.);
+    int errors=0;
+    auto input=draft.definition(layout,members,errors);
+    check(!errors);
+    const auto divide=[&](const assembly::FrameDefinition* previous){
+        return divide_route(input,members,previous,[](const Section&){return StockLimits{100.,6000.};});
+    };
+    auto plan=divide(nullptr);
+    check(plan.pieces.size()==6&&plan.frame.route->runs.size()==4);
+    near(plan.pieces[0].blank_mm(),6000);near(plan.pieces[2].blank_mm(),200);
+    near(plan.pieces[4].bend_radius_mm,100.);
+    check(divide(&plan.frame).frame==plan.frame);
+    check(route_input(plan.frame)==input);
+    const auto fitted=[&](const Fittings& fittings){
+        return divide_route(input,members,nullptr,[](const Section&){return StockLimits{100.,6000.};},fittings);
+    };
+    Fittings valve{{"valve",{{{5900,0,0},{-1,0,0}},{{6300,0,0},{1,0,0}}}}};
+    const auto around=fitted(valve);
+    near(around.pieces[0].span_mm(),5900);near(around.pieces[1].span_mm(),5900);
+    near(around.frame.positions[0].last.x,5900);near(around.frame.positions[1].first.x,6300);
+    valve.at("valve")[0].point.y=.1;
+    try{(void)fitted(valve);check(false);}catch(const std::runtime_error& e){
+        check(std::string_view(e.what())=="Unmatched fitting ports.");
+    }
+    const auto tee=fitted({{"tee",{{{7100,0,0},{-1,0,0}},{{7300,0,0},{1,0,0}},{{7200,0,100},{0,0,1}}}}});
+    near(tee.pieces[0].span_mm(),6000);near(tee.pieces[1].span_mm(),1100);
+    near(tee.pieces[2].span_mm(),4900);near(tee.pieces[3].span_mm(),400);
+    near(tee.frame.positions[3].first.z,100.);
+
 }
 void corners(){
     for(double angle:{.53,1.5707963267948966,2.4,-1.2,std::numbers::pi/12,std::numbers::pi/6,
@@ -373,4 +511,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{pipe_network();routing();corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(zima::workspace::pipe::Error e){std::cerr<<"Pipe error "<<int(e);return 1;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

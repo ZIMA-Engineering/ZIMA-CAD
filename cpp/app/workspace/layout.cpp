@@ -3152,8 +3152,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                 group_activation(menu);
                 // Activate the exact branch before dispatching its existing command.
                 QMap<QAction*,QAction*> commands;
-                for(const auto* name:{"airfoilFlowAction","externalFlowAction"})
+                for(const auto* name:{"airfoilFlowAction","externalFlowAction","pipeNetworkAction"})
                     if(auto* action=findChild<QAction*>(name)) {
+                        if(action->objectName()=="pipeNetworkAction"&&!workspace_.open_assembly(owner))continue;
                         auto* entry=menu.addAction(action->icon(),action->text());
                         entry->setObjectName(action->objectName());
                         entry->setEnabled(action->isEnabled());

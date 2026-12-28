@@ -35,12 +35,21 @@ struct FrameGap {
     double distance{};
     bool operator==(const FrameGap&) const = default;
 };
+// A route preserves the authored runs independently of the manufactured
+// positions. A run's occurrence is its stable design key, never a row number.
+struct RouteDefinition {
+    std::vector<FramePosition> runs;
+    std::vector<std::string> included;
+    std::optional<double> minimum_mm,maximum_mm; // Absent values inherit profile Relations.
+    bool operator==(const RouteDefinition&) const = default;
+};
 struct FrameDefinition {
     std::string id;
     std::vector<std::string> sketches;
     std::vector<FramePosition> positions;
     std::vector<FrameGap> gaps;
     bool unresolved{}; // Definition retained without a current set of calculated Parts.
+    std::optional<RouteDefinition> route;
     bool operator==(const FrameDefinition&) const = default;
 };
 } // namespace zima::assembly

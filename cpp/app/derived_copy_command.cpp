@@ -194,7 +194,7 @@ void AssemblyWorkspaceWindow::show_derived_copy_properties(const std::string& id
         for(const auto& choice:choices.items) {
             if(choice.kind==workspace::CopySourceKind::Frame) {
                 const auto frame=std::ranges::find(document.frames,choice.id,&assembly::FrameDefinition::id);
-                const auto label=tr("Frame structure %1").arg(int(frame-document.frames.begin())+1);
+                const auto label=(frame->route?tr("Route %1"):tr("Frame structure %1")).arg(int(frame-document.frames.begin())+1);
                 sources.emplace(choice.id,MirrorSource{label,{},false,[source_document,frame_id=choice.id] {
                     auto isolated=*source_document;
                     const auto group=std::ranges::find(isolated.frames,frame_id,&assembly::FrameDefinition::id);

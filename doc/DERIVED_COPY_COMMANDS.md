@@ -58,9 +58,9 @@ reference identity never derives from face order, tree names or geometric simila
 Mirror additionally returns last-saved `resolved_plane` with `point` and `normal`.
 Reading does not repair an invalid reference.
 
-Pattern returns `pattern`: `mode` (`linear`/`circular`), saved `count`, `full_circle`,
+Pattern returns `pattern`: `mode` (`linear`/`circular`), saved `count`, `full_circle`, `axial_step_mm`,
 `angle_degrees`, last `resolved_origin`/`resolved_axis` and all three saved `linear`
-rows. Each row has `axis` (`x/y/z`, or `null` when unused), `spacing_mm`, `count`,
+rows. Each row has `axis` (`x/y/z`, or `null` when unused), `spacing_mm`, `twist_degrees`, `count`,
 `reverse_count`, `distribution` (`forward/reverse/both/symmetric`) and
 `resolved_direction`. Inactive rows and settings of the other mode are preserved.
 
@@ -139,7 +139,7 @@ to that same own-Origin plane, never both. An explicit `reference` must use
 container's `placement`. Foreign planes and faces are rejected without committing.
 
 Pattern defaults to linear on creation. `linear` completely specifies one to three
-direction rows, each requiring `axis` (`x/y/z` or `null`). Optional `spacing_mm`,
+direction rows, each requiring `axis` (`x/y/z` or `null`). Optional `spacing_mm`, `twist_degrees`,
 `count`, `reverse_count`, `distribution` retain existing row values when omitted.
 Omitted rows deactivate but keep numeric settings. Axes cannot repeat. Rows use
 the Pattern's local Origin axes, not arbitrary vectors.
@@ -149,8 +149,31 @@ and `symmetric` counts include the source; symmetric counts must be odd. `both`
 uses `count` forward including source plus `reverse_count` (1–999) additional
 backward positions. Total combinations cannot exceed 1000.
 
-`mode:"circular"` uses `count` (2–1000), `full_circle` and `angle_degrees`
-(−359.999 to 359.999°). A custom step must distinguish occurrences within one turn.
+Each active linear row accepts `twist_degrees` from −360° to +360°.
+The signed station multiplies both spacing and rotation. A backward copy
+reverses both signs. The rotation axes pass through the placed Pattern
+origin. Multiple rows rotate vectors in table order about the resolved axes,
+then add the ordinary grid displacement. Excluding a copy preserves all
+other station indices.
+
+`mode:"circular"` uses `count` (2–1000), `full_circle`, `angle_degrees`
+and `axial_step_mm` (±1,000,000 mm). A nonzero axial advance permits
+multiple turns, including a 360° step. With no advance the angular extent
+must stay below one turn. Full circle still computes 360° / count. For a
+screw flight with a 90° sweep and 300 mm pitch, select the shaft as local
+Z and turn off Full circle. The following two definitions place eight
+quarter flights including the original, in two successive turns.
+
+```json
+{"command":"pattern.create","arguments":{"source":"SOURCE-ID","linear":[{"axis":"z","count":8,"spacing_mm":75,"twist_degrees":90}]}}
+{"command":"pattern.create","arguments":{"source":"SOURCE-ID","mode":"circular","local_axis":"z","count":8,"full_circle":false,"angle_degrees":90,"axial_step_mm":75}}
+```
+
+For a left-hand flight rising along +Z, enter −90° with the same +75 mm
+advance. Existing Part and Assembly Patterns read both increments as zero.
+Only a nonzero increment adds the version 1 `screw` record.
+
+
 `local_axis` selects local `x/y/z`; alternatively `reference` names the same
 own-Origin axis using `owner: "PATTERN-ID:origin"` and `key: "origin:axis:x/y/z"`
 (one axis), an empty `instance_path`, and zero `offset_mm`. Foreign axes and edges

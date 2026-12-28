@@ -11632,7 +11632,7 @@ BodyResult OcctKernel::mirror_body(const BodyResult& source,MirrorPlane plane,co
 
 static gp_Trsf pattern_occurrence_transform(const PatternRequest& pattern,unsigned index) {
     gp_Trsf transform;
-    if(pattern.path) {
+    if(pattern.path||pattern_has_screw_motion(pattern)) {
         const auto x=pattern_vector({1,0,0},pattern,index),y=pattern_vector({0,1,0},pattern,index),z=pattern_vector({0,0,1},pattern,index);
         const auto t=pattern_point({},pattern,index);
         transform.SetValues(x.x,y.x,z.x,t.x,x.y,y.y,z.y,t.y,x.z,y.z,z.z,t.z);

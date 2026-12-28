@@ -20,11 +20,13 @@ inline std::vector<PatternDimension> pattern_dimension_values(const DerivedCopyP
     }else if(p.circular) {
         result.push_back({"pattern:angle",p.full_circle?360.0/p.count:p.angle_degrees,true,false,!p.full_circle});
         result.push_back({"pattern:count",static_cast<double>(p.count),false,true});
+        if(p.axial_step!=0.)result.push_back({"pattern:axial_step",p.axial_step});
     } else for(std::size_t i=0;i<p.linear.size();++i) {
         const auto& d=p.linear[i];if(d.local_axis<0)continue;
         const auto index=std::to_string(i);
         result.push_back({"pattern:spacing:"+index,d.spacing});
         result.push_back({"pattern:count:"+index,static_cast<double>(d.count),false,true});
+        if(d.twist_degrees!=0.)result.push_back({"pattern:twist:"+index,d.twist_degrees,true});
         if(d.distribution==kernel::PatternDistribution::Both)
             result.push_back({"pattern:reverse_count:"+index,static_cast<double>(d.reverse_count),false,true});
     }
@@ -45,6 +47,7 @@ inline bool assign_pattern_dimension(DerivedCopyParameters& copy,const std::stri
             throw std::invalid_argument("The pattern count must be a whole number within its allowed range.");
         auto& p=*copy.pattern;
         if(key=="pattern:angle")p.angle_degrees=value;
+        else if(key=="pattern:axial_step")p.axial_step=value;
         else if(key=="pattern:count")p.count=static_cast<unsigned>(value);
         else if(key=="pattern:path:start") {
             if(value<0)throw std::invalid_argument("Invalid Pattern path distribution.");
@@ -58,7 +61,8 @@ inline bool assign_pattern_dimension(DerivedCopyParameters& copy,const std::stri
             if(key.starts_with("pattern:spacing:")) {
                 if(value<1e-9)throw std::invalid_argument("The pattern spacing must be positive.");
                 direction.spacing=value;
-            } else if(key.starts_with("pattern:reverse_count:"))direction.reverse_count=static_cast<unsigned>(value);
+            } else if(key.starts_with("pattern:twist:"))direction.twist_degrees=value;
+            else if(key.starts_with("pattern:reverse_count:"))direction.reverse_count=static_cast<unsigned>(value);
             else direction.count=static_cast<unsigned>(value);
         }
         return true;

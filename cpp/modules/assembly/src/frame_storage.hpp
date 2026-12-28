@@ -13,11 +13,12 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
     auto require=[](bool ok){if(!ok)throw std::runtime_error("Invalid Assembly Container data");};
     std::set<std::string> ids,occurrences;
     for(const auto& frame:frames){
-        require(!frame.id.empty()&&ids.insert(frame.id).second&&!frame.positions.empty());
+        require(!frame.id.empty()&&ids.insert(frame.id).second&&(!frame.positions.empty()||(frame.unresolved&&frame.route)));
         std::set<std::string> sketches,masters;
         for(const auto& id:frame.sketches)require(!id.empty()&&sketches.insert(id).second);
+        auto check_positions=[&](const std::vector<FramePosition>& positions){
         std::set<std::pair<std::string,std::string>> lines;
-        for(const auto& p:frame.positions){
+        for(const auto& p:positions){
             require(sketches.contains(p.sketch)&&!p.segment.empty()&&lines.emplace(p.sketch,p.segment).second);
             require(!p.occurrence.empty()&&occurrences.insert(p.occurrence).second&&
                 !p.section.empty()&&p.width>0&&p.height>0);
@@ -41,6 +42,18 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             if(p.master.empty())masters.insert(p.occurrence);
             else require(masters.contains(p.master));
         }
+        };
+        check_positions(frame.positions);
+        if(frame.route){
+            require(!frame.route->runs.empty());
+            if(auto m=frame.route->minimum_mm)require(std::isfinite(*m)&&*m>=0.);
+            if(auto m=frame.route->maximum_mm)require(std::isfinite(*m)&&*m>0.);
+            masters.clear();
+            check_positions(frame.route->runs);
+            std::set<std::string> seen;
+            for(const auto& id:frame.route->included)require(!id.empty()&&seen.insert(id).second&&!occurrences.contains(id));
+            for(const auto& p:frame.route->runs)require(p.master.empty());
+        }
         std::set<std::vector<std::string>> keys;
         for(const auto& g:frame.gaps)require(g.supports.size()>=2&&std::isfinite(g.distance)&&g.distance>=0&&
             keys.insert(g.supports).second);
@@ -52,8 +65,9 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
     J result=J::array();
     auto xyz=[](kernel::Vec3 p){return J::array({p.x,p.y,p.z});};
     for(const auto& f:frames){
-        J positions=J::array(),gaps=J::array();
-        for(const auto& p:f.positions){
+        auto write_positions=[&](const auto& rows){
+        J positions=J::array();
+        for(const auto& p:rows){
             positions.push_back({
                 {"sketch",p.sketch},{"segment",p.segment},{"first_point",p.first_point},{"last_point",p.last_point},
                 {"occurrence",p.occurrence},{"master",p.master},{"section",p.section},{"width",p.width},{"height",p.height},
@@ -67,8 +81,14 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
             if(p.arc.sweep!=0.)positions.back()["arc"]={{"center",xyz(p.arc.center)},
                 {"normal",xyz(p.arc.normal)},{"sweep",p.arc.sweep}};
         }
+        return positions;
+        };
+        J gaps=J::array();
         for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
-        result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",positions},{"gaps",gaps}});
+        result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",write_positions(f.positions)},{"gaps",gaps}});
+        if(f.route)result.back()["route"]={{"version",1},{"runs",write_positions(f.route->runs)},{"included",f.route->included}};
+        if(f.route&&f.route->minimum_mm)result.back()["route"]["minimum_mm"]=*f.route->minimum_mm;
+        if(f.route&&f.route->maximum_mm)result.back()["route"]["maximum_mm"]=*f.route->maximum_mm;
         if(f.unresolved)result.back()["unresolved"]=true;
     }
     return result;
@@ -91,7 +111,9 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         frame.unresolved=version>=81&&f.value("unresolved",false);
         f.at("id").get_to(frame.id);
         f.at("sketches").get_to(frame.sketches);
-        for(const auto& r:list(f.at("positions"))){
+        auto read_positions=[&](const J& rows){
+        std::vector<FramePosition> positions;
+        for(const auto& r:list(rows)){
             if(list(r.at("corrections")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
             // 79 -> 80. Legacy members are straight and centred on the sketch.
             if(version<80&&(r.contains("height_offset_mm")||r.contains("arc")))
@@ -103,13 +125,13 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
                 if(arc.sweep==0.)throw std::runtime_error("Invalid Assembly Container data");
             }
             const auto height=version<80?0.:r.value("height_offset_mm",0.);
-            frame.positions.push_back(FramePosition{r.at("sketch"),r.at("segment"),r.at("first_point"),r.at("last_point"),
+            positions.push_back(FramePosition{r.at("sketch"),r.at("segment"),r.at("first_point"),r.at("last_point"),
                 r.at("occurrence"),r.at("master"),r.at("section"),r.at("width"),r.at("height"),
                 r.at("corrections").get<std::array<double,2>>(),r.at("quarter_turn"),xyz(r.at("first")),xyz(r.at("last")),r.at("source_stamp"),
                 r.at("reach").get<std::array<double,2>>(),r.at("slope").get<std::array<double,2>>(),height,arc});
             // 81 -> 82. The original quarter_turn flag is sufficient for
             // both legacy angles. Earlier positions have no explicit cope or copy transform.
-            auto& p=frame.positions.back();
+            auto& p=positions.back();
             for(auto key:{"roll_degrees","copy_orientation","first_profile_gap_mm","last_profile_gap_mm"})
                 if(r.contains(key)&&(version<82||!r.at(key).is_number()))
                     throw std::runtime_error("Invalid Assembly Container data");
@@ -123,6 +145,20 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
                 if(r.contains("first_profile_gap_mm"))p.profile_gap_mm[0]=r.at("first_profile_gap_mm").get<double>();
                 if(r.contains("last_profile_gap_mm"))p.profile_gap_mm[1]=r.at("last_profile_gap_mm").get<double>();
             }
+        }
+        return positions;
+        };
+        frame.positions=read_positions(f.at("positions"));
+        // Frame records without this versioned extension retain their previous
+        // one-position-per-entity interpretation, including all older files.
+        if(f.contains("route")){
+            const auto& route=f.at("route");
+            if(version<83||!route.at("version").is_number_integer()||route.at("version")!=1)
+                throw std::runtime_error("Invalid Assembly Container data");
+            frame.route.emplace().runs=read_positions(route.at("runs"));
+            list(route.at("included")).get_to(frame.route->included);
+            if(route.contains("minimum_mm"))frame.route->minimum_mm=route.at("minimum_mm").get<double>();
+            if(route.contains("maximum_mm"))frame.route->maximum_mm=route.at("maximum_mm").get<double>();
         }
         for(const auto& g:list(f.at("gaps")))frame.gaps.push_back({g.at("supports").get<std::vector<std::string>>(),g.at("distance")});
     }

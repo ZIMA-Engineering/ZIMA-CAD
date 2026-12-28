@@ -196,6 +196,8 @@ void placement_and_pattern_inputs(QApplication& application,QWidget& parent,doub
         auto* pattern=new app::DerivedCopyDialog(document::PartDocument::create_twisted_sheet_container(),parameters,[&](auto,auto){++commits;},&parent);
         pattern->setLocale(QLocale::c());
         input(pattern,"patternAngle",angle_scale);near(pattern->derived_copy.pattern->angle_degrees,.125*angle_scale);
+        input(pattern,"patternTwist0",angle_scale);near(pattern->derived_copy.pattern->linear[0].twist_degrees,.125*angle_scale);
+        input(pattern,"patternAxialStep",scale);near(pattern->derived_copy.pattern->axial_step,.125*scale);
         input(pattern,"patternSpacing0",scale);near(pattern->derived_copy.pattern->linear[0].spacing,.125*scale);
         check(pattern->derived_copy.pattern->count==parameters.pattern->count&&pattern->derived_copy.pattern->linear[0].count==parameters.pattern->linear[0].count,"Unit conversion altered Pattern counts");
         pattern->reject();application.processEvents();check(commits==0,"Pattern Cancel committed pending units");

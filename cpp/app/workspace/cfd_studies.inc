@@ -1,5 +1,6 @@
 #include "workspace_internal.hpp"
 #include "../simulation_analysis.hpp"
+#include "../pipe_study.hpp"
 #include "../air_source_placement.hpp"
 #include <zima/kernel/stable_id.hpp>
 #include <zima/workspace/part_transactions.hpp>
@@ -19,7 +20,7 @@ const std::vector<Study>* study_rows(const workspace::Workspace& live,const std:
     if(auto* state=live.open_assembly(id))return &state->session.document().cfd_studies;
     return nullptr;
 }
-bool change_study(workspace::Workspace& live,const std::string& owner,const Study& value,bool remove) {
+bool change_study(workspace::Workspace& live,const std::string& owner,const Study& value,bool remove,const assembly::FemStudy* loads=nullptr) {
     auto update=[&](auto& next){
         auto& rows=next.cfd_studies;
         auto found=std::ranges::find(rows,value.id,&Study::id);
@@ -37,7 +38,8 @@ bool change_study(workspace::Workspace& live,const std::string& owner,const Stud
         workspace::commit_part_document_metadata(live,owner,std::move(next));
     } else if(auto* state=live.open_assembly(owner)) {
         auto next=state->session.document();
-        if(!update(next))return false;
+        if(!update(next)&&!loads)return false;
+        if(loads)next.fem_studies.push_back(*loads);
         state->session.commit(std::move(next));
     } else return false;
     return true;
@@ -54,6 +56,7 @@ std::string study_choice(const QComboBox& box,int index) {
     return std::to_string(index);
 }
 void study_settings(QDialog& dialog, Study& row, bool restore) {
+    if(dialog.objectName()=="pipeNetworkDialog"){pipe_settings(dialog,row,restore);return;}
     auto* source_dialog=dynamic_cast<AirSourcePlacement*>(&dialog);
     if(!restore&&source_dialog&&source_dialog->has_frame()) {
         row.settings["tunnelFrame"]=source_dialog->stored_frame();
@@ -134,7 +137,7 @@ void AssemblyWorkspaceWindow::open_cfd_study(QTreeWidgetItem* item,bool remove) 
         return;
     }
     QScopedValueRollback<std::string> editing(editing_cfd_study_,id);
-    const auto* name=found->kind=="profile"?"airfoilFlowAction":found->kind=="wing"?"finiteWingAction":
+    const auto* name=found->kind=="pipe1d-v1"?"pipeNetworkAction":found->kind=="profile"?"airfoilFlowAction":found->kind=="wing"?"finiteWingAction":
         found->settings.contains("tunnelFrame")?"externalFlowAction":"windTunnelAction";
     if(auto* action=findChild<QAction*>(name))action->trigger();
 }
@@ -149,8 +152,8 @@ void AssemblyWorkspaceWindow::bind_cfd_study(QDialog* dialog) {
         study_settings(*dialog,row,true);
     } else {
         row.id=kernel::make_stable_id();
-        row.kind=dialog->objectName()=="airfoilDialog"?"profile":dialog->objectName()=="finiteWingDialog"?"wing":"tunnel";
-        const auto label=row.kind=="profile"?tr("2D study"):(row.kind=="wing"||dialog->property("externalAir").toBool())?tr("3D study"):tr("Wind tunnel");
+        row.kind=dialog->objectName()=="pipeNetworkDialog"?"pipe1d-v1":dialog->objectName()=="airfoilDialog"?"profile":dialog->objectName()=="finiteWingDialog"?"wing":"tunnel";
+        const auto label=row.kind=="pipe1d-v1"?tr("Pipe network (1D)"):row.kind=="profile"?tr("2D study"):(row.kind=="wing"||dialog->property("externalAir").toBool())?tr("3D study"):tr("Wind tunnel");
         int number=0;
         do row.name=(label+QStringLiteral(" %1").arg(++number,2,10,QChar('0'))).toStdString();
         while(std::ranges::find(*rows,row.name,&Study::name)!=rows->end());
@@ -164,7 +167,8 @@ void AssemblyWorkspaceWindow::bind_cfd_study(QDialog* dialog) {
             if(study_input(box->objectName())&&box->currentIndex()<0)return;
         study_settings(*dialog,row,false);
         record_pressure_result(dialog,row);
-        if(change_study(workspace_,owner,row,false)) {
+        if(const auto* loads=pipe_pressure_study(dialog);change_study(workspace_,owner,row,false,loads)) {
+            if(loads){preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();return;}
             // The calculation and viewer packet have not changed. Rebuilding
             // the scene here would discard the pressure/velocity field.
             refresh_tabs();

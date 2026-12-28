@@ -1,6 +1,7 @@
 #include <zima/workspace/screw_flight.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/pattern_geometry.hpp>
 #include "body_measurement_fixture.hpp"
 #include <fstream>
 #include <iostream>
@@ -87,6 +88,31 @@ void run(const fs::path& dir) {
     p.left=true;p.sweep=180;p.cut=Flight::Cut::Automatic;
     p.bore_correction=p.diameter_correction=0;
     generate("HalfLeft",false);generate("HalfBlank",true);
+    for(bool left:{false,true}) {
+        p.left=left;p.sweep=90;
+        auto part=document::PartDocument::create_default();
+        document::BodyHistoryGraph bodies;
+        (void)bodies.create_body("Body 1");part.set_body_history(bodies);
+        workspace::generate_flight(part,p,false,"Quarter");
+        const auto calc=workspace::calculate_part(engine,part);
+        check(!calc.empty()&&calc.back().calculation_errors.empty(),"Quarter flight failed");
+        kernel::PatternRequest helix;helix.circular=true;helix.count=8;helix.full_circle=false;
+        helix.angle_degrees=left?-90:90;helix.axial_step=p.pitch/4;
+        const auto result=engine.pattern_body(calc.back(),helix,"flights");
+        near(test::measured_volume(engine,result),7*volume(p),volume(p)*2.e-5);
+        // Every start corner of the next flight coincides with the preceding end corner.
+        for(double r:{p.bore/2,p.diameter/2})for(double side:{-.5,.5}) {
+            const double h=p.pitch/(2*pi),k=side*p.thickness/std::hypot(r,h);
+            const auto corner=kernel::pattern_point({r,(left?1:-1)*h*k,r*k},helix,1);
+            near(corner.x,h*k);near(corner.y,left?-r:r);near(corner.z,p.pitch/4+r*k);
+            const auto has_corner=[&](const auto& mesh) {
+                return std::ranges::any_of(mesh.vertices,[&](auto v){
+                    return std::hypot(v.x-corner.x,v.y-corner.y,v.z-corner.z)<1.e-5;
+                });
+            };
+            check(has_corner(calc.back().mesh)&&has_corner(result.mesh),"Gap between adjacent flight ends");
+        }
+    }
     for(double sweep:{30.,90.,180.,270.,360.}) {
         p.sweep=sweep;
         auto blank=kernel::develop_flight(p);

@@ -782,6 +782,10 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(selection_action_);
             add_command(findChild<QAction*>("airfoilFlowAction"));
             add_command(findChild<QAction*>("externalFlowAction"));
+            if(workspace_.open_assembly(workspace_.active_document_id())){
+                auto* pipes=findChild<QAction*>("pipeNetworkAction");
+                pipes->setText(tr("Pipe network (1D)"));add_command(pipes);
+            }
             return;
         }
         if(WireFemWorkspace::active(*this)){
@@ -1543,6 +1547,15 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         frame_layout->setText(tr("Frame structure"));
         frame_layout->setEnabled(can_create&&section_dialog_.isNull());
         add_command(frame_layout);
+        auto* route=findChild<QAction*>("routeLayoutAction");
+        if(!route){
+            route=new QAction(curve_3d_action_->icon(),QString{},this);
+            route->setObjectName("routeLayoutAction");
+            connect(route,&QAction::triggered,this,[this]{show_frame_layout({},true);});
+        }
+        route->setText(tr("Route"));
+        route->setEnabled(frame_layout->isEnabled());
+        add_command(route);
         add_group_separator();
         auto* collisions=findChild<QAction*>("assemblyCollisionAction");
         if(!collisions) {

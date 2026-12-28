@@ -11,6 +11,11 @@ inline void to_json(nlohmann::json& j,const DerivedCopyParameters& m) {
     if(m.pattern){const auto& p=*m.pattern;j["pattern"]={{"circular",p.circular},{"count",p.count},{"angle_degrees",p.angle_degrees},
         {"full_circle",p.full_circle},{"origin",{p.origin.x,p.origin.y,p.origin.z}},{"axis",{p.axis.x,p.axis.y,p.axis.z}},
         {"excluded_copies",p.excluded_copies},{"path",nullptr},{"linear",nlohmann::json::array()}};
+        // The original distribution has no screw motion. Keep its exact
+        // representation when all four optional increments are zero.
+        if(p.axial_step!=0.||std::ranges::any_of(p.linear,[](const auto& d){return d.twist_degrees!=0.;}))
+            j["pattern"]["screw"]={{"version",1},{"axial_step",p.axial_step},
+                {"twist_degrees",{p.linear[0].twist_degrees,p.linear[1].twist_degrees,p.linear[2].twist_degrees}}};
         if(p.path) {
             const auto& path=*p.path;
             auto& out=j["pattern"]["path"];
@@ -73,6 +78,19 @@ inline void from_json(const nlohmann::json& j,DerivedCopyParameters& m) {
             if(d.local_axis < -1 || d.local_axis > 2)throw std::invalid_argument("Neplatná místní osa Pole.");
             d.distribution=static_cast<kernel::PatternDistribution>(value.at("distribution").get<int>());d.spacing=value.at("spacing");
             const auto& v=value.at("direction");d.direction={v.at(0),v.at(1),v.at(2)};
+        }
+        if(p.contains("screw")){
+            const auto& screw=p.at("screw");
+            const auto& twists=screw.at("twist_degrees");
+            if(!screw.at("version").is_number_integer()||screw.at("version")!=1||
+                !twists.is_array()||twists.size()!=3||!screw.at("axial_step").is_number())
+                throw std::invalid_argument("Invalid Pattern increments.");
+            pattern.axial_step=screw.at("axial_step");
+            for(std::size_t i=0;i<3;++i){
+                if(!twists.at(i).is_number())throw std::invalid_argument("Invalid Pattern increments.");
+                pattern.linear[i].twist_degrees=twists.at(i);
+            }
+            kernel::validate_pattern_increments(pattern);
         }
         if(!pattern.path||m.reference_valid)static_cast<void>(kernel::validated_pattern(pattern));
         else if(std::ranges::any_of(pattern.excluded_copies,[](const auto& id){return !kernel::valid_pattern_exclusion(id);}))

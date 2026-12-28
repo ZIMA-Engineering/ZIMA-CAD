@@ -90,3 +90,17 @@ Voir le [déroulement du travail en assemblage](../../USER_MANUAL.md#basic-assem
 et les [références d’assemblage](../../ASSEMBLY_REFERENCES.md).
 
 [Calcul par éléments finis en assemblage](assembly-fem.md)
+
+## Routage et écoulement
+
+Enregistrez l’assemblage. Dans **Routage**, sélectionnez une esquisse et une courbe 3D. Pour un parcours continu, utilisez des segments et des arcs de cercle coplanaires. Choisissez un tube rond, par exemple CHS 42,4 × 2,5. Indiquez les longueurs minimale et maximale des tronçons droits ou reprenez celles du profilé. Intégrez les raccords existants via leurs orifices. Vérifiez le perçage réel de chaque té.
+
+Dans **Simulations → CFD → Réseau de conduites (1D)**, choisissez le parcours et un liquide. Pour un té horizontal à trois branches de 200 mm, réglez la pression totale d’entrée à 250 Pa et les deux sorties sur **À l’atmosphère**. Cliquez sur **Calculer**. Le débit entrant de 4,392 m³/h se répartit à parts égales. Les valeurs positives indiquent une entrée. Le débit du tube isolé sur l’image est nul.
+
+![Débits et pressions aux cinq extrémités](../images/fr/pipe-network.png)
+
+La masse volumique reste constante, y compris pour l’air à faible vitesse. Un raccord peut fournir `FLOW_ZETA` ou, pour les liquides, `FLOW_KV`. Pour les tubes droits, cochez l’option FEM avant **OK** afin de transférer la pression statique moyenne à chaque paroi interne. Ajoutez les appuis et les liaisons dans FEM. Répétez le transfert si l’écoulement change.
+
+## Répétition hélicoïdale
+
+Pour huit quarts de spire, original compris, alignez Z sur l’arbre. Dans **Répétition** circulaire, décochez **Cercle complet**. Pour un pas de 300 mm, réglez l’angle sur 90° et **Déplacement axial par pas** sur 75 mm. En répétition linéaire suivant Z, choisissez un espacement de 75 mm et **Rotation par pas** de 90°.

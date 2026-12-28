@@ -993,6 +993,43 @@ int main(int argc,char** argv){try{
     const auto v=source.mesh.vertices.front();close(copies.mesh.vertices.front().x,v.x+20);
     for(const auto& r:copies.mesh.original_references.triangle_references)if(r.valid())
         require(r.owner_id=="pattern"&&r.semantic_key.starts_with("pattern:copy-"),"Pattern lost copy topology identity");
+    {
+        auto linear=pattern;
+        auto& row=linear.linear[0];row.local_axis=2;row.direction={0,0,1};
+        row.count=9;row.spacing=75;row.twist_degrees=90;linear.origin={3,4,0};
+        auto circular=pattern;circular.circular=true;circular.full_circle=false;circular.count=9;
+        circular.origin=linear.origin;circular.angle_degrees=90;circular.axial_step=75;
+        const auto check_step=[](const auto& p,unsigned i,int step) {
+            const auto pt=kernel::pattern_point({5,4,3},p,i),dir=kernel::pattern_vector({1,0,0},p,i);
+            const double a=std::acos(-1.)*.5*step;
+            close(pt.x,3+2*std::cos(a));close(pt.y,4+2*std::sin(a));close(pt.z,3+75*step);
+            close(dir.x,std::cos(a));close(dir.y,std::sin(a));close(dir.z,0);
+        };
+        for(auto p:{kernel::validated_pattern(linear),kernel::validated_pattern(circular)}) {
+            for(unsigned i=1;i<=8;++i)check_step(p,i,int(i));
+            p.excluded_copies.insert(kernel::pattern_copy_id(p,2));
+            const auto screw=kernel.pattern_body(source,p,"screw");
+            close(screw.volume,7*source.volume);
+            close(kernel.compound_bodies({{screw,{},{}}}).volume,7*source.volume);
+            const auto first=screw.mesh.vertices.front();
+            close(first.x,7-v.y);close(first.y,1+v.x);close(first.z,v.z+75);
+            document::DerivedCopyParameters params;params.source_ids={source_id};params.pattern=p;
+            nlohmann::json encoded=params;
+            require(encoded.get<document::DerivedCopyParameters>().pattern==p,"Screw steps or exclusions lost");
+            encoded["pattern"]["screw"]["version"]=2;
+            rejects([&]{(void)encoded.get<document::DerivedCopyParameters>();});
+        }
+        row.distribution=kernel::PatternDistribution::Reverse;check_step(linear,1,-1);
+        row.distribution=kernel::PatternDistribution::Both;check_step(linear,9,-1);
+        circular.angle_degrees=-90;circular.axial_step=-75;check_step(circular,5,-5);
+        circular.angle_degrees=360;close(kernel::pattern_point({},kernel::validated_pattern(circular),2).z,-150);
+        circular.axial_step=0;rejects([&]{(void)kernel::validated_pattern(circular);});
+        row.twist_degrees=361;rejects([&]{(void)kernel::validated_pattern(linear);});
+        document::DerivedCopyParameters old;old.source_ids={source_id};old.pattern=pattern;
+        const nlohmann::json legacy=old;
+        require(!legacy.at("pattern").contains("screw")&&legacy.get<document::DerivedCopyParameters>().pattern==pattern,
+            "Ordinary Pattern encoding changed");
+    }
     auto grid=pattern;
     grid.linear[0].count=3;grid.linear[0].distribution=kernel::PatternDistribution::Symmetric;
     grid.linear[1].local_axis=1;grid.linear[1].direction={0,1,0};grid.linear[1].count=2;grid.linear[1].spacing=30;
@@ -1112,7 +1149,9 @@ int main(int argc,char** argv){try{
     patterned_assembly.components.front().appearance.body.color="#5A7FC2";
     patterned_assembly.components.front().body_color="#5A7FC2";
     auto group=mirror;group.occurrence_id="pattern-group";group.name="Pole";
-    group.derived_copy->pattern=kernel::PatternRequest{};group.derived_copy->reference={{},"pattern-group:origin","origin:axis:z"};
+    group.derived_copy->pattern=kernel::PatternRequest{};
+    group.derived_copy->pattern->linear[0].twist_degrees=30;
+    group.derived_copy->reference={{},"pattern-group:origin","origin:axis:z"};
     patterned_assembly.components.push_back(group);patterned_assembly.calculate_derived_copies(kernel);
     const auto* calculated_group=patterned_assembly.find_occurrence(group.occurrence_id);
     require(calculated_group->nested_snapshot.size()==3,"Pattern does not persist its individual occurrences");
@@ -1134,6 +1173,7 @@ int main(int argc,char** argv){try{
     require(workspace.derived_source_path(patterned_assembly.document_id,assembly::InstancePath{}.child(group.occurrence_id).child("copy-x1-y0-z0"))==assembly::InstancePath{}.child(component.occurrence_id),"Pattern edit did not return to its exact source");
     const auto pattern_file=std::filesystem::temp_directory_path()/"zima-pattern-contract.asmz";patterned_assembly.save(pattern_file);
     const auto reloaded=assembly::AssemblyDocument::load(pattern_file);std::filesystem::remove(pattern_file);
+    close(reloaded.find_occurrence(group.occurrence_id)->derived_copy->pattern->linear[0].twist_degrees,30);
     require(reloaded.find_occurrence(group.occurrence_id)->nested_snapshot==calculated_group->nested_snapshot,"Pattern occurrence snapshot did not round-trip");
     std::cout<<"Mirror and Pattern contracts passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

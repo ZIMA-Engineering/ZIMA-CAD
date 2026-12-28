@@ -69,6 +69,11 @@ int verify_pattern_exclusion_ui(QApplication& application,const std::filesystem:
             dialog->findChild<QComboBox*>("patternMode")->setCurrentIndex(circular?1:0);
             dialog->findChild<QSpinBox*>(circular?"patternCircularCount":"patternCount0")->setValue(4);
             if(!circular)dialog->findChild<QDoubleSpinBox*>("patternSpacing0")->setValue(18);
+            const auto increment=circular?"patternAxialStep":"patternTwist0";
+            const auto step=circular?5.0:15.0;
+            auto* control=dialog->findChild<QDoubleSpinBox*>(increment);
+            check(control&&control->isEnabled(),"Missing Pattern increment");
+            control->setValue(step);
             // Use an immediate frame: animated standard-view transitions move
             // a grip between hover and press and are not this test's subject.
             view->set_camera_frame({circular?-20.:35.,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,150,45);
@@ -160,6 +165,8 @@ int verify_pattern_exclusion_ui(QApplication& application,const std::filesystem:
             window.findChild<QAction*>("redoAction")->trigger();flush();check(row(id),"Pattern creation Redo failed");
             window.show_tree_item_properties(row(id));flush();dialog=find_dialog();
             check(dialog&&dialog->derived_copy.pattern->excluded_copies.contains(key),"Reopened Pattern lost exclusion");
+            check(std::abs(dialog->findChild<QDoubleSpinBox*>(increment)->value()-step)<1e-8,
+                "Reopened Pattern lost its screw increment");
             dialog->move(8,8);
             view->set_camera_frame({circular?-20.:35.,0,100},{0,0,-1},{0,1,0},viewer::ProjectionMode::Orthographic,150,45);flush();
             toggle(locate());

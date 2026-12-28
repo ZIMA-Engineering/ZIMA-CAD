@@ -84,3 +84,17 @@ Viz [práce se sestavou](../../USER_MANUAL.md#basic-assembly-workflow)
 a [reference sestavy](../../ASSEMBLY_REFERENCES.md).
 
 [FEM v sestavě](assembly-fem.md)
+
+## Trasa a proudění v potrubí
+
+Uložte sestavu. V příkazu **Trasa** vyberte skicu a 3D křivku. Pro souvislou trasu použijte úsečky a kruhové oblouky v jedné rovině. Zvolte kruhovou trubku, třeba CHS 42,4 × 2,5. Minimální a maximální délku rovných kusů zadejte nebo převezměte z profilu. Už vložené armatury zahrňte pomocí přípojek. U odboček T zkontrolujte skutečné průchozí otvory.
+
+V **Simulace → CFD → Potrubní síť (1D)** vyberte trasu a kapalinu. U vodorovné odbočky T se třemi rameny po 200 mm zadejte na vstupu celkový tlak 250 Pa a na obou výstupech **Do atmosféry**. Stiskněte **Vypočítat**. Vstupní průtok 4,392 m³/h se rozdělí rovnoměrně. Kladné hodnoty znamenají přítok. Samostatnou trubkou na obrázku nic neteče.
+
+![Průtok a tlak na pěti koncích trasy](../images/cs/pipe-network.png)
+
+Výpočet předpokládá stálou hustotu i u pomalu proudícího vzduchu. Armatura může v relacích předat `FLOW_ZETA` nebo u kapalin `FLOW_KV`. U přímých trubek před **OK** zaškrtněte přenos do FEM. Na každou vnitřní stěnu se přenese průměrný statický tlak. Ve FEM doplňte podpory a spoje. Po změně proudění přenos zopakujte.
+
+## Pole pro šnek
+
+Pro osm čtvrtotáček včetně originálu zarovnejte osu Z s hřídelí. V kruhovém **Poli** vypněte **Celý kruh** a nastavte 90° a **Osový posun na krok** 75 mm. Stoupání bude 300 mm. U lineárního pole ve směru Z zadejte rozteč 75 mm a **Pootočení** 90°.

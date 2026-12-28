@@ -75,6 +75,133 @@
                 for(int i=0;i<whole->count();++i)check(whole->itemText(i).startsWith(rhs?"RHS ":"SHS "),"Mixed series");
                 check(dialog->isEnabled()&&whole->currentText()==(rhs?"RHS 50×20×1.5":"SHS 40×40×3"),"Explicit section selection failed");
             };
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT")){
+                auto& session=owner->session;
+                auto mixed=session.document();
+                auto path=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
+                for(const auto point:{kernel::Vec3{200,0,0},kernel::Vec3{200,200,0}}){
+                    auto child=document::create_owned_point(path.id);child.origin=point;
+                    path.curve_points.push_back(child);
+                }
+                mixed.constructions.push_back(path);
+                mixed.insert_history_entry(assembly::AssemblyDocument::HistoryKind::Construction,path.id);
+                session.commit(std::move(mixed));window.refresh_scene();flush();
+                auto* action=window.findChild<QAction*>("routeLayoutAction");
+                check(action&&action->isEnabled(),"Missing route action");
+                const auto dialog=[&]{
+                    auto* d=window.findChild<QDialog*>("routeLayoutDialog");
+                    check(d&&d->isVisible(),"Missing route editor");
+                    return d;
+                };
+                const auto confirm=[&](QDialog* d){
+                    QPointer<QDialog> alive=d;
+                    d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(!alive||!alive->isVisible(),"Route not committed");
+                };
+                for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
+                    QTemporaryDir dir;
+                    QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
+                    ini.setValue("Application/Language",QString::fromLatin1(language));
+                    ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                    const auto settings=ApplicationSettings::load(dir.path());
+                    apply_application_translations(application,settings);
+                    window.rebuild_application_toolbar();
+                    action->trigger();flush();
+                    auto* d=dialog();
+                    check(action->text()==settings.qt_translations.value("Route")&&
+                        d->findChild<QDoubleSpinBox*>("routeMaximum")->specialValueText()==settings.qt_translations.value("From profile"),
+                        "Missing route translation");
+                    d->reject();flush();
+                }
+                action->trigger();flush();
+                auto* d=dialog();choose40(d,false,true);
+                pick(assembly_doc.sketches.front().id);pick(path.entity_id);
+                check(d->findChild<QTableWidget*>("frameSketchReferences")->rowCount()==3,"Missing route inputs");
+                d->findChild<QDoubleSpinBox*>("routeMinimum")->setValue(80.);
+                d->findChild<QDoubleSpinBox*>("routeMaximum")->setValue(240.);
+                check(d->grab().save(QString::fromStdWString((directory/"route.png").wstring())),"Route capture failed");
+                confirm(d);
+                const auto saved=session.document().frames.at(0);
+                check(saved.route&&saved.route->runs.size()==3&&saved.positions.size()==5&&
+                    session.document().components.size()==5,"Route source and piece counts");
+                check(std::abs(saved.positions[0].last.x-240.)<1.e-7&&
+                    std::abs(saved.positions[1].first.x-240.)<1.e-7,"Wrong route split");
+                session.document().save(directory/"route.asmz");
+                check(assembly::AssemblyDocument::load(directory/"route.asmz").frames.front()==saved,"Route round trip");
+                check(session.undo()&&session.document().frames.empty()&&session.redo()&&session.document().frames.at(0)==saved,
+                    "Route Undo/Redo");
+                const auto revision=session.revision();
+                const auto calls=kernel::body_calculation_count.load();
+                window.show_frame_layout(saved.id);flush();confirm(dialog());
+                check(session.revision()==revision&&kernel::body_calculation_count.load()==calls,"Unchanged route recalculated");
+                window.show_frame_layout(saved.id);flush();
+                dialog()->findChild<QDoubleSpinBox*>("routeMaximum")->setValue(500.);
+                confirm(dialog());
+                const auto& shortened=session.document().frames.at(0);
+                check(shortened.positions.size()==3&&session.document().components.size()==3&&
+                    shortened.positions[0].occurrence==saved.positions[0].occurrence,"Old stock pieces survived");
+                check(session.undo()&&session.document().frames.at(0)==saved&&session.redo(),"Route edit Undo/Redo");
+                window.show_frame_layout(saved.id);flush();
+                dialog()->findChild<QDoubleSpinBox*>("routeMinimum")->setValue(490.);
+                dialog()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                check(dialog()->isVisible()&&!session.document().frames.at(0).unresolved,"First failure published");
+                confirm(dialog());
+                check(session.document().frames.at(0).unresolved&&session.document().components.size()==3&&session.undo(),
+                    "Unresolved route did not retain Parts");
+                window.refresh_scene();flush();
+                using Mode=AssemblyWorkspaceWindow::ApplicationMode;
+                window.set_active_application(Mode::Cfd);flush();
+                auto* pipes=window.findChild<QAction*>("pipeNetworkAction");
+                check(pipes&&pipes->isEnabled(),"Pipe CFD command missing");
+                const auto editor=[&]{
+                    auto* pipe=window.findChild<QDialog*>("pipeNetworkDialog");
+                    check(pipe&&pipe->isVisible(),"Pipe editor missing");return pipe;
+                };
+                for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
+                    QTemporaryDir dir;
+                    QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
+                    ini.setValue("Application/Language",QString::fromLatin1(language));
+                    ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                    const auto settings=ApplicationSettings::load(dir.path());
+                    apply_application_translations(application,settings);
+                    window.rebuild_application_toolbar();
+                    pipes->trigger();flush();
+                    auto* pipe=editor();
+                    auto* ends=pipe->findChild<QTableWidget*>("pipeEnds");
+                    check(ends&&ends->rowCount()==5,"Pipe ends do not match Route");
+                    check(pipes->text()==settings.qt_translations.value("Pipe network (1D)"),"Pipe locale");
+                    auto* boundary=static_cast<QDoubleSpinBox*>(ends->cellWidget(0,2));
+                    boundary->setValue(250.);
+                    pipe->findChild<QPushButton*>("pipeCalculate")->click();flush();
+                    check(ends->item(0,5)&&ends->item(0,5)->text()!="0","Pipe flow missing");
+                    check(pipe->grab().save(QString::fromStdWString((directory/(std::string("pipe-")+language+".png")).wstring())),"Pipe capture failed");
+                    boundary->setValue(125.);
+                    check(!ends->item(0,5),"Stale pipe solution");
+                    pipe->reject();flush();
+                    check(session.document().cfd_studies.empty(),"Cancel saved pipe calculation");
+                }
+                pipes->trigger();flush();
+                editor()->findChild<QCheckBox*>("pipeFem")->setChecked(true);
+                confirm(editor());
+                const auto fem=session.document().fem_studies;
+                check(fem.size()==1&&fem[0].conditions.size()==3&&fem[0].sources.size()==3,"Missing pressure transfer");
+                for(const auto& item:fem[0].conditions)check(!item.definition.references.empty()&&
+                    item.definition.kind==document::FemConditionKind::Pressure,"Missing cylindrical target");
+                const auto studies=session.document().cfd_studies;
+                check(studies.size()==1&&studies[0].source==saved.id&&studies[0].kind=="pipe1d-v1","CFD route not saved");
+                session.document().save(directory/"pipe.asmz");
+                const auto after=assembly::AssemblyDocument::load(directory/"pipe.asmz");
+                check(after.cfd_studies==studies&&after.fem_studies==fem,"Pipe round trip");
+                check(session.undo()&&session.document().cfd_studies.empty()&&session.document().fem_studies.empty()&&session.redo()&&session.document().fem_studies==fem,"Pipe undo/redo");
+                const auto before=session.revision();
+                QTreeWidgetItem* entry=nullptr;
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it)if((*it)->data(0,Qt::UserRole+3)=="cfd-study")entry=*it;
+                check(entry,"Pipe tree row missing");
+                window.open_cfd_study(entry);flush();confirm(editor());
+                check(session.revision()==before,"Unchanged pipe study created history");
+                std::cout<<"Mixed sketch and 3D curve stock routing passed"<<std::endl;
+                return 0;
+            }
             if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_FRAME_EDIT");!file.isEmpty()){
                 check(window.open_document_path(file),"Cannot load dissolved frame");flush();
                 const auto top=window.workspace_.active_document_id();

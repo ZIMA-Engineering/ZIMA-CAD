@@ -1132,6 +1132,7 @@ struct LinearPatternDirection {
     PatternDistribution distribution{PatternDistribution::Forward};
     double spacing{20};
     Vec3 direction{1,0,0}; // Resolved at calculation/preview from the local Origin.
+    double twist_degrees{}; // Signed rotation per step about this local axis.
     bool operator==(const LinearPatternDirection&) const = default;
 };
 struct PatternPathStation {
@@ -1162,6 +1163,7 @@ struct PatternRequest {
     // Keep out-of-range entries so shrinking and restoring a grid retains them.
     std::set<std::string> excluded_copies;
     std::optional<PlanarPatternRequest> path;
+    double axial_step{}; // Signed advance along the circular axis per occurrence.
     bool operator==(const PatternRequest&) const = default;
 };
 enum class BodyCombination { Separate, Add, Subtract, Intersect, Mirror, Pattern, Scale };

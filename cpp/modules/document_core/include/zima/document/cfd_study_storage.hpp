@@ -8,7 +8,8 @@ inline void validate_cfd_studies(const std::vector<CfdStudy>& studies) {
     std::set<std::string> ids;
     for(const auto& row:studies)
         if(row.id.empty()||row.name.empty()||!ids.insert(row.id).second||
-           (row.kind!="profile"&&row.kind!="wing"&&row.kind!="tunnel"))
+           (row.kind!="profile"&&row.kind!="wing"&&row.kind!="tunnel"&&row.kind!="pipe1d-v1")||
+           (row.kind=="pipe1d-v1"&&row.source.empty()))
             throw std::invalid_argument("Invalid CFD study.");
 }
 inline nlohmann::json store_cfd_studies(const std::vector<CfdStudy>& studies) {

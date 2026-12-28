@@ -54,3 +54,17 @@ Wskaż powierzchnię walcową lub kulistą oraz płaszczyznę. Sprawdź stronę 
 W aktywnym podzespole edytujesz tylko jego bezpośrednie składniki. Aby zmienić geometrię, aktywuj część. Pozostałe elementy złożenia pozostają widoczne jako kontekst. Po edycji źródeł przebuduj złożenie, aby przeliczyć wiązania. Samo przełączanie kart nie uruchamia przebudowy.
 
 Zobacz [podręcznik złożeń](../../USER_MANUAL.md#basic-assembly-workflow), [odniesienia w złożeniu](../../ASSEMBLY_REFERENCES.md) i [analizę MES złożenia](assembly-fem.md).
+
+## Trasa i przepływ w rurach
+
+Zapisz złożenie. W poleceniu **Trasa** wybierz szkic i krzywą 3D. Dla połączonych odcinków użyj linii i łuków kołowych w jednej płaszczyźnie. Wybierz rurę okrągłą, np. CHS 42,4 × 2,5. Ustaw minimalną i maksymalną długość prostych odcinków lub pobierz je z profilu. Uwzględnij istniejącą armaturę za pomocą przyłączy. Sprawdź otwory przelotowe w trójnikach.
+
+Wybierz **Symulacje → CFD → Sieć rurociągów (1D)**, trasę i ciecz. Dla poziomego trójnika o trzech ramionach po 200 mm ustaw ciśnienie całkowite na wlocie na 250 Pa, a oba wyloty na **Do atmosfery**. Kliknij **Oblicz**. Dopływ 4,392 m³/h dzieli się po równo. Wartości dodatnie oznaczają dopływ. W oddzielnej rurze na ilustracji przepływ jest zerowy.
+
+![Przepływ i ciśnienie na pięciu końcach rur](../images/pl/pipe-network.png)
+
+Model zakłada stałą gęstość, również dla powietrza o małej prędkości. Armatura może przekazać `FLOW_ZETA` lub dla cieczy `FLOW_KV`. W przypadku rur prostych przed **OK** zaznacz opcję FEM, aby przenieść średnie ciśnienie statyczne na każdą ściankę wewnętrzną. Dodaj podpory i połączenia w FEM. Po zmianie przepływu powtórz przeniesienie.
+
+## Szyk śrubowy
+
+Dla ośmiu ćwiartek zwoju wraz z oryginałem ustaw oś Z wzdłuż wału. W szyku kołowym wyłącz **Pełny krąg**. Aby uzyskać skok 300 mm, ustaw kąt 90° i **Przesunięcie osiowe na krok** 75 mm. W szyku liniowym wzdłuż Z ustaw odstęp 75 mm i **Obrót na krok** 90°.

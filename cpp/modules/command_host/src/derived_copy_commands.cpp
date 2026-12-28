@@ -76,10 +76,10 @@ void parameters(workspace::DerivedCopyDefinition& value,const workspace::Derived
             if(mode!="path"){p.path.reset();params.path_sketch.clear();params.path_plane.reset();}
             p.circular=mode=="circular";
         }
-        if(!p.circular&&!p.path&&(args.contains("count")||args.contains("full_circle")||args.contains("angle_degrees")||args.contains("local_axis")||args.contains("reference")))
+        if(!p.circular&&!p.path&&(args.contains("count")||args.contains("full_circle")||args.contains("axial_step_mm")||args.contains("angle_degrees")||args.contains("local_axis")||args.contains("reference")))
             throw Error("invalid_arguments","Circular settings require circular Pattern mode; use linear direction counts for a linear Pattern.");
         if((p.circular||p.path)&&args.contains("linear"))throw Error("invalid_arguments","Linear directions require linear Pattern mode.");
-        if(p.path&&(args.contains("local_axis")||args.contains("full_circle")||args.contains("angle_degrees")))
+        if(p.path&&(args.contains("local_axis")||args.contains("full_circle")||args.contains("axial_step_mm")||args.contains("angle_degrees")))
             throw Error("invalid_arguments","Circular settings require circular Pattern mode.");
         if(args.contains("path")) {
             if(!p.path)throw Error("invalid_arguments","Path settings require path Pattern mode.");
@@ -97,6 +97,7 @@ void parameters(workspace::DerivedCopyDefinition& value,const workspace::Derived
         }
         if(args.contains("count"))p.count=count(args.at("count"),2,1000);
         if(args.contains("full_circle"))p.full_circle=args.at("full_circle").get<bool>();
+        if(args.contains("axial_step_mm"))p.axial_step=number(args.at("axial_step_mm"));
         if(args.contains("angle_degrees"))p.angle_degrees=number(args.at("angle_degrees"));
         if(args.contains("linear")) {
             const auto& directions=args.at("linear");
@@ -104,9 +105,10 @@ void parameters(workspace::DerivedCopyDefinition& value,const workspace::Derived
             for(std::size_t i=0;i<p.linear.size();++i) {
                 auto& d=p.linear[i];
                 if(i>=directions.size()){d.local_axis=-1;continue;}
-                const auto& row=directions[i];keys(row,{"axis","spacing_mm","count","reverse_count","distribution"});
+                const auto& row=directions[i];keys(row,{"axis","spacing_mm","twist_degrees","count","reverse_count","distribution"});
                 if(!row.contains("axis"))throw Error("invalid_arguments","Each Pattern direction requires an axis or null.");
                 d.local_axis=row.at("axis").is_null()?-1:axis(row.at("axis"));
+                if(row.contains("twist_degrees"))d.twist_degrees=number(row.at("twist_degrees"));
                 if(row.contains("spacing_mm"))d.spacing=number(row.at("spacing_mm"));
                 if(row.contains("count"))d.count=count(row.at("count"),2,1000);
                 if(row.contains("reverse_count"))d.reverse_count=count(row.at("reverse_count"),1,999);
@@ -152,7 +154,7 @@ void Host::register_derived_copy_commands() {
             {"name",false},{"placement",false,Type::Object},
             {"reference",false,Type::Object}});
         if(pattern)fields.insert(fields.end(),{{"mode",false},{"linear",false,Type::Array},{"count",false,Type::Integer},
-            {"angle_degrees",false,Type::Number},{"full_circle",false,Type::Boolean},{"local_axis",false},
+            {"angle_degrees",false,Type::Number},{"axial_step_mm",false,Type::Number},{"full_circle",false,Type::Boolean},{"local_axis",false},
             {"excluded_copies",false,Type::Array},{"path",false,Type::Object}});
         else fields.push_back({"local_plane",false});
         fields.push_back({"document",false});

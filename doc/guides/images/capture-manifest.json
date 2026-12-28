@@ -15899,6 +15899,62 @@
       "sha256": "a476cb5094322757a1e92dd2cd8dbd7634f2f7129a9f99959e3430690bd6d499",
       "guide": "assembly-fem",
       "case": "weld-limits"
+    },
+    {
+      "path": "cs/pipe-network.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "9fee554bb582cf3b4ce9ecb381fc4deaad9df0936b681087914050d2d8d64fde",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "en/pipe-network.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "ae974a375f55a1d10ea84a4ed10b4d06c77e690fa97e6e5afaaaf0ba2531c18f",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "de/pipe-network.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "b8dc3dc4d2583e6a77063f91137ca7eadceb3976c55ba149d5c3bfd8d93611e3",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "fr/pipe-network.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "17ddb5bf5122a34aba735ab90fdfdad04a3bdd8a5360c675c612e1b3cbd5c9bf",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "ru/pipe-network.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "41a12639ae63cd92c138d718530023152bbb6ddd5ee7849ff7f43feea7904c9f",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "pl/pipe-network.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "c93c9a2f89f7f6d52714ebac1d6b2b85454650e4cd3b3df415935c72db34be49",
+      "guide": "assembly",
+      "case": "pipe-network"
+    },
+    {
+      "path": "it/pipe-network.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "81c8145ef9194234acf1e01349066b660e21a900e7354761ea73beb0a8341ef3",
+      "guide": "assembly",
+      "case": "pipe-network"
     }
   ]
 }

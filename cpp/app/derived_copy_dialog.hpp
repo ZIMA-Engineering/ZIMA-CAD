@@ -264,13 +264,23 @@ private:
         full_circle_->setObjectName("patternFullCircle");
         full_circle_->setChecked(derived_copy.pattern->full_circle);
         angle_=new ui::UnitDoubleSpinBox(ui::InputQuantity::Angle,this);
-        angle_->setObjectName("patternAngle");angle_->setRange(-359.999,359.999);
+        angle_->setObjectName("patternAngle");angle_->setRange(-360.,360.);
         angle_->setValue(derived_copy.pattern->angle_degrees);
         ui::bind_numeric_value_lock(angle_,"pattern:angle",
             derived_copy.value_locks,[this]{notify();});
         circular_form->addRow(tr("Počet včetně zdroje"),count);
         circular_form->addRow(full_circle_);
         circular_form->addRow(tr("Úhel mezi výskyty"),angle_);
+        auto* advance=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
+        advance->setObjectName("patternAxialStep");
+        advance->setRange(-1.e6,1.e6);
+        advance->setValue(derived_copy.pattern->axial_step);
+        advance->setToolTip(tr("Distance along the selected axis between successive copies. Use a negative value to reverse the advance."));
+        ui::bind_numeric_value_lock(advance,"pattern:axial_step",derived_copy.value_locks,[this]{notify();});
+        circular_form->addRow(tr("Axial step"),advance);
+        connect(advance,&QDoubleSpinBox::valueChanged,this,[this](double value){
+            derived_copy.pattern->axial_step=value;notify();
+        });
         content_layout()->addWidget(circular_settings_);
         connect(mode,&QComboBox::currentIndexChanged,this,[this](int index) {
             if(path_mode()) {
@@ -463,23 +473,23 @@ private:
         source_table_->setMaximumHeight(source_table_->rowCount()*32+8);
     }
     void install_linear_directions() {
-        setMinimumWidth(620);set_initial_size({680,820});
-        linear_table_=new QTableWidget(3,7,this);
+        setMinimumWidth(730);set_initial_size({820,820});
+        linear_table_=new QTableWidget(3,8,this);
         linear_table_->setObjectName("patternLinearDirections");
         linear_table_->setHorizontalHeaderLabels({"",tr("Místní osa"),"",
-            tr("Rozložení"),tr("Rozteč"),tr("Počet"),tr("Vzad")});
+            tr("Rotation per step"),tr("Rozložení"),tr("Rozteč"),tr("Počet"),tr("Vzad")});
         linear_table_->setVerticalHeaderLabels({tr("Směr 1"),tr("Směr 2"),
             tr("Směr 3")});
         linear_table_->setSelectionMode(QAbstractItemView::NoSelection);
         linear_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
         ui::install_reference_cell_delegate(linear_table_);
         linear_table_->setFixedHeight(132);
-        const std::array<int,7> widths{32,82,32,112,91,62,62};
+        const std::array<int,8> widths{32,82,32,118,112,91,62,62};
         linear_table_->verticalHeader()->setDefaultSectionSize(32);
-        for(int column=0;column<7;++column)
+        for(int column=0;column<8;++column)
             linear_table_->setColumnWidth(column,widths[column]);
         linear_table_->horizontalHeader()->setSectionResizeMode(1,QHeaderView::Stretch);
-        for(int column:{3,5,6})
+        for(int column:{3,4,6,7})
             linear_table_->horizontalHeader()->setSectionResizeMode(column,QHeaderView::ResizeToContents);
         for(int row=0;row<3;++row) {
             auto& direction=derived_copy.pattern->linear[row];
@@ -504,22 +514,31 @@ private:
             distribution->addItems({tr("Vpřed"),tr("Vzad"),
                 tr("Oboustranně"),tr("Symetricky")});
             distribution->setCurrentIndex(static_cast<int>(direction.distribution));
-            linear_table_->setCellWidget(row,3,distribution);
+            auto* twist=new ui::UnitDoubleSpinBox(ui::InputQuantity::Angle,this);
+            twist->setObjectName(QString("patternTwist%1").arg(row));
+            twist->setRange(-360.,360.);twist->setValue(direction.twist_degrees);
+            twist->setToolTip(tr("Rotation about this local axis per step. Backward copies rotate in the opposite direction."));
+            ui::bind_numeric_value_lock(twist,"pattern:twist:"+std::to_string(row),derived_copy.value_locks,[this]{notify();});
+            linear_table_->setCellWidget(row,3,twist);
+            connect(twist,&QDoubleSpinBox::valueChanged,this,[this,row](double value){
+                derived_copy.pattern->linear[row].twist_degrees=value;notify();
+            });
+            linear_table_->setCellWidget(row,4,distribution);
             auto* spacing=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,this);
             spacing->setObjectName(QString("patternSpacing%1").arg(row));
             spacing->setRange(0.001,1e6);spacing->setValue(direction.spacing);
-            linear_table_->setCellWidget(row,4,spacing);
+            linear_table_->setCellWidget(row,5,spacing);
             ui::bind_numeric_value_lock(spacing,
                 "pattern:spacing:"+std::to_string(row),derived_copy.value_locks,
                 [this]{notify();});
             auto* count=new QSpinBox(this);
             count->setObjectName(QString("patternCount%1").arg(row));
             count->setRange(2,1000);count->setValue(direction.count);
-            linear_table_->setCellWidget(row,5,count);
+            linear_table_->setCellWidget(row,6,count);
             auto* reverse=new QSpinBox(this);
             reverse->setObjectName(QString("patternReverseCount%1").arg(row));
             reverse->setRange(1,999);reverse->setValue(direction.reverse_count);
-            linear_table_->setCellWidget(row,6,reverse);
+            linear_table_->setCellWidget(row,7,reverse);
             connect(distribution,&QComboBox::currentIndexChanged,this,
                 [this,row,count](int value) {
                     auto& d=derived_copy.pattern->linear[row];
@@ -578,11 +597,11 @@ private:
         for(int row=0;row<3;++row) {
             const auto& direction=derived_copy.pattern->linear[row];
             const bool enabled=direction.local_axis>=0;
-            for(int column=3;column<7;++column)
+            for(int column=3;column<8;++column)
                 linear_table_->cellWidget(row,column)->setEnabled(enabled&&
-                    (column!=6||direction.distribution==
+                    (column!=7||direction.distribution==
                         kernel::PatternDistribution::Both));
-            auto* count=qobject_cast<QSpinBox*>(linear_table_->cellWidget(row,5));
+            auto* count=qobject_cast<QSpinBox*>(linear_table_->cellWidget(row,6));
             count->setSingleStep(direction.distribution==
                 kernel::PatternDistribution::Symmetric?2:1);
             count->setToolTip(direction.distribution==
