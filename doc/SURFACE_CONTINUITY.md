@@ -4,8 +4,9 @@
 
 [Fillet](EDGE_TREATMENT_COMMANDS.md) works on a shared edge, including a
 feasible edge of a sewn shell. The OCCT path accepts a linear radius law
-with an explicit start vertex. The production ZIMA path uses a constant
-radius. The new polynomial section builder is a separate native geometry
+with an explicit start vertex. The constant-radius ZIMA path also trims and rounds
+the shared straight edge of a pair of sewn planar faces. The contact is
+circular G1. The polynomial section builder is a separate native geometry
 test. It does not expose a new persisted Fillet option yet.
 
 [General Surface and Fill Surface](NETWORK_SURFACE.md) already have different
@@ -18,7 +19,7 @@ fillet across a gap or add material to an open shell.
 
 | Command | Proposed change | Initial acceptance case |
 | --- | --- | --- |
-| Fillet, ZIMA | Separate the law along the edge from the shape across the edge. Preserve the circular G1 mode and its radius. Offer a smooth section with independent setbacks and contact orders on each support. | Two planes sharing a straight edge. Trim both faces to the contact rails and keep the open shell open. |
+| Fillet, ZIMA | Separate the law along the edge from the shape across the edge. Keep the circular G1 mode and its radius. Offer a smooth section with independent setbacks and contact orders on each support. | Two planes sharing a straight edge. Trim both faces to the contact rails and keep the open shell open. |
 | Variable Fillet | Key end and internal values to the authored vertices. Measure the law along the ordered path by arc length. Honor the chosen R1 end through reversal and splitting. | A chain of unequal lengths. A changed node affects the intended intervals only. |
 | 3D Curve | Add endpoint conditions on a reference curve and a curvature comb. Keep tangent direction, parameter speed and physical curvature distinct. | A free curve approaching a straight line and a circle, both traversal directions. |
 | General Surface and Fill Surface | Reuse the supported boundary and its side. Extend the constraint solver and the independent checker together. | Two opposite constrained rails first. Check corner compatibility before a multi-sided fill. |
@@ -76,9 +77,11 @@ strip before trimming. It does not establish G4 on curved supports.
 
 ## Acceptance before exposing further orders
 
-Keep the section solver independent of OCCT. A separate adapter should
-build the exact surface, intersect and trim both supports, sew and validate
-the result, and publish ancestry in the ordinary modeling transaction.
+Keep the section solver independent of OCCT. For circular G1 on two planes,
+the [sheet adapter](../cpp/modules/kernel_occt/src/occt_planar_edge_fillet.cpp)
+builds the exact surface, trims both supports, checks the removed areas,
+sews and validates the result and publishes ancestry in the ordinary
+modeling transaction. The polynomial profiles need the same checks.
 Inspect derivatives of the resulting faces in a shared tangent coordinate
 system with consistent normal orientation. On general surfaces, compare
 the complete local graphs after regular reparameterization. A single section

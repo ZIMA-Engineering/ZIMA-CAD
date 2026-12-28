@@ -4403,6 +4403,8 @@
   "Cone angle": "Kegelwinkel",
   "Edge softness": "Randweichheit",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "ZIMA-Verrundung hat die ausgewählte Geometrie abgelehnt: Der tangentiale Übergang konnte nicht erstellt werden. Ändern Sie den Radius oder die ausgewählten Kanten.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "ZIMA-Verrundung hat die gewählte Geometrie abgelehnt: Wählen Sie eine gerade gemeinsame Kante zweier vernähter ebener Flächen.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "ZIMA-Verrundung hat die gewählte Geometrie abgelehnt: Die Verrundung passt nicht auf beide Flächen. Verkleinern Sie den Radius oder prüfen Sie die Flächenränder.",
   "From target surface": "Ab Zielfläche",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Nur die Schicht zwischen dem Ziel und seiner Korrektur in Extrusionsrichtung beibehalten.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Ab Zielfläche erfordert ein Volumenprofil und eine Korrektur ungleich null, die größer als die Modellierungstoleranz ist.",

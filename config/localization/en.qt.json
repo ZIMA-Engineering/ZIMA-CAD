@@ -4403,6 +4403,8 @@
   "Cone angle": "Cone angle",
   "Edge softness": "Edge softness",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.",
   "From target surface": "From target surface",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Keep only the layer between the target and its correction along the extrusion direction.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.",

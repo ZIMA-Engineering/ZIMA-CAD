@@ -4403,6 +4403,8 @@
   "Cone angle": "Угол конуса",
   "Edge softness": "Мягкость края",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "Скругление ZIMA отклонило выбранную геометрию: не удалось построить касательный переход. Измените радиус или выбранные рёбра.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "Скругление ZIMA отклонило выбранную геометрию: Выберите общее прямолинейное ребро двух сшитых плоских граней.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "Скругление ZIMA отклонило выбранную геометрию: Скругление выходит за пределы граней. Уменьшите радиус или проверьте границы граней.",
   "From target surface": "От целевой поверхности",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Оставить только слой между целью и её коррекцией вдоль направления выдавливания.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Режим «От целевой поверхности» требует объёмного профиля и ненулевой коррекции, превышающей допуск моделирования.",

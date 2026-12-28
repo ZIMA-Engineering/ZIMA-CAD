@@ -4403,6 +4403,8 @@
   "Cone angle": "Angolo di cono",
   "Edge softness": "Morbidezza del bordo",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "ZIMA raccordo ha respinto la geometria selezionata: La transizione tangente non poteva essere costruita. Regolare il raggio o i bordi selezionati.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "Il raccordo ZIMA ha rifiutato la geometria selezionata: Selezionare uno spigolo rettilineo comune a due facce piane cucite.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "Il raccordo ZIMA ha rifiutato la geometria selezionata: Il raccordo non rientra in entrambe le facce. Ridurre il raggio o verificare i bordi delle facce.",
   "From target surface": "Dalla superficie di destinazione",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Tenere solo lo strato tra il bersaglio e la sua correzione lungo la direzione di estrusione.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Dalla superficie di destinazione richiede un profilo solido e una correzione non zero più grande della tolleranza di modellazione.",

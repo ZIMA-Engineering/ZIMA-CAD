@@ -1,6 +1,7 @@
 #include <zima/document/boundary_surface.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/surface_results.hpp>
 #include <zima/kernel/curve_evaluation.hpp>
 #include <zima/viewer/picking.hpp>
@@ -8,6 +9,7 @@
 #include <cstdlib>
 #include <zima/workspace/boundary_surface_operations.hpp>
 #include <zima/workspace/surface_sewing_operations.hpp>
+#include <zima/workspace/edge_treatment_operations.hpp>
 #include <zima/document/surface_sewing.hpp>
 #include <zima/document/general_surface.hpp>
 #include <zima/document/object_annotation_frames.hpp>
@@ -26,6 +28,8 @@
 #include <iostream>
 #include <chrono>
 #include <BRepTools.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <gp_Lin.hxx>
 #include <BRep_Tool.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -450,6 +454,71 @@ int main(int argc,char** argv){try{
     require(std::ranges::any_of(shell_fillet.mesh.triangle_references,[](const auto& face){return face.owner_id=="shell-fillet";})&&
         std::ranges::all_of(shell_fillet.mesh.triangle_references,[](const auto& face){return face.surface_result;}),
         "Surface Fillet lost the yellow surface-result classification");
+    kernel::FilletRequest native_round{{joint},5};
+    native_round.calculation_method=kernel::EdgeTreatmentCalculationMethod::Zima;
+    auto native_history=sewing_history(80,sew);
+    native_history.push_back({"native-round",native_round});
+    const auto native_result=k.evaluate_history(native_history).back();
+    require(native_result.calculation_errors.empty()&&std::abs(native_result.volume)<1e-9&&
+        std::abs(measured_area(k,native_result)-80.*(170.+2.5*std::acos(-1.)))<.001,
+        "ZIMA did not round exactly the common edge of two planar surfaces");
+    const auto verify_sheet_round=[&](const kernel::BodyResult& sheet,double angle,double radius,
+                                      double length,double wall_sign) {
+        const double setback=radius/std::tan(angle*.5);
+        const double expected=80.*(100.+length-2.*setback+radius*(std::acos(-1.)-angle));
+        require(sheet.calculation_errors.empty()&&std::abs(measured_area(k,sheet)-expected)<.001&&
+            std::abs(sheet.volume)<1.e-9,"Surface Fillet changed the area or created material");
+        require(std::ranges::all_of(sheet.mesh.triangle_references,
+            [](const auto& face){return face.surface_result;})&&
+            std::ranges::any_of(sheet.mesh.triangle_references,
+            [](const auto& face){return face.owner_id=="native-round";}),
+            "Surface Fillet lost surface classification or feature ownership");
+        TopoDS_Shape shape;BRep_Builder builder;
+        std::istringstream stream(sheet.kernel_shape);BRepTools::Read(shape,stream,builder);
+        require(!shape.IsNull()&&BRepCheck_Analyzer(shape,true,false,true).IsValid()&&
+            !TopExp_Explorer(shape,TopAbs_SOLID).More(),"Invalid shell after Surface Fillet");
+        unsigned count=0,cylinders=0;
+        for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()) {
+            ++count;
+            const BRepAdaptor_Surface face(TopoDS::Face(it.Current()));
+            if(face.GetType()!=GeomAbs_Cylinder)continue;
+            ++cylinders;
+            const auto cyl=face.Cylinder();
+            const auto axis=gp_Lin(cyl.Axis());
+            require(std::abs(cyl.Radius()-radius)<1.e-6&&
+                axis.Distance(gp_Pnt(100.-setback,0,wall_sign*radius))<1.e-6&&
+                axis.Distance(gp_Pnt(100.-setback,80,wall_sign*radius))<1.e-6,
+                "Surface Fillet has the wrong radius or contact side");
+        }
+        require(count==3&&cylinders==1,"Expected two trimmed supports and an exact cylinder");
+    };
+    for(const double degrees:{60.,90.,120.})for(const double sign:{-1.,1.}) {
+        const double angle=degrees*std::acos(-1.)/180.;
+        auto wall=vertical_patch(80.);
+        for(auto& boundary:wall.boundaries) {
+            using E=kernel::ExtrusionRequest;
+            auto& line=std::get<E::LineCurve>(std::get<E::CurvedProfile>(boundary.outer_profile).curves.front());
+            for(auto point:{&line.start,&line.end})if(point->z!=0.) {
+                point->x=100.-80.*std::cos(angle);
+                point->z=sign*80.*std::sin(angle);
+            }
+        }
+        const std::vector<kernel::HistoryOperation> ops{{"floor",rectangle()},{"wall",wall},
+            {"sewn",sign<0.?reordered_sew:sew},{"native-round",native_round}};
+        verify_sheet_round(k.evaluate_history(ops).back(),angle,5.,80.,sign);
+    }
+    auto changed_history=sewing_history(90,reordered_sew);
+    auto changed_round=native_round;changed_round.radius_start=changed_round.radius_end=8.;
+    changed_history.push_back({"native-round",changed_round});
+    verify_sheet_round(k.evaluate_history(changed_history).back(),std::acos(-1.)*.5,8.,90.,1.);
+    bool refused_oversize=false;
+    try {
+        auto short_history=sewing_history(3,sew);
+        short_history.push_back({"native-round",native_round});
+        refused_oversize=!k.evaluate_history(short_history).back().calculation_errors.empty();
+    } catch(const std::exception&){refused_oversize=true;}
+    require(refused_oversize,"Surface Fillet crossed the outside boundary of the wall");
+    verify_sheet_round(k.evaluate_history(native_history).back(),std::acos(-1.)*.5,5.,80.,1.);
     auto hidden_fillet=shell_fillet.mesh;kernel::hide_surface_results(hidden_fillet);
     require(hidden_fillet.triangles.empty()&&hidden_fillet.original_references.triangles.empty(),"Hiding surfaces left Fillet geometry visible or selectable");
     auto chamfer_history=sewing_history(80,sew);chamfer_history.push_back({"shell-chamfer",kernel::ChamferRequest{{joint},5}});
@@ -479,6 +548,16 @@ int main(int argc,char** argv){try{
     const auto mixed_sew=k.evaluate_history(with_solid).back();
     require(mixed_sew.calculation_errors.empty()&&std::abs(mixed_sew.volume-3000)<1e-7&&std::abs(mixed_sew.surface_area-15800)<.01,
         "Sewing changed an unselected solid or its mass properties");
+    auto mixed_native=with_solid;
+    mixed_native.push_back({"native-round",native_round});
+    const auto combined=k.evaluate_history(mixed_native).back();
+    require(combined.calculation_errors.empty()&&std::abs(combined.volume-3000.)<1.e-7&&
+        std::abs(combined.surface_area-1400.-native_result.surface_area)<.001&&
+        std::ranges::any_of(combined.mesh.triangle_references,[](const auto& face){
+            return face.owner_id=="unaffected-solid"&&!face.surface_result;})&&
+        std::ranges::any_of(combined.mesh.triangle_references,[](const auto& face){
+            return face.owner_id=="native-round"&&face.surface_result;}),
+        "ZIMA Surface Fillet changed an adjacent solid");
     auto mixed_fillet_history=with_solid;mixed_fillet_history.push_back({"mixed-fillet",kernel::FilletRequest{{joint},5}});
     const auto mixed_fillet=k.evaluate_history(mixed_fillet_history).back();
     require(mixed_fillet.calculation_errors.empty()&&std::abs(mixed_fillet.volume-3000)<1e-7&&
@@ -710,6 +789,60 @@ int main(int argc,char** argv){try{
     const auto sewing_rebuilt=sewing_cold.evaluate_history_incremental(sewing_reopened.kernel_operations(),sewing_cache);
     require(sewing_rebuilt.back().calculation_errors.empty()&&std::abs(sewing_rebuilt.back().surface_area-14400)<.01&&
         std::abs(sewing_rebuilt.back().volume)<1e-9,"Cold native sewing lost its shell geometry");
+    {
+        workspace::Workspace rounds;
+        const auto id=sewing_reopened.document_id;
+        rounds.add_part(sewing_reopened,sewing_rebuilt);rounds.activate(id);
+        const auto& session=rounds.open_part(id)->session;
+        const auto& edges=sewing_rebuilt.back().mesh.edges;
+        const auto shared=std::ranges::find_if(edges,[&](const auto& candidate) {
+            return candidate.reference.owner_id==sewing_feature.id&&candidate.points.size()>=2&&
+                std::ranges::all_of(candidate.points,[](const auto& p) {
+                    return std::abs(p.x-100.)<1.e-7&&std::abs(p.z)<1.e-7;
+                });
+        });
+        require(shared!=edges.end(),"Missing common sheet edge after opening the sewn Part");
+        auto round=document::PartDocument::create_fillet_container({shared->reference});
+        round.edge_treatment.calculation_method=document::EdgeTreatmentParameters::CalculationMethod::Zima;
+        round.edge_treatment.primary_size=5.;
+        auto before=session.document();
+        using Mode=workspace::EdgeTreatmentEditMode;
+        require(workspace::commit_edge_treatment(rounds,sewing_cold,id,round,Mode::Create),
+            "Native sheet round did not commit");
+        const auto check_result=[&](const auto& result,double radius) {
+            require(result.calculation_errors.empty()&&std::abs(result.volume)<1.e-9&&
+                std::abs(measured_area(sewing_cold,result)-80.*(180.-2.*radius+radius*std::acos(-1.)*.5))<.001,
+                "Surface Fillet changed its definition in workspace history");
+        };
+        check_result(session.calculated_boundaries().back(),5.);
+        round=*session.document().find_container(round.id);
+        const auto count=kernel::body_calculation_count.load();
+        require(!workspace::commit_edge_treatment(rounds,sewing_cold,id,round,Mode::Replace)&&
+            count==kernel::body_calculation_count.load(),"Unchanged Surface Fillet recalculated the shell");
+        const auto committed=session.document().serialized();
+        // Undo preserves allocated dimension numbers, including those of a
+        // temporarily removed feature, so a later command cannot reuse them.
+        before.dimension_identifiers.retain(session.document().dimension_identifiers);
+        require(workspace::step_part_document_history(rounds,id,false)&&
+            session.document().serialized()==before.serialized()&&
+            !session.document().find_container(round.id)&&
+            std::abs(measured_area(sewing_cold,session.calculated_boundaries().back())-14400.)<.001,
+            "Undo did not restore the sharp sheet");
+        require(workspace::step_part_document_history(rounds,id,true)&&session.document().serialized()==committed,
+            "Redo changed the Surface Fillet reference");
+        round.edge_treatment.primary_size=8.;
+        require(workspace::commit_edge_treatment(rounds,sewing_cold,id,round,Mode::Replace),
+            "Radius edit did not commit");
+        check_result(session.calculated_boundaries().back(),8.);
+        auto saved=session.document();
+        saved.save(sewing_file,session.calculated_boundaries());
+        auto reopened=document::PartDocument::load(sewing_file);std::filesystem::remove(sewing_file);
+        const auto* feature_after=reopened.find_container(round.id);
+        require(feature_after&&feature_after->edge_treatment==round.edge_treatment,
+            "Cold Surface Fillet lost its shared edge or calculation method");
+        kernel::OcctKernel fresh;
+        check_result(fresh.evaluate_history(reopened.kernel_operations()).back(),8.);
+    }
     auto missing_sewing=sewing_feature;missing_sewing.surface_sewing.faces[0].semantic_key="missing";
     const auto sewing_before=sewing_session.document().serialized();bool sewing_edit_rejected=false;
     try{static_cast<void>(workspace::commit_surface_sewing(sewing_live,k,sewing_part.document_id,missing_sewing));}catch(const std::exception&){sewing_edit_rejected=true;}

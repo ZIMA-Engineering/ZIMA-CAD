@@ -4403,6 +4403,8 @@
   "Cone angle": "Úhel kuželu",
   "Edge softness": "Měkkost okraje",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "Zaoblení ZIMA odmítlo vybranou geometrii: Tečný přechod se nepodařilo vytvořit. Upravte poloměr nebo vybrané hrany.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "Zaoblení ZIMA odmítlo vybranou geometrii: Vyberte přímou společnou hranu dvou sešitých rovinných ploch.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "Zaoblení ZIMA odmítlo vybranou geometrii: Zaoblení se nevejde na obě plochy. Zmenšete poloměr nebo zkontrolujte hranice ploch.",
   "From target surface": "Od cílové plochy",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Ponechat pouze vrstvu mezi cílem a jeho korekcí ve směru tažení.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Od cílové plochy vyžaduje objemový profil a nenulovou korekci větší než tolerance modelování.",

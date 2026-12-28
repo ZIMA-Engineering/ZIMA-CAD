@@ -4403,6 +4403,8 @@
   "Cone angle": "Angle du cône",
   "Edge softness": "Douceur du bord",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "Le congé ZIMA a rejeté la géométrie sélectionnée : impossible de créer la transition tangente. Modifiez le rayon ou les arêtes sélectionnées.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "Le congé ZIMA a refusé la géométrie sélectionnée : Sélectionnez une arête commune rectiligne entre deux faces planes cousues.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "Le congé ZIMA a refusé la géométrie sélectionnée : Le congé dépasse des faces. Réduisez le rayon ou vérifiez les limites des faces.",
   "From target surface": "Depuis la surface cible",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Conserver uniquement la couche entre la cible et sa correction dans la direction d’extrusion.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Depuis la surface cible nécessite un profil volumique et une correction non nulle supérieure à la tolérance de modélisation.",

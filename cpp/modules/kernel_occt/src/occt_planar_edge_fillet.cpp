@@ -30,6 +30,8 @@
 #include <Bnd_Box.hxx>
 #include <ChFi2d_FilletAlgo.hxx>
 #include <GC_MakeArcOfCircle.hxx>
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <Geom_BSplineSurface.hxx>
 #include <GCPnts_AbscissaPoint.hxx>
 #include <GeomAdaptor_Curve.hxx>
 #include <GeomAPI_IntSS.hxx>
@@ -3284,6 +3286,159 @@ Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
     return profile;
 }
 
+// An open sheet has no material side. Trim each support in its own plane,
+// then sew the exact contact rails to the cylindrical strip. Only replace
+// the selected shell, retaining other bodies and sheets in the compound.
+OcctPlanarEdgeFilletResult round_sheet_edge(
+        const TopoDS_Shape& input,const TopoDS_Edge& edge,
+        const std::vector<TopoDS_Face>& faces,double radius,double tolerance) {
+    constexpr auto selection_error="Select a straight shared edge on a sewn pair of planar faces.";
+    constexpr auto bounds_error="The fillet does not fit on both faces. Reduce the radius or check their boundaries.";
+    constexpr auto construction_error=
+        "The tangent transition could not be constructed. Adjust the radius or selected edges.";
+    const auto started=Clock::now();
+    TopoDS_Shape shell;
+    for(TopExp_Explorer it(input,TopAbs_SHELL,TopAbs_SOLID);it.More();it.Next()) {
+        NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> members;
+        TopExp::MapShapes(it.Current(),TopAbs_FACE,members);
+        if(!members.Contains(faces[0])||!members.Contains(faces[1]))continue;
+        if(!shell.IsNull()||members.Extent()!=2)
+            throw std::invalid_argument(selection_error);
+        shell=it.Current();
+    }
+    if(shell.IsNull())throw std::invalid_argument(selection_error);
+    const auto path=edge_path(edge,tolerance);
+    if(path.kind!=EdgeFilletPathKind::Linear)
+        throw std::invalid_argument(selection_error);
+    const BRepAdaptor_Curve curve(edge);
+    std::array<gp_Dir,2> directions;
+    for(int side=0;side<2;++side) {
+        const auto& face=faces[side];
+        directions[side]=inward_direction(edge,face,curve,path.middle_parameter,
+            path.first_tangent,tolerance);
+        // A Boundary Surface can encode a plane as a B-spline. Use the
+        // selected edge and differential of the support to define its plane,
+        // then certify the entire surface by its positive-weight control net.
+        // A fitted plane can depend on the ordering of nearly symmetric poles.
+        if(BRepAdaptor_Surface(face).GetType()==GeomAbs_Plane)continue;
+        const gp_Pln plane(path.first,path.first_tangent.Crossed(directions[side]));
+        const auto planar=[&](const auto& patch) {
+            if(patch.IsNull())return false;
+            for(int u=1;u<=patch->NbUPoles();++u)for(int v=1;v<=patch->NbVPoles();++v) {
+                const auto pole=patch->Pole(u,v);
+                const auto scale=std::max({1.,path.length,std::abs(pole.X()),
+                    std::abs(pole.Y()),std::abs(pole.Z())});
+                // MakeFilling solves the boundary and converts its plate to a
+                // spline. Bound accumulated roundoff, always below 0.1% of
+                // the operation tolerance. Keep the original support for Cut.
+                const auto roundoff=std::min(tolerance*.001,
+                    2048.*std::numeric_limits<double>::epsilon()*scale);
+                if(!(patch->Weight(u,v)>0.&&plane.Distance(pole)<=roundoff))return false;
+            }
+            return true;
+        };
+        const auto surface=BRep_Tool::Surface(face);
+        if(!planar(occ::down_cast<Geom_BSplineSurface>(surface))&&
+           !planar(occ::down_cast<Geom_BezierSurface>(surface)))
+            throw std::invalid_argument(selection_error);
+    }
+    const auto half=directions[0].Angle(directions[1])*.5;
+    const auto setback=radius/std::tan(half);
+    if(!(half>1.e-9&&half<std::numbers::pi/2.-1.e-9&&
+            std::isfinite(setback)&&setback>tolerance))
+        throw std::invalid_argument(selection_error);
+    const auto profile=fillet_profile(path.first,directions[0],directions[1],
+        gp_Vec(directions[0])+gp_Vec(directions[1]),setback,radius/std::sin(half),radius);
+    const gp_Vec span(path.first,path.last);
+    const auto strip=BRepPrimAPI_MakePrism(profile.circular_edge,span).Shape();
+    const auto crease=BRepBuilderAPI_MakeEdge(path.first,path.last).Edge();
+    const auto prepared=Clock::now();
+    const auto area=[](const TopoDS_Shape& shape) {
+        GProp_GProps properties;
+        BRepGProp::SurfaceProperties(shape,properties,1.e-10);
+        return properties.Mass();
+    };
+    BRepBuilderAPI_Sewing sewing(tolerance);
+    sewing.SetMaxTolerance(tolerance);
+    std::array<BRepAlgoAPI_Cut,2> cuts;
+    std::array<TopoDS_Face,2> trimmed;
+    for(int side=0;side<2;++side) {
+        const auto band=BRepPrimAPI_MakePrism(crease,gp_Vec(directions[side])*setback).Shape();
+        auto& cut=cuts[side];
+        cut.SetArguments({faces[side]});
+        cut.SetTools({band});
+        cut.SetNonDestructive(true);
+        cut.SetFuzzyValue(tolerance);
+        cut.Build();
+        if(!cut.IsDone()||cut.Shape().IsNull()||cut.HasErrors())
+            throw std::runtime_error(construction_error);
+        TopExp_Explorer part(cut.Shape(),TopAbs_FACE);
+        if(!part.More())throw std::invalid_argument(bounds_error);
+        trimmed[side]=TopoDS::Face(part.Current());
+        part.Next();
+        // Full-width strips must fit, including at the ends and across holes.
+        if(part.More()||std::abs(area(faces[side])-area(trimmed[side])-path.length*setback)>
+                2.*(path.length+setback)*tolerance)
+            throw std::invalid_argument(bounds_error);
+        sewing.Add(trimmed[side]);
+    }
+    sewing.Add(strip);
+    sewing.Perform();
+    const auto joined=Clock::now();
+    const auto& sheet=sewing.SewedShape();
+    if(sheet.IsNull()||sheet.ShapeType()!=TopAbs_SHELL||sewing.NbMultipleEdges()||
+            sewing.NbContigousEdges()!=2||!sewing.NbFreeEdges()||
+            !BRepCheck_Analyzer(sheet,true,false,true).IsValid())
+        throw std::runtime_error(construction_error);
+    const auto sewn=[&](const TopoDS_Shape& shape) -> TopoDS_Shape {
+        if(sewing.IsModified(shape))return sewing.Modified(shape);
+        if(sewing.IsModifiedSubShape(shape))return sewing.ModifiedSubShape(shape);
+        return shape;
+    };
+    NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> topology;
+    TopExp::MapShapes(sheet,topology);
+    const auto blend=TopoDS::Face(sewn(strip));
+    if(!topology.Contains(blend))
+        throw std::runtime_error(construction_error);
+    OcctPlanarEdgeFilletResult result;
+    result.history=new BRepTools_History;
+    for(int side=0;side<2;++side) {
+        const auto support=sewn(trimmed[side]);
+        if(!topology.Contains(support))
+            throw std::runtime_error(construction_error);
+        result.history->AddModified(faces[side],support);
+        for(const auto kind:{TopAbs_EDGE,TopAbs_VERTEX}) {
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> sources;
+            TopExp::MapShapes(faces[side],kind,sources);
+            for(const auto& source:sources) {
+                if(source.IsSame(edge)||topology.Contains(source))continue;
+                const auto& descendants=cuts[side].Modified(source);
+                if(descendants.IsEmpty()) {
+                    auto current=sewn(source);
+                    if(topology.Contains(current))result.history->AddModified(source,current);
+                    else if(!result.history->IsRemoved(source))result.history->Remove(source);
+                } else for(const auto& item:descendants) {
+                    auto current=sewn(item);
+                    if(topology.Contains(current))result.history->AddModified(source,current);
+                }
+            }
+        }
+    }
+    result.history->Remove(edge);
+    result.history->AddGenerated(edge,blend);
+    result.source_edges={edge};
+    result.fillet_faces={{blend}};
+    result.generated_from_edges.resize(1);
+    result.generated_from_edges.front().Append(blend);
+    occ::handle<ShapeBuild_ReShape> replacement=new ShapeBuild_ReShape;
+    replacement->Replace(shell,sheet);
+    result.shape=replacement->Apply(input);
+    using Milliseconds=std::chrono::duration<double,std::milli>;
+    result.metrics={1,0,1,Milliseconds(prepared-started).count(),
+        Milliseconds(joined-prepared).count(),Milliseconds(Clock::now()-joined).count()};
+    return result;
+}
+
 } // namespace
 
 OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
@@ -3368,6 +3523,12 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
                     }))solids.push_back(solid);
             }
         }
+        if(edges.size()==1&&faces.size()==2&&solids.empty()&&
+           (end_faces.empty()||(end_faces.front().first.IsNull()&&
+             end_faces.front().last.IsNull()&&!end_faces.front().rounded_first&&
+             !end_faces.front().rounded_last&&!end_faces.front().arc_first&&
+             !end_faces.front().arc_last)))
+            return round_sheet_edge(input,edge,faces,radius,tolerance);
         if(faces.size()!=2||solids.size()!=1)
             throw std::invalid_argument(
                 "Planar edge Fillet requires one manifold solid edge");

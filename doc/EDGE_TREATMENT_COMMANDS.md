@@ -15,6 +15,24 @@ Optional `document` identifies an open Part without requiring activation. Coordi
 are mm in `coordinate_system` (`body` or `document`); `body` identifies the exact
 Body frame. This is not automatically the displayed top-level Assembly frame.
 
+## Open sheets
+
+For two planar faces that share a straight edge in one sewn shell, use
+**Fillet → ZIMA → Constant** and select that edge. The two faces must
+cover the entire contact rails. The new sheet keeps two trimmed support
+faces and one circular G1 transition. A free edge, a gap between faces or
+a radius extending past the available support does not define this case.
+For disconnected patches, first construct the required surface and sew the
+matching boundaries. The solid treatment and the OCCT method retain their
+own construction paths.
+
+For edge length L, included angle a between the inward directions and
+radius R, each rail lies at distance R cot(a/2) from the edge. The area
+removed from each plane is L R cot(a/2). The area added is L R (π − a)
+with a measured in radians. A sheet has zero volume. On a Part with both
+solid and sheet geometry, the solid retains its mass and classification.
+Only the existing edge, radius and method are stored in the Part.
+
 ## Edges
 
 `edge_treatment.edges` supports `owner`, `offset` (0–100000000) and `limit`

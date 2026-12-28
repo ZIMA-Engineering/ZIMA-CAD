@@ -4403,6 +4403,8 @@
   "Cone angle": "Kąt skrętu",
   "Edge softness": "miękkość krawędzi",
   "ZIMA Fillet rejected the selected geometry: The tangent transition could not be constructed. Adjust the radius or selected edges.": "Zaokrąglenie ZIMA odrzucił wybraną geometrię: nie można było skonstruować przejścia tangens. Ustaw promień lub wybrane krawędzie.",
+  "ZIMA Fillet rejected the selected geometry: Select a straight shared edge on a sewn pair of planar faces.": "Zaokrąglenie ZIMA odrzuciło wybraną geometrię: Wybierz wspólną prostą krawędź dwóch zszytych płaskich ścian.",
+  "ZIMA Fillet rejected the selected geometry: The fillet does not fit on both faces. Reduce the radius or check their boundaries.": "Zaokrąglenie ZIMA odrzuciło wybraną geometrię: Zaokrąglenie nie mieści się na obu ścianach. Zmniejsz promień lub sprawdź ich granice.",
   "From target surface": "Z powierzchni docelowej",
   "Keep only the layer between the target and its correction along the extrusion direction.": "Należy przechowywać tylko warstwę pomiędzy celem a jego korekcją wzdłuż kierunku wyciągnięcia.",
   "From target surface requires a solid profile and a nonzero correction larger than the modeling tolerance.": "Z powierzchni docelowej wymaga stałego profilu i korekcji niezerowej większej niż tolerancja modelowania.",
