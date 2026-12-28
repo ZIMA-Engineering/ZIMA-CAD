@@ -619,7 +619,7 @@ void verify_manufacturer_catalog(QApplication& application) {
 void verify_symbol_thumbnails(QApplication& application){
     const auto root=QString::fromStdString((std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()/"config/symbols").generic_string());
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";zima::app::FileManagerTab manager(settings,root);int checked=0;
-    QDirIterator symbols(root,{"*.symz"},QDir::Files,QDirIterator::Subdirectories);while(symbols.hasNext()){const auto file=symbols.next();manager.navigate(QFileInfo(file).absolutePath());application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");bool found=false;for(int row=0;row<table->topLevelItemCount();++row){auto* item=table->topLevelItem(row);if(item->data(0,Qt::UserRole).toString()!=file)continue;const auto preview=item->data(0,Qt::UserRole+4).toString();check(preview==zima::app::document_thumbnail_path(file)&&QImage(preview).size()==QSize(640,480)&&!item->icon(zima::app::file_preview_column).isNull(),"Factory symbol has no discoverable native thumbnail");found=true;}check(found,"Factory symbol is missing from File Manager");++checked;}check(checked==10,"Current factory symbol thumbnail coverage changed");
+    QDirIterator symbols(root,{"*.symz"},QDir::Files,QDirIterator::Subdirectories);while(symbols.hasNext()){const auto file=symbols.next();manager.navigate(QFileInfo(file).absolutePath());application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");bool found=false;for(int row=0;row<table->topLevelItemCount();++row){auto* item=table->topLevelItem(row);if(item->data(0,Qt::UserRole).toString()!=file)continue;const auto preview=item->data(0,Qt::UserRole+4).toString();check(preview==zima::app::document_thumbnail_path(file)&&QImage(preview).size()==QSize(640,480)&&!item->icon(zima::app::file_preview_column).isNull(),"Factory symbol has no discoverable native thumbnail");found=true;}check(found,"Factory symbol is missing from File Manager");++checked;}check(checked==14,"Current factory symbol thumbnail coverage changed");
 }
 void verify_drawing_part_thumbnails(QApplication& application){
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create drawing thumbnail fixture");
@@ -661,10 +661,13 @@ void verify_drawing_part_thumbnails(QApplication& application){
 }
 void verify_compact_action_row(zima::app::FileManagerTab& first,QApplication& application) {
     auto* slider=first.findChild<QSlider*>("fileManagerThumbnailSize");
-    const auto original_size=first.size();first.resize(3000,original_size.height());application.processEvents();
-    // Font metrics and the translated action captions determine the fixed space.
+    const auto original_size=first.size();
+    // Start beyond the translated minimum and the splitter's initial allocation.
+    // Otherwise Qt may clamp the first resize and the pane grows by less than 400.
+    first.resize(std::max(3000,first.minimumSizeHint().width()+400),original_size.height());
+    application.processEvents();
     const int initialWidth=slider->width();
-    first.resize(3400,original_size.height());application.processEvents();
+    first.resize(first.width()+400,original_size.height());application.processEvents();
     check(slider->width()>=initialWidth+300,"Thumbnail slider did not grow with the file pane");
     int previous=slider->geometry().right();
     for(const char* name:{"fileManagerNewDirectory","fileManagerCopy","fileManagerMove","fileManagerBatchRename","fileManagerDelete"}) {
@@ -2162,7 +2165,13 @@ void verify_directory_includes(QApplication& application){
     dialog=show_properties();parameters=dialog->findChild<QWidget*>("fileManagerIncludeParameters");check(parameters->findChild<QPlainTextEdit*>()->toPlainText()=="native","Reopening lost the include");parameters->findChild<QToolButton*>("includeClear")->click();dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     {QSettings local(root_metadata,QSettings::IniFormat);check(local.value("Directory/IncludeParameters").toStringList().isEmpty()&&local.value("Directory/IncludeThumbnails").toStringList()==QStringList{"images"},"Clearing parameters also cleared thumbnails");}
     dialog=show_properties();parameters=dialog->findChild<QWidget*>("fileManagerIncludeParameters");parameters->findChild<QPlainTextEdit*>()->setPlainText("missing");
-    bool rejected=false;QTimer::singleShot(0,[&]{if(auto* message=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){rejected=message->text().contains("missing");message->reject();}});dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();check(rejected&&dialog->isVisible(),"Invalid include was committed or closed its editor");dialog->reject();application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    auto* invalid=dialog->findChild<QLabel*>("propertiesSubmitError");
+    check(dialog->isVisible() && invalid && invalid->isVisible() && invalid->text().contains("missing"),
+          "Invalid include did not keep its editor open with the missing path");
+    {QSettings local(root_metadata,QSettings::IniFormat);check(local.value("Directory/IncludeParameters").toStringList().isEmpty(),
+        "Invalid include was committed");}
+    dialog->reject();application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
     const auto repository=QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../..");
     for(const auto* language:{"cs","en","de","fr","ru"}){
         {QSettings config(fixture.filePath("config.ini"),QSettings::IniFormat);config.setValue("Application/Language",language);config.setValue("Paths/Localization",QDir(repository).filePath("config/localization"));config.sync();}
