@@ -73,11 +73,38 @@ bool plain_extrusion(const document::HistoryContainer& c) {
         f.sides[1].operation==document::FeatureSideOperation::None;
 }
 
+// Only accept supports already reprojected by the reference resolver. The
+// order and extent of its two line points can change as a face turns over.
+// Compare the infinite line in the reflected Sketch frame, never mirror the
+// read-only source or its cached projection ourselves.
+bool follows_projected_faces(const sketcher::Sketch& before,const sketcher::Sketch& after,
+        const std::string& document_id,const std::set<std::string>& branch,int sx,int sy) {
+    if(before.external_references.size()!=after.external_references.size())return false;
+    for(const auto& ref:before.external_references) {
+        if(ref.kind!=sketcher::ExternalReferenceKind::Face||!ref.infinite||ref.body_edge||
+           ref.source_document_id!=document_id||!branch.contains(ref.source_owner_id)||
+           !ref.source_instance_path.empty()||!ref.context_assembly_document_id.empty()||
+           !ref.context_instance_path.empty()||sketcher::is_intersection_reference(ref))return false;
+        const auto it=std::ranges::find(after.external_references,ref.id,&sketcher::SketchExternalReference::id);
+        if(it==after.external_references.end()||it->source_owner_id!=ref.source_owner_id||
+           it->source_semantic_key!=ref.source_semantic_key||it->source_document_id!=document_id||
+           it->kind!=ref.kind||!it->infinite)return false;
+        const auto a=sketcher::external_reference_line(ref),b=sketcher::external_reference_line(*it);
+        if(!a||!b)return false;
+        const auto& [p,u]=*a;
+        const auto& [q,v]=*b;
+        const double norm=std::hypot(v[0],v[1]);
+        if(std::abs(sx*u[0]*v[1]-sy*u[1]*v[0])>1.e-10*norm*std::hypot(u[0],u[1])||
+           std::abs((sx*p[0]-q[0])*v[1]-(sy*p[1]-q[1])*v[0])>1.e-8*norm)return false;
+    }
+    return true;
+}
+
 bool reflect_profile_coordinates(sketcher::Sketch& s,int sx,int sy) {
     if(sx==1&&sy==1)return true;
     if(!s.arcs.empty()||!s.ellipses.empty()||!s.elliptical_arcs.empty()||!s.bsplines.empty()||
        !s.offsets.empty()||!s.import_blocks.empty()||!s.curve_supports.empty()||!s.curve_trims.empty()||
-       !s.texts.empty()||!s.symbols.empty()||!s.external_references.empty()||!s.reference_images.empty()||
+       !s.texts.empty()||!s.symbols.empty()||!s.reference_images.empty()||
        !s.corner_radii.empty()||s.drawing_template)return false;
     // A tangent carries additional solution-side information.
     if(std::ranges::any_of(s.constraints,[](const auto& c){return c.kind==sketcher::ConstraintKind::Tangent;}))return false;
@@ -150,7 +177,7 @@ void follow_reversed_extrusion(const document::PartDocument& before,document::Pa
         const auto a=std::ranges::find(before.sketches,old.feature.sketch_id,&sketcher::Sketch::id);
         auto b=std::ranges::find(next.sketches,old.feature.sketch_id,&sketcher::Sketch::id);
         if(a==before.sketches.end()||b==next.sketches.end()||a->owner_container_id!=old.id||
-           !a->plane_reference_owner_id.empty()||a->plane_offset!=0||!a->external_references.empty())continue;
+           !a->plane_reference_owner_id.empty()||a->plane_offset!=0)continue;
         const auto sx=sign(a->resolved_x_axis,b->resolved_x_axis),sy=sign(a->resolved_y_axis,b->resolved_y_axis);
         const auto sz=sign(a->resolved_normal,b->resolved_normal);
         if(sx*sy*sz!=-1)continue;
@@ -164,7 +191,15 @@ void follow_reversed_extrusion(const document::PartDocument& before,document::Pa
         if(std::ranges::any_of(a->dimensions,[&](const auto& d) {
             return assigned.contains(before.dimension_identifiers.identifier(a->id,"dimension:"+d.id));
         }))continue;
-        if(!reflect_profile_coordinates(*b,sx,sy))continue;
+        if(!follows_projected_faces(*a,*b,before.document_id,branch,sx,sy))continue;
+        if(!a->external_references.empty()) {
+            // The first solve may already have moved a constrained corner.
+            // Start from the authored profile to avoid reflecting it twice.
+            auto profile=*a;
+            if(!reflect_profile_coordinates(profile,sx,sy))continue;
+            b->points=std::move(profile.points);
+            b->dimensions=std::move(profile.dimensions);
+        } else if(!reflect_profile_coordinates(*b,sx,sy))continue;
         if(sz<0)child->feature.reversed_sides=!old.feature.reversed_sides;
         branch.insert(old.id);
         dirty=true;

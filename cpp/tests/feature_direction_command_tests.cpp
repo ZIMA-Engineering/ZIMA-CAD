@@ -12,7 +12,7 @@
 using namespace zima;using commands::Json;namespace fs=std::filesystem;
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
-void dependent_profile(bool side,const fs::path& directory) {
+void dependent_profile(bool side,const fs::path& directory,bool projected=false) {
     using namespace zima;
     kernel::OcctKernel kernel;
     auto doc=document::PartDocument::create_default();
@@ -49,6 +49,20 @@ void dependent_profile(bool side,const fs::path& directory) {
         refs.push_back({{},parent.id,y,0,true,"front",true});
         refs.push_back({{},parent.id,cap,0,true,"position_only"});
     }
+    if(projected) {
+        // A cap placement also uses a projected side face in its owned Sketch.
+        refs.push_back({{},parent.id,cap,0,true,"top",true,true});
+        for(auto& p:sketch.points)p.y+=8;
+        auto line=sketcher::Sketch::create_external_reference(sketcher::ExternalReferenceKind::Face);
+        line.source_document_id=id;
+        line.source_owner_id=parent.id;
+        line.source_semantic_key=y;
+        line.infinite=true;
+        line.cached_points={{-10,8},{10,8}};
+        sketch.add_external_reference(line);
+        (void)sketch.add_point_on_line_constraint(sketch.points.front().id,line.id);
+        (void)sketch.add_point_on_line_constraint(sketch.points.front().id,"sketch_axis:y");
+    }
     workspace::commit_profile(live,kernel,id,child,workspace::ProfileEditMode::Create,sketch);
     const auto snapshot=session().document();
     const auto sample=[&](const document::PartDocument& d) {
@@ -56,6 +70,13 @@ void dependent_profile(bool side,const fs::path& directory) {
         const auto& c=*d.find_container(child.id);
         check(c.placement.reference_valid&&c.placement.references==snapshot.find_container(child.id)->placement.references,
             "Attachment changed identity or side");
+        if(projected) {
+            const auto& original=std::ranges::find(snapshot.sketches,sketch.id,&sketcher::Sketch::id)->external_references.at(0);
+            const auto& ref=s.external_references.at(0);
+            check(!ref.broken&&ref.id==original.id&&ref.source_owner_id==parent.id&&ref.source_semantic_key==y&&
+                ref.source_document_id==id&&std::abs(s.world_point(s.points[0].x,s.points[0].y).y-8)<1.e-8,
+                "Lost projected side face or point contact on reversal");
+        }
         std::vector<kernel::Vec3> points;
         for(const auto& p:s.points) {
             points.push_back(s.world_point(p.x,p.y));
@@ -90,7 +111,7 @@ void dependent_profile(bool side,const fs::path& directory) {
         check(session().undo(),"Missing reversal Undo");verify(session().document(),!reverse);
         check(session().redo(),"Missing reversal Redo");verify(session().document(),reverse);
     }
-    auto path=directory/(side?"side.prtz":"cap.prtz");
+    auto path=directory/(side?"side.prtz":projected?"projected.prtz":"cap.prtz");
     session().document().save(path,session().calculated_boundaries());
     auto reopened=document::PartDocument::load(path);
     auto calculated=workspace::calculate_part_with_resolved_references(kernel,reopened);
@@ -99,7 +120,7 @@ void dependent_profile(bool side,const fs::path& directory) {
 }
 
 void verify(const kernel::OcctKernel& kernel,fs::path directory) {
-    dependent_profile(true,directory);dependent_profile(false,directory);
+    dependent_profile(true,directory);dependent_profile(false,directory);dependent_profile(false,directory,true);
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings s;s.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return s;};
     command_host::Host host(live,kernel,directory,options);
