@@ -7,11 +7,16 @@ not a shipped route generator.
 
 ## Paths and nodes
 
-First author a Sketch or 3D Curve. Assign a library profile to the selected
-path or segment. Routing will support Parts and subassemblies as components.
+First author the centreline geometry. A single routing selection can mix
+2D Sketch entities and 3D Curves. Map them to a common Assembly frame,
+derive route segments from that selection, then assign a library profile
+to the selected path or segment. Routing will support Parts and subassemblies as components.
 Every oriented curve has a start node and an end node. Retain the identity of
 the source geometry and its traversal direction. A route may introduce extra
-nodes without cutting the source Sketch or 3D Curve.
+nodes without cutting the source Sketch or 3D Curve. A derived segment
+retains a link to its source occurrence, curve identity and interval. A
+manufacturing split further divides a segment into stock pieces. A change
+to the stock length alone must not redefine the authored route.
 
 Keep the following concepts distinct.
 
@@ -20,18 +25,38 @@ Keep the following concepts distinct.
 - A component port identifies the seat, axis and optional roll direction.
   A generated member needs a start and end port, even when it is curved.
 
+## Junctions
+
+Build connectivity only from the selected curves. Count incident directions,
+including both sides of a through curve when a selected branch terminates
+on it. This gives a three-way node even with only two selected curves.
+Split the through curve logically at the contact for routing, keeping the
+source geometry intact. Use the actual curve and the document tolerance to
+check contact in 3D. A crossing in screen space is insufficient.
+
 ## Straight stock
 
-Expose the maximum length of a single straight piece in the library profile's
-Relations. The proposed name is `MAX_LENGTH`. This is separate from the
-existing actual length `L` used by the stock description. Avoid any fixed
-assumption about commercial lengths across the engineering tables.
+Expose minimum and maximum lengths of a single straight piece in the
+library profile's Relations. The proposed names are `MIN_LENGTH` and
+`MAX_LENGTH`. These limits are separate from the existing actual length
+`L` used by the stock description. Avoid any fixed assumption about
+commercial lengths across the engineering tables.
 
 Place full pieces from the selected start, then a final piece for any positive
 remainder. Introduce a route node at each joint. A 13,200 mm line with a
 6,000 mm limit produces 6,000 + 6,000 + 1,200 mm. A 12,000 mm line produces
 two pieces without a zero-length third member. Recompute the split when the
 source length changes. Preserve the single authored line.
+
+Proposed rule for a short remainder after fitting seats have been resolved:
+use the smallest possible piece count, then keep the earliest pieces as long
+as possible. A 12,200 mm run with limits of 500 and 6,000 mm produces
+6,000 + 5,700 + 500 mm. If necessary, borrow from several previous pieces.
+For usable length `D` and limits `m` and `M`, require `0 <= m <= M`,
+`M > 0` and `D > 0`. Use `n = ceil(D / M)` and check `n*m <= D`. For
+each piece, reserve the minimum length of all remaining pieces. Handle
+boundary comparisons with the model's length tolerance. Report an
+infeasible span without moving fixed components or creating invalid stock.
 
 ## Swept profiles
 
@@ -77,6 +102,21 @@ the body of the fitting or duplicate the already placed component. For an
 ambiguous match present possible branches and ports to the designer.
 Read a subassembly's published ports in the correct occurrence frame.
 
+## Placement and interaction
+
+For placement on a curve, reuse the Point command's reference entry and
+distance control. Select the curve, the end to measure from and the distance
+along the curve. Store the identity of the selected end. A valve 800 mm from
+the end stays 800 mm from that end after a length edit. An out-of-range
+station requires repair. Do not silently clamp it, swap ends or replace the
+underlying curve with a sampled polyline.
+
+Reuse the existing Sketch, 3D Curve, Sweep, frame member, Relations,
+component selection and placement paths wherever applicable. Use the same
+field activation, independent inspection, middle-button confirmation and
+Undo/Redo behavior as the corresponding commands. Keep routing-specific
+logic focused on connectivity, seat resolution and piece lengths.
+
 ## Orientation
 
 Follow the frame construction controls. Reversing a member exchanges its
@@ -93,6 +133,7 @@ the last valid placement and identify the conflicting port.
 
 ## Still to define
 
-- Treatment of sharp corners and branches in a polyline.
+- Selection of the through pair and branch port on a three-way fitting.
 - How to choose orientation and roll for asymmetric profiles.
-- Insertion depths, ambiguous directions and minimum acceptable offcuts.
+- Which point or port on an asymmetric component the station locates.
+- Insertion depths, ambiguous directions and the treatment of missing limits.
