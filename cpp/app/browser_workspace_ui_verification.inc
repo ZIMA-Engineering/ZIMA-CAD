@@ -26,6 +26,13 @@ int verify_browser_workspace(QApplication& application) {
                 QObject::connect(socket,&QTcpSocket::readyRead,socket,[socket] {
                     const auto request=socket->property("request").toByteArray()+socket->readAll();
                     socket->setProperty("request",request);if(!request.contains("\r\n\r\n"))return;
+                    if(request.startsWith("GET /supplier-model ")) {
+                        const QByteArray data="ISO-10303-21;\r\nEND-ISO-10303-21;\r\n";
+                        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                            "Content-Disposition: attachment; filename=\"supplier-model.stp\"\r\nContent-Length: "
+                            +QByteArray::number(data.size())+"\r\nConnection: close\r\n\r\n"+data);
+                        socket->disconnectFromHost();return;
+                    }
                     if(request.startsWith("GET /mark.png ")){
                         QImage mark(32,32,QImage::Format_RGB32);mark.fill(QColor("#c27f13"));
                         QBuffer png;png.open(QIODevice::WriteOnly);mark.save(&png,"PNG");
@@ -44,6 +51,7 @@ int verify_browser_workspace(QApplication& application) {
         settings.setValue("FileManager/Sources","[]");
         settings.setValue("FileManager/BackupTargets","[]");
         settings.setValue("FileManager/Identities","[]");
+        settings.setValue("Browser/AskDownloadPath","false");
         settings.setValue("Browser/HomePage","");settings.sync();
         {
             zima::app::AssemblyWorkspaceWindow worksheet(directory.path(),directory.path());
@@ -114,6 +122,26 @@ int verify_browser_workspace(QApplication& application) {
                 return result?.textContent.includes('60 mm') && document.getElementById('vm')?.value==='2'
                     ? "passed" : "retained state";
             })())JS")),"Reopened calculation should start with defaults");
+            // User-pinned websites use the Files overview, without a catalogue ID.
+            const auto vendor=directory.filePath("supplier");
+            check(QDir().mkpath(vendor+"/0000-index"),"Cannot create supplier folder");
+            QSettings link(vendor+"/0000-index/overview.ini",QSettings::IniFormat);
+            link.setValue("Overview/Url",QString("http://127.0.0.1:%1/store").arg(server.serverPort()));link.sync();
+            manager->navigate(vendor,false);tabs->setCurrentIndex(0);flush();
+            QElapsedTimer store;store.start();
+            while(view->url().path()!="/store"&&store.elapsed()<12000){flush();QThread::msleep(25);}
+            if(view->url().path()!="/store")std::cerr<<"Supplier URL "<<view->url().toString().toStdString()<<std::endl;
+            check(view->url().path()=="/store","Pinned supplier website not loaded");
+            check(wait_for(QStringLiteral(R"JS((()=>{
+                if(location.pathname!='/store'||document.readyState!=='complete')return 'loading';
+                const a=document.createElement('a');a.href='/supplier-model';document.body.appendChild(a);a.click();
+                return 'passed';
+            })())JS")),"Pinned supplier page did not start a download");
+            QFile saved(directory.filePath("supplier-model.stp"));
+            QElapsedTimer download;download.start();
+            while(!saved.exists()&&download.elapsed()<10000){flush();QThread::msleep(20);}
+            check(saved.open(QIODevice::ReadOnly)&&saved.readAll()=="ISO-10303-21;\r\nEND-ISO-10303-21;\r\n",
+                  "Files overview did not save the requested supplier model in the working directory");
         }
         {
             zima::app::AssemblyWorkspaceWindow empty(directory.path(),directory.path());empty.resize(1366,768);empty.show();flush();

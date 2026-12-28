@@ -305,6 +305,8 @@ Runtime::Runtime(QString directory,std::function<QString()> workingDirectory,QWi
     :QObject(owner),bookmarks(directory,this),directory_(std::move(directory)),
     working_directory_(std::move(workingDirectory)),owner_(owner) {}
 Runtime::~Runtime() {
+    // File Manager widgets outlive this runtime. Retire only their web pages.
+    emit closing_profile();
     // Outstanding preview pages must release their profile first.
     for(auto* child:children())if(auto* pdf=dynamic_cast<StoragePdf*>(child))delete pdf;
     delete credentials_;delete profile_;

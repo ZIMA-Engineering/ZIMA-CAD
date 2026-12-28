@@ -39,6 +39,7 @@ public:
 signals:
     void status(const QString& message);
     void preferences_changed();
+    void closing_profile();
 private:
     QString directory_;
     std::function<QString()> working_directory_;
