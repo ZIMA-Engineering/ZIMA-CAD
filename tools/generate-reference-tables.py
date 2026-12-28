@@ -368,9 +368,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Check generated HTML and metadata without writing')
     parser.add_argument('--data', type=Path, default=DATA, help='Reviewed localized table dataset')
+    parser.add_argument('--subtree',action='append',default=[],help='Restrict output to this relative catalogue path (repeatable)')
     args = parser.parse_args()
     data = load_data(args.data)
     root = REPOSITORY / data.get("root", str(ROOT.relative_to(REPOSITORY)))
+    def selected(path):
+        return not args.subtree or any(path == base or path.startswith(base+'/') for base in args.subtree)
+    for base in args.subtree:
+        if not any(p['path']==base for p in data['pages']):
+            parser.error('Unknown catalogue: '+base)
     for retired in data.get('retired_directories', []):
         target=(root/retired).resolve()
         assert target.is_relative_to(root.resolve()) and retired not in {p['path'] for p in data['pages']}
@@ -379,6 +385,8 @@ def main():
     # Reviewed legacy neutral-language pages would otherwise override the
     # automatic directory overview. Remove only the exact captured source file.
     for legacy in data.get('legacy_index_files', []):
+        if not selected(Path(legacy['path']).parent.parent.as_posix()):
+            continue
         path = (root / legacy['path']).resolve()
         assert path.is_relative_to(root.resolve()) and path.name == 'index.html'
         assert path.parent.name == '0000-index'
@@ -395,6 +403,8 @@ def main():
         raise ValueError('Unknown native catalogue page')
     outputs = {}
     for page in data['pages']:
+        if not selected(page['path']):
+            continue
         index = root / page['path'] / '0000-index'
         if page['path'] in catalogues:
             ini = (index / 'metadata.ini').read_text(encoding='utf-8')
@@ -437,7 +447,9 @@ def main():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding='utf-8', newline='\n')
     page_count = sum(path.name.startswith('index_') for path in outputs)
-    print(f'{len(data["pages"])} directories, {page_count} localized HTML pages, {len(catalogues)} native catalogues preserved, '
+    directories = sum(selected(page['path']) for page in data['pages'])
+    preserved = sum(selected(path) for path in catalogues)
+    print(f'{directories} directories, {page_count} localized HTML pages, {preserved} native catalogues preserved, '
           + ('checked' if args.check else 'generated'))
 
 

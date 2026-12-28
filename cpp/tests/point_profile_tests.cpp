@@ -2,6 +2,8 @@
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/frame_parts.hpp>
+#include <zima/workspace/component_set.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/file_rename_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/kernel/feature_side_identity.hpp>
@@ -21,6 +23,7 @@ void check(bool ok,const char* text){if(!ok)throw std::runtime_error(text);}
 void near(double a,double b){if(!(std::abs(a-b)<1.e-7))throw std::runtime_error(std::to_string(a)+" vs "+std::to_string(b));}
 #include "crossing_profile_tests.inc"
 #include "frame_parts_tests.inc"
+#include "heating_route_tests.inc"
 void curves(const std::filesystem::path& path,bool rotate,bool reverse_axis){
     workspace::Workspace live;
     kernel::OcctKernel engine;
@@ -109,6 +112,8 @@ int main(int argc,char** argv){
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
+        flange_joint(std::filesystem::path(tmp.path().toStdWString()));
+        heating_route(std::filesystem::path(tmp.path().toStdWString()));
         member_parts(std::filesystem::path(tmp.path().toStdWString()));
         crossing_limits();
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

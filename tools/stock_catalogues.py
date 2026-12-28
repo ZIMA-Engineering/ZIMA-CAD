@@ -73,16 +73,22 @@ def catalogue(root, page, lang, tr, script):
 
     tubes = local(TUBES+'/04-CATALOGUE',label('tube_stock'))
     heating = local(HEATING,label('heating'))
+    def model(filename):
+        assert (index.parent/filename).is_file(), filename
+        return link('../'+filename, filename)
     if key=='heating':
         rows = [[label('dim'),iso('4200',9985),iso('4200',9985)],
                 [label('room'),iso('9329-1',17004),iso('9330-1',17008)],
                 [label('hot'),iso('9329-2',17005),iso('9330-2',17009)],
                 ['EN',local(TUBES+'/02-SEAMLESS','EN 10216-1'),local(TUBES+'/03-WELDED','EN 10217-1')]]
-        return f'<p>{tubes}</p>'+table(label('pressure'),['ISO / EN',label('pipe_s'),label('pipe_w')],rows)
+        fittings = ' · '.join(local(HEATING+'/'+folder,label(title)) for folder,title in (
+            ('01-HEADS','heads'),('02-ELBOWS','elbows'),('03-FLANGES','flanges')))
+        return f'<p>{fittings}</p><p>{tubes} · {local(TUBES+"/05-OTHER",label("tube_extra"))}</p>'+table(label('pressure'),['ISO / EN',label('pipe_s'),label('pipe_w')],rows)
     if key in ('tube_link','welded_link'):
-        source = link('https://www.carbonsteel.marcegaglia.com/wp-content/uploads/2022/06/MMCS-Welded-Tubes-Price-List-Rev11.pdf#page=15',
+        source = link(records('heating')['sources']['welded'],
                       'Marcegaglia · EN 10217-1 · P235TR1 (2022)')
-        return f'<p>{heating} · {tubes}'+(' · '+source if key=='welded_link' else '')+'</p>'
+        native = model(page['models'][0]['stem']+'-generated.prtz')
+        return f'<p>{heating} · {tubes} · {native}'+(' · '+source if key=='welded_link' else '')+'</p>'
     if key=='sheet_links':
         return '<p>'+' · '.join([local('15-SEMI-FINISHED/02-STRIPS',tr('directory_15-SEMI-FINISHED/02-STRIPS')),
             iso('3574',60589),iso('9445-2',44434),link('https://online.ferona.cz/vyhledavani/314','Ferona'),
@@ -99,7 +105,46 @@ def catalogue(root, page, lang, tr, script):
             caption = {402:label('pressure'),401:label('pipe_s'),403:label('pipe_w'),
                        399:'EN 10305-1',404:label('thread'),398:'ČSN 42 5715.01'}[g]
             parts.append(stock_table(items if g==404 else sorted(items,key=lambda r:r['size']),caption))
+    elif key=='tube_extra':
+        from heating_families import tube_series
+        parts.append(f'<p>{heating} · {tubes}</p><p>{label("bare")}</p>')
+        for code,standard,series in tube_series():
+            parts.append('<p>'+model(code+'-generated.prtz')+'</p>')
+            parts.append(table(standard,['D [mm]','s [mm]','d [mm]','kg/m'],[
+                [num(d),num(s),num(round(d-2*s,3)),num(round(math.pi*(d-s)*s*.00785,4))]
+                for d,s in series]))
+    elif key in ('elbows','flanges'):
+        data = records('heating')
+        urls = data['sources']
+        parts.append(f'<p>{heating} · {tubes}</p>')
+        if key=='elbows':
+            parts.append('<p>'+label('angle_note')+'</p>')
+            parts.append('<p>'+model('ELB-EN10253-1-3D-generated.prtz')+'</p>')
+            rows = []
+            for d,t,r,dn in data[key]:
+                rows.append([str(dn or '—'),num(d),num(t),num(round(d-2*t,3)),num(r),
+                             num(round(r*math.pi/2,2)),num(round(math.pi**2*r*(d-t)*t*.5*7850e-9,3))])
+            parts.append(table('EN 10253-1 · 3D · 90° · S235',
+                ['DN','D [mm]','T [mm]','d [mm]','R [mm]','πR/2 [mm]','kg'],rows))
+            source = link(urls[key],'Hebei Metals')+' · '+link(urls['elbow50'],'Ferona DN 50')
+        else:
+            parts.append('<p>'+label('fit_note')+'</p>')
+            rows = []
+            for dn,d,D,bore,b,k,face,f,n,hole in data[key]:
+                file = f'FL-EN1092-1-01-B1-PN16-{n:02}H-generated.prtz'
+                mass = math.pi*.25*((D*D-bore*bore-n*hole*hole)*(b-f)+(face*face-bore*bore)*f)*7850e-9
+                rows.append([num(x) for x in (dn,d,D,bore,b,k,face,f)]+
+                            [f'{n} × {num(hole)}',num(round(mass,3)),model(file)])
+            parts.append(table('EN 1092-1 · 01 B1 · PN 16 · P245GH',
+                ['DN','D [mm]','Ø [mm]','d₅ [mm]','b [mm]','k [mm]','d₄ [mm]','f [mm]',
+                 'n × d₂ [mm]','kg',label('model')],rows))
+            source = link(urls[key],'Moravia Systems')+' · '+link(urls['flange50'],'Ferona DN 50')
+        parts.append('<p>'+source+'</p>')
     elif key=='heads':
+        from heating_families import families
+        generated = {(spec['standard'],d,s): Path(path).name
+                     for path,spec in families() if spec['kind']=='head'
+                     for _,d,s,*_ in spec['rows']}
         parts.append(f'<p>{heating} · {tubes}</p>')
         for spec in ('DIN 28013','DIN 28011','PN 99 0506','PN 6'):
             rows = []
@@ -114,7 +159,7 @@ def catalogue(root, page, lang, tr, script):
                     height = h+R+s-math.sqrt((R-r)**2-(D/2-s-r)**2)
                     file = f"HEAD-{spec.replace(' ','')}-{D:05.1f}x{s:02d}.prtz"
                     assert (index.parent/file).is_file()
-                    values += [num(x) for x in (h,R,r,round(height,3))]+[link('../'+file,file)]
+                    values += [num(x) for x in (h,R,r,round(height,3))]+[model(file)+'<br>'+model(generated[spec,D,s])]
                 else:
                     values.append(num(h))
                 rows.append(values)

@@ -189,6 +189,24 @@ inline ViewerReferenceGeometry revolution(const RevolutionRequest& request,const
         spline.knots.push_back(1);spline.validate();edge.exact_spline=std::move(spline);out.edges.push_back(std::move(edge));
         const bool first_start=first_semantic_cap_is_start(request);
         if(!closed)endpoints(out,owner,key,value(first_start?begin:end),value(first_start?end:begin));
+        // A revolved annulus has no cylindrical bore to select for a port.
+        // Publish the exact tangent axes of its two circular end sections
+        // alongside the enabled centroid path, with stable semantic sides.
+        if(closed||request.end_limit||request.ordered_end_limit||request.surface_result||
+           key!="centerline:from:centroid:"+request.centerlines.profile_id||
+           !request.additional_profile_regions.empty()||request.inner_profiles.size()!=1)continue;
+        const auto* outer=std::get_if<E::CircleProfile>(&request.outer_profile);
+        const auto* inner=std::get_if<E::CircleProfile>(&request.inner_profiles.front());
+        if(!outer||!inner)continue;
+        const auto eccentricity=dimension_sub(outer->center,inner->center);
+        if(dimension_dot(eccentricity,eccentricity)>1.e-18||
+           std::abs(dimension_dot(dimension_unit(v),request.profile_normal))<1.-1.e-10)continue;
+        for(bool start:{true,false}) {
+            const double t=start==first_start?begin:end;
+            const auto tangent=dimension_unit(dimension_cross(normal,dimension_sub(value(t),center)));
+            out.axes.push_back({value(t),tangent,2.*inner->radius,
+                {owner,std::string("axis:section:")+(start?"start:from:":"end:from:")+key,{}}});
+        }
     }
     return out;
 }

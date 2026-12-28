@@ -44,6 +44,19 @@ void member_parts(const std::filesystem::path& directory){
     for(const double sweep:{std::numbers::pi/2.,1.4*std::numbers::pi}) {
         Line beam{{"","","arch","rail"},{1000.,0.,0.},{1000.*std::cos(sweep),1000.*std::sin(sweep),0.}};
         beam.arc={{},{0.,0.,1.},sweep};
+        auto bent=solve(prepare(std::array{beam}),{{"CHS-EN10219 48.3x3.2",48.3,48.3}}).front();
+        const auto arc=make_member(engine,tube,tube_path,directory/"bent-tube.prtz",bent);
+        const auto stock_arc=document::PartDocument::load(arc.source_path);
+        const auto& geo=arc.calculated_source->mesh.original_references;
+        const auto ports=document::RelationProgram(stock_arc.relations).routing_ports();
+        check(ports.size()==2,"Missing bent tube ports");
+        for(const auto& port:ports){
+            const auto frame=workspace::resolve_routing_port(port,geo);
+            check(frame.has_value(),"Unresolved arc port");
+            const auto sign=port.name=="A"?-1.:1.;
+            near(frame->point.z,sign*1000.*std::sin(sweep*.5));
+            near(frame->outward.z,sign*std::cos(sweep*.5));
+        }
         const auto m=solve(prepare(std::array{beam}),{{"RHS",20.,10.}}).front();
         const auto item=make_member(engine,stock,src,directory/(sweep>3.?"major.prtz":"quarter.prtz"),m);
         std::vector<kernel::BodyResult> boundaries;

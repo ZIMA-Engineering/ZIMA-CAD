@@ -6,8 +6,14 @@ Sketches and 3D Curves with straight segments and circular bends. Connected
 members currently use the planar frame solver. Independent spans may lie in
 different planes. Interpolating splines are excluded. Explicitly included
 two- and three-port components on straight runs trim stock at their seats.
-The design below also covers follow-up work such as inserting new fittings,
-port creation on the generated members and more general spatial paths.
+Single-port heads can terminate a free straight end. The
+[heating library](HEATING_LIBRARY.md) publishes ports on square tube ends,
+including the exact tangent axes on bent stock. Check the available length
+between adjacent elbows before publishing pipe stock. Let the designer edit
+the original layout when the seats cross or touch.
+The [Insert Set design](COMPONENT_SETS.md) also supports direct placement
+of a flanged joint at a route station. Interactive set placement, automatic
+elbow insertion and more general spatial paths are follow-up work.
 
 ## Network simulation and measured component characteristics
 

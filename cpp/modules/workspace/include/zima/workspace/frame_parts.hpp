@@ -11,6 +11,7 @@
 #include <zima/document/file_path.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/kernel/feature_side_identity.hpp>
 #include <nlohmann/json.hpp>
 #include <zima/workspace/frame_source_stamp.hpp>
 #include <cmath>
@@ -274,6 +275,43 @@ inline void cope_to_section(document::PartDocument& part,const Member& m,int end
     part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
+// A curved tube keeps its circular seats but has no cylindrical bore. Bind
+// each seat to the exact tangent of its own feature side. A mitre or saddle
+// has no square seating plane, so omit only that generated stock interface.
+inline void tube_interfaces(document::PartDocument& part,const kernel::ViewerReferenceGeometry& refs,
+                            const Member& member){
+    const auto ports=document::RelationProgram(part.relations).routing_ports();
+    for(const auto& source:ports){
+        const auto& seat=source.references[0];
+        const auto& axis=source.references[1];
+        if(axis.kind!="face"||!axis.semantic_key.starts_with("generated:feature-side:")||
+           !source.references[2].kind.empty())continue;
+        const int e=seat.semantic_key.starts_with("start:from:")?0:seat.semantic_key.starts_with("end:from:")?1:-1;
+        if(e<0||source.name!=(e?"B":"A"))continue;
+        const auto old=document::routing_port_statement(source);
+        const auto at=part.relations.find(old);
+        if(at==std::string::npos)continue; // Preserve user-authored statements.
+        if(member.slope[e]!=0.||member.second_cut[e]||member.arc_mitre[e]||member.circular_cut[e]||
+           !member.saddles[e].empty()||member.copes[e]){
+            part.relations.erase(at,old.size());
+        }else if(member.bend_radius_mm){
+            auto port=source;
+            const std::string prefix=std::string("axis:section:")+(e?"end":"start")+":from:centerline:from:centroid:";
+            for(const auto& candidate:refs.axes){
+                const auto& r=candidate.reference;
+                if(r.owner_id!=seat.owner_id||!r.semantic_key.starts_with(prefix))continue;
+                const auto side=kernel::feature_side_parent(std::string_view(r.semantic_key).substr(prefix.size()));
+                if(side&&side->side==(e?kernel::FeatureSide::End:kernel::FeatureSide::Start)){
+                    port.references[1]={"axis",r.owner_id,r.semantic_key,{}};
+                    break;
+                }
+            }
+            if(!resolve_routing_port(port,refs))invalid_seat();
+            part.relations.replace(at,old.size(),document::routing_port_statement(port));
+        }
+    }
+}
+
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m,
         const std::function<const document::PartDocument&(const std::string&)>& rail_stock={}){
@@ -370,7 +408,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
     part.relations.replace(start,part.relations.find('\n',start)-start,"L = model.stock_length");
     if(limits||m.bend_radius_mm){
-        feature.centroid_centerline=false;
+        feature.centroid_centerline=section.tube()&&m.bend_radius_mm;
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);
         part.set_body_history(std::move(graph));
         for(int e:{0,1})if(m.arc_mitre[e])trim_arc_corner(part,m,e,blank[e]);
@@ -384,6 +422,8 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     auto result=calculate_part_with_resolved_references(engine,part,nullptr,policy);
     if(result.empty()||!(result.back().volume>0.)||!result.back().calculation_errors.empty())
         throw std::runtime_error("Invalid planar frame layout");
+    if(section.tube()&&(limits||m.bend_radius_mm))
+        tube_interfaces(part,result.back().mesh.original_references,m);
     apply_relation_parameters(part,part_relation_values(part,result));
     part.save(path,result);
     auto& solid=result.back();

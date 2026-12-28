@@ -1,6 +1,8 @@
 #pragma once
 #include <zima/workspace/sketch_truss.hpp>
 #include <optional>
+#include <array>
+#include <string_view>
 
 namespace zima::assembly {class AssemblyDocument;}
 namespace zima::workspace::frame {
@@ -31,12 +33,19 @@ struct Node {
         through=enabled?std::nullopt:corner_arc;
     }
 };
+inline constexpr std::array<std::string_view,7> tube_families{
+    "01-STRUCTURAL/CHS-EN10219","02-SEAMLESS/PT-EN10216-1","03-WELDED/PT-EN10217-1",
+    "05-OTHER/CHS-EN10210","05-OTHER/PT-EN10305-1","05-OTHER/PT-EN10255","05-OTHER/PT-CSN425715"};
 struct Section {
     std::string stock; // Profile and material identity.
     double width_mm{}, height_mm{};
     bool operator==(const Section&) const = default;
     bool tube()const{
-        return stock.starts_with("CHS-EN10219 ")||stock.starts_with("PT-EN10216-1 ")||stock.starts_with("PT-EN10217-1 ");
+        const auto separator=stock.find(' ');
+        if(separator==std::string::npos)return false;
+        const auto code=std::string_view(stock).substr(0,separator);
+        for(auto path:tube_families)if(path.substr(path.find('/')+1)==code)return true;
+        return false;
     }
 };
 struct Position {

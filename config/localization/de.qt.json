@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Formstücke einbeziehen (%1)",
   "Unavailable component": "Nicht verfügbare Komponente",
   "Check the selected components. Each port must match a single straight run.": "Prüfen Sie die gewählten Komponenten. Jeder Anschluss muss genau einem geraden Abschnitt entsprechen.",
+  "Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.": "Abschnitt %1 ist für die Formstücke um %2 mm zu kurz. Verschieben Sie einen Knoten oder ändern Sie das Formstück.",
+  "The fitting faces meet on run %1. There is no room for a pipe.": "Die Stirnflächen der Formstücke berühren sich in Abschnitt %1. Es bleibt kein Platz für ein Rohr.",
   "Rotation per step": "Drehung je Schritt",
   "Axial step": "Axialversatz je Schritt",
   "Rotation about this local axis per step. Backward copies rotate in the opposite direction.": "Drehung um diese lokale Achse je Schritt. Rückwärts erzeugte Kopien drehen sich entgegengesetzt.",

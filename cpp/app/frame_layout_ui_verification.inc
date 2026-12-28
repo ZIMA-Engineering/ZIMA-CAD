@@ -68,7 +68,7 @@
                 }
                 flush();
                 if(tube){
-                    check(whole->count()==7&&whole->findText("CHS-EN10219 42.4x2.5")>=0,"Missing tube variants");
+                    check(whole->count()==77&&whole->findText("CHS-EN10219 42.4x2.5")>=0&&whole->findText("CHS-EN10219 17.2x2")>=0,"Missing tube variants");
                     whole->setCurrentText("CHS-EN10219 42.4x2.5");flush();
                     return;
                 }

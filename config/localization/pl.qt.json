@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Uwzględnij złączki (%1)",
   "Unavailable component": "Niedostępny komponent",
   "Check the selected components. Each port must match a single straight run.": "Sprawdź wybrane komponenty. Każde przyłącze musi odpowiadać dokładnie jednemu prostemu odcinkowi.",
+  "Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.": "Odcinek %1 jest o %2 mm za krótki dla kształtek. Przesuń węzeł lub zmień kształtkę.",
+  "The fitting faces meet on run %1. There is no room for a pipe.": "Czoła kształtek stykają się na odcinku %1. Brak miejsca na rurę.",
   "Rotation per step": "Obrót na krok",
   "Axial step": "Przesunięcie osiowe na krok",
   "Rotation about this local axis per step. Backward copies rotate in the opposite direction.": "Obrót wokół tej osi lokalnej na każdy krok. Kopie wstecz obracają się w przeciwnym kierunku.",

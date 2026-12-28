@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Include fittings (%1)",
   "Unavailable component": "Unavailable component",
   "Check the selected components. Each port must match a single straight run.": "Check the selected components. Each port must match a single straight run.",
+  "Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.": "Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.",
+  "The fitting faces meet on run %1. There is no room for a pipe.": "The fitting faces meet on run %1. There is no room for a pipe.",
   "Rotation per step": "Rotation per step",
   "Axial step": "Axial step",
   "Rotation about this local axis per step. Backward copies rotate in the opposite direction.": "Rotation about this local axis per step. Backward copies rotate in the opposite direction.",

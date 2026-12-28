@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/frame_draft.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/workspace/routing_ports.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
@@ -142,13 +143,18 @@ inline Fittings fixed_fittings(const Workspace& live,const assembly::AssemblyDoc
         if(part->source_kind==assembly::ComponentSourceKind::Part){
             if(const auto* opened=live.open_part(source))ports=get_ports(opened->session.document());
             else if(const auto* cached=live.cached_part_source_document(file,source))ports=get_ports(*cached);
-            else ports=get_ports(document::PartDocument::load(file));
+            else if(source.find(":family:")!=std::string::npos){
+                std::vector<kernel::BodyResult> bodies;
+                ports=get_ports(read_family_part(&live,file,source,bodies));
+            }else ports=get_ports(document::PartDocument::load(file));
         }else if(part->source_kind==assembly::ComponentSourceKind::Assembly){
             if(const auto* opened=live.open_assembly(source))ports=get_ports(opened->session.document());
             else if(const auto* cached=live.cached_assembly_source_document(file,source))ports=get_ports(*cached);
+            else if(source.find(":family:")!=std::string::npos)
+                ports=get_ports(read_family_assembly(&live,file,source,false));
             else ports=get_ports(assembly::AssemblyDocument::load(file));
         }
-        if(ports.size()!=2&&ports.size()!=3)invalid_seat();
+        if(ports.empty()||ports.size()>3)invalid_seat();
         for(auto& port:ports){
             port=occurrence_port(std::move(port),assembly::InstancePath{}.child(id));
             for(const auto& ref:port.references)if(!ref.kind.empty())
@@ -191,13 +197,39 @@ inline Fittings fixed_fittings(const Workspace& live,const assembly::AssemblyDoc
                                const assembly::FrameDefinition& input){
     return fixed_fittings(live,doc,input,[](const auto&,const auto&){});
 }
+// Match both legs to their common vertex before clipping. A short run can
+// end before the seat. Sorting such seats first would reverse their order.
+struct FittingClearanceError : std::runtime_error {
+    std::size_t position;
+    double shortage_mm;
+    FittingClearanceError(std::size_t i,double d):std::runtime_error("Insufficient fitting clearance."),
+        position(i),shortage_mm(d){}
+};
+inline std::optional<Point> elbow_node(std::span<const PortFrame> ports){
+    using namespace kernel;
+    if(ports.size()!=2)return {};
+    const auto& a=ports[0];const auto& b=ports[1];
+    const auto n=dimension_cross(a.outward,b.outward);
+    const auto d=dimension_dot(n,n);
+    if(d<=1.e-16)return {};
+    const auto v=dimension_sub(b.point,a.point);
+    const auto u=dimension_dot(dimension_cross(v,b.outward),n)/d;
+    const auto w=dimension_dot(dimension_cross(v,a.outward),n)/d;
+    if(u>0.||w>0.)return {};
+    const auto node=dimension_add(a.point,dimension_scale(a.outward,u));
+    const auto delta=dimension_sub(node,dimension_add(b.point,dimension_scale(b.outward,w)));
+    if(dimension_dot(delta,delta)>truss::tolerance_mm*truss::tolerance_mm)return {};
+    return node;
+}
 struct Seat {double station;bool start;std::string fitting;std::size_t port{};};
 inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> members,const Fittings& fittings){
     using namespace kernel;
     const auto distance=[](Point v){return std::hypot(v.x,v.y,v.z);};
     constexpr auto tolerance=truss::tolerance_mm;
     std::vector<std::vector<Seat>> cuts(members.size());
+    std::map<std::size_t,std::array<std::optional<double>,2>> takeoffs;
     for(const auto& [id,ports]:fittings){
+        const auto corner=elbow_node(ports);
         std::map<std::size_t,std::vector<Seat>> hits;
         for(std::size_t index=0;index<ports.size();++index){
             const auto& port=ports[index];
@@ -207,10 +239,24 @@ inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> member
                 if(m.bend_radius_mm||distance(dimension_cross(m.tangent,port.outward))>1.e-8)continue;
                 const auto v=dimension_sub(port.point,m.midpoint);
                 const auto t=dimension_dot(v,m.tangent);
-                if(std::abs(t)>m.endpoint_reach_mm+tolerance||
-                   distance(dimension_sub(v,dimension_scale(m.tangent,t)))>tolerance)continue;
+                if(distance(dimension_sub(v,dimension_scale(m.tangent,t)))>tolerance)continue;
+                const bool start=dimension_dot(m.tangent,port.outward)>0.;
+                const double end=start?-m.endpoint_reach_mm:m.endpoint_reach_mm;
+                if(corner){
+                    if(distance(dimension_sub(*corner,dimension_add(m.midpoint,dimension_scale(m.tangent,end))))>tolerance)continue;
+                }else if(std::abs(t)>m.endpoint_reach_mm+tolerance)continue;
+                if(ports.size()==1){
+                    // A cap can close a free end only. Never discard an arbitrary length of pipe.
+                    if(std::abs(t-end)>tolerance)continue;
+                    for(std::size_t j=0;j<members.size();++j)if(j!=i){
+                        const auto& other=members[j];
+                        for(double e:{-other.endpoint_reach_mm,other.endpoint_reach_mm})
+                            if(distance(dimension_sub(port.point,dimension_add(other.midpoint,dimension_scale(other.tangent,e))))<=tolerance)
+                                invalid_seat();
+                    }
+                }
                 if(found)invalid_seat();
-                hits[i].push_back({t,dimension_dot(m.tangent,port.outward)>0.,id,index});
+                hits[i].push_back({t,start,id,index});
                 found=true;
             }
             if(!found)invalid_seat();
@@ -221,6 +267,9 @@ inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> member
         for(auto& [i,group]:hits){
             const auto& m=members[i];
             if(group.size()==1){
+                auto& slot=takeoffs[i][group.front().start?0:1];
+                if(slot)invalid_seat();
+                slot=group.front().station;
                 const auto end=dimension_add(m.midpoint,dimension_scale(m.tangent,
                     group.front().start?-m.endpoint_reach_mm:m.endpoint_reach_mm));
                 if(node&&distance(dimension_sub(*node,end))>tolerance)invalid_seat();
@@ -239,6 +288,11 @@ inline std::vector<std::vector<Seat>> match_seats(std::span<const Member> member
             if(t<group[0].station||t>group[1].station||
                distance(dimension_sub(v,dimension_scale(m.tangent,t)))>tolerance)invalid_seat();
         }
+    }
+    for(const auto& [i,ends]:takeoffs){
+        const auto half=members[i].endpoint_reach_mm;
+        const double gap=ends[1].value_or(half)-ends[0].value_or(-half);
+        if(gap<=tolerance)throw FittingClearanceError(i,gap < -tolerance?-gap:0.);
     }
     for(auto& list:cuts){
         std::ranges::sort(list,{},&Seat::station);

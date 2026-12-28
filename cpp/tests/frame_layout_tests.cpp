@@ -156,6 +156,29 @@ void routing(){
     near(tee.pieces[0].span_mm(),6000);near(tee.pieces[1].span_mm(),1100);
     near(tee.pieces[2].span_mm(),4900);near(tee.pieces[3].span_mm(),400);
     near(tee.frame.positions[3].first.z,100.);
+    // The middle run is shorter than two R76 elbows, or even one.
+    // Reversing the source changes the station signs, never the shortage.
+    for(const double span:{60.,140.,152.,175.})for(bool flip:{false,true}){
+        const Point a{},b{span,0,0};
+        const auto shape=prepare(std::array{segment(0,a,{0,500,0}),segment(1,flip?b:a,flip?a:b),
+                                           segment(2,b,{span,-500,0})});
+        const auto legs=solve(shape,shs);
+        Fittings pair{{"left",{{{0,76,0},{0,1,0}},{{76,0,0},{1,0,0}}}},
+                      {"right",{{{span-76,0,0},{-1,0,0}},{{span,-76,0},{0,-1,0}}}}};
+        if(flip)std::ranges::reverse(pair.at("left"));
+        try{
+            const auto cuts=match_seats(legs,pair);
+            check(span>152.&&cuts[1].size()==2);
+            near(cuts[1][1].station-cuts[1][0].station,23.);
+        }catch(const FittingClearanceError& e){
+            check(span<=152.&&e.position==1);near(e.shortage_mm,152.-span);
+        }
+    }
+    const auto single=solve(prepare(std::array{rail}),shs);
+    const auto capped=match_seats(single,{{"head",{{{12200,0,0},{-1,0,0}}}}});
+    check(capped[0].size()==1&&!capped[0].front().start);
+    try{(void)match_seats(single,{{"head",{{{7700,0,0},{-1,0,0}}}}});check(false);}
+    catch(const std::runtime_error& e){check(std::string_view(e.what())=="Unmatched fitting ports.");}
 
 }
 void corners(){

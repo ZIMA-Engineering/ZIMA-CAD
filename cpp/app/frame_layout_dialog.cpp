@@ -332,8 +332,8 @@ void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& pat
                 add(QString("%1 %2×%3×%4").arg(m.captured(1)).arg(h).arg(b).arg(t),dir.absoluteFilePath(name),h,b);
             }
         }
-        for(const auto* tube:{"01-STRUCTURAL/CHS-EN10219","02-SEAMLESS/PT-EN10216-1","03-WELDED/PT-EN10217-1"}){
-            const auto code=QString::fromLatin1(tube);
+        for(auto tube:fr::tube_families){
+            const auto code=QString::fromLatin1(tube.data(),qsizetype(tube.size()));
             const auto path=root.filePath("08-TUBES/"+code+"-generated.prtz");
             if(!QFileInfo::exists(path))continue;
             try{
@@ -472,7 +472,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         catch(const std::exception& e){
             qWarning()<<"Frame structure:"<<e.what();
             const std::string_view error(e.what());
+            const auto* clash=dynamic_cast<const fr::FittingClearanceError*>(&e);
             const auto reason=errors?tr("Positions to review: %1").arg(errors):
+                clash&&clash->shortage_mm>0.?tr("Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.")
+                    .arg(position_number(int(clash->position)),QLocale().toString(clash->shortage_mm,'g',8)):
+                clash?tr("The fitting faces meet on run %1. There is no room for a pipe.").arg(position_number(int(clash->position))):
                 error=="Unmatched fitting ports."?tr("Check the selected components. Each port must match a single straight run."):
                 error=="No feasible stock lengths."?tr("The run cannot be divided within the stock length limits."):
                 error=="Frame source changed."?tr("Frame source changed."):
