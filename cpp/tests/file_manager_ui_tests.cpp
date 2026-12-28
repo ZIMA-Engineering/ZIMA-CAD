@@ -1458,7 +1458,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     }
     if(navigation_only){std::cout<<"Folder navigation: focused Home, complete source/context, history, working directory and actual single/double clicks passed\n";return;}
     {QSettings legacy(root+"/0000-index/files.ini",QSettings::IniFormat);legacy.setValue("files/groups","zima-cad");legacy.setValue("group/zima-cad/patterns","*.prtz");legacy.setValue("group/zima-cad/disabledPatterns","*.prtz");legacy.setValue("custom/keep","authored");legacy.sync();QSettings parent(root+"/0000-index/filters.ini",QSettings::IniFormat);parent.setValue("Filters/Hide",QStringList{"*.matz"});parent.sync();QSettings local(child+"/0000-index/filters.ini",QSettings::IniFormat);local.setValue("Filters/Hide",QStringList{"*.asmz","*.txt"});local.setValue("custom/keep","local");local.sync();}
-    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","01.neu.1","01.prt.1","other.NEU","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","item.CATProduct","cover.psm","model.FCStd","figure.GLB","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
+    for(const auto* name:{"Part.prtz","Part.prtz.1","Assembly.asmz","Material.matz","Note.txt","sheet.drwz","outline.dxf","LASER.DXF","manual.pdf","SHEET.PDF","adapter.STP","profile.step","rod.IGS","mesh.STL","01.neu.1","01.prt.1","other.NEU","plan.dwg","shape.sat","link.prt.9","link.prt.999","link.PRT.1000","link.asm.12","link.drw.111","pin.test.prt.0002","pin.test.prt.10","part._drw.prt","axis.asm_.prt","test.ipt","assembly.iam","frame.idw","desk.SLDPRT","test.SLDASM","feed.f3d","level.IFC","item.CATProduct","cover.psm","model.FCStd","figure.GLB","source.mitcad","design.sc","detail.scdwg","block.x_t","badge.PNG","bill.xlsx","box.zip","LICENSE"})touch(QDir(child).filePath(name));
     zima::app::ApplicationSettings settings;settings.file_manager.default_view="files";settings.local_config_path=root+"/local.ini";
     zima::app::FileManagerTab manager(settings,root,child);manager.resize(1100,700);manager.show();application.processEvents();auto* table=manager.findChild<QTreeWidget*>("fileManagerFiles");
     verify_compact_action_row(manager,application);
@@ -1495,7 +1495,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     check(freecad.size()==1,"FreeCAD source missing");
     table->itemDoubleClicked(freecad.front(),0);
     check(requested=="model.FCStd","FreeCAD double click did not request import");
-    for(const auto* name:{"source.mitcad","design.sc"}){
+    for(const auto* name:{"source.mitcad","design.sc","desk.SLDPRT","test.SLDASM","feed.f3d","level.IFC","test.ipt"}){
         auto rows=table->findItems(name,Qt::MatchExactly,0);
         check(rows.size()==1,"Native design missing");
         table->itemDoubleClicked(rows.first(),0);

@@ -4,6 +4,7 @@
 #include <zima/interchange/interchange.hpp>
 #include <zima/interchange/neu.hpp>
 #include <zima/interchange/freecad.hpp>
+#include <zima/interchange/solidworks.hpp>
 #include <zima/workspace/sketch_operations.hpp>
 #include <zima/symbols/definition.hpp>
 #include <zima/document/file_path.hpp>
@@ -79,10 +80,11 @@ ImportJob<PartImportReport> prepare_part_import(const Workspace& live,std::strin
         format != interchange::Format::Step &&
         format != interchange::Format::Iges &&
         format != interchange::Format::Neu &&
+        format != interchange::Format::SolidWorks &&
         format != interchange::Format::FreeCad &&
         format != interchange::Format::Stl)
         throw ImportOperationError("unsupported_format",
-            "Part import supports STEP, IGES, STL, DXF, NEU and FreeCAD.");
+            "Part import supports STEP, IGES, STL, DXF, NEU, FreeCAD and SolidWorks.");
     if (!std::filesystem::is_regular_file(source))
         throw ImportOperationError("file_not_found", "The import source file does not exist.");
     if (!options.sketch_id.empty() && format != interchange::Format::Dxf)
@@ -116,8 +118,13 @@ ImportJob<PartImportReport> prepare_part_import(const Workspace& live,std::strin
             report.dxf = std::move(result.report); report.sketch_id = std::move(result.sketch_id);
             imported = std::move(result.part);
         } else if (format == interchange::Format::Step) {
-            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop, options.blender_source);
+            imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop, options.transfer_source,
+                options.recover_history&&!options.transfer_source.empty()?&report.recovery:nullptr);
             report.body_calculated = true;
+        } else if(format==interchange::Format::SolidWorks) {
+            imported=interchange::import_solidworks_part(std::move(document),previous,source,
+                options.mesh_deflection,options.step_stop,options.recover_history?&report.recovery:nullptr);
+            report.body_calculated=true;
         } else if(format==interchange::Format::FreeCad) {
             imported=interchange::import_freecad_part(std::move(document), previous, source,
                 options.mesh_deflection,options.step_stop,options.recover_history?&report.recovery:nullptr);
@@ -139,7 +146,7 @@ ImportJob<PartImportReport> prepare_part_import(const Workspace& live,std::strin
                 old_bodies=std::move(old_bodies),old_containers=std::move(old_containers)](Workspace& live) {
         auto& [imported,report]=*result;
         if(format==interchange::Format::Step || format==interchange::Format::Neu ||
-           format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.step_stop);
+           format==interchange::Format::SolidWorks || format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.step_stop);
         if (!imported) throw ImportOperationError("incomplete_import", "The import runner did not complete the calculation.");
         for (const auto& body : imported->document.body_history.bodies())
             if (!old_bodies.contains(body.scope.id)) report.body_ids.push_back(body.scope.id);

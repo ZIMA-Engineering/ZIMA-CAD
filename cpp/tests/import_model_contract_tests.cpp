@@ -1,10 +1,16 @@
 #include <zima/interchange/model_import.hpp>
+#include <zima/interchange/external_step.hpp>
+#include <zima/workspace/assembly_import_operations.hpp>
+#include <QCoreApplication>
+#include <QTemporaryDir>
+#include <QFileInfo>
 #include <zima/interchange/freecad.hpp>
 #include <zima/interchange/neu.hpp>
 #include <zima/document/document_session.hpp>
 #include <numbers>
 #include <QtCore/private/qzipwriter_p.h>
 #include <BRepTools.hxx>
+#include <STEPControl_Writer.hxx>
 #include <BRep_Builder.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopoDS_Solid.hxx>
@@ -110,7 +116,8 @@ static void blender_contract(const std::filesystem::path& temp,const std::filesy
 static void freecad_contract(const std::filesystem::path& temp) {
     using namespace interchange;
     for(const auto& [file,format]:std::vector<std::pair<std::string,Format>>{
-            {"Box.NEU.18",Format::Neu},{"Box.neu",Format::Neu},{"Box.FCStd",Format::FreeCad}}) {
+            {"Box.NEU.18",Format::Neu},{"Box.neu",Format::Neu},{"Box.FCStd",Format::FreeCad},
+            {"Box.SLDPRT",Format::SolidWorks},{"Box.sldAsm",Format::SolidWorks}}) {
         require(format_from_path(file)==format && exchange_stem(file)=="Box","Import filename");
         require(supports(format,Direction::Import,Context::Part) &&
                 supports(format,Direction::Import,Context::Assembly) &&
@@ -170,6 +177,26 @@ static void freecad_contract(const std::filesystem::path& temp) {
     const auto step=temp/"freecad.step";
     kernel::OcctKernel{}.export_step({kernel::PlacedBody{evaluated.back(),{},{},{}}},document::path_to_utf8(step));
     auto roundtrip=import_step_part(document::PartDocument::create_default(),{},step);
+    // The converter is optional. Verify recovery against an independent,
+    // translated solid without requiring a third-party executable in CI.
+    const auto transfer=temp/"transfer.step";
+    STEPControl_Writer writer;
+    require(writer.Transfer(BRepPrimAPI_MakeBox(gp_Pnt(8,10,12),10,20,30).Shape(),STEPControl_AsIs)==IFSelect_RetDone &&
+        writer.Write(document::path_to_utf8(transfer).c_str())==IFSelect_RetDone,"Independent STEP prism fixture");
+    HistoryRecovery inferred;
+    auto prism=import_step_part(document::PartDocument::create_default(),{},transfer,{},false,{},temp/"stock.sldprt",&inferred);
+    require(inferred.inferred && inferred.features==1 && inferred.sketches==1 &&
+            prism.document.history.size()==1 && prism.document.history.front().feature_kind==document::FeatureKind::Feature &&
+            prism.document.sketches.size()==1 && prism.document.sketches.front().dimensions.size()==2 &&
+            std::abs(prism.calculated.back().volume-6000)<1e-6,"Editable extrusion from a converted prism");
+    require(roundtrip.document.history.front().feature_kind==document::FeatureKind::ImportedStep,
+            "Ordinary STEP must retain the saved body");
+    const auto converted=temp/"stock.prtz";
+    prism.document.save(converted,prism.calculated);
+    auto stock=document::PartDocument::load(converted);
+    stock.history.front().feature.sides[0].length*=2;
+    auto resized=kernel::OcctKernel{}.evaluate_history(stock.kernel_operations());
+    require(!resized.empty() && std::abs(resized.back().volume-12000)<1e-6,"Recovered extrusion is not editable after reopen");
     blender_contract(temp,step);
     require(std::abs(roundtrip.calculated.back().volume-6000)<1e-6,"FreeCAD STEP round trip");
     for(const auto& bad:{QByteArray(xml).replace("Final.brp","../Final.brp"),
@@ -302,8 +329,70 @@ static void neutral_plate_contract(const std::filesystem::path& file) {
     }
 }
 
+// Opt in to running installed converters with local fixtures. IFC is the
+// two-product, millimetre fixture in tests/fixtures/import.
+static void converter_contract(const QString& path) {
+    namespace adapter=interchange::external_step;
+    const auto suffix=QFileInfo(path).suffix().toLower();
+    const auto program=adapter::executable(suffix);
+    require(!program.isEmpty(),"Missing external converter");
+    QTemporaryDir staging,output;
+    require(output.isValid(),"Temporary directory");
+    const auto transfer=adapter::convert(program,path,staging);
+    require(!transfer.isEmpty(),"Conversion did not produce STEP");
+    const std::filesystem::path original(path.toStdU16String()),source(transfer.toStdU16String());
+    const std::filesystem::path dir(output.path().toStdU16String());
+    if(suffix=="ifc") {
+        workspace::Workspace live;
+        auto owner=assembly::AssemblyDocument::create_default();
+        live.add_assembly(owner,dir/"owner.asmz");
+        workspace::AssemblyImportOptions options;
+        options.working_directory=dir;
+        options.geometry.transfer_source=original;
+        auto imported=workspace::import_assembly(live,owner.document_id,source,options);
+        require(imported.part_ids.size()==1 && imported.files.size()==1,"IFC split into multiple files");
+        std::vector<kernel::BodyResult> bodies;
+        auto doc=document::PartDocument::load(imported.files.front(),&bodies);
+        require(doc.history.size()==2 && bodies.size()==2,"IFC lost products");
+        require(doc.body_history.bodies().size()==2,"IFC product grouping");
+        std::set<std::string> ids;
+        for(std::size_t i=0;i<2;++i) {
+            require(doc.history[i].imported_step.source_path==document::path_to_utf8(original) &&
+                    bodies[i].has_solid(),"IFC source or solid missing");
+            const auto& label=doc.history[i].name;
+            ids.insert(label.substr(0,22));
+            require(label.find("Building A / L1 / Ifc")!=std::string::npos,"Missing IFC spatial label");
+            std::cout<<doc.history[i].name<<" "<<doc.history[i].imported_step.component_path<<'\n';
+        }
+        require(ids==std::set<std::string>{"0ZIMA_1DEMO00000000007","0ZIMA_1DEMO00000000008"},"IFC product identifiers");
+        doc.physical_parameters["MASS_DENSITY"]="7850";
+        doc.physical_parameter_units["MASS_DENSITY"]="kg/m^3";
+        // Calculated boundaries are cumulative snapshots of the same Part.
+        auto calculated=kernel::OcctKernel{}.evaluate_history(doc.kernel_operations());
+        const auto values=document::physical_values(doc,calculated);
+        const auto expected=60.*100.*1200.+std::numbers::pi*(30.*30.-27.*27.)*1000.;
+        require(std::abs(values.at("model.volume")-expected)<1.e-4,"IFC units or volume changed");
+        require(values.at("model.mass")==0.,"IFC reference added building mass to the product");
+    } else {
+        interchange::HistoryRecovery report;
+        auto result=interchange::import_step_part(document::PartDocument::create_default(),{},source,{},false,{},original,&report);
+        require(!result.calculated.empty() && result.calculated.back().has_solid(),"Missing imported solid");
+        result.document.save(dir/"converted.prtz",result.calculated);
+        auto loaded=document::PartDocument::load(dir/"converted.prtz");
+        auto again=kernel::OcctKernel{}.evaluate_history(loaded.kernel_operations());
+        require(!again.empty() && again.back().has_solid() &&
+                std::abs(again.back().volume-result.calculated.back().volume)<1.e-5,"Converted file regeneration");
+        std::cout<<"converted "<<result.calculated.size()<<" steps, inferred "<<report.inferred<<'\n';
+    }
+}
+
 int main(int argc,char** argv) {
  try {
+    if(argc==3 && std::string_view(argv[1])=="--check-converter") {
+        QCoreApplication app(argc,argv);
+        converter_contract(QFileInfo(app.arguments().at(2)).absoluteFilePath());
+        return 0;
+    }
     if(argc==3 && std::string_view(argv[1])=="--check-neutral-plate") {
         neutral_plate_contract(std::filesystem::u8path(argv[2]));
         return 0;

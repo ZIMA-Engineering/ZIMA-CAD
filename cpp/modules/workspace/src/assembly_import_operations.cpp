@@ -5,9 +5,12 @@
 #include <zima/interchange/interchange.hpp>
 #include <zima/interchange/neu.hpp>
 #include <zima/interchange/freecad.hpp>
+#include <zima/interchange/solidworks.hpp>
 #include <zima/document/file_path.hpp>
 #include <zima/document/precision.hpp>
 #include <set>
+#include <algorithm>
+#include <cctype>
 #include <type_traits>
 
 namespace zima::workspace {
@@ -96,11 +99,12 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
     if(format!=interchange::Format::Step &&
        format!=interchange::Format::Iges &&
        format!=interchange::Format::Neu &&
+       format != interchange::Format::SolidWorks &&
        format!=interchange::Format::FreeCad &&
        format!=interchange::Format::Stl &&
        format!=interchange::Format::Dxf)
         throw ImportOperationError("unsupported_format",
-            "Assembly import supports STEP, IGES, STL, DXF, NEU and FreeCAD.");
+            "Assembly import supports STEP, IGES, STL, DXF, NEU, FreeCAD and SolidWorks.");
     if(!std::filesystem::is_regular_file(source))
         throw ImportOperationError("file_not_found","The import source file does not exist.");
     if(!options.geometry.sketch_id.empty())
@@ -136,19 +140,26 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
         if(encoded.ec!=std::errc{})throw std::invalid_argument("Cannot encode Sheet Cut tolerance.");
         const std::string cut_tolerance_text(tolerance,encoded.ptr);
         std::optional<document::PartDocument> defaults;
-        if(templates && (format==interchange::Format::Step ||
+        if(templates && (format==interchange::Format::Step || format==interchange::Format::SolidWorks ||
                 format==interchange::Format::Iges ||
                 format==interchange::Format::Neu ||
                 format==interchange::Format::FreeCad ||
                 format==interchange::Format::Stl)) {
             defaults=part_from_template(*templates);
         }
+        // An IFC reference is one component, with a separate imported Body
+        // per STEP product. Never create a native Part per building element.
+        auto extension=geometry.transfer_source.extension().string();
+        std::ranges::transform(extension,extension.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        const bool grouped_ifc=format==interchange::Format::Step&&extension==".ifc";
         if(format==interchange::Format::Neu && interchange::neutral_assembly(source)) {
             imported=interchange::import_neu_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.step_stop);
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
-        } else if(format==interchange::Format::Step) {
-            imported=interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop,geometry.blender_source);
+        } else if((format==interchange::Format::Step&&!grouped_ifc) || format==interchange::Format::SolidWorks) {
+            imported=format==interchange::Format::SolidWorks?
+                interchange::import_solidworks_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.step_stop):
+                interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop,geometry.transfer_source);
             report.skipped_step_parts=imported->skipped_parts;
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
@@ -156,7 +167,9 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
             auto doc=templates?part_from_template(*templates):document::PartDocument::create_default();
             doc.name=document::path_to_utf8(interchange::exchange_stem(source));doc.document_precision=precision;doc.document_units=units;
             interchange::StepImportedPart part;
-            if(format==interchange::Format::Iges)
+            if(grouped_ifc)
+                part=interchange::import_step_part(std::move(doc),{},source,geometry.mesh_deflection,false,geometry.step_stop,geometry.transfer_source);
+            else if(format==interchange::Format::Iges)
                 part=interchange::import_iges_part(std::move(doc),{},source,
                     geometry.mesh_deflection);
             else if(format==interchange::Format::FreeCad)
@@ -184,7 +197,7 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
     };
     const auto check_cancelled=[format,options] {
         if(format==interchange::Format::Step || format==interchange::Format::Neu ||
-           format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.geometry.step_stop);
+           format==interchange::Format::SolidWorks || format==interchange::Format::FreeCad)kernel::check_step_cancelled(options.geometry.step_stop);
     };
     job.prepare_write=[state,check_cancelled,unchanged,source,options,owner,before=std::move(before)](Workspace& live) {
         auto& directory=*state->output;auto& imported=state->imported;auto& report=state->report;

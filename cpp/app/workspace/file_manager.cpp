@@ -74,8 +74,9 @@ public:
                                 interchange::neutral_assembly(file);
         assembly_->setEnabled(source.suffix().compare("glb",Qt::CaseInsensitive)!=0);
         part->setEnabled(!assemblyOnly);
-        part->setChecked(!assemblyOnly);
-        assembly_->setChecked(assemblyOnly);
+        const bool asAssembly=assemblyOnly || source.suffix().compare("sldasm",Qt::CaseInsensitive)==0;
+        part->setChecked(!asAssembly);
+        assembly_->setChecked(asAssembly);
         choices->addWidget(part);
         choices->addWidget(assembly_);
         form->addRow(tr("Typ dokumentu"),choices);
@@ -163,7 +164,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         if(!path.endsWith(".glb",Qt::CaseInsensitive)&&
            interchange::external_step::application(QFileInfo(path).suffix()).isEmpty()&&
            format!=interchange::Format::Step&&format!=interchange::Format::Iges&&
-           format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
+           format!=interchange::Format::SolidWorks&&format!=interchange::Format::Neu&&format!=interchange::Format::FreeCad&&format!=interchange::Format::Stl) {
             static_cast<void>(open_document_path(path,true));
             return;
         }
@@ -231,7 +232,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 }
                 const auto error=create_document(type,name);
                 if(!error.isEmpty()){QMessageBox::warning(this,tr("Import nelze provést"),error);return;}
-                import_selected_file(transfer,mesh,direct,invalid,recover,via=="Blender"?path:QString{});
+                import_selected_file(transfer,mesh,direct,invalid,recover,via.isEmpty()?QString{}:path);
                 tab_import::retain_input(this,QString::fromStdString(workspace_.displayed_document_id()),staging);
             };
             QTimer::singleShot(0,this,[this,path,type,format,ready,start] {

@@ -34,6 +34,7 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     const bool step=!via.isEmpty() || suffix=="stp" || suffix=="step";
     static const QRegularExpression neutral(QStringLiteral(R"(\.neu(?:\.\d+)?$)"),QRegularExpression::CaseInsensitiveOption);
     row(tr("Formát"),!via.isEmpty()?via+QStringLiteral(" → STEP"):step?QStringLiteral("STEP"):
+        (suffix=="sldprt" || suffix=="sldasm")?QStringLiteral("SolidWorks → OpenSWX"):
         suffix=="fcstd"?QStringLiteral("FreeCAD"):
         neutral.match(file.fileName()).hasMatch()?QStringLiteral("Pro/E NEU"):QStringLiteral("IGES"),"importFormat");
     if(step&&via.isEmpty()) {
@@ -56,7 +57,7 @@ ImportOptionsDialog::ImportOptionsDialog(const QString& path,double default_defl
     deflection_->setSingleStep(0.05);deflection_->setSuffix(tr(" mm"));
     form->addRow(tr("Jemnost zobrazení — odchylka"),deflection_);
     content_layout()->addLayout(form);
-    if(step) {
+    if(step&&suffix!="ifc") {
         invalid_step_geometry_=new QCheckBox(tr("Allow invalid STEP geometry"),this);
         invalid_step_geometry_->setObjectName("importAllowInvalidStepGeometry");
         invalid_step_geometry_->setChecked(false);

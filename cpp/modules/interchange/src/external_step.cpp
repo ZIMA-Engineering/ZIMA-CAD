@@ -1,6 +1,9 @@
 #include <zima/interchange/external_step.hpp>
 #include "blender_script.hpp"
 #include <QDir>
+#include <QCoreApplication>
+#include <QJsonArray>
+#include <algorithm>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -13,17 +16,72 @@ namespace zima::interchange::blender {
 bool sceneToStep(const QString&, const QString&);
 }
 namespace zima::interchange::external_step {
+namespace {
+constexpr qint64 outputLimit=512LL*1024*1024;
+
+bool run(const QString& program,const QTemporaryDir& staging,const QStringList& args,const QStringList& outputs) {
+    QProcess process;
+    process.setWorkingDirectory(staging.path());
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.start(program, args);
+    if (!process.waitForStarted(10000))
+        return {};
+    QElapsedTimer timer;
+    timer.start();
+    while (!process.waitForFinished(200)) {
+        if (process.state() == QProcess::NotRunning)
+            break;
+        if (timer.elapsed() > 120000 || std::ranges::any_of(outputs,[](const auto& file){return QFileInfo(file).size()>outputLimit;})) {
+            process.kill();
+            process.waitForFinished();
+            return {};
+        }
+    }
+    return process.exitStatus()==QProcess::NormalExit && process.exitCode()==0;
+}
+
+// Accept a single, self-contained design only when MitCad reports that
+// its final replay matches the bodies saved by the authoring application.
+bool replay(const QString& program,const QTemporaryDir& staging,const QString& suffix,const QString& input) {
+    const auto model=staging.filePath("input.mitcad");
+    const auto report=staging.filePath("report.json");
+    if(!run(program,staging,{"import-"+suffix,input,"--save","input.mitcad","--report","report.json"},{model,report}))return false;
+    const QFileInfo saved(model),diagnostics(report);
+    if(!saved.isFile()||saved.isSymLink()||saved.size()<=0||saved.size()>outputLimit||
+       !diagnostics.isFile()||diagnostics.isSymLink()||diagnostics.size()>16*1024*1024)return false;
+    QFile file(report);
+    if(!file.open(QIODevice::ReadOnly))return false;
+    const auto root=QJsonDocument::fromJson(file.readAll()).object();
+    const auto designs=root["designs"].toArray();
+    if(suffix=="f3d"&&designs.size()!=1)return false;
+    const auto design=suffix=="f3d"?designs.first().toObject():root["design"].toObject();
+    const auto components=design["components"].toObject();
+    return design["replay_result"].toString()=="matching"&&!design["bodies"].toArray().isEmpty()&&
+        design["extra_bodies"].toArray().isEmpty()&&components["external"].toInt(-1)==0&&
+        components["linked"].toInt(-1)==0;
+}
+}
 QString executable(const QString& suffix) {
     const auto product = application(suffix);
     if (product.isEmpty())
         return {};
     const bool mc = product == "MitCad";
     const bool blend = product == "Blender";
-    const auto overridePath = qEnvironmentVariable(blend ? "ZIMA_BLENDER" : mc ? "ZIMA_MITCAD_CLI" : "ZIMA_SOLIDCRAFT_CLI");
+    const bool ifc=product=="IfcOpenShell";
+    const auto overridePath = qEnvironmentVariable(ifc ? "ZIMA_IFCCONVERT" : blend ? "ZIMA_BLENDER" : mc ? "ZIMA_MITCAD_CLI" : "ZIMA_SOLIDCRAFT_CLI");
     QStringList candidates;
     if (!overridePath.isEmpty())
         candidates << overridePath;
     else {
+        if((mc||ifc)&&QCoreApplication::instance()) {
+            auto path=QDir(QCoreApplication::applicationDirPath()).filePath(ifc?"ifc/IfcConvert":"mitcad/bin/mitcad-cli");
+#ifdef Q_OS_WIN
+            path+=".exe";
+#endif
+            candidates<<path;
+        }
 #ifdef Q_OS_WIN
         const auto install = qEnvironmentVariable("ProgramFiles");
         const auto local = qEnvironmentVariable("LOCALAPPDATA");
@@ -33,10 +91,10 @@ QString executable(const QString& suffix) {
             QDir foundation(install + "/Blender Foundation");
             for (const auto& dir : foundation.entryList({"Blender *"}, QDir::Dirs, QDir::Name | QDir::Reversed))
                 candidates << foundation.filePath(dir + "/blender.exe");
-        } else if (!install.isEmpty())
+        } else if (!ifc && !install.isEmpty())
             candidates << install + (mc ? "/Mitcad/bin/mitcad-cli.exe" : "/SolidCraft/solidcraft-cli.exe");
 #else
-        const auto name = blend ? QStringLiteral("blender") : mc ? QStringLiteral("mitcad-cli") : QStringLiteral("solidcraft-cli");
+        const auto name = ifc ? QStringLiteral("IfcConvert") : blend ? QStringLiteral("blender") : mc ? QStringLiteral("mitcad-cli") : QStringLiteral("solidcraft-cli");
         candidates << "/usr/local/bin/" + name << "/usr/bin/" + name;
 #endif
     }
@@ -53,13 +111,16 @@ QString convert(const QString& program, const QString& source, const QTemporaryD
     const auto product = application(original.suffix());
     const bool mc = product == "MitCad";
     const qint64 inputLimit = (mc ? 32LL : 256LL) * 1024 * 1024;
-    constexpr qint64 outputLimit = 512LL * 1024 * 1024;
+    const bool ifc=product=="IfcOpenShell";
+    const auto suffix=original.suffix().toLower();
+    const bool autodesk=mc&&(suffix=="f3d"||suffix=="ipt");
     if (product.isEmpty() || !QFileInfo(program).isAbsolute() || !staging.isValid() || !original.isFile() ||
         original.size() <= 0 || original.size() > inputLimit)
         return {};
     const bool blend = product == "Blender";
-    const QString name = blend ? "input.blend" : mc ? "input.mitcad" : "input.sc";
-    QFile input(staging.filePath(name));
+    const QString name=mc?"input.mitcad":"input."+suffix;
+    const auto local=autodesk?"source."+suffix:name;
+    QFile input(staging.filePath(local));
     if (!QFile::copy(source, input.fileName()) || !input.open(QIODevice::ReadOnly) ||
         input.size() > inputLimit)
         return {};
@@ -70,6 +131,11 @@ QString convert(const QString& program, const QString& source, const QTemporaryD
         if (!script.open(QIODevice::NewOnly | QIODevice::WriteOnly) ||
             script.write(blender::script) != sizeof(blender::script) - 1 || !script.flush())
             return {};
+    } else if (ifc) {
+        if(!input.read(64).trimmed().startsWith("ISO-10303-21;"))return {};
+    } else if (autodesk) {
+        const auto header=input.read(8);
+        if(suffix=="ipt"?header!=QByteArray::fromHex("d0cf11e0a1b11ae1"):!header.startsWith(QByteArray::fromHex("504b0304")))return {};
     } else if (mc) {
         const auto doc = QJsonDocument::fromJson(input.readAll()).object();
         if (doc["format"].toString() != "mitcad" || !doc["features"].isArray())
@@ -77,36 +143,23 @@ QString convert(const QString& program, const QString& source, const QTemporaryD
     } else if (input.read(4) != QByteArrayLiteral("PK\x03\x04"))
         return {};
     input.close();
-    const QString result = "exchange.step";
+    if(autodesk&&!replay(program,staging,suffix,local))return {};
+    const QString result=ifc?"exchange.stp":"exchange.step";
     QFile output(staging.filePath(result));
     if (output.exists())
         return {};
-    const auto args = blend ? QStringList{"--background", "--factory-startup", "--disable-autoexec",
+    const auto args = ifc ? QStringList{"--fail-on-error","--use-element-guids","--use-world-coords","--no-progress",name,result}
+                         : blend ? QStringList{"--background", "--factory-startup", "--disable-autoexec",
                                 "--python-exit-code", "1", "--python", staging.filePath("export.py"), "--",
                                 "--scene", input.fileName(), staging.filePath("scene.json")}
                          : mc ? QStringList{"export", name, result, "--unit", "mm", "--schema", "ap214"}
                          : QStringList{"run", "--in", name, "--out", result, "--quiet"};
-    QProcess process;
-    process.setWorkingDirectory(staging.path());
-    process.setStandardInputFile(QProcess::nullDevice());
-    process.setStandardOutputFile(QProcess::nullDevice());
-    process.setStandardErrorFile(QProcess::nullDevice());
-    process.start(program, args);
-    if (!process.waitForStarted(10000))
-        return {};
-    QElapsedTimer timer;
-    timer.start();
-    while (!process.waitForFinished(200)) {
-        if (process.state() == QProcess::NotRunning)
-            break;
-        if (timer.elapsed() > 120000 || QFileInfo(output).size() > outputLimit) {
-            process.kill();
-            process.waitForFinished();
-            return {};
-        }
+    if(!run(program,staging,args,{output.fileName()}))return {};
+    if(ifc) {
+        // This optional report exists only until the private import finishes.
+        const auto xml=staging.filePath("ifc-products.xml");
+        if(!run(program,staging,{"--no-progress",name,"ifc-products.xml"},{xml}))QFile::remove(xml);
     }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
-        return {};
     if (blend) {
         QFile rig(staging.filePath("scene.glb"));
         if (rig.exists()) {

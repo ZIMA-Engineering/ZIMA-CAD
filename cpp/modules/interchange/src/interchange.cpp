@@ -9,6 +9,7 @@ Format format_from_path(const std::filesystem::path& path) {
     auto extension = path.extension().string();
     std::ranges::transform(extension, extension.begin(),
         [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
+    if (extension == ".sldprt" || extension == ".sldasm") return Format::SolidWorks;
     if (extension == ".fcstd") return Format::FreeCad;
     if (extension == ".neu") return Format::Neu;
     if (extension.size() > 1 && extension.find_first_not_of("0123456789", 1) == std::string::npos) {
@@ -37,7 +38,8 @@ bool supports(Format format, Direction direction, Context context) {
     if (direction == Direction::Import) {
         if (format == Format::Dxf) return true;
         if (format == Format::Step || format == Format::Iges ||
-            format == Format::Stl || format == Format::Neu || format == Format::FreeCad) return context != Context::Sketch;
+            format == Format::Stl || format == Format::Neu || format == Format::FreeCad ||
+            format == Format::SolidWorks) return context != Context::Sketch;
         return false;
     }
     if (format == Format::Dxf) return context == Context::Sketch;

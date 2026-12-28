@@ -8,7 +8,10 @@ inline QString application(const QString& suffix) {
         return QStringLiteral("Blender");
     if (suffix.compare("sc", Qt::CaseInsensitive) == 0)
         return QStringLiteral("SolidCraft");
-    if (suffix.compare("mitcad", Qt::CaseInsensitive) == 0)
+    if (suffix.compare("ifc", Qt::CaseInsensitive) == 0)
+        return QStringLiteral("IfcOpenShell");
+    if (suffix.compare("mitcad", Qt::CaseInsensitive) == 0 ||
+        suffix.compare("f3d", Qt::CaseInsensitive) == 0 || suffix.compare("ipt", Qt::CaseInsensitive) == 0)
         return QStringLiteral("MitCad");
     return {};
 }

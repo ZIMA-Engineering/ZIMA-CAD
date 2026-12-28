@@ -1,5 +1,32 @@
 # Import through shared model transactions
 
+## SolidWorks, Autodesk and IFC
+
+Choose **File → Import** in a Part or Assembly. Alternatively enable external
+files in the file manager and double-click a supported source. Install the
+[optional converters](development/20261228-cad-interchange.md) before use.
+The command runs local software with your account permissions. Use trusted
+models and converter installations.
+
+- **SolidWorks** opens SLDPRT or SLDASM with OpenSWX. Keep referenced files
+  beside the source Assembly in their original relative locations. Double-click
+  defaults to an Assembly for SLDASM. Rebuild stale sources in SolidWorks.
+  Compare placements and counts with the original independent of converter
+  success. The source limit is 512 MiB. The helper has two minutes to finish.
+- **Fusion** F3D and **Inventor** IPT use MitCad CLI for a self-contained
+  document of at most 32 MiB. Each conversion stage has a two-minute limit.
+  Check the final geometry against the original. No IAM, F3Z or live links.
+- For a Part, leave **Recover editable features and sketches** enabled to try
+  one rectangular extrusion, a plate with circular through holes, a cylinder
+  or a concentric tube. Check the inferred dimensions and direction before
+  editing. An unmatched valid transfer remains an imported Body. Disable
+  recovery to request the transferred BREP directly.
+- **IFC** uses IfcConvert and accepts a STEP Physical File up to 256 MiB.
+  An Assembly receives one native component per file, with imported Bodies
+  for its products. Hide the component to hide the whole group. See the
+  [IFC trial](../tools/ifc/README.md) for coordinates, mass treatment,
+  limitations and a separate technology export.
+
 ## Blender models in a Part
 
 In **Files → External → Blender · glTF**, double-click a GLB or BLEND model.
@@ -201,7 +228,7 @@ The editor does not search for a converter beside the drawing.
 
 ## Stage scope
 
-Import menus and `import.step`, `import.iges`, `import.neu`, `import.fcstd`, `import.stl`, `import.dxf` share
+Import menus and `import.step`, `import.iges`, `import.solidworks`, `import.neu`, `import.fcstd`, `import.stl`, `import.dxf` share
 `workspace::import_part` for Part and `workspace::import_assembly` for Assembly.
 Targeted DXF into an existing sketch uses `workspace::import_sketch`; GUI drafts and
 committed command targets share `prepare_sketch_dxf`. Geometry conversion stays in
@@ -216,6 +243,12 @@ Assemblies. Exports: [EXPORT_COMMANDS.md](EXPORT_COMMANDS.md).
 
 - `import.step path [mesh_deflection_mm] [output_directory]`
 - `import.iges path [mesh_deflection_mm] [output_directory]`
+- `import.solidworks` takes a path and optional `mesh_deflection_mm`. Use the
+  named Boolean `recover_history` for a Part (CLI default false). For an
+  Assembly use `insert_components_directly` or `output_directory` as for STEP.
+  For example, with a Part active use
+  `{"command":"import.solidworks","arguments":{"path":"plate.SLDPRT","recover_history":true}}`.
+  Check the returned `history.inferred` and `history.frozen` flags.
 - `import.neu path [mesh_deflection_mm] [insert_components_directly] [output_directory]`
   reads a [Pro/E Neutral solid or assembly](development/20261214-proe-neutral-reader.md).
   Use one copy per component alongside the assembly file. Both `.neu` and

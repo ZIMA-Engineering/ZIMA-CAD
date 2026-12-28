@@ -63,18 +63,20 @@ template<class Document> std::map<std::string,double> physical_values_from_total
 // The original source name is retained even when a temporary STEP was
 // used for transfer. Only the imported Body is a design reference. A
 // separately authored Body in the same Part still contributes material.
-inline bool blender_reference(const HistoryContainer& item) {
+inline bool non_material_reference(const HistoryContainer& item) {
     if (item.feature_kind!=FeatureKind::ImportedStep || item.suppressed) return false;
     const auto& path=item.imported_step.source_path;
     if(path.starts_with(kernel::figure::glbPrefix))return true;
-    constexpr std::string_view suffix=".blend";
-    return path.size()>=suffix.size() && std::equal(suffix.begin(),suffix.end(),
-        path.end()-suffix.size(),[](char a,unsigned char b){return a==std::tolower(b);});
+    const auto ends=[&](std::string_view suffix) {
+        return path.size()>=suffix.size() && std::equal(suffix.begin(),suffix.end(),
+            path.end()-suffix.size(),[](char a,unsigned char b){return a==std::tolower(b);});
+    };
+    return ends(".blend") || ends(".ifc");
 }
 
-inline std::set<std::string> blender_reference_bodies(const PartDocument& doc) {
+inline std::set<std::string> non_material_reference_bodies(const PartDocument& doc) {
     std::set<std::string> excluded;
-    for(const auto& item:doc.history)if(blender_reference(item)) {
+    for(const auto& item:doc.history)if(non_material_reference(item)) {
         if(const auto* body=doc.body_owner_for_object(item.id))
             excluded.insert(body->scope.id);
     }
@@ -85,7 +87,7 @@ inline std::set<std::string> blender_reference_bodies(const PartDocument& doc) {
 // rather than subtracting a large reference from a small manufactured Part.
 inline std::optional<double> material_volume_override(const PartDocument& doc,
         const kernel::BodyResult& result) {
-    const auto excluded=blender_reference_bodies(doc);
+    const auto excluded=non_material_reference_bodies(doc);
     if(excluded.empty())return {};
     double total=0;
     for(const auto& id:result.kernel_compound_bodies) {
@@ -114,7 +116,7 @@ inline std::optional<double> part_result_mass_kg(const PartDocument& doc,const k
     if(!stock&&!doc.body_history.has_material_overrides())
         return part_mass_kg(doc,material_volume_override(doc,result).value_or(std::abs(result.volume)),
                             material_density_kg_mm3(doc));
-    const auto excluded=blender_reference_bodies(doc);
+    const auto excluded=non_material_reference_bodies(doc);
     double mass=figure_mass_kg(doc),volume=0.;
     for(const auto& id:result.kernel_compound_bodies) {
         const auto it=result.body_outputs.find(id);

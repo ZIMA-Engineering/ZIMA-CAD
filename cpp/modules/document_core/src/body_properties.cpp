@@ -45,7 +45,7 @@ std::vector<BodyPropertiesInput> body_properties_inputs(const PartDocument& doc,
         out.push_back({&found->second[count-1],body->scope.translation(),body->scope.rotation_degrees(),record.body_id});
     } else if(!doc.body_history.bodies().empty()) {
         const auto end=boundary(doc.body_history.order(),record.after_object_id);
-        const auto excluded=blender_reference_bodies(doc);
+        const auto excluded=non_material_reference_bodies(doc);
         for(const auto& id:doc.body_history.available_before(end)) {
             if(excluded.contains(id))continue;
             if(const auto* body=doc.body_history.find(id);body&&body->suppressed)continue;
@@ -74,7 +74,7 @@ BodyProperties evaluate_body_properties(const PartDocument& doc,const std::vecto
     row.volume=0;row.area=0;row.integrals.reset();row.mass_integrals.reset();row.surface_centroid.reset();row.error.clear();
     row.density_kg_mm3=body_density_kg_mm3(doc,row.body_id);
     try {
-        if(!row.body_id.empty()&&blender_reference_bodies(doc).contains(row.body_id))row.density_kg_mm3.reset();
+        if(!row.body_id.empty()&&non_material_reference_bodies(doc).contains(row.body_id))row.density_kg_mm3.reset();
         const auto inputs=body_properties_inputs(doc,calculated,row);
         const bool mixed=row.body_id.empty()&&doc.body_history.has_material_overrides();
         struct Weighted {double volume;kernel::VolumeIntegrals integrals;double density;};std::vector<Weighted> values;

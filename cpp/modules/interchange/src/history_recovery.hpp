@@ -2,6 +2,7 @@
 #include <zima/interchange/history_recovery.hpp>
 #include <zima/interchange/step_model.hpp>
 #include <zima/kernel/step_source_document.hpp>
+#include <zima/kernel/occt_kernel.hpp>
 #include <TopoDS_Shape.hxx>
 #include <Standard_Failure.hxx>
 #include <stdexcept>
@@ -31,6 +32,10 @@ public:
     StepImportedPart finish(const PartDocument&,const std::vector<kernel::BodyResult>&,
         const TopoDS_Shape&,HistoryRecovery&);
 };
+
+// Infer only a verified native extrusion from a single saved body.
+std::optional<StepImportedPart> infer_prism(const PartDocument&,const std::vector<kernel::BodyResult>&,
+    const std::filesystem::path&,const kernel::FrozenStepComponent&,std::stop_token,HistoryRecovery&);
 
 template<class Build>
 std::optional<StepImportedPart> attempt(std::stop_token stop, Build build) {

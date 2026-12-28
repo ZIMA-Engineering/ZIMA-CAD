@@ -62,10 +62,12 @@ void workspace_detail::show_import_options(QWidget* owner,QDialog*& active,const
                                      :new_part_from_template(settings).document_precision;
         const auto source=std::filesystem::u8path(path.toStdString());
         const auto type=interchange::format_from_path(source);
-        const bool direct=assembly && type!=interchange::Format::FreeCad &&
+        const bool direct=assembly && type!=interchange::Format::FreeCad && !path.endsWith(".ifc",Qt::CaseInsensitive) &&
             (type!=interchange::Format::Neu || interchange::neutral_assembly(source));
         auto* dialog=new ImportOptionsDialog(path,document::precision_value(precision,"mesh_deflection",0.1),owner,direct,
             !assembly && (type==interchange::Format::FreeCad ||
+                QFileInfo(path).suffix().compare("sldprt",Qt::CaseInsensitive)==0 ||
+                path.endsWith(".f3d",Qt::CaseInsensitive)||path.endsWith(".ipt",Qt::CaseInsensitive)||
                 (type==interchange::Format::Neu && !interchange::neutral_assembly(source))));
         active=dialog;
         QObject::connect(dialog,&QDialog::finished,owner,[&active,dialog] {
@@ -90,14 +92,14 @@ void AssemblyWorkspaceWindow::import_file() {
         application_settings_.text("menu.file.import", tr("Importovat")),
         QString::fromStdString(working_directory_.string()),
         application_settings_.text("file.filter.import",
-            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.blend *.glb *.sc *.mitcad);;"
-               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)")),
+            tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.SLDPRT *.sldprt *.SLDASM *.sldasm *.f3d *.F3D *.ipt *.IPT *.ifc *.IFC *.blend *.glb *.sc *.mitcad);;"
+               "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;SolidWorks (*.SLDPRT *.sldprt *.SLDASM *.sldasm);;Fusion (*.f3d *.F3D);;Inventor (*.ipt *.IPT);;IFC (*.ifc *.IFC);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)")),
         application_settings_.translations);
     if (path.isEmpty()) return;
     import_selected_file(path);
 }
 
-void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry, bool recover_history, const QString& blender_source) {
+void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::optional<double> mesh_deflection, bool insert_components_directly, bool allow_invalid_step_geometry, bool recover_history, const QString& transfer_source) {
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
@@ -113,9 +115,9 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         const auto id=workspace_.active_document_id();
         if(!mesh_deflection) {
             show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
-                [this,path,id](double mesh,bool direct,bool invalid,bool) {
+                [this,path,id](double mesh,bool direct,bool invalid,bool recover) {
                     if(workspace_.active_document_id()!=id||!active_sketch_id_.empty())return;
-                    import_selected_file(path,mesh,direct,invalid,false);
+                    import_selected_file(path,mesh,direct,invalid,recover);
                 });
             return;
         }
@@ -142,14 +144,15 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             return;
         }
         if(workspace_.active_document_id()==id && active_sketch_id_.empty()){
-            import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,false,via=="Blender"?path:QString{});
+            import_selected_file(transfer,mesh_deflection,insert_components_directly,allow_invalid_step_geometry,recover_history,path);
             tab_import::retain_input(this,QString::fromStdString(workspace_.displayed_document_id()),staging);
         }
         return;
     }
     const bool neu=format==interchange::Format::Neu;
     const bool freecad=format==interchange::Format::FreeCad;
-    const bool cancellable=neu || freecad || format==interchange::Format::Step;
+    const bool sw=format==interchange::Format::SolidWorks;
+    const bool cancellable=sw || neu || freecad || format==interchange::Format::Step;
     if (!zima::interchange::supports(
             format, zima::interchange::Direction::Import, context)) {
         QMessageBox::warning(this, tr("Import nelze provést"), QString::fromStdString(
@@ -161,12 +164,12 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             format == zima::interchange::Format::Iges)) {
         const auto target_id=workspace_.active_document_id();
         show_import_options(this,properties_dialog_,application_settings_,path,context==interchange::Context::Assembly,
-            [this,path,target_id,blender_source](double mesh,bool direct,bool invalid,bool recover) {
+            [this,path,target_id,transfer_source](double mesh,bool direct,bool invalid,bool recover) {
                 if(workspace_.active_document_id()!=target_id || !active_sketch_id_.empty()) {
                     QMessageBox::warning(this,tr("Import nelze provést"),tr("Cílový dokument se během nastavení importu změnil."));
                     return;
                 }
-                import_selected_file(path,mesh,direct,invalid,recover,blender_source);
+                import_selected_file(path,mesh,direct,invalid,recover,transfer_source);
             });
         return;
     }
@@ -195,7 +198,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         }catch(const std::exception& error){finish_status_operation(tr("Import selhal"),false);QMessageBox::warning(this,tr("Import selhal"),tr(error.what()));}
         return;
     }
-    const auto cancelled=freecad?tr("FreeCAD import cancelled"):
+    const auto cancelled=sw?tr("SolidWorks import cancelled"):freecad?tr("FreeCAD import cancelled"):
         neu?tr("NEU import cancelled"):tr("STEP import cancelled");
     const auto id=workspace_.active_document_id();
     const auto tab=QString::fromStdString(workspace_.displayed_document_id());
@@ -210,7 +213,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     options.mesh_deflection=mesh_deflection;
     options.allow_invalid_step_geometry=allow_invalid_step_geometry;
     options.recover_history=recover_history;
-    options.blender_source=std::filesystem::path(blender_source.toStdU16String());
+    options.transfer_source=std::filesystem::path(transfer_source.toStdU16String());
     if(cancellable)options.step_stop=stop->get_token();
     const auto start=[=,this](auto job,auto completed) {
         auto* poll=new QTimer(this);
@@ -240,7 +243,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             line->addWidget(cancel);
             connect(cancel,&QPushButton::clicked,poll,[=,this]{
                 stop->request_stop();cancel->setEnabled(false);
-                cancel->setText(freecad?tr("Cancelling FreeCAD import…"):
+                cancel->setText(sw?tr("Cancelling SolidWorks import…"):freecad?tr("Cancelling FreeCAD import…"):
                     neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
                 panel->adjustSize();
             });
@@ -328,7 +331,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                             if (!warnings.contains(QString::fromStdString(warning))) warnings << QString::fromStdString(warning);
                         inform(current, tr("Upozornění importu DXF"), warnings.join("\n"));
                     }
-                } else if(format==zima::interchange::Format::Step)
+                } else if(format==zima::interchange::Format::Step&&!recover_history)
                     finish(tr("STEP importován: %1 těles").arg(
                         report.body_ids.size()));
                 else if(format==zima::interchange::Format::Iges)
@@ -342,12 +345,14 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                             QStringList details;
                             for(const auto& item:r.skipped) details<<QString::fromStdString(item);
                             inform(current,tr("Nastavení importu"),r.inferred?
-                                tr("NEU sketches and end conditions were inferred from the final solid. Check them before editing."):
+                                ((sw||format==interchange::Format::Step)?tr("The sketch and extrusion were inferred from the final solid. Check the dimensions and direction before editing."):
+                                    tr("NEU sketches and end conditions were inferred from the final solid. Check them before editing.")):
                                 tr("The shape matches. These dependencies were not transferred. Check the sketches before editing.")+
                                     "\n"+details.mid(0,12).join("\n")+(details.size()>12?"\n…":""));
                         }
                     }
                 }
+                else if(sw) finish(tr("SolidWorks model imported"));
                 else if(neu) finish(tr("NEU imported"));
                 else if(freecad) finish(tr("FreeCAD imported"));
                 else finish(tr("STL importován"));

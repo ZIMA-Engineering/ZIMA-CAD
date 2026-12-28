@@ -11,6 +11,7 @@ public:
     StepProductError(Code code,const char* message):std::runtime_error(message),code(code){}
     Code code;
 };
+struct HistoryRecovery;
 struct StepImportedPart {
     document::PartDocument document;
     std::vector<kernel::BodyResult> calculated;
@@ -36,10 +37,11 @@ struct StepAssemblyImport {
 // Explicit import transactions. No files or open documents are mutated here.
 StepImportedPart import_step_part(document::PartDocument document,
     const std::vector<kernel::BodyResult>& previous, const std::filesystem::path& source, std::optional<double> mesh_deflection = {}, bool allow_invalid_geometry = false,
-    std::stop_token stop = {}, const std::filesystem::path& blender_source = {});
+    std::stop_token stop = {}, const std::filesystem::path& original_source = {},
+    HistoryRecovery* inferred_history = nullptr);
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     const std::filesystem::path& directory, const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection = {}, bool allow_invalid_geometry = false,
-    std::stop_token stop = {}, const std::filesystem::path& blender_source = {});
+    std::stop_token stop = {}, const std::filesystem::path& original_source = {});
 kernel::StepProduct step_product(const document::PartDocument& document,
     const std::vector<kernel::BodyResult>& calculated);
 kernel::StepProduct step_product(const assembly::AssemblyDocument& document,

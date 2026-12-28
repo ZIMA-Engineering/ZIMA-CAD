@@ -4,6 +4,8 @@
 #include <zima/interchange/step_model.hpp>
 #include <zima/assembly/physical_properties.hpp>
 #include <zima/interchange/step.hpp>
+#include "history_recovery.hpp"
+#include "ifc_labels.hpp"
 #include <zima/document/precision.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/step_source_document.hpp>
@@ -125,7 +127,7 @@ std::optional<kernel::StepProduct> snapshot_product(const assembly::OccurrenceSn
 }
 StepImportedPart import_step_part(document::PartDocument doc,
         const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
-        std::stop_token stop, const std::filesystem::path& blender_source) {
+        std::stop_token stop, const std::filesystem::path& original_source, HistoryRecovery* inferred_history) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
@@ -133,7 +135,9 @@ StepImportedPart import_step_part(document::PartDocument doc,
     auto started=std::chrono::steady_clock::now();
     const auto phase=[&](const char* name){const auto now=std::chrono::steady_clock::now();if(profile)std::fprintf(stderr,"STEP Part %s: %.3f ms\n",name,std::chrono::duration<double,std::milli>(now-started).count());started=now;};
     auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop);
-    const auto nodes=inspect_step_parts(*prepared);
+    auto nodes=inspect_step_parts(*prepared);
+    if(!original_source.empty() && QString::fromStdU16String(original_source.extension().u16string()).compare(".ifc",Qt::CaseInsensitive)==0)
+        label_ifc_products(nodes,absolute);
     phase("source and product inspection");
     std::vector<document::HistoryContainer> containers;
     std::vector<kernel::StepRequest> requests;
@@ -143,7 +147,7 @@ StepImportedPart import_step_part(document::PartDocument doc,
     std::vector<std::size_t> occurrence_definitions;
     for(const auto& node:nodes)if(!node.assembly) {
         auto container=document::PartDocument::create_imported_step_container(
-            blender_source.empty()?absolute:std::filesystem::absolute(blender_source),node.definition_id,node.name);
+            original_source.empty()?absolute:std::filesystem::absolute(original_source),node.definition_id,node.name);
         container.imported_step.mesh_deflection=mesh_deflection;
         container.imported_step.allow_invalid_geometry=allow_invalid_geometry;
         const auto [it,first]=definitions.try_emplace(node.definition_id,requests.size());
@@ -159,6 +163,15 @@ StepImportedPart import_step_part(document::PartDocument doc,
     auto frozen=kernel.freeze_step_components(requests,prepared.get());
     phase("topology capture and native archive");
     prepared.reset();
+    if(inferred_history)*inferred_history={};
+    if(inferred_history && nodes.size()==1 && frozen.size()==1) {
+        const auto& node=nodes.front();
+        if(node.global_x==0 && node.global_y==0 && node.global_z==0 &&
+           node.global_rotation_x==0 && node.global_rotation_y==0 && node.global_rotation_z==0) {
+            if(auto native=recovery::infer_prism(doc,previous,original_source.empty()?absolute:original_source,frozen.front(),stop,*inferred_history))
+                return std::move(*native);
+        }
+    }
     // Commit the complete graph once. set_body_history copies and validates
     // the whole Part, including every previously inserted feature.
     auto graph=doc.body_history;
@@ -191,7 +204,7 @@ StepImportedPart import_step_part(document::PartDocument doc,
 }
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
-        std::stop_token stop, const std::filesystem::path& blender_source) {
+        std::stop_token stop, const std::filesystem::path& original_source) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
@@ -207,7 +220,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     for(const auto& node:nodes)if(!node.assembly&&definitions.insert(node.definition_id).second) {
         unique_parts.push_back(&node);
         auto container=document::PartDocument::create_imported_step_container(
-            blender_source.empty()?absolute:std::filesystem::absolute(blender_source),node.definition_id,node.name);
+            original_source.empty()?absolute:std::filesystem::absolute(original_source),node.definition_id,node.name);
         container.imported_step.mesh_deflection=mesh_deflection;
         container.imported_step.allow_invalid_geometry=allow_invalid_geometry;
         requests.push_back({document::path_to_utf8(absolute),node.definition_id,{},{},container.id});
@@ -250,12 +263,12 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
                 generated.document.document_id,generated.path,found->second);
             value.source_kind=assembly::ComponentSourceKind::Assembly;
             value.nested_snapshot=generated.document.occurrence_snapshot();
-            if(!blender_source.empty())assembly::capture_nested_mass(value,generated.document);
+            if(!original_source.empty())assembly::capture_nested_mass(value,generated.document);
             return value;
         }
         auto value=assembly::AssemblyDocument::create_assembly_occurrence(name,
             generated.document.document_id,generated.path,generated.document);
-        if(!blender_source.empty())assembly::capture_nested_mass(value,generated.document);
+        if(!original_source.empty())assembly::capture_nested_mass(value,generated.document);
         source_snapshots.emplace(generated.document.document_id,value.calculated_source);
         return value;
     };
@@ -297,7 +310,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
                 found=source_snapshots.emplace(generated.document.document_id,std::move(snapshot)).first;
             }
             child=assembly::AssemblyDocument::create_part_occurrence(node.name,generated.document.document_id,generated.path,found->second);
-            if(!blender_source.empty())assembly::capture_part_mass(child,generated.document);
+            if(!original_source.empty())assembly::capture_part_mass(child,generated.document);
         }
         child.placement={node.x,node.y,node.z,node.rotation_x,node.rotation_y,node.rotation_z};
         return std::optional<assembly::PartOccurrence>{std::move(child)};
@@ -311,7 +324,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         const auto root_id=roots.front().source_document_id;
         result.root_index=std::ranges::find_if(result.assemblies,[&](const auto& a){return a.document.document_id==root_id;})-result.assemblies.begin();
     } else {
-        auto root=assembly::AssemblyDocument::create_default();root.name=document::path_to_utf8(source.stem());root.document_precision=precision;
+        auto root=assembly::AssemblyDocument::create_default();root.name=document::path_to_utf8((original_source.empty()?source:original_source).stem());root.document_precision=precision;
         root.components=std::move(roots);result.root_index=result.assemblies.size();
         result.assemblies.push_back({std::move(root),directory/"step-root.asmz"});
     }

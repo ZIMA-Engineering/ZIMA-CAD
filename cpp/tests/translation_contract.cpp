@@ -212,9 +212,11 @@ int verify_translations(QApplication& application, QWidget& parent) {
             }
         }
         const auto importFilter=settings.text("file.filter.import",QString());
-        check(importFilter.contains("*.neu *.neu.*") && importFilter.contains("*.FCStd *.fcstd"),
-            "Missing neutral or FreeCAD import filters");
+        check(importFilter.contains("*.SLDPRT *.sldprt *.SLDASM *.sldasm") &&
+              importFilter.contains("*.neu *.neu.*") && importFilter.contains("*.FCStd *.fcstd"),
+            "Missing SolidWorks, neutral or FreeCAD import filters");
         for(const auto* text:{"NEU imported","FreeCAD imported","NEU import cancelled",
+                             "SolidWorks import cancelled","SolidWorks model imported","OpenSWX could not read this SolidWorks file.",
                              "Invalid or unsupported FreeCAD archive or saved shape.",
                              "Missing NEU member. Keep all exported files in the same folder."}) {
             const auto translated=QCoreApplication::translate("AssemblyWorkspaceWindow",text);
