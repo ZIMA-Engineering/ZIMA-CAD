@@ -17,6 +17,21 @@ See [catalogue matching and clearance](HEATING_LIBRARY.md#elbows-at-route-nodes)
 [Insert flange set](HEATING_LIBRARY.md#flange-sets-on-straight-runs)
 places two flanges and an installed gasket on a straight run.
 
+## Branch openings
+
+**Open tee branches** cuts the near wall of a straight through pipe at a
+straight tube saddle. It is off by default, including for previously saved
+routes. The catalogue bore of the branch defines the cylindrical cutter.
+An oblique branch produces the corresponding angled opening. Neither the
+profile roll nor the order of the branch endpoints changes the selected wall.
+
+The operation runs on the generated project Part after fitting seats and
+stock divisions have been resolved. Keep the whole opening inside a single
+piece and choose a branch with a bore no larger than the through bore.
+A saddle is not a separate tee fitting. A fitting that trims away the
+saddle also removes this cut. The setting does not drill bends or split
+rails. It creates no machining features in the factory source.
+
 ## Connected round tubes in space
 
 Select the line segments of a 3D Curve or combine a Sketch and a 3D Curve.

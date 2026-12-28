@@ -126,6 +126,10 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
                     {"station_mm",set.station_mm},{"installed_mm",set.installed_mm},{"roll_degrees",set.roll_degrees},
                     {"insertion_mm",set.insertion_mm},{"drilling",set.drilling}});
         }
+        if(f.route&&f.route->open_tees){
+            auto& route=result.back()["route"];route["version"]=4;
+            route["open_tees"]=true;
+        }
         if(f.route&&f.route->minimum_mm)result.back()["route"]["minimum_mm"]=*f.route->minimum_mm;
         if(f.route&&f.route->maximum_mm)result.back()["route"]["maximum_mm"]=*f.route->maximum_mm;
         if(f.unresolved)result.back()["unresolved"]=true;
@@ -192,11 +196,16 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         // one-position-per-entity interpretation, including all older files.
         if(f.contains("route")){
             const auto& route=f.at("route");
-            if(version<83||!route.at("version").is_number_integer()||route.at("version")<1||route.at("version")>3)
+            if(version<83||!route.at("version").is_number_integer()||route.at("version")<1||route.at("version")>4)
                 throw std::runtime_error("Invalid Assembly Container data");
             frame.route.emplace().runs=read_positions(route.at("runs"));
             list(route.at("included")).get_to(frame.route->included);
-            if(route.at("version")==3){
+            if(route.at("version")==4){
+                if(!route.contains("open_tees")||route.at("open_tees")!=true)
+                    throw std::runtime_error("Invalid Assembly Container data");
+                frame.route->open_tees=true;
+            }else if(route.contains("open_tees"))throw std::runtime_error("Invalid Assembly Container data");
+            if(route.at("version")==3||(route.at("version")==4&&route.contains("flange_sets"))){
                 for(const auto& s:list(route.at("flange_sets"))){
                     if(list(s.at("occurrences")).size()!=3||list(s.at("insertion_mm")).size()!=2||
                        !s.at("drilling").is_number_integer()||s.at("drilling")<0||s.at("drilling")>20)
@@ -207,7 +216,7 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
                 }
                 if(frame.route->flange_sets.empty())throw std::runtime_error("Invalid Assembly Container data");
             }else if(route.contains("flange_sets"))throw std::runtime_error("Invalid Assembly Container data");
-            if(route.at("version")==2||(route.at("version")==3&&route.contains("elbows"))){
+            if(route.at("version")==2||(route.at("version")>=3&&route.contains("elbows"))){
                 for(const auto& e:list(route.at("elbows"))){
                     if(list(e.at("ends")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
                     frame.route->elbows.push_back({e.at("ends").get<std::array<std::string,2>>(),e.at("occurrence").get<std::string>()});

@@ -8,6 +8,7 @@
 #include <zima/document/physical_properties.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <charconv>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -327,6 +328,70 @@ struct RoutePlan {
     std::vector<Member> pieces;
 };
 
+inline std::optional<double> tube_bore_mm(const assembly::FramePosition& p){
+    if(!Section{p.section}.tube()||p.height_offset_mm!=0.)return {};
+    const auto dims=std::string_view(p.section).substr(p.section.find(' ')+1);
+    const auto x=dims.find('x');
+    if(x==dims.npos)return {};
+    const auto number=[](std::string_view s){
+        double v=0;
+        const auto end=s.data()+s.size();
+        const auto [last,error]=std::from_chars(s.data(),end,v);
+        if(error!=std::errc{}||last!=end||!std::isfinite(v)||!(v>0.))return 0.;
+        return v;
+    };
+    const double d=number(dims.substr(0,x)),wall=number(dims.substr(x+1));
+    if(!(wall>0.&&d>2.*wall)||std::abs(p.width-d)>1.e-6||std::abs(p.height-d)>1.e-6)return {};
+    return d-2.*wall;
+}
+// Resolve the hole after seat trimming and stock subdivision. A tee occupied by
+// a fitting no longer has a saddle on its branch, so it has no opening here.
+inline void plan_tee_openings(RoutePlan& plan,std::span<const std::size_t> sources) {
+    using namespace kernel;
+    const auto& runs=plan.frame.route->runs;
+    constexpr double eps=truss::tolerance_mm;
+    const auto fail=[] {throw std::runtime_error("Invalid tee opening.");};
+    for(std::size_t i=0;i<plan.pieces.size();++i)for(int e:{0,1}){
+        const auto& branch=plan.pieces[i];
+        if(!branch.tees[e]||branch.saddles[e].empty())continue;
+        const auto& tee=*branch.tees[e];
+        const auto branch_id=tube_bore_mm(runs.at(sources[i]));
+        if(!branch_id||branch.bend_radius_mm||branch.settings.section.stock!=runs.at(sources[i]).section)fail();
+        const auto radius=.5*(*branch_id);
+        const auto axis=dimension_scale(branch.tangent,e?-1.:1.);
+        Member* target=nullptr;
+        Member::Opening opening{};
+        for(std::size_t j=0;j<plan.pieces.size();++j){
+            if(sources[j]!=tee.through)continue;
+            auto& rail=plan.pieces[j];
+            const auto inner=tube_bore_mm(runs.at(sources[j]));
+            if(!inner||*branch_id>*inner+eps||rail.bend_radius_mm||
+               rail.settings.section.stock!=runs.at(sources[j]).section)fail();
+            const auto delta=dimension_sub(tee.point,rail.midpoint);
+            const auto station=dimension_dot(delta,rail.tangent);
+            const auto residual=dimension_sub(delta,dimension_scale(rail.tangent,station));
+            if(dimension_dot(residual,residual)>eps*eps)fail();
+            const auto a=dimension_dot(axis,rail.transverse),b=dimension_dot(axis,rail.tangent);
+            const auto sine=std::abs(a);
+            if(!(sine>1.e-8)||std::abs(a*a+b*b-1.)>1.e-10)fail();
+            // The one-sided cutter starts inside the lumen. The longest
+            // generator exits the outer cylinder at (R + r |cos|)/|sin|.
+            const auto outer=.5*rail.settings.section.width_mm;
+            const auto shift=b*outer/sine;
+            const auto low=station+std::min(0.,shift)-radius/sine;
+            const auto high=station+std::max(0.,shift)+radius/sine;
+            if(low<=-rail.reach_mm[0]+outer*std::abs(rail.slope[0])+eps||
+               high>=rail.reach_mm[1]-outer*std::abs(rail.slope[1])-eps)continue;
+            if(target)fail();
+            target=&rail;
+            opening={station,-std::atan2(a,b)*180./std::numbers::pi,
+                radius,(outer+radius*std::abs(b))/sine+1.};
+        }
+        if(!target)fail();
+        target->openings.push_back(opening);
+    }
+}
+
 inline Member stock_piece(const Member& m,double start,double finish,bool first,bool last){
     using namespace kernel;
     Member piece=m;
@@ -356,7 +421,7 @@ inline Member stock_piece(const Member& m,double start,double finish,bool first,
             piece.settings.profile_gap_mm[e].reset();
             piece.slope[e]=piece.cut_azimuth[e]=0.;
             piece.second_cut[e].reset();piece.circular_cut[e].reset();
-            piece.saddles[e].clear();piece.copes[e].reset();
+            piece.saddles[e].clear();piece.copes[e].reset();piece.tees[e].reset();
         }
         const auto width=.5*piece.settings.width();
         for(double side:{-width,width}){
@@ -385,6 +450,7 @@ inline RoutePlan divide_route(assembly::FrameDefinition input,std::span<const Me
     std::map<std::string,const assembly::FramePosition*> old;
     if(previous)for(const auto& p:previous->positions)old.emplace(p.segment,&p);
     const auto seats=match_seats(members,fittings);
+    std::vector<std::size_t> piece_sources;
     for(std::size_t i=0;i<runs.size();++i){
         const auto& run=runs[i];
         const auto& member=members[i];
@@ -405,6 +471,7 @@ inline RoutePlan divide_route(assembly::FrameDefinition input,std::span<const Me
                 p.profile_gap_mm=piece.settings.profile_gap_mm;
                 p.reach=piece.reach_mm;p.slope=piece.slope;
             }
+            if(frame.route->open_tees)piece_sources.push_back(i);
             piece.position.source=frame.positions.size();
             frame.positions.push_back(std::move(p));
             plan.pieces.push_back(std::move(piece));
@@ -436,6 +503,7 @@ inline RoutePlan divide_route(assembly::FrameDefinition input,std::span<const Me
         }
         if(seats[i].back().start)divide_span(stock_piece(member,start,member.reach_mm[1],false,true),true);
     }
+    if(frame.route->open_tees)plan_tee_openings(plan,piece_sources);
     return plan;
 }
 } // namespace zima::workspace::frame

@@ -112,6 +112,12 @@ struct Member {
     // Azimuth about the stock axis measured from transverse towards tangent × transverse.
     // Derived separately at each end from the incident authored directions.
     std::array<double,2> cut_azimuth{};
+    // Derived only from the current layout. A split piece keeps its original
+    // branch end. The opposite wall of the through run must remain intact.
+    struct Tee {std::size_t through;Point point;};
+    std::array<std::optional<Tee>,2> tees{};
+    struct Opening {double station,angle,radius,depth;};
+    std::vector<Opening> openings;
     double arc_reach(int end,double across) const;
     double arc_cut_margin(int end) const;
     double arc_blank_reach(int end) const;

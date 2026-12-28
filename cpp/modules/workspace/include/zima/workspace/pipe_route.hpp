@@ -52,20 +52,9 @@ inline std::vector<Resistance> fitting_losses(const Document& doc){
     return result;
 }
 inline double tube_bore(const assembly::FramePosition& p){
-    if(!frame::Section{p.section}.tube()||p.height_offset_mm!=0.)throw Error::Geometry;
-    const auto dims=std::string_view(p.section).substr(p.section.find(' ')+1);
-    const auto x=dims.find('x');
-    if(x==dims.npos)throw Error::Geometry;
-    const auto number=[](std::string_view s){
-        double v=0;
-        const auto end=s.data()+s.size();
-        const auto [last,error]=std::from_chars(s.data(),end,v);
-        if(error!=std::errc{}||last!=end||!(v>0.))throw Error::Geometry;
-        return v;
-    };
-    const double d=number(dims.substr(0,x)),wall=number(dims.substr(x+1));
-    if(!(d>2.*wall)||std::abs(p.width-d)>1.e-6||std::abs(p.height-d)>1.e-6)throw Error::Geometry;
-    return (d-2.*wall)*.001;
+    const auto bore=frame::tube_bore_mm(p);
+    if(!bore)throw Error::Geometry;
+    return *bore*.001;
 }
 inline Model route_model(const assembly::FrameDefinition& route,const frame::Fittings& fittings,
                          const Characteristics& losses,double roughness_mm){

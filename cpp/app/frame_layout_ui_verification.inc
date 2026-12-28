@@ -156,6 +156,7 @@
                     action->trigger();flush();
                     auto* d=dialog();
                     check(action->text()==settings.qt_translations.value("Route")&&
+                        d->findChild<QCheckBox*>("routeOpenTees")->text()==settings.qt_translations.value("Open tee branches")&&
                         d->findChild<QCheckBox*>("routeElbow")->text()==settings.qt_translations.value("Elbow EN 10253-1 (3D)")&&
                         d->findChild<QDoubleSpinBox*>("routeMaximum")->specialValueText()==settings.qt_translations.value("From profile"),
                         "Missing route translation");
@@ -323,6 +324,30 @@
                           session.document().frames.at(0)==saved&&session.undo()&&session.undo(),"Spatial route Undo/Redo");
                     window.refresh_scene();flush();clicks.clear();
                     std::cout<<"Connected spatial tube elbows passed"<<std::endl;
+                }
+                {
+                    action->trigger();flush();
+                    auto* route=dialog();choose40(route,false,true);
+                    route->findChild<QComboBox*>("frameAllSection")->setCurrentText("CHS-EN10219 42.4x2.6");flush();
+                    pick(assembly_doc.sketches.front().id);pick(path.entity_id);flush();
+                    const auto calls=kernel::body_calculation_count.load();
+                    auto* openings=route->findChild<QCheckBox*>("routeOpenTees");
+                    check(openings&&openings->isVisible()&&!openings->isChecked(),"Tee opening default");
+                    openings->click();flush();
+                    check(calls==kernel::body_calculation_count.load(),"Tee preview calculated a body");
+                    confirm(route);
+                    const auto saved=session.document().frames.at(0);
+                    check(saved.route->open_tees&&saved.positions.size()==3,"Missing tee");
+                    const auto revision=session.revision();
+                    window.show_frame_layout(saved.id);flush();
+                    check(dialog()->findChild<QCheckBox*>("routeOpenTees")->isChecked(),"Tee lost on edit");
+                    dialog()->findChild<QCheckBox*>("routeOpenTees")->click();
+                    dialog()->reject();flush();
+                    check(session.revision()==revision&&session.document().frames.at(0)==saved,"Tee Cancel");
+                    check(session.undo()&&session.document().frames.empty()&&session.redo()&&
+                          session.document().frames.at(0)==saved&&session.undo(),"Tee Undo/Redo");
+                    window.refresh_scene();flush();clicks.clear();
+                    std::cout<<"Tee opening switch passed"<<std::endl;
                 }
                 action->trigger();flush();
                 auto* d=dialog();choose40(d,false,true);

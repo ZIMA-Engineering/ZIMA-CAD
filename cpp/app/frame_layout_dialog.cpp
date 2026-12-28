@@ -564,6 +564,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QDoubleSpinBox *minimum_length{},*maximum_length{};
     QMenu* fittings{};
     QCheckBox* elbow{};
+    QCheckBox* open_tees{};
     QPushButton *remove_orphans{},*remove_orphan_sets{};
     std::vector<assembly::RouteElbow> bends;
     std::vector<assembly::RouteFlangeSet> flange_sets;
@@ -677,6 +678,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             std::ranges::sort(frame.route->included);
             frame.route->minimum_mm=limit(minimum_length);
             frame.route->maximum_mm=limit(maximum_length);
+            frame.route->open_tees=open_tees->isChecked();
         }
         if(frame==original&&!errors)return true;
         try{commit(std::move(frame),members,paths,errors,confirmation);return true;}
@@ -686,6 +688,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const auto reason=errors?tr("Positions to review: %1").arg(errors):
                 dynamic_cast<const fr::FittingClearanceError*>(&e)||error=="No matching elbow."||error=="No matching flange set."?elbow_message(e):
                 error=="Unmatched fitting ports."?tr("Check the selected components. Each port must match a single straight run."):
+                error=="Invalid tee opening."?tr("Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore."):
                 error=="No feasible stock lengths."?tr("The run cannot be divided within the stock length limits."):
                 error=="Frame source changed."?tr("Frame source changed."):
                 error=="Save the assembly first."?tr("Save the assembly first."):
@@ -1914,6 +1917,11 @@ public:
             };
             minimum_length=add_limit(tr("Minimum piece length"),"routeMinimum",0.,original.route->minimum_mm);
             maximum_length=add_limit(tr("Maximum piece length"),"routeMaximum",0.,original.route->maximum_mm);
+            open_tees=new QCheckBox(tr("Open tee branches"));
+            open_tees->setObjectName("routeOpenTees");
+            open_tees->setChecked(original.route->open_tees);
+            limits->addWidget(open_tees);
+            connect(open_tees,&QCheckBox::toggled,this,[this]{confirmation.clear();show_submission_error({});});
             auto* include=new QToolButton;
             remove_orphans=new QPushButton(tr("Remove unassigned elbows"));
             remove_orphans->hide();global->addWidget(remove_orphans);
@@ -2079,6 +2087,8 @@ public:
 }
 
 QString frame_regeneration_message(const std::exception& error){
+    if(std::string_view(error.what())=="Invalid tee opening.")
+        return QObject::tr("Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.");
     if(dynamic_cast<const fr::FittingClearanceError*>(&error)||std::string_view(error.what())=="No matching elbow."||std::string_view(error.what())=="No matching flange set.")
         return elbow_message(error);
     return {};

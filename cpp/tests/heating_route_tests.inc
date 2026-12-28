@@ -310,6 +310,82 @@ void automatic_flange_set(const std::filesystem::path& directory){
     check(failed&&noop.created.empty()&&reopened.frames==doc.frames,"End collision accepted");
 }
 
+
+void route_tee_bores(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    const auto factory=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/08-TUBES/02-SEAMLESS/PT-EN10216-1-generated.prtz");
+    const std::string stock="PT-EN10216-1 60.3x2.9",small="PT-EN10216-1 42.4x2.6";
+    const StockPaths paths{{stock,factory},{small,factory}};
+    const Point a{0,0,0},b{400,0,0},c{150,0,0};
+    kernel::OcctKernel engine;
+    for(int test=0;test<6;++test){
+        const auto angle=(test%2?60.:90.)*std::numbers::pi/180.;
+        const auto side=test%2?-1.:1.;
+        const Point d{c.x+230.*std::cos(angle),side*230.*std::sin(angle),0};
+        std::array lines{Line{{"","","s","a"},a,b,"p","q"},Line{{"","","s","b"},c,d,"r","s"}};
+        if(test%2)std::swap(lines[1].a,lines[1].b);
+        auto layout=prepare(lines,true);
+        assembly::FrameDefinition frame;
+        frame.id=kernel::make_stable_id();frame.route.emplace();
+        Draft draft(frame);draft.selected={"s"};draft.defaults={{stock,60.3,60.3}};
+        const double roll=test<2?0.:test<4?35.:90.;
+        draft.defaults.set_angle(roll);
+        draft.restore(layout);draft.remember(layout);
+        draft.edits[solve(layout,draft.defaults)[1].position]=Settings{{small,42.4,42.4}};
+        draft.remember(layout);
+        const auto members=solve(layout,draft.defaults,draft.edits);
+        int errors=0;
+        auto input=draft.definition(layout,members,errors);
+        check(!errors,"Tee input");
+        const auto stock_range=[](const Section&){return StockLimits{};};
+        check(divide_route(input,members,nullptr,stock_range).pieces.at(0).openings.empty(),"Legacy tee pierced");
+        input.route->open_tees=true;
+        const auto plan=divide_route(input,members,nullptr,stock_range);
+        check(plan.pieces.at(0).openings.size()==1&&plan.pieces.at(1).openings.empty(),"Tee host");
+        near(plan.pieces[0].openings.front().radius,18.6);
+        if(test==0){
+            auto split=divide_route(input,members,nullptr,[](const Section&){return StockLimits{0.,225.};});
+            check(split.pieces.size()==4&&split.pieces[0].openings.size()==1&&
+                  split.pieces[1].openings.empty(),"Tee not attached to matching stock piece");
+            near(split.pieces[0].openings.front().station,37.5);
+            bool rejected=false;
+            try{(void)divide_route(input,members,nullptr,[](const Section&){return StockLimits{0.,150.};});}
+            catch(const std::runtime_error& ex){rejected=std::string_view(ex.what())=="Invalid tee opening.";}
+            check(rejected,"Tee allowed to straddle stock split");
+        }
+        const auto file=directory/("Tee"+std::to_string(test)+".asmz");
+        auto doc=assembly::AssemblyDocument::create_default();doc.save(file);
+        workspace::Workspace live;
+        Output output;
+        check(prepare_route(live,file,engine,doc,input,paths,members,output),"Tee generation");
+        output.committed=true;doc.save(file);
+        auto reopened=assembly::AssemblyDocument::load(file,native_source_resolver(live));
+        check(reopened.frames==doc.frames&&reopened.frames.front().route->open_tees,"Tee reopen");
+        const auto* rail=doc.find_occurrence(doc.frames.front().positions.front().occurrence);
+        check(rail&&rail->calculated_source->volume>0.,"No rail result");
+        const auto shape=kernel::read_calculated_body_shape(rail->calculated_source.get());
+        const auto r=roll*std::numbers::pi/180.;
+        const double across=side*28.7*members[0].transverse.y;
+        const auto state=[&](double t,double z){
+            BRepClass3d_SolidClassifier solid(shape,gp_Pnt(t*std::sin(r),t*std::cos(r),z),1.e-7);
+            return solid.State();
+        };
+        const double axis=-50.+28.7/std::tan(angle);
+        const double bound=18.6/std::sin(angle);
+        check(state(-across,-50.)==TopAbs_IN,"Opposite wall pierced");
+        check(state(across,axis)==TopAbs_OUT,"Branch center closed");
+        for(double direction:{-1.,1.}){
+            check(state(across,axis+direction*(bound-.01))==TopAbs_OUT,"Branch undersized");
+            check(state(across,axis+direction*(bound+.01))==TopAbs_IN,"Branch oversized");
+        }
+        const auto count=kernel::body_calculation_count.load();
+        Output unchanged;
+        check(!prepare_route(live,file,engine,reopened,input,paths,members,unchanged)&&
+            count==kernel::body_calculation_count.load(),"Tee regenerated unchanged");
+    }
+    std::cout<<"Tee bores, roll, angled branch, opposite wall and reopen passed\n";
+}
+
 void spatial_tube_ends(const std::filesystem::path& directory){
     using namespace workspace::frame;
     using namespace kernel::sheet_material;

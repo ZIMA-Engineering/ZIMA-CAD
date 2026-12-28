@@ -369,6 +369,8 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 const auto c=dimension_dot(inward,rail.transverse);
                 if(std::abs(c)<=angular)return false;
                 m.saddles[end].push_back({.5*width(rail.settings)+gap,dimension_dot(m.transverse,rail.transverse)/c});
+                if(node.kind==Joint::Tee&&node.through==source)
+                    m.tees[end]=Member::Tee{source,node.location};
                 return true;
             };
             // Equal normalized distances to the two axes give a single

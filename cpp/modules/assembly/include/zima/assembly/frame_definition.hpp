@@ -58,6 +58,7 @@ struct RouteDefinition {
     std::optional<double> minimum_mm,maximum_mm; // Absent values inherit profile Relations.
     std::vector<RouteElbow> elbows;
     std::vector<RouteFlangeSet> flange_sets;
+    bool open_tees{}; // Explicit opt-in. Older routes retain unperforated stock.
     bool operator==(const RouteDefinition&) const = default;
 };
 struct FrameDefinition {

@@ -109,6 +109,8 @@
   "Include fittings (%1)": "Include fittings (%1)",
   "Unavailable component": "Unavailable component",
   "Check the selected components. Each port must match a single straight run.": "Check the selected components. Each port must match a single straight run.",
+  "Open tee branches": "Open tee branches",
+  "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.": "Check the tee position and bore. The opening must fit within one straight pipe and must not exceed its bore.",
   "Use round tubes for connected runs in different planes.": "Use round tubes for connected runs in different planes.",
   "Check for overlapping runs. Keep branch junctions in one plane.": "Check for overlapping runs. Keep branch junctions in one plane.",
   "Remove unassigned flange sets": "Remove unassigned flange sets",

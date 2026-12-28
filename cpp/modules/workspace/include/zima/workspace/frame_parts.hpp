@@ -164,6 +164,25 @@ inline void cope_tube(document::PartDocument& part,const Member& m,int end,Membe
     part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
 }
 
+inline void pierce_tee(document::PartDocument& part,const Member& m,const Member::Opening& opening){
+    using namespace document;
+    auto sketch=sketcher::Sketch::create_default();
+    auto owner=PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=owner.id;
+    owner.combine_mode=CombineMode::Subtract;
+    auto& p=owner.placement;
+    p.z=opening.station;
+    p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=opening.angle;
+    p.rotation_z=p.absolute_rotation_z=p.rotation_offset_z=-m.settings.angle();
+    (void)sketch.add_circle(0.,0.,opening.radius);
+    owner.feature.sides[0].operation=FeatureSideOperation::Extrusion;
+    owner.feature.sides[0].length=opening.depth;
+    owner.feature.sides[1].operation=FeatureSideOperation::None;
+    part.history.push_back(std::move(owner));
+    part.sketches.push_back(std::move(sketch));
+    part.insert_history_entry(PartHistoryKind::Feature,part.history.back().id);
+}
+
 // Offset the closed stock outline along its edge normals. Factory rolled
 // sections have a single polygonal sketch (the wall is a feature setting).
 // Intersect neighbouring parallels so sloping flanges keep the same gap.
@@ -408,7 +427,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     const auto start=part.relations.find("L = ");
     if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
     part.relations.replace(start,part.relations.find('\n',start)-start,"L = model.stock_length");
-    if(limits||m.bend_radius_mm){
+    if(limits||m.bend_radius_mm||!m.openings.empty()){
         feature.centroid_centerline=section.tube()&&m.bend_radius_mm;
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);
         part.set_body_history(std::move(graph));
@@ -416,6 +435,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
         for(int e:{0,1})for(const auto& cut:m.saddles[e])cope_tube(part,m,e,cut);
         for(int e:{0,1})if(m.copes[e])cope_to_section(part,m,e,rail_stock(m.copes[e]->section.stock));
+        for(const auto& opening:m.openings)pierce_tee(part,m,opening);
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
     }
@@ -423,7 +443,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     auto result=calculate_part_with_resolved_references(engine,part,nullptr,policy);
     if(result.empty()||!(result.back().volume>0.)||!result.back().calculation_errors.empty())
         throw std::runtime_error("Invalid planar frame layout");
-    if(section.tube()&&(limits||m.bend_radius_mm))
+    if(section.tube()&&(limits||m.bend_radius_mm||!m.openings.empty()))
         tube_interfaces(part,result.back().mesh.original_references,m);
     apply_relation_parameters(part,part_relation_values(part,result));
     part.save(path,result);
