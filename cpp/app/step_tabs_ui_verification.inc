@@ -4,13 +4,14 @@ int verify_hidden_step_tabs(QApplication& application) {
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
     try {
         QTemporaryDir directory;check(directory.isValid(),"STEP temporary directory missing");
-        const auto output=std::filesystem::path(directory.path().toStdWString());
+        const auto output=std::filesystem::path(directory.path().toStdWString())/u8"Žďár 東京";
+        std::filesystem::create_directories(output);
         kernel::OcctKernel kernel;
         kernel::StepProduct part;part.definition_id="hidden-part";part.name="Hidden Part";
         part.body=zima::test::rectangular_body(kernel,4,5,6);
         kernel::StepProduct group;group.definition_id="hidden-group";group.name="Hidden Group";group.children={part};
-        const auto step=output/"hidden-tabs.step";kernel.export_step(group,document::path_to_utf8(step));
-        app::AssemblyWorkspaceWindow window(directory.path(),directory.path());window.resize(1366,768);window.show();flush();
+        const auto step=output/u8"háček試験.step";kernel.export_step(group,document::path_to_utf8(step));
+        app::AssemblyWorkspaceWindow window(QString::fromStdWString(output.wstring()),directory.path());window.resize(1366,768);window.show();flush();
         check(window.execute_console_command("new assembly step-tab-owner").ok,"Cannot create STEP owner");
         const auto result=window.execute_console_command(QString::fromStdString(commands::Json{{"command","import.step"},{"arguments",{{"path",document::path_to_utf8(step)},{"output_directory",document::path_to_utf8(output/"sources")}}}}.dump()));
         check(result.ok,"STEP Assembly import failed");flush();

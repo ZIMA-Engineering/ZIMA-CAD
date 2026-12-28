@@ -205,7 +205,7 @@ std::vector<StepPlanarFace> extract_step_planar_faces(
         BRepAdaptor_Surface surface(face, true);
         const std::string key = "step-face:" + std::to_string(face_index++);
         if (surface.GetType() != GeomAbs_Plane) continue;
-        PlanarFaceProfile profile{path.stem().string(), key, {}};
+        PlanarFaceProfile profile{document::path_to_utf8(path.stem()), key, {}};
         const gp_Ax3 frame = surface.Plane().Position();
         try {
             for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
@@ -241,7 +241,7 @@ std::optional<StepPlanarFace> extract_step_planar_face(
         const auto face = TopoDS::Face(faces.Current());
         BRepAdaptor_Surface surface(face, true);
         if (surface.GetType() != GeomAbs_Plane) return std::nullopt;
-        PlanarFaceProfile profile{path.stem().string(), face_key, {}};
+        PlanarFaceProfile profile{document::path_to_utf8(path.stem()), face_key, {}};
         const gp_Ax3 frame = surface.Plane().Position();
         for (TopExp_Explorer edges(face, TopAbs_EDGE); edges.More(); edges.Next()) {
             profile.curves.push_back(extract_curve(TopoDS::Edge(edges.Current()), frame));

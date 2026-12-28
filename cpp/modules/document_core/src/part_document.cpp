@@ -11480,7 +11480,7 @@ HistoryContainer PartDocument::create_imported_step_container(
     container.feature_id = make_id();
     container.feature_parent_id = container.id;
     container.container_origin = create_container_origin(container.id);
-    container.name = component_name.empty() ? source_path.stem().string()
+    container.name = component_name.empty() ? path_to_utf8(source_path.stem())
                                             : std::move(component_name);
     container.feature_kind = FeatureKind::ImportedStep;
     container.imported_step.source_path = path_to_utf8(source_path);

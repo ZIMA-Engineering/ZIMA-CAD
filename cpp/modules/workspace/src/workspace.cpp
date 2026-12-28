@@ -2,6 +2,7 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/document/figure_source.hpp>
+#include <zima/document/file_path.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/workspace/assembly_scene.hpp>
@@ -787,7 +788,7 @@ void Workspace::refresh_source_geometry() {
                 changed=true;same=true;
             }
             if (component.source_name != nested.name) { component.source_name = nested.name; changed = true; }
-            const auto sharing_key=source_stamp+":"+file.generic_string();
+            const auto sharing_key=source_stamp+":"+document::path_to_utf8(file);
             if(const auto shared=assembly_sources.find(sharing_key);shared!=assembly_sources.end()) {
                 if(!component.calculated_source.shares_with(shared->second)) {
                     component.calculated_source=shared->second;

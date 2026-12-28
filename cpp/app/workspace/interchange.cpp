@@ -90,7 +90,7 @@ void AssemblyWorkspaceWindow::import_file() {
     if (properties_dialog_) { properties_dialog_->raise(); return; }
     const QString path = open_file(this,
         application_settings_.text("menu.file.import", tr("Importovat")),
-        QString::fromStdString(working_directory_.string()),
+        QString::fromStdString(document::path_to_utf8(working_directory_)),
         application_settings_.text("file.filter.import",
             tr("Podporované importní formáty (*.step *.stp *.igs *.iges *.stl *.dxf *.neu *.neu.* *.FCStd *.fcstd *.SLDPRT *.sldprt *.SLDASM *.sldasm *.f3d *.F3D *.ipt *.IPT *.ifc *.IFC *.blend *.glb *.sc *.mitcad);;"
                "STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;DXF (*.dxf);;Pro/E NEU (*.neu *.neu.*);;FreeCAD (*.FCStd *.fcstd);;SolidWorks (*.SLDPRT *.sldprt *.SLDASM *.sldasm);;Fusion (*.f3d *.F3D);;Inventor (*.ipt *.IPT);;IFC (*.ifc *.IFC);;Blender (*.blend);;glTF (*.glb);;SolidCraft (*.sc);;MitCad (*.mitcad)")),
@@ -410,14 +410,14 @@ void AssemblyWorkspaceWindow::export_file() {
         return;
     }
     const QString path = save_file(this, tr("Exportovat"),
-        QString::fromStdString(working_directory_.string()),
+        QString::fromStdString(document::path_to_utf8(working_directory_)),
         tr("DXF (*.dxf);;STEP (*.step *.stp);;IGES (*.igs *.iges);;STL (*.stl);;PNG (*.png);;JPEG (*.jpg *.jpeg)"));
     if (path.isEmpty()) return;
     const auto context = !active_sketch_id_.empty()
         ? zima::interchange::Context::Sketch
         : workspace_.open_part(workspace_.active_document_id()) != nullptr
             ? zima::interchange::Context::Part : zima::interchange::Context::Assembly;
-    const auto format = zima::interchange::format_from_path(path.toStdString());
+    const auto format = zima::interchange::format_from_path(std::filesystem::u8path(path.toStdString()));
     if (!zima::interchange::supports(
             format, zima::interchange::Direction::Export, context)) {
         QMessageBox::warning(this, tr("Export nelze provést"), QString::fromStdString(
