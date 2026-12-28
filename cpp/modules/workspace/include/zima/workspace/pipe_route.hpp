@@ -156,6 +156,9 @@ inline Model route_model(const Workspace& live,const assembly::AssemblyDocument&
         if(!c||!active.contains(p.occurrence)||c->suppressed||!c->placement_valid)throw Error::Geometry;
     }
     Characteristics losses;
+    // A three-piece joint needs one loss characteristic over both pipe seats.
+    // Do not silently substitute uninterrupted pipe or count each ring separately.
+    if(!route.route->flange_sets.empty())throw Error::Characteristic;
     // A manufactured elbow also needs an explicit loss characteristic.
     auto selected=route;
     for(const auto& e:route.route->elbows)selected.route->included.push_back(e.occurrence);

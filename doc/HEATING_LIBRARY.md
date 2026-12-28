@@ -1,7 +1,7 @@
 # Heating library and pipe stock
 
 The Engineering Tables pages under **Pipes and valves → Heating** link to
-the native Part families for elbows, flanges and heads. Tube sections are
+the native Part families for elbows, flanges, gaskets and heads. Tube sections are
 also available in **Semi-finished products → Tubes**. Choose a size in the
 Family Table. Keep a linked library member read-only. To change the angle,
 make an independent Part in the project and drive the angle input there.
@@ -10,6 +10,7 @@ make an independent Part in the project and drive the angle input there.
 | --- | ---: | --- |
 | EN 10253-1, type 3D | 27 | Circular elbow, 90° catalogue angle |
 | EN 1092-1, type 01 B1 PN 16 | 20 | Plate flange with raised face, DN 15–600 |
+| EN 1514-1, IBC PN 16 | 19 | Flat ring, EPDM-70, nominal thickness 2 mm |
 | DIN 28011 and DIN 28013 | 23 | Torispherical and ellipsoidal heads |
 | EN 10219 | 77 | Structural welded hollow sections |
 | EN 10216-1 | 180 | Seamless pressure tubes |
@@ -44,10 +45,9 @@ no square outlet on its cut side.
 - Flange A is the back and B the sealing face. The first bolt hole defines
   clocking. The two DN 65 patterns have separate four- and eight-hole
   models. Face height is included in the tabulated total thickness.
-- The [component set design](COMPONENT_SETS.md) covers a pair of flanges
-  with a gasket and a separate fastener pattern. The geometry test uses
-  actual catalogue faces and a specified installed gap. Interactive set
-  insertion is separate work.
+- **Insert flange set** places two flanges and the gasket in the route.
+  The [component set design](COMPONENT_SETS.md) describes separate fasteners
+  and reusable sets.
 - Route can include placed fittings. It compares exact seat stations on
   shared straight runs before making stock. A negative gap reports the
   missing length. Coincident faces get a separate message. The current
@@ -82,10 +82,37 @@ Confirmation creates an independent project Part, drives `TURN` and
 checks the actual port positions and normals against the analytical seats.
 The Assembly stores node assignments in version 2 of the route record
 using two run endpoint identities and an elbow occurrence. Routes without
-assignments retain version 1. Explicit regeneration follows angle changes.
+elbows or flange sets retain version 1. Explicit regeneration follows angle changes.
 If the original node disappears, repair the path or explicitly remove its
 unassigned elbow. A changed angle alone supplies no hydraulic loss data.
 For 1D flow, provide the fitting characteristic in Relations.
+
+## Flange sets on straight runs
+
+1. In **Route**, assign a round tube and select its straight run.
+2. Choose **Insert flange set**. Set a distance from the chosen end to the
+   middle of the gasket. The reference stays on that endpoint if traversal
+   changes. A second insertion on the run creates a separate station.
+3. Choose the drilling pattern. **Automatic** uses the first matching
+   catalogue pattern in ascending hole count. For DN 65 explicitly choose
+   four or eight holes when mating an existing part. The rotation applies
+   to both bolt circles.
+4. Set the installed gasket thickness and the insertion depth from each
+   flange back. Near and far follow the measuring end. Inspect the preview
+   and confirm. With two 20 mm flanges, 2.5 mm installed thickness and
+   insertions of 4 and 7 mm, the space between pipe ends is 31.5 mm.
+5. Reopen Route to edit or remove a set. If the run disappears, restore it
+   or remove the unassigned set explicitly. A missing size or insufficient
+   space requires a correction. The command keeps a positive length of
+   straight pipe between consecutive fittings.
+
+A route with sets uses version 3 of its Assembly record. Each set retains
+the run and endpoint, station, drilling, angle, thickness, insertions and
+three occurrence identities. The project copies use native Family rows and
+the gasket's installed thickness input. No bolt pattern or weld is added.
+This is geometry only. The 1D solver reports a missing characteristic
+for these sets until joint losses can be specified. Do not infer a pressure
+rating or required compression from the catalogue model.
 
 ## Factory checks
 
@@ -112,13 +139,16 @@ reversed runs and long and short circular members.
 
 For the node editor, run the Assembly modes verification with both
 `ZIMA_VERIFY_FRAME_LAYOUT=1` and `ZIMA_VERIFY_ROUTE_LAYOUT=1`. Its
-400 × 300 mm rectangle has two separate checks.
+400 × 300 mm rectangle includes the following checks.
 
 - Four 133 × 4 mm elbows with R = 181 mm flag both 300 mm runs by 62 mm.
   Removing one elbow clears one warning. Cancel leaves no Parts or revision.
 - Two 42.4 × 2.6 mm elbows with R = 48 mm leave 304 mm between their seats.
   The six Parts survive reopening. The test checks Undo, Redo and zero
   body calculations on unchanged confirmation.
+
+- A DN 32 set at 120 mm from the end checks drilling, a 35° rotation,
+  2.5 mm gasket thickness, preview without body calculations and Undo/Redo.
 
 The native point profile test checks R = 76 mm at 90°, 48.75°, 110° and
 65° on an inclined plane, with a reversed source and a repeated 65° update.
@@ -128,4 +158,5 @@ It compares the transformed ports, lengths, turn, volume and identity.
 
 - [Ferona DN 50 elbow](https://online.ferona.cz/detail/37897/trubkovy-oblouk-90-en-10253-1-rozmer-3x90x60-3x2-9) and the [EN 10253-1 3D elbow table](https://www.hbmetals.com/news/en-10253-1-type-3d-elbow.html).
 - [Ferona DN 50 flange](https://online.ferona.cz/detail/23360/plocha-privarovaci-priruba-en-1092-1-01-b1-dn-50-pn-16-rozmer-50x60-3) and [Moravia Systems type 01 B1 dimensions](https://www.moraviasystems.cz/upload/files/1740739121k7d85-1563521482qa5nz-privarovaci-priruby-ploche-pn-16-cz.pdf).
+- [GORE EN 1514-1 IBC ring dimensions](https://www.gore.com/sites/default/files/resources/pdf/2025-09/gore-gasket-dimensions-en15514-tech-en.pdf) for PN 16 bore and outside diameters. Material and thickness are model inputs.
 - [Marcegaglia welded steel tubes](https://www.carbonsteel.marcegaglia.com/wp-content/uploads/2022/08/MMCS-Welded-Tubes-Price-List-Rev12.pdf#page=16) and the supplier records in `tools/data/pipe-stock.json` and `tools/data/dished-heads.json`.

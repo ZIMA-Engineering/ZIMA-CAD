@@ -32,6 +32,16 @@ void fitting(Model& m,const Json& def) {
                  <<"\nstock = PIPE_OD & \"x\" & PIPE_WALL & \" / R\" & BEND_RADIUS & \" / \" & TURN & \"°\"\n";
         return;
     }
+    if(def.at("kind")=="gasket") {
+        m.add("Gasket",Plane::XY,0);
+        parameter(p,"INSTALLED",2.);
+        m.feature().feature.sides[0].length=2.;
+        m.program<<"input(INSTALLED, length)\nrequire(INSTALLED > 0)\n";
+        m.drive("side0_length","INSTALLED");
+        sections::bore(m,a[2]);sections::bore(m,a[3]);
+        m.program<<"PIPE_OD = "<<a[1].expr<<"\nstock = \"DN \" & "<<a[0].expr<<" & \" PN 16 / \" & INSTALLED\n";
+        return;
+    }
     const auto d=a[2],bore=a[3],b=a[4],pitch=a[5],face=a[6],f=a[7],hole=a[8];
     const int count=def.at("holes");
     m.add("Flange plate",Plane::XY,0);
@@ -114,7 +124,7 @@ void stock_family(Model& m,const Json& def,const fs::path& file) {
 std::vector<document::RoutingPort> interfaces(const kernel::ViewerReferenceGeometry& refs,
         const Json& def,const Json& row) {
     const auto kind=def.at("kind").get<std::string>();
-    const bool flange=kind=="flange",elbow=kind=="elbow",head=kind=="head";
+    const bool flange=kind=="flange"||kind=="gasket",elbow=kind=="elbow",head=kind=="head";
     const double bore=flange?row.at(4).get<double>()*.5:row[1].get<double>()*.5-row[2].get<double>();
     const auto near=[](double a,double b){return std::abs(a-b)<1.e-6;};
     std::vector<document::RoutingPort> ports{{1,"A"},{2,"B"}};
@@ -127,7 +137,7 @@ std::vector<document::RoutingPort> interfaces(const kernel::ViewerReferenceGeome
         if(s.kind==kernel::SurfaceGeometry::Kind::Plane) {
             const auto n=mul(unit(s.axis),s.reversed?-1.:1.);
             if(head&&!face.semantic_key.starts_with("generated:"))continue;
-            if(flange&&!near(s.origin.z,0)&&!near(s.origin.z,row[5]))continue;
+            if(kind=="flange"&&!near(s.origin.z,0)&&!near(s.origin.z,row[5]))continue;
             const bool first=head||(elbow?near(s.origin.z,0):flange?near(s.origin.z,0):n.x<0);
             if((flange||elbow)&&first&&n.z>0)continue;
             if(kind=="tube") {
@@ -137,7 +147,7 @@ std::vector<document::RoutingPort> interfaces(const kernel::ViewerReferenceGeome
             ports[first?0:1].references[0]=ref;
         } else if(s.kind==kernel::SurfaceGeometry::Kind::Cylinder) {
             if(near(s.radius,bore))for(auto& port:ports)port.references[1]=ref;
-            if(flange&&near(s.origin.x,row[6].get<double>()*.5)&&near(s.origin.y,0))
+            if(kind=="flange"&&near(s.origin.x,row[6].get<double>()*.5)&&near(s.origin.y,0))
                 for(auto& port:ports)port.references[2]=ref;
         }
     }
@@ -147,7 +157,7 @@ std::vector<document::RoutingPort> interfaces(const kernel::ViewerReferenceGeome
             ports[near(axis.point.z,0)?0:1].references[1]={"axis",r.owner_id,r.semantic_key,{}};
     }
     for(const auto& port:ports)
-        require(workspace::resolve_routing_port(port,refs).has_value()&&(!flange||!port.references[2].kind.empty()),
+        require(workspace::resolve_routing_port(port,refs).has_value()&&(kind!="flange"||!port.references[2].kind.empty()),
             "Missing fitting support "+port.name+" "+port.references[0].semantic_key.substr(0,8)+" / "+port.references[1].semantic_key.substr(0,12));
     return ports;
 }
@@ -157,10 +167,10 @@ void author(const Json& def,const fs::path& file,const fs::path& out) {
     else fitting(m,def);
     auto& p=m.part;
     p.physical_parameters["MATERIAL_NAME"]=def.at("material").get<std::string>();
-    p.physical_parameters["MASS_DENSITY"]="0.00000785";
+    p.physical_parameters["MASS_DENSITY"]=def.at("kind")=="gasket"?"0.00000130":"0.00000785";
     p.physical_parameter_units["MASS_DENSITY"]="kg/mm^3";
     parameter(p,"PIPE_OD",1.);
-    if(def.at("kind")!="flange")parameter(p,"PIPE_WALL",1.);
+    if(def.at("kind")!="flange"&&def.at("kind")!="gasket")parameter(p,"PIPE_WALL",1.);
     if(def.at("kind")=="elbow")parameter(p,"BEND_RADIUS",1.);
     if(def.at("kind")=="flange")parameter(p,"FLANGE_BORE",1.);
     m.program<<"material = material.name\n";
@@ -204,14 +214,15 @@ void verify(const Json& def,const fs::path& file) {
             const double pi=std::numbers::pi;
             const auto near=[](double a,double b){return std::abs(a-b)<1.e-6;};
             const auto properties=p.user_parameters;
-            require(near(std::stod(properties.at("PIPE_OD")),n(k=="flange"?2:1))&&
+            require(near(std::stod(properties.at("PIPE_OD")),n(k=="flange"||k=="gasket"?2:1))&&
                 properties.at("material")==def.at("material").get<std::string>()&&
-                std::abs(std::stod(p.physical_parameters.at("MASS_DENSITY"))-7850.e-9)<1.e-13,"Invalid stock properties");
+                std::abs(std::stod(p.physical_parameters.at("MASS_DENSITY"))-(k=="gasket"?1300.e-9:7850.e-9))<1.e-13,"Invalid stock properties");
             double expected=0;
             if(k=="flange") {
                 expected=pi*.25*((n(3)*n(3)-n(4)*n(4)-def.at("holes").get<int>()*n(9)*n(9))*(n(5)-n(8))
                     +(n(7)*n(7)-n(4)*n(4))*n(8));
-            } else if(k=="head")expected=n(6);
+            } else if(k=="gasket")expected=pi*.5*(n(3)*n(3)-n(4)*n(4));
+            else if(k=="head")expected=n(6);
             else expected=pi*n(2)*(n(1)-n(2))*(k=="tube"?200.:pi*.5*n(3));
             require(std::abs(v-expected)<1.e-7*expected,"Volume "+value(v)+" expected "+value(expected));
             const auto ports=document::RelationProgram(p.relations).routing_ports();
@@ -226,7 +237,7 @@ void verify(const Json& def,const fs::path& file) {
             if(k=="head")require(near(dot(a.point,a.point),0),"Wrong head seat");
             else {
                 const auto diff=sub(b.point,a.point);
-                const auto span=k=="tube"?200.:k=="elbow"?std::sqrt(2.)*n(3):n(5);
+                const auto span=k=="tube"?200.:k=="elbow"?std::sqrt(2.)*n(3):k=="gasket"?2.:n(5);
                 require(near(std::sqrt(dot(diff,diff)),span)&&near(dot(a.outward,b.outward),k=="elbow"?0.:-1.)&&
                     dot(diff,b.outward)>0&&dot(diff,a.outward)<0,"Port spacing or normals");
                 if(k=="flange")require(a.clocking&&b.clocking&&near(a.clocking->x,1.)&&near(b.clocking->x,1.),"Wrong bolt orientation");

@@ -1,0 +1,94 @@
+# Surface continuity in ZIMA-CAD
+
+## Current boundary
+
+[Fillet](EDGE_TREATMENT_COMMANDS.md) works on a shared edge, including a
+feasible edge of a sewn shell. The OCCT path accepts a linear radius law
+with an explicit start vertex. The production ZIMA path uses a constant
+radius. The new polynomial section builder is a separate native geometry
+test. It does not expose a new persisted Fillet option yet.
+
+[General Surface and Fill Surface](NETWORK_SURFACE.md) already have different
+jobs. Fill Surface can constrain individual boundaries to G0, G1 or G2 on
+explicit supporting faces. Sewing joins actual boundaries. Continue to
+bridge disconnected faces with the existing surface tools. Do not infer a
+fillet across a gap or add material to an open shell.
+
+## Extend existing commands
+
+| Command | Proposed change | Initial acceptance case |
+| --- | --- | --- |
+| Fillet, ZIMA | Separate the law along the edge from the shape across the edge. Preserve the circular G1 mode and its radius. Offer a smooth section with independent setbacks and contact orders on each support. | Two planes sharing a straight edge. Trim both faces to the contact rails and keep the open shell open. |
+| Variable Fillet | Key end and internal values to the authored vertices. Measure the law along the ordered path by arc length. Honor the chosen R1 end through reversal and splitting. | A chain of unequal lengths. A changed node affects the intended intervals only. |
+| 3D Curve | Add endpoint conditions on a reference curve and a curvature comb. Keep tangent direction, parameter speed and physical curvature distinct. | A free curve approaching a straight line and a circle, both traversal directions. |
+| General Surface and Fill Surface | Reuse the supported boundary and its side. Extend the constraint solver and the independent checker together. | Two opposite constrained rails first. Check corner compatibility before a multi-sided fill. |
+| Loft and Sweep | Consume the same section law and end conditions. Prevent flips through inflections by transporting the frame from a stable initial direction. | A changing section through a straight and a curved region with rotated profiles. |
+| Trim, Intersection and Sewing | Preserve support ancestry, parameter curves and side through cuts. Recheck the resulting trimmed seam. | A partially trimmed seam with an extra split vertex. |
+
+## New controls
+
+- **View → Zebra stripes** is a transient reflection display. Rotate a shaded
+  model and watch the bands across both rails. It uses the viewer normals
+  and has no effect on calculation, colors in the document or Undo.
+  Faceting, stripe direction and zoom can all obscure defects.
+- **Inspect continuity** should report both requested and measured contact,
+  the worst station, and one-sided errors for each seam. Report position
+  in model length, angle in degrees, curvature in inverse length and its
+  first two arc-length derivatives in inverse length squared and cubed.
+  Show gaps, singularities and inconclusive intervals explicitly.
+- **Match boundary** should adjust the available control rows of an editable
+  surface against a read-only reference, preserving its opposite boundary
+  when possible. Reject incompatible locks. Expose a curvature comb as an
+  inspection overlay shared with curves. A separate command for each order
+  would duplicate the selection and ownership rules.
+
+## Native straight-edge construction
+
+Let A and B be transverse setback vectors from the intersection of two
+distinct planes. Let E be a nonzero span along their common straight edge.
+For orders p and q in 1 through 4 use a degree p+q Bézier section. Walk p
+equal steps from A to zero and q equal steps from zero to B. Store zero
+once. The resulting exact strip is
+
+    S(u,v) = origin + Bezier(u) + v E
+
+The first p+1 and last q+1 poles are equally spaced in their respective
+planes. Endpoint derivatives of order two through p or q vanish. The first
+derivatives have magnitude (p+q)|A|/p and (p+q)|B|/q. Mixed derivatives
+vanish along the entire strip. A regular affine parameterization of each
+plane therefore matches the requested derivatives along the rail. The
+first derivative is a convex combination of two non-collinear steps, so
+the section cannot stall. Reversing the supports and their orders reverses
+the poles exactly.
+
+A circular section has nonzero curvature where it meets a plane. Requiring
+G2 there changes the shape. A polynomial section with p=q=1 is a quadratic
+Bézier, distinct from a circular arc. Neither setback is the radius of a
+circle. Increasing order at fixed setbacks can increase peak curvature in
+the middle. Check the minimum local radius and clearance independently.
+
+The implementation lives in [planar_blend.hpp](../cpp/modules/kernel_api/include/zima/kernel/planar_blend.hpp).
+The [native test](../cpp/tests/planar_blend_tests.cpp) differentiates the
+control polygon, checks both end orders including the next nonzero normal
+term, tests reversal and samples regularity for 128 angle/order combinations.
+It includes a large translation and degenerate inputs. This test covers a
+strip before trimming. It does not establish G4 on curved supports.
+
+## Acceptance before exposing further orders
+
+Keep the section solver independent of OCCT. A separate adapter should
+build the exact surface, intersect and trim both supports, sew and validate
+the result, and publish ancestry in the ordinary modeling transaction.
+Inspect derivatives of the resulting faces in a shared tangent coordinate
+system with consistent normal orientation. On general surfaces, compare
+the complete local graphs after regular reparameterization. A single section
+or equal raw UV derivatives cannot certify a seam. Check both ends, knots,
+trim splits and interior extrema. Distinguish sampled estimates from bounded
+results. Never substitute a lower order silently.
+
+Before adding a saved mode, test convex and concave sides, reversed edges,
+acute and obtuse corners, tiny and large setbacks, short faces, invalid
+corners, closed contours, missing supports, repair, regeneration, legacy
+files, save/reopen and Undo/Redo. Keep the last valid frame for repair.
+Measure preview, changed OK, unchanged OK and Cancel separately. The preview
+uses the same analytic definition. Only explicit calculation builds topology.

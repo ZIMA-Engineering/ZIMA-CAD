@@ -75,6 +75,53 @@
                 for(int i=0;i<whole->count();++i)check(whole->itemText(i).startsWith(rhs?"RHS ":"SHS "),"Mixed series");
                 check(dialog->isEnabled()&&whole->currentText()==(rhs?"RHS 50×20×1.5":"SHS 40×40×3"),"Explicit section selection failed");
             };
+            // Exercise the real Assembly tree, not the dialog's network tree.
+            if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")){
+                const auto before=owner->session.revision();
+                const bool route=qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT");
+                const auto start_filter=view->selection_filter();
+                window.selection_filter_combo_->setCurrentIndex(int(viewer::SelectionFilter::Faces));flush();
+                window.show_frame_layout({},route);flush();
+                auto* d=window.findChild<QDialog*>(route?"routeLayoutDialog":"frameLayoutDialog");
+                auto* refs=d?d->findChild<QTableWidget*>("frameSketchReferences"):nullptr;
+                check(refs&&refs->rowCount()==1,"Expected an empty source list");
+                const auto tree_pick=[&](const std::string& id,const char* role){
+                    auto* t=window.tree_;
+                    QTreeWidgetItem* row=nullptr;
+                    for(QTreeWidgetItemIterator it(t);*it;++it)if((*it)->data(0,Qt::UserRole+3).toString()==role&&
+                            (*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+                    check(row,"Missing assembly sketch row");
+                    for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
+                    t->scrollToItem(row);flush();
+                    const QPointF pos=t->visualItemRect(row).center();
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                        QMouseEvent e(type,pos,t->viewport()->mapToGlobal(pos),Qt::LeftButton,
+                            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(t->viewport(),&e);
+                    }
+                    flush();
+                };
+                const auto& a=assembly_doc.sketches.front();
+                const auto& b=assembly_doc.sketches.back();
+                tree_pick(a.owner_container_id,"assembly-sketch-container");
+                check(refs->rowCount()==2,"Assembly sketch container not selected");
+                tree_pick(a.id,"assembly-sketch");
+                check(refs->rowCount()==2,"Duplicate assembly sketch selection");
+                tree_pick(b.id,"assembly-sketch");
+                check(refs->rowCount()==3,"Missing second assembly sketch");
+                d->reject();flush();
+                check(view->selection_filter()==viewer::SelectionFilter::Faces,"Lost previous selection filter");
+                window.show_frame_layout({},route);flush();
+                d=window.findChild<QDialog*>(route?"routeLayoutDialog":"frameLayoutDialog");
+                refs=d?d->findChild<QTableWidget*>("frameSketchReferences"):nullptr;
+                pick_both();flush();
+                check(refs&&refs->rowCount()==3,"Assembly sketch view selection filtered out");
+                d->reject();flush();
+                window.selection_filter_combo_->setCurrentIndex(int(start_filter));flush();
+                clicks.clear();
+                check(owner->session.revision()==before,"Source selection mutated Assembly");
+                std::cout<<"Assembly sketch tree and view selection passed"<<std::endl;
+            }
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT")){
                 auto& session=owner->session;
                 auto mixed=session.document();
@@ -182,6 +229,61 @@
                     check(session.undo()&&session.document().frames.empty()&&session.redo()&&
                           session.document().frames.front()==frame&&session.undo(),"Elbow undo or redo");
                     window.refresh_scene();flush();clicks.clear();
+                }
+                {
+                    action->trigger();flush();
+                    auto* route=dialog();choose40(route,false,true);pick_both();flush();
+                    const auto choose_run=[&](QDialog* editor){
+                        auto* t=editor->findChild<QTreeWidget*>("frameSources");
+                        t->setCurrentItem(t->topLevelItem(0)->child(0));flush();
+                    };
+                    choose_run(route);
+                    auto* add=route->findChild<QPushButton*>("routeAddSet");
+                    check(add&&add->isVisible(),"Missing flange set command");
+                    const auto calls=kernel::body_calculation_count.load();
+                    add->click();flush();
+                    auto* drill=route->findChild<QComboBox*>("routeSetDrilling");
+                    check(drill&&drill->count()==2&&drill->itemData(1).toInt()==4,"Invalid DN32 drilling choices");
+                    drill->setCurrentIndex(1);
+                    route->findChild<QDoubleSpinBox*>("routeSetStation")->setValue(120.);
+                    route->findChild<QDoubleSpinBox*>("routeGasket")->setValue(2.5);
+                    route->findChild<QDoubleSpinBox*>("routeSetRoll")->setValue(35.);
+                    route->findChild<QComboBox*>("routeSetEnd")->setCurrentIndex(1);flush();
+                    check(kernel::body_calculation_count.load()==calls&&view->transient_edges().size()>40,
+                          "Missing lightweight flange set preview");
+                    route->grab().save(QString::fromStdWString((directory/"flange-set.png").wstring()));
+                    confirm(route);
+                    const auto saved=session.document().frames.at(0);
+                    auto* zebra=window.findChild<QAction*>("zebraAction");
+                    check(zebra&&zebra->isCheckable()&&!zebra->isChecked(),"Missing Zebra");
+                    const auto base=view->grabFramebuffer();
+                    const auto mesh_revision=view->base_mesh_revision();
+                    const auto count=kernel::body_calculation_count.load();
+                    zebra->trigger();flush();
+                    const auto stripes=view->grabFramebuffer();
+                    check(!base.isNull()&&stripes!=base&&view->base_mesh_revision()==mesh_revision,
+                        "Zebra did not change surface shading");
+                    stripes.save(QString::fromStdWString((directory/"zebra.png").wstring()));
+                    zebra->trigger();flush();
+                    check(view->grabFramebuffer()==base&&kernel::body_calculation_count.load()==count,
+                        "Zebra changed the scene or recalculated geometry");
+                    check(saved.route&&saved.route->flange_sets.size()==1&&saved.positions.size()==8&&
+                          session.document().components.size()==8,"Missing flange assembly");
+                    const auto& item=saved.route->flange_sets.front();
+                    check(item.station_mm==120.&&item.installed_mm==2.5&&item.roll_degrees==35.&&
+                          item.drilling==4&&item.endpoint==saved.route->runs[0].last_point,"Lost flange values");
+                    const auto revision=session.revision(),solves=kernel::body_calculation_count.load();
+                    window.show_frame_layout(saved.id);flush();
+                    auto* edit=dialog();choose_run(edit);
+                    check(edit->findChild<QDoubleSpinBox*>("routeGasket")->value()==2.5,"Lost gasket setting");
+                    edit->findChild<QPushButton*>("routeRemoveSet")->click();flush();edit->reject();flush();
+                    window.show_frame_layout(saved.id);flush();confirm(dialog());
+                    check(session.revision()==revision&&kernel::body_calculation_count.load()==solves,
+                          "Set cancel or unchanged OK recalculated");
+                    check(session.undo()&&session.document().frames.empty()&&session.redo()&&
+                          session.document().frames.at(0)==saved&&session.undo(),"Flange undo/redo failed");
+                    window.refresh_scene();flush();clicks.clear();
+                    std::cout<<"Route flange set passed"<<std::endl;
                 }
                 action->trigger();flush();
                 auto* d=dialog();choose40(d,false,true);
@@ -554,7 +656,7 @@
                         "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
                         "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
                         "V joint","Copy of profile %1","Copy orientation","Original orientation","Swap ends","Turn over","Swap ends and turn over","Standard trim","Trim by section",
-                        "Click a line or arc in the 3D view to select its sketch."}){
+                        "Select a sketch in the tree or click its line or arc in the 3D view."}){
                     const auto value=settings.qt_translations.value(QString::fromUtf8(label));
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated circular member");
                 }

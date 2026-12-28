@@ -43,11 +43,21 @@ struct RouteElbow {
     std::string occurrence;
     bool operator==(const RouteElbow&) const = default;
 };
+struct RouteFlangeSet {
+    // Layer order follows the named end, even if the run is reversed.
+    std::string run, endpoint;
+    std::array<std::string,3> occurrences; // near flange, gasket, far flange
+    double station_mm{}, installed_mm{2.}, roll_degrees{};
+    std::array<double,2> insertion_mm{};
+    int drilling{}; // Explicit hole count when the catalogue has alternatives.
+    bool operator==(const RouteFlangeSet&) const = default;
+};
 struct RouteDefinition {
     std::vector<FramePosition> runs;
     std::vector<std::string> included;
     std::optional<double> minimum_mm,maximum_mm; // Absent values inherit profile Relations.
     std::vector<RouteElbow> elbows;
+    std::vector<RouteFlangeSet> flange_sets;
     bool operator==(const RouteDefinition&) const = default;
 };
 struct FrameDefinition {

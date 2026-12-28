@@ -243,3 +243,69 @@ void automatic_elbow(const std::filesystem::path& directory){
     }
     std::cout<<"Automatic oblique elbow, angle edits, reverse and trims passed\n";
 }
+
+void automatic_flange_set(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    using namespace kernel::sheet_material;
+    const auto root=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES");
+    const auto heating=root/"12-PIPES-VALVES/01-HEATING";
+    const auto file=directory/"Flanged.asmz";
+    auto doc=assembly::AssemblyDocument::create_default();
+    doc.save(file);
+    const std::string stock="PT-EN10216-1 60.3x2.9";
+    const StockPaths paths{
+        {stock,root/"15-SEMI-FINISHED/08-TUBES/02-SEAMLESS/PT-EN10216-1-generated.prtz"},
+        {flange_series(4),heating/"03-FLANGES/FL-EN1092-1-01-B1-PN16-04H-generated.prtz"},
+        {gasket_series,heating/"04-GASKETS/GSK-EN1514-1-IBC-PN16-generated.prtz"}};
+    workspace::Workspace live;
+    kernel::OcctKernel engine;
+    assembly::FrameDefinition frame;
+    frame.id=kernel::make_stable_id();frame.route.emplace();
+    const Point a{50,20,7},z=unit({1,1,-1});
+    Line line{{"","","s","a"},a,add(a,mul(z,500.)),"p","q"};
+    auto layout=prepare(std::array{line});
+    Draft draft(frame);draft.defaults={{stock,60.3,60.3}};draft.selected={"s"};
+    draft.restore(layout);draft.remember(layout);
+    const auto members=solve(layout,draft.defaults,draft.edits);
+    int errors=0;
+    auto input=draft.definition(layout,members,errors);
+    check(!errors,"Missing pipe for flange set");
+    auto& set=input.route->flange_sets.emplace_back();
+    set.run=input.positions.front().occurrence;set.endpoint="q";set.drilling=4;
+    set.station_mm=200.;set.installed_mm=2.5;set.roll_degrees=42.;set.insertion_mm={4.,7.};
+    for(auto& id:set.occurrences)id=kernel::make_stable_id();
+    Output output;
+    check(prepare_route(live,file,engine,doc,input,paths,members,output),"Flange set not generated");
+    output.committed=true;
+    check(doc.components.size()==5,"Three fitting layers and two pipes expected");
+    const auto& route=doc.frames.front();
+    const auto& pieces=route.positions;
+    near(pieces[0].reach[0]+pieces[0].reach[1],300.-21.25+7.);
+    near(pieces[1].reach[0]+pieces[1].reach[1],200.-21.25+4.);
+    doc.save(file);
+    auto reopened=assembly::AssemblyDocument::load(file,native_source_resolver(live));
+    check(reopened.frames==doc.frames,"Lost flange definition");
+    assembly::FrameDefinition query;
+    auto& selected=query.route.emplace().included;
+    selected.assign(set.occurrences.begin(),set.occurrences.end());
+    const auto seats=fixed_fittings(live,reopened,query);
+    const auto& near_end=seats.at(selected[0]);const auto& far_end=seats.at(selected[2]);
+    const auto& gasket=seats.at(selected[1]);
+    near(dot(sub(near_end[0].point,a),z),321.25);
+    near(dot(sub(far_end[0].point,a),z),278.75);
+    for(int i:{0,1}){
+        const auto& face=i?far_end[1]:near_end[1];
+        const auto delta=sub(face.point,gasket[i].point);
+        near(dot(delta,delta),0.);near(dot(face.outward,gasket[i].outward),-1.);
+    }
+    near(dot(near_end[1].clocking.value(),far_end[1].clocking.value()),1.);
+    const auto count=kernel::body_calculation_count.load();
+    Output noop;
+    check(!prepare_route(live,file,engine,reopened,input,paths,members,noop)&&noop.created.empty()&&
+          kernel::body_calculation_count.load()==count,"Recalculated unchanged flange set");
+    set.station_mm=10.;
+    bool failed=false;
+    try{prepare_route(live,file,engine,reopened,input,paths,members,noop);}
+    catch(const FittingClearanceError&){failed=true;}
+    check(failed&&noop.created.empty()&&reopened.frames==doc.frames,"End collision accepted");
+}

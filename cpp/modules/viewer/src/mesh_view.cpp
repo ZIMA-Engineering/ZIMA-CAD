@@ -5540,11 +5540,13 @@ void MeshView::initializeGL() {
         "uniform mat4 mvp;\n"
         "uniform mat3 normalMatrix;\n"
         "out vec3 viewNormal;\n"
+        "uniform mat4 zebraView;uniform int zebra;out vec3 zebraRay;\n"
         "uniform vec4 textureU;uniform vec4 textureV;out vec2 materialUV;\n"
         "uniform int textureEnabled;uniform int unlit;uniform int scalarField;\n"
         "void main(){ mat4 motion=mat4(1);if(motionEnabled!=0){int slot=int(motionSlot);"
         "motion=mat4(texelFetch(motionMatrices,ivec2(0,slot),0),texelFetch(motionMatrices,ivec2(1,slot),0),"
         "texelFetch(motionMatrices,ivec2(2,slot),0),texelFetch(motionMatrices,ivec2(3,slot),0));}"
+        " zebraRay=zebra==2?(zebraView*motion*vec4(position,1.0)).xyz:vec3(0,0,-1);"
         " resultColor=fieldColor; viewNormal = normalize(normalMatrix * mat3(motion) * normal);"
         " materialUV=vec2(0);if(textureEnabled!=0 && unlit==0 && scalarField==0)"
         " materialUV=vec2(dot(textureU,vec4(position,1)),dot(textureV,vec4(position,1)));"
@@ -5561,6 +5563,8 @@ uniform int textureEnabled;
 uniform sampler2D surfaceImage;
 in vec2 materialUV;
 in vec3 viewNormal;
+in vec3 zebraRay;
+uniform int zebra;
 out vec4 fragmentColor;
 // Procedural studio radiance: broad fill plus two softbox reflections.
 // This is view shading only; no OCCT or scene-geometry reconstruction.
@@ -5575,6 +5579,17 @@ void main(){
     if(scalarField!=0){fragmentColor=vec4(resultColor,1.0);return;}
     if(unlit!=0){fragmentColor=color;return;}
     vec3 n=normalize(viewNormal);if(n.z<0.0)n=-n;
+    if(zebra!=0){
+        // Camera-fixed environment. Preserve face normals at sharp boundaries
+        // and filter the stripes where the reflected signal is undersampled.
+        vec3 r=reflect(normalize(zebraRay),n);
+        float phase=dot(r,normalize(vec3(0.35,1.0,0.12)))*36.0;
+        float width=max(0.001,fwidth(phase));
+        float stripe=smoothstep(-min(width,1.0),min(width,1.0),sin(phase));
+        float band=mix(stripe,0.5,smoothstep(1.0,3.14,width));
+        fragmentColor=vec4(mix(vec3(0.045),vec3(0.97),band),color.a);
+        return;
+    }
     vec3 v=vec3(0,0,1);vec3 l=normalize(vec3(.25,.35,.902));
     vec3 h=normalize(l+v);float nv=max(dot(n,v),.001),nl=max(dot(n,l),0.0);
     float rough=clamp(roughness,.04,1.0);float metal=clamp(metallic,0.0,1.0);
@@ -6407,6 +6422,9 @@ void MeshView::paintGL() {
     impl_->program.setUniformValue("mvp",
         impl_->projection(width(), height()) * view);
     impl_->program.setUniformValue("normalMatrix", view.normalMatrix());
+    const bool zebra=property("zebraStripes").toBool();
+    impl_->program.setUniformValue("zebra",zebra?(impl_->projection_mode==ProjectionMode::Perspective?2:1):0);
+    if(zebra)impl_->program.setUniformValue("zebraView",view);
     upload_rigid_motion();
     impl_->program.setUniformValue("motionMatrices",1);
     const auto bind_attributes = [&](QOpenGLBuffer& buffer,std::size_t first_vertex=0) {

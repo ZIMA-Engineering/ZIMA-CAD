@@ -328,6 +328,14 @@ void AssemblyWorkspaceWindow::create_actions() {
     view->setObjectName("viewMenu");
     view->addAction(fit_view_action_);
     view->addAction(cursor_orbit_action);
+    auto* zebra=view->addAction(tr("Zebra stripes"));
+    zebra->setCheckable(true);zebra->setObjectName("zebraAction");
+    zebra->setStatusTip(tr("Inspect reflections on shaded faces. Rotate the model to check the transition."));
+    connect(zebra,&QAction::toggled,this,[this](bool on){
+        if(!viewer_)return;
+        viewer_->setProperty("zebraStripes",on);
+        viewer_->update();
+    });
     auto* dimension_frame=view->addAction(tr("Prostorový rám kót"));
     dimension_frame->setObjectName("showDimensionFrameAction");dimension_frame->setCheckable(true);
     connect(dimension_frame,&QAction::toggled,this,[this](bool shown){if(viewer_)viewer_->set_dimension_frame_visible(shown);});

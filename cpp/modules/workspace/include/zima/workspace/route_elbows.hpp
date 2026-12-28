@@ -84,18 +84,21 @@ inline assembly::ComponentPlacement elbow_placement(const assembly::FramePositio
     return component_set::placement(p.arc.center,x,y,cross(x,y));
 }
 
-inline assembly::PartOccurrence make_elbow(const kernel::OcctKernel& engine,const document::PartDocument& stock,
+inline assembly::PartOccurrence make_route_fitting(const kernel::OcctKernel& engine,const document::PartDocument& stock,
         const std::filesystem::path& source,const std::filesystem::path& path,const assembly::FramePosition& p){
     using namespace document;
     using namespace kernel::sheet_material;
     auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
     const auto table=parse_family_table(part.family_table);
     const auto row=std::ranges::find(table.instances,p.section.substr(p.section.find(' ')+1),&FamilyInstance::name);
-    if(row==table.instances.end()||!part.user_parameters.contains("TURN"))unsupported_elbow();
+    const bool elbow=p.arc.sweep!=0;
+    const bool gasket=!elbow&&part.user_parameters.contains("INSTALLED");
+    if(row==table.instances.end()||(elbow&&!part.user_parameters.contains("TURN")))invalid_seat();
     apply_family_variant(part,table,*row);
     part.name=path_to_utf8(path.stem());
     part.family_table=serialize_family_table({});
-    part.user_parameters["TURN"]=part.user_parameter_values["TURN"][""]=std::format("{:.16g}",p.arc.sweep*180./std::numbers::pi);
+    if(gasket)part.user_parameters["INSTALLED"]=part.user_parameter_values["INSTALLED"][""]=std::format("{:.17g}",2*p.reach[0]);
+    if(elbow)part.user_parameters["TURN"]=part.user_parameter_values["TURN"][""]=std::format("{:.16g}",p.arc.sweep*180./std::numbers::pi);
     apply_relation_dimensions(part,physical_values(part,{}));
     PartCalculationPolicy policy;policy.reject_errors=true;policy.refresh_physical_properties=true;
     auto result=calculate_part_with_resolved_references(engine,part,nullptr,policy);
@@ -106,12 +109,14 @@ inline assembly::PartOccurrence make_elbow(const kernel::OcctKernel& engine,cons
     // stops before publishing either the fitting or the adjacent pieces.
     const auto ports=RelationProgram(part.relations).routing_ports();
     if(ports.size()!=2)invalid_seat();
-    const auto arm=sub(p.first,p.arc.center);
+    const auto arm=elbow?sub(p.first,p.arc.center):Point{};
     const double r=std::sqrt(dot(arm,arm)),s=std::sin(p.arc.sweep),c=std::cos(p.arc.sweep);
     for(int i:{0,1}){
         const auto f=resolve_routing_port(ports[i],solid.mesh.original_references);
         if(!f)invalid_seat();
-        const auto dp=sub(f->point,i?Point{0,r*c,r*s}:Point{0,r,0});
+        const auto target=elbow?(i?Point{0,r*c,r*s}:Point{0,r,0}):Point{0,0,i?2*p.reach[0]:0.};
+        if(!elbow&&!gasket&&(!f->clocking||std::abs(f->clocking->x-1.)>1.e-10))invalid_seat();
+        const auto dp=sub(f->point,target);
         const auto dn=sub(f->outward,i?Point{0,-s,c}:Point{0,0,-1});
         if(dot(dp,dp)>truss::tolerance_mm*truss::tolerance_mm||dot(dn,dn)>1.e-16)invalid_seat();
     }

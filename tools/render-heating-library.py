@@ -35,11 +35,11 @@ def render(native, source, kind, output, values, row):
         width,height = 2*q*r+d,r*(q-.5)+d
         x,y = 0,r*(q+.5)/2
     else:
-        z = row[5] if kind=='flange' else row[3]+row[5]+row[2]-math.sqrt(
+        z = 2. if kind=='gasket' else row[5] if kind in ('flange','gasket') else row[3]+row[5]+row[2]-math.sqrt(
             (row[5]-row[4])**2-(d/2-row[2]-row[4])**2)
-        sign = 1 if kind=='flange' else -1
+        sign = 1 if kind in ('flange','gasket') else -1
         h,v,depth = [1,0,0],[0,sign*q,q],[0,-q,sign*q]
-        width,height = (row[3] if kind=='flange' else d),0
+        width,height = (row[3] if kind in ('flange','gasket') else d),0
         height = (width+z)*q
         x,y = 0,q*z/2
     scale = min(90/width,65/height)
@@ -65,11 +65,14 @@ def main():
     parser.add_argument('--cli',type=Path,required=True)
     parser.add_argument('--evidence',type=Path,required=True)
     parser.add_argument('--publish',action='store_true')
+    parser.add_argument('--only',default='',help='Only render filenames with this prefix')
     args = parser.parse_args()
     base = args.evidence.resolve()
     api = helper('generate-fastener-library')
     ini = helper('install-fastener-library')
     for key,model in families():
+        if not Path(key).name.startswith(args.only):
+            continue
         source = LIB/key
         folder = source.parent
         native = configparser.RawConfigParser()
@@ -87,7 +90,7 @@ def main():
             continue
         index = folder/'0000-index'
         preview = index/'thumbnails'/path.name
-        preview.parent.mkdir(exist_ok=True)
+        preview.parent.mkdir(parents=True,exist_ok=True)
         preview.write_bytes(path.read_bytes())
         stamp = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
         parts = {}

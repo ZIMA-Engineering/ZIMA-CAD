@@ -53,6 +53,21 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             std::set<std::string> seen;
             for(const auto& id:frame.route->included)require(!id.empty()&&seen.insert(id).second&&!occurrences.contains(id));
             for(const auto& p:frame.route->runs)require(p.master.empty());
+            for(const auto& set:frame.route->flange_sets){
+                require(!set.run.empty()&&!set.endpoint.empty()&&std::isfinite(set.station_mm)&&set.station_mm>=0.&&
+                    std::isfinite(set.installed_mm)&&set.installed_mm>0.&&std::isfinite(set.roll_degrees)&&
+                    std::abs(set.roll_degrees)<=360.&&set.drilling>=0&&set.drilling<=20);
+                for(double d:set.insertion_mm)require(std::isfinite(d)&&d>=0.);
+                for(const auto& id:set.occurrences){
+                    require(!id.empty()&&seen.insert(id).second);
+                    if(!frame.unresolved)require(std::ranges::any_of(frame.positions,[&](const auto& p){
+                        return p.occurrence==id&&p.master.empty()&&p.arc.sweep==0.;
+                    }));
+                }
+                if(!frame.unresolved)require(std::ranges::any_of(frame.route->runs,[&](const auto& p){
+                    return p.occurrence==set.run&&p.arc.sweep==0.&&(p.first_point==set.endpoint||p.last_point==set.endpoint);
+                }));
+            }
             std::set<std::string> occupied;
             for(const auto& elbow:frame.route->elbows){
                 require(!elbow.occurrence.empty()&&seen.insert(elbow.occurrence).second);
@@ -103,6 +118,13 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
             auto& route=result.back()["route"];route["version"]=2;
             for(const auto& elbow:f.route->elbows)
                 route["elbows"].push_back({{"ends",elbow.ends},{"occurrence",elbow.occurrence}});
+        }
+        if(f.route&&!f.route->flange_sets.empty()){
+            auto& route=result.back()["route"];route["version"]=3;
+            for(const auto& set:f.route->flange_sets)
+                route["flange_sets"].push_back({{"run",set.run},{"endpoint",set.endpoint},{"occurrences",set.occurrences},
+                    {"station_mm",set.station_mm},{"installed_mm",set.installed_mm},{"roll_degrees",set.roll_degrees},
+                    {"insertion_mm",set.insertion_mm},{"drilling",set.drilling}});
         }
         if(f.route&&f.route->minimum_mm)result.back()["route"]["minimum_mm"]=*f.route->minimum_mm;
         if(f.route&&f.route->maximum_mm)result.back()["route"]["maximum_mm"]=*f.route->maximum_mm;
@@ -170,11 +192,22 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         // one-position-per-entity interpretation, including all older files.
         if(f.contains("route")){
             const auto& route=f.at("route");
-            if(version<83||!route.at("version").is_number_integer()||(route.at("version")!=1&&route.at("version")!=2))
+            if(version<83||!route.at("version").is_number_integer()||route.at("version")<1||route.at("version")>3)
                 throw std::runtime_error("Invalid Assembly Container data");
             frame.route.emplace().runs=read_positions(route.at("runs"));
             list(route.at("included")).get_to(frame.route->included);
-            if(route.at("version")==2){
+            if(route.at("version")==3){
+                for(const auto& s:list(route.at("flange_sets"))){
+                    if(list(s.at("occurrences")).size()!=3||list(s.at("insertion_mm")).size()!=2||
+                       !s.at("drilling").is_number_integer()||s.at("drilling")<0||s.at("drilling")>20)
+                        throw std::runtime_error("Invalid Assembly Container data");
+                    frame.route->flange_sets.push_back({s.at("run"),s.at("endpoint"),
+                        s.at("occurrences").get<std::array<std::string,3>>(),s.at("station_mm"),s.at("installed_mm"),
+                        s.at("roll_degrees"),s.at("insertion_mm").get<std::array<double,2>>(),s.at("drilling")});
+                }
+                if(frame.route->flange_sets.empty())throw std::runtime_error("Invalid Assembly Container data");
+            }else if(route.contains("flange_sets"))throw std::runtime_error("Invalid Assembly Container data");
+            if(route.at("version")==2||(route.at("version")==3&&route.contains("elbows"))){
                 for(const auto& e:list(route.at("elbows"))){
                     if(list(e.at("ends")).size()!=2)throw std::runtime_error("Invalid Assembly Container data");
                     frame.route->elbows.push_back({e.at("ends").get<std::array<std::string,2>>(),e.at("occurrence").get<std::string>()});

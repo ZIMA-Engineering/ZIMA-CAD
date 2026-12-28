@@ -1,8 +1,9 @@
 # Insert Set and Copy Set
 
-Design and verification notes. The native port placement calculation is the
-first step. The interactive commands, saved set definitions and associative
-copies described here are planned.
+[Route flange sets](HEATING_LIBRARY.md#flange-sets-on-straight-runs) use
+the native port placement calculation. The route editor creates, stores and
+edits these three-part joints. The general layer editor, automatic fastener
+selection and associative Copy Set command below are design targets.
 
 ## One command, several placements
 

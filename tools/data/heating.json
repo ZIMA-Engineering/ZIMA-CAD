@@ -50,6 +50,27 @@
     [500, 508, 715, 513.5, 46, 650, 610, 4, 20, 33],
     [600, 610, 840, 616.5, 55, 770, 725, 5, 20, 36]
   ],
+  "gaskets": [
+    [15, 22, 51],
+    [20, 27, 61],
+    [25, 34, 71],
+    [32, 43, 82],
+    [40, 49, 92],
+    [50, 61, 107],
+    [65, 77, 127],
+    [80, 89, 142],
+    [100, 115, 162],
+    [125, 141, 192],
+    [150, 169, 218],
+    [200, 220, 273],
+    [250, 273, 329],
+    [300, 324, 384],
+    [350, 356, 444],
+    [400, 407, 495],
+    [450, 458, 555],
+    [500, 508, 617],
+    [600, 610, 734]
+  ],
   "welded": {
     "26.9": [2.6, 3.2],
     "31.8": [2.6],
@@ -86,6 +107,7 @@
     "406.4": [6.3]
   },
   "sources": {
+    "gaskets": "https://www.gore.com/sites/default/files/resources/pdf/2025-09/gore-gasket-dimensions-en15514-tech-en.pdf",
     "elbows": "https://www.hbmetals.com/news/en-10253-1-type-3d-elbow.html",
     "flanges": "https://www.moraviasystems.cz/upload/files/1740739121k7d85-1563521482qa5nz-privarovaci-priruby-ploche-pn-16-cz.pdf",
     "welded": "https://www.carbonsteel.marcegaglia.com/wp-content/uploads/2022/08/MMCS-Welded-Tubes-Price-List-Rev12.pdf#page=16",

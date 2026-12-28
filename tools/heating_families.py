@@ -88,6 +88,11 @@ def families():
                         for dn,d,D,bore,b,k,face,f,count,hole in sizes[key] if count==n]
                 yield f'{HEATING}/{folder}/{stem}-{n:02}H-generated.prtz',dict(kind='flange',
                     holes=n,standard=standard,material=grade,names=names,rows=rows)
+    pipe = {dn:d for dn,d,*_ in sizes['flanges']}
+    yield HEATING+'/04-GASKETS/GSK-EN1514-1-IBC-PN16-generated.prtz',dict(
+        kind='gasket',standard='EN 1514-1 IBC PN 16',material='EPDM-70',
+        names=dict(zip(pages['languages'],pages['labels']['catalog_gaskets'])),
+        rows=[[f'DN{dn:03}',dn,pipe[dn],outside,bore] for dn,bore,outside in sizes['gaskets']])
 
 
 if __name__ == '__main__':

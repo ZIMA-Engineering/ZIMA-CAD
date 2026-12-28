@@ -2,7 +2,7 @@
 #include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/routing.hpp>
-#include <zima/workspace/route_elbows.hpp>
+#include <zima/workspace/route_flange_sets.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -495,7 +495,7 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
 
 inline void prepare_members(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
         assembly::AssemblyDocument& next,assembly::FrameDefinition frame,const StockPaths& paths,
-        std::span<const Member> members,Output& output){
+        std::span<const Member> members,Output& output,std::span<const FlangeLayer> layers={}){
     using namespace assembly;
     const auto frame_id=frame.id;
     std::set<std::string> added;
@@ -530,7 +530,9 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
         const auto& m=members[i];
         const auto master=p.master.empty()?i:masters.at(p.master);
         const bool elbow=frame.route&&std::ranges::any_of(frame.route->elbows,[&](const auto& e){return e.occurrence==p.occurrence;});
-        const auto fit=elbow?std::optional{Match{}}:
+        const auto layer=std::ranges::find_if(layers,[&](const auto& a){return a.position.occurrence==p.occurrence;});
+        const bool stacked=layer!=layers.end();
+        const auto fit=elbow||stacked?std::optional{Match{}}:
             p.copy_orientation?std::optional{Match::from_orientation(p.copy_orientation)}:match(members[master],m);
         if(!fit)throw std::invalid_argument("Invalid planar frame layout");
         auto* current=next.find_occurrence(p.occurrence);
@@ -588,7 +590,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             masters.emplace(p.occurrence,i);
             if(reuse){item=*current;p.source_stamp=old->second.source_stamp;}
             else{
-                const std::string key=elbow?elbow_series:p.section;
+                const std::string key=stacked?layer->size.series:elbow?elbow_series:p.section;
                 if(!paths.contains(key))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
                 const auto& path=paths.at(key);
                 auto stock=[&](const std::string& id)->const document::PartDocument&{
@@ -598,13 +600,13 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
                 };
                 const auto previous_file=current&&old->second.master.empty()?current->source_path:fs::path{};
                 const auto target=output.next(assembly_path,i,previous_file);
-                item=elbow?make_elbow(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
+                item=elbow||stacked?make_route_fitting(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
                 p.source_stamp=source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
         }
         item.occurrence_id=p.occurrence;
-        item.placement=elbow?elbow_placement(p):member_placement(members[master],m,*fit);
+        item.placement=stacked?layer->placement:elbow?elbow_placement(p):member_placement(members[master],m,*fit);
         item.grounded=true;
         item.suppressed=current&&current->suppressed;
         item.visible=!current||current->visible;
@@ -638,6 +640,9 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
         const auto& file=paths.at(elbow_series);
         elbows=design_elbows(input,members,document::PartDocument::load(file),fittings);
     }
+    std::vector<FlangeLayer> layers;
+    if(!input.route->flange_sets.empty())
+        layers=design_flange_sets(input,members,flange_catalogue(paths),fittings);
     auto plan=divide_route(input,members,previous,[&](const Section& section){
         auto [it,inserted]=limits.try_emplace(section.stock);
         if(inserted){
@@ -657,6 +662,16 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
         bend.position.source=plan.frame.positions.size();
         plan.frame.positions.push_back(std::move(p));
         plan.pieces.push_back(std::move(bend));
+    }
+    for(auto& layer:layers){
+        auto& p=layer.position;
+        if(previous)for(const auto& old:previous->positions)
+            if(old.occurrence==p.occurrence)p.source_stamp=old.source_stamp;
+        Member m{};
+        m.position.source=plan.frame.positions.size();
+        m.settings.section={p.section,p.width,p.height};
+        plan.frame.positions.push_back(p);
+        plan.pieces.push_back(std::move(m));
     }
     if(previous&&*previous==plan.frame)return false;
     // A shortened run must not leave the former tail overlaid on new stock.
@@ -684,7 +699,7 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
             next.synchronize_history();
         }
     }
-    prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output);
+    prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output,layers);
     return true;
 }
 

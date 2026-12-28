@@ -82,7 +82,7 @@ def catalogue(root, page, lang, tr, script):
                 [label('hot'),iso('9329-2',17005),iso('9330-2',17009)],
                 ['EN',local(TUBES+'/02-SEAMLESS','EN 10216-1'),local(TUBES+'/03-WELDED','EN 10217-1')]]
         fittings = ' · '.join(local(HEATING+'/'+folder,label(title)) for folder,title in (
-            ('01-HEADS','heads'),('02-ELBOWS','elbows'),('03-FLANGES','flanges')))
+            ('01-HEADS','heads'),('02-ELBOWS','elbows'),('03-FLANGES','flanges'),('04-GASKETS','gaskets')))
         return f'<p>{fittings}</p><p>{tubes} · {local(TUBES+"/05-OTHER",label("tube_extra"))}</p>'+table(label('pressure'),['ISO / EN',label('pipe_s'),label('pipe_w')],rows)
     if key in ('tube_link','welded_link'):
         source = link(records('heating')['sources']['welded'],
@@ -113,11 +113,18 @@ def catalogue(root, page, lang, tr, script):
             parts.append(table(standard,['D [mm]','s [mm]','d [mm]','kg/m'],[
                 [num(d),num(s),num(round(d-2*s,3)),num(round(math.pi*(d-s)*s*.00785,4))]
                 for d,s in series]))
-    elif key in ('elbows','flanges'):
+    elif key in ('elbows','flanges','gaskets'):
         data = records('heating')
         urls = data['sources']
         parts.append(f'<p>{heating} · {tubes}</p>')
-        if key=='elbows':
+        if key=='gaskets':
+            parts.append('<p>'+model('GSK-EN1514-1-IBC-PN16-generated.prtz')+'</p>')
+            parts.append(table('EN 1514-1 · IBC · PN 16 · EPDM-70',
+                ['DN','Ø d [mm]','Ø D [mm]','s [mm]','kg'],
+                [[num(dn),num(d),num(D),'2',num(round(math.pi*.5*(D*D-d*d)*1300e-9,5))]
+                 for dn,d,D in data[key]]))
+            source = link(urls[key],'GORE · EN 1514-1 · IBC A')
+        elif key=='elbows':
             parts.append('<p>'+label('angle_note')+'</p>')
             parts.append('<p>'+model('ELB-EN10253-1-3D-generated.prtz')+'</p>')
             rows = []

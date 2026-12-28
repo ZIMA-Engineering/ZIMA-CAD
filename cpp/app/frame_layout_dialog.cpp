@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QHeaderView>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QApplication>
@@ -29,6 +30,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QSignalBlocker>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -41,6 +43,8 @@ namespace fr=workspace::frame;
 using fr::Joint;
 QString position_number(int i){return QString::number(i+1).rightJustified(2,'0');}
 QString elbow_message(const std::exception& e){
+    if(std::string_view(e.what())=="No matching flange set.")
+        return QObject::tr("Check the straight tube diameter, flange drilling, gasket and insertion depths.");
     const auto* clash=dynamic_cast<const fr::FittingClearanceError*>(&e);
     return clash&&clash->shortage_mm>0.?QObject::tr("Run %1 is %2 mm too short for the fittings. Move a node or change the fitting.")
                 .arg(position_number(int(clash->position)),QLocale().toString(clash->shortage_mm,'g',8)):
@@ -105,10 +109,29 @@ public:
     std::map<std::string,fr::Member> elbows;
     std::map<std::size_t,std::string> elbow_at;
     std::map<std::size_t,double> shortages;
-    void clear_elbows(){trimmed.clear();elbows.clear();elbow_at.clear();shortages.clear();}
+    std::vector<fr::FlangeLayer> layers;
+    std::map<std::size_t,std::vector<fr::Member>> tails;
+    double pipe_length(std::size_t i)const{
+        double length=displayed(i).blank_mm();
+        if(tails.contains(i))for(const auto& part:tails.at(i))length+=part.blank_mm();
+        return length;
+    }
+    void clear_elbows(){layers.clear();tails.clear();trimmed.clear();elbows.clear();elbow_at.clear();shortages.clear();}
     QString shortage(std::size_t i)const{
         const auto d=shortages.at(i);
         return (d>0.?QString("−"):QString{})+QLocale().toString(d,'g',8)+" mm";
+    }
+    template<class Map>
+    auto set_outlines(std::size_t i,const Map& map)const{
+        using namespace kernel::sheet_material;
+        std::vector<QPolygonF> shapes;
+        if(tails.contains(i))for(const auto& part:tails.at(i))shapes.push_back(plan_outline(part,map));
+        for(const auto& layer:layers)if(layer.run==i){
+            const auto& a=layer.position;
+            const auto v=mul(members[i].transverse,.5*a.width);
+            shapes.push_back(QPolygonF{map(add(a.first,v)),map(add(a.last,v)),map(sub(a.last,v)),map(sub(a.first,v))});
+        }
+        return shapes;
     }
     const fr::Member& displayed(std::size_t i)const{
         const auto it=trimmed.find(i);
@@ -153,6 +176,7 @@ public:
         QRectF box;
         for(const auto& m:members)for(auto v:m.outline)box|=QRectF(project(v),QSizeF(.01,.01));
         for(const auto& [id,bend]:elbows)for(auto v:bend.outline)box|=QRectF(project(v),QSizeF(.01,.01));
+        for(const auto& [i,parts]:tails)for(const auto& shape:set_outlines(i,project))box|=shape.boundingRect();
         for(auto& n:graph.nodes)box|=QRectF(project(n.location),QSizeF(.01,.01));
         if(members.empty())for(const auto& l:graph.lines)if(l.arc.sweep)
             for(auto v:preview_axis(l))box|=QRectF(project(v),QSizeF(.01,.01));
@@ -196,7 +220,13 @@ public:
             const bool clash=shortages.contains(i);
             p.setPen(QPen(clash?QColor("#e87447"):lit?color:m.manual?QColor("#e87447"):palette().text().color(),lit?2.:1.));
             const auto shape=plan_outline(m,map);
-            if(!clash)p.drawPolygon(shape);
+            QPainterPath path;path.addPolygon(shape);path.closeSubpath();
+            if(!clash){
+                p.drawPolygon(shape);
+                for(const auto& other:set_outlines(i,map)){
+                    p.drawPolygon(other);path.addPolygon(other);path.closeSubpath();
+                }
+            }
             auto centre=label_point(i,map(m.midpoint));
             auto text=position_number(i);
             if(clash)text+="  "+shortage(i);
@@ -205,7 +235,6 @@ public:
             const QRectF label(centre-QPointF(w*.5,10),QSizeF(w,20));
             p.fillRect(label,palette().base());
             p.drawText(label,Qt::AlignCenter,text);
-            QPainterPath path;path.addPolygon(shape);path.closeSubpath();
             path.setFillRule(Qt::WindingFill);
             picks.push_back({label,path});
         }
@@ -285,13 +314,19 @@ public:
             PlanProjection project(plan.graph,m.midpoint);
             if(!m.bend_radius_mm){project.x=m.tangent;project.y=m.transverse;}
             auto outline=plan_outline(m,project);
-            const auto box=outline.boundingRect();
+            auto others=plan.set_outlines(plan.selected,project);
+            auto box=outline.boundingRect();
+            for(const auto& other:others)box|=other.boundingRect();
             if(box.isEmpty())return;
             const auto factor=std::min((width()-56.)/box.width(),(height()-(m.bend_radius_mm?56.:24.))/box.height());
             for(auto& q:outline)q=centre+(q-box.center())*factor;
             p.setPen(QPen(color,1.5));
             p.drawPolygon(outline);
-            const auto bounds=outline.boundingRect();
+            auto bounds=outline.boundingRect();
+            for(auto& other:others){
+                for(auto& q:other)q=centre+(q-box.center())*factor;
+                p.drawPolygon(other);bounds|=other.boundingRect();
+            }
             p.setPen(palette().text().color());
             if(m.bend_radius_mm){
                 // Keep the overview orientation and follow the actual cut ends,
@@ -360,6 +395,13 @@ void load_sections(const FileManagerPreferences& preferences,fr::StockPaths& pat
         const auto elbowFile=QDir(source.resolved_path).filePath(
             "12-PIPES-VALVES/01-HEATING/02-ELBOWS/ELB-EN10253-1-3D-generated.prtz");
         if(QFileInfo::exists(elbowFile))paths.emplace(fr::elbow_series,std::filesystem::path(elbowFile.toStdU16String()));
+        const auto fitting=[&](const std::string& series,const QString& sub){
+            const auto file=QDir(source.resolved_path).filePath("12-PIPES-VALVES/01-HEATING/"+sub+"/"+
+                QString::fromStdString(series)+"-generated.prtz");
+            if(QFileInfo::exists(file))paths.emplace(series,std::filesystem::path(file.toStdU16String()));
+        };
+        fitting(fr::gasket_series,"04-GASKETS");
+        for(int holes:fr::drilling_options)fitting(fr::flange_series(holes),"03-FLANGES");
         const auto add=[&](const QString& name,const QString& path,double height,double breadth){
             auto label=name.toStdString();
             if(paths.emplace(label,std::filesystem::path(path.toStdU16String())).second&&choices)
@@ -490,8 +532,21 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QDoubleSpinBox *minimum_length{},*maximum_length{};
     QMenu* fittings{};
     QCheckBox* elbow{};
-    QPushButton* remove_orphans{};
+    QPushButton *remove_orphans{},*remove_orphan_sets{};
     std::vector<assembly::RouteElbow> bends;
+    std::vector<assembly::RouteFlangeSet> flange_sets;
+    std::optional<fr::FlangeCatalogue> flange_sizes;
+    std::map<std::string,std::filesystem::file_time_type> flange_stamps;
+    const auto& flange_catalogue(){
+        decltype(flange_stamps) stamps;
+        for(const auto& [id,path]:paths)if(id.starts_with("FL-")||id==fr::gasket_series)
+            stamps[id]=std::filesystem::last_write_time(path);
+        if(!flange_sizes||stamps!=flange_stamps){
+            flange_sizes=fr::flange_catalogue(paths);
+            flange_stamps=std::move(stamps);
+        }
+        return *flange_sizes;
+    }
     std::optional<std::array<std::string,2>> elbow_key(const fr::Node& node)const{
         if(!original.route||node.sources.size()!=2||node.kind!=Joint::Mitre||view->graph.independent)return {};
         for(auto i:node.sources)if(view->graph.lines[i].arc.sweep)return {};
@@ -503,25 +558,37 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     bool missing_elbow(const assembly::RouteElbow& e)const{
         return std::ranges::none_of(view->graph.nodes,[&](const auto& n){return elbow_key(n)==e.ends;});
     }
+    bool missing_set(const assembly::RouteFlangeSet& s)const{
+        return std::ranges::none_of(view->graph.lines,[&](const auto& line){
+            return cached.at(key(line)).occurrence==s.run;
+        });
+    }
     std::optional<document::PartDocument> elbow_stock;
     std::filesystem::file_time_type elbow_stamp{};
     QString elbow_error;
     void preview_elbows(){
         view->clear_elbows();elbow_error.clear();
-        if(bends.empty()||view->members.empty())return;
+        if((bends.empty()&&flange_sets.empty())||view->members.empty())return;
         try{
-            const auto& file=paths.at(fr::elbow_series);
-            const auto stamp=std::filesystem::last_write_time(file);
-            if(!elbow_stock||elbow_stamp!=stamp){
-                elbow_stock=document::PartDocument::load(file);
-                elbow_stamp=stamp;
+            if(!bends.empty()){
+                const auto& file=paths.at(fr::elbow_series);
+                const auto stamp=std::filesystem::last_write_time(file);
+                if(!elbow_stock||elbow_stamp!=stamp){
+                    elbow_stock=document::PartDocument::load(file);
+                    elbow_stamp=stamp;
+                }
             }
             remember(view->graph);
             int errors=0;
             auto input=definition(view->graph,view->members,errors);
             input.route->elbows=bends;
             fr::Fittings seats;
-            const auto arcs=fr::design_elbows(input,view->members,*elbow_stock,seats);
+            std::vector<assembly::FramePosition> arcs;
+            if(!bends.empty())arcs=fr::design_elbows(input,view->members,*elbow_stock,seats);
+            if(!flange_sets.empty()){
+                input.route->flange_sets=flange_sets;
+                view->layers=fr::design_flange_sets(input,view->members,flange_catalogue(),seats);
+            }
             auto analysis=fr::inspect_seats(view->members,seats);
             view->shortages=std::move(analysis.shortages);
             if(!view->shortages.empty()){
@@ -532,17 +599,22 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 const auto& cuts=analysis.cuts[i];
                 if(cuts.empty())continue;
                 const auto& m=view->members[i];
-                for(const auto& cut:cuts)
+                for(const auto& cut:cuts)if(std::ranges::any_of(bends,[&](const auto& b){return b.occurrence==cut.fitting;}))
                     view->elbow_at[cut.start?m.position.first:m.position.last]=cut.fitting;
                 if(view->shortages.contains(i))continue;
-                const bool first=!cuts.front().start,last=cuts.back().start;
-                const auto start=first?-m.reach_mm[0]:cuts.front().station;
-                const auto finish=last?m.reach_mm[1]:cuts.back().station;
-                auto piece=fr::stock_piece(m,start,finish,first,last);
-                // stock_piece records two rims in the same transverse order.
-                // Walk the second rim backwards to close the plan polygon.
-                std::swap(piece.outline.at(2),piece.outline.at(3));
-                view->trimmed.emplace(i,std::move(piece));
+                double start=-m.reach_mm[0];
+                bool first=true;
+                const auto span=[&](double finish,bool last){
+                    auto piece=fr::stock_piece(m,start,finish,first,last);
+                    std::swap(piece.outline.at(2),piece.outline.at(3));
+                    if(view->trimmed.contains(i))view->tails[i].push_back(std::move(piece));
+                    else view->trimmed.emplace(i,std::move(piece));
+                };
+                for(const auto& cut:cuts){
+                    if(cut.start){start=cut.station;first=false;}
+                    else span(cut.station,false);
+                }
+                if(cuts.back().start)span(m.reach_mm[1],true);
             }
             for(const auto& p:arcs)view->elbows.emplace(p.occurrence,fr::elbow_member(p));
         }catch(const std::exception& e){
@@ -566,6 +638,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 return box->value();
             };
             frame.route->elbows=bends;
+            frame.route->flange_sets=flange_sets;
             frame.route->included.clear();
             for(auto* action:fittings->actions())if(action->isChecked())
                 frame.route->included.push_back(action->data().toString().toStdString());
@@ -579,7 +652,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             qWarning()<<"Frame structure:"<<e.what();
             const std::string_view error(e.what());
             const auto reason=errors?tr("Positions to review: %1").arg(errors):
-                dynamic_cast<const fr::FittingClearanceError*>(&e)||error=="No matching elbow."?elbow_message(e):
+                dynamic_cast<const fr::FittingClearanceError*>(&e)||error=="No matching elbow."||error=="No matching flange set."?elbow_message(e):
                 error=="Unmatched fitting ports."?tr("Check the selected components. Each port must match a single straight run."):
                 error=="No feasible stock lengths."?tr("The run cannot be divided within the stock length limits."):
                 error=="Frame source changed."?tr("Frame source changed."):
@@ -690,7 +763,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 rebuild();
             });
             ui::set_reference_row_populated(indicator,filled);
-            indicator->setToolTip(filled?tr("Remove this source from the selection."):original.route?tr("Pick a sketch or a 3D curve in the view."):tr("Pick a sketch or a straight point extrusion in the 3D view."));
+            indicator->setToolTip(filled?tr("Remove this source from the selection."):original.route?tr("Select a sketch or a 3D curve in the tree or the 3D view."):tr("Select a sketch in the tree or click its line or arc in the 3D view."));
             if(filled)indicator->findChild<QPushButton*>()->setToolTip(indicator->toolTip());
             references->setCellWidget(row,1,indicator);
             auto* field=new ui::ReferenceCellItem;
@@ -757,6 +830,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             item->setToolTip(0,QString::fromStdString(inputs.at(line.source.sketch).name));
         }
         restore(view->graph);
+        if(remove_orphan_sets)remove_orphan_sets->setVisible(std::ranges::any_of(flange_sets,[&](const auto& s){return missing_set(s);}));
         if(remove_orphans)remove_orphans->setVisible(std::ranges::any_of(bends,[&](const auto& e){return missing_elbow(e);}));
         int number=0;
         nodes->setHidden(view->graph.independent);
@@ -784,7 +858,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }
         else{
             rows->setRowCount(0);
-            status->setText(lines.empty()?(original.route?tr("Pick a sketch or a 3D curve in the view."):tr("Click a line or arc in the 3D view to select its sketch.")):tr("Connected members must share a plane. Check for overlapping segments."));
+            status->setText(lines.empty()?(original.route?tr("Select a sketch or a 3D curve in the tree or the 3D view."):tr("Select a sketch in the tree or click its line or arc in the 3D view.")):tr("Connected members must share a plane. Check for overlapping segments."));
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
@@ -893,7 +967,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 target!=i?tr("Copy of profile %1").arg(position_number(target)):QString("—");
             const auto& shown=view->displayed(i);
             const QStringList cells{position_number(i),stock_name(m.settings),QLocale().toString(m.settings.angle(),'g',8)+"°",
-                fmt(shown.blank_mm()),fmt(shown.reach_mm[0]),fmt(shown.reach_mm[1]),key(target),state,
+                fmt(view->pipe_length(i)),fmt(shown.reach_mm[0]),fmt(view->tails.contains(i)?view->tails.at(i).back().reach_mm[1]:shown.reach_mm[1]),key(target),state,
                 view->graph.lines[i].sketch_normal==fr::Point{}?QString("—"):QLocale().toString(m.settings.height_offset_mm,'f',4)+" mm"};
             for(int j=0;j<cells.size();++j){
                 auto* item=new QTableWidgetItem(cells[j]);
@@ -912,7 +986,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             }
         }
         status->setText(!elbow_error.isEmpty()?elbow_error:errors?tr("Positions to review: %1").arg(errors):
-            tr("%1 positions · %2 distinct parts").arg(members.size()+view->elbows.size()).arg(unique+int(view->elbows.size())));
+            tr("%1 positions · %2 distinct parts").arg(members.size()+view->elbows.size()+view->layers.size()+flange_sets.size()).arg(unique+int(view->elbows.size()+view->layers.size()+flange_sets.size())));
         if(!overview){
             update_editor();
             if(selection_changed)selection_changed();
@@ -1140,7 +1214,103 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             connect(offset,&QDoubleSpinBox::valueChanged,this,[this,row,end](double v){edit_offset(row,end,v);});
         }
     }
+    QPushButton* add_set{};
+    QWidget* set_editor{};
+    QComboBox *set_list{},*set_from{},*set_drill{};
+    QDoubleSpinBox *set_station{},*set_thickness{},*set_roll{},*set_near{},*set_far{};
+    std::string set_id;
+    auto current_set(){
+        return std::ranges::find_if(flange_sets,[&](const auto& s){return s.occurrences[1]==set_id;});
+    }
+    void update_sets(){
+        if(view->node_mode||view->selected<0)return;
+        QScopedValueRollback guard(busy,true);
+        const auto& m=view->members.at(view->selected);
+        const auto& run=cached.at(key(view->graph.lines[m.position.source]));
+        add_set->setVisible(!m.bend_radius_mm&&m.settings.section.tube()&&!m.manual);
+        set_list->clear();
+        for(const auto& s:flange_sets)if(s.run==run.occurrence){
+            set_list->addItem(tr("Set %1").arg(set_list->count()+1),QString::fromStdString(s.occurrences[1]));
+        }
+        set_editor->setVisible(set_list->count()>0);
+        if(!set_list->count())return;
+        set_list->setCurrentIndex(std::max(0,set_list->findData(QString::fromStdString(set_id))));
+        set_id=set_list->currentData().toString().toStdString();
+        const auto& s=*current_set();
+        set_from->setCurrentIndex(s.endpoint==run.first_point?0:1);
+        set_station->setValue(s.station_mm);set_thickness->setValue(s.installed_mm);
+        set_roll->setValue(s.roll_degrees);set_near->setValue(s.insertion_mm[0]);set_far->setValue(s.insertion_mm[1]);
+        // Keep a saved mismatch visible for repair when the tube diameter changes.
+        set_drill->clear();
+        set_drill->addItem(tr("Automatic"),0);
+        for(int n:fr::drilling_options){
+            if(n==s.drilling||(flange_sizes&&std::ranges::any_of(*flange_sizes,[&](const auto& f){
+                return f.holes==n&&std::abs(f.pipe-m.settings.section.width_mm)<=workspace::truss::tolerance_mm;
+            })))set_drill->addItem(tr("%1 holes").arg(n),n);
+        }
+        set_drill->setCurrentIndex(set_drill->findData(s.drilling));
+    }
+    void setup_sets(QVBoxLayout* controls){
+        add_set=new QPushButton(tr("Insert flange set"));
+        add_set->setObjectName("routeAddSet");controls->addWidget(add_set);
+        set_editor=new QWidget;controls->addWidget(set_editor);
+        auto* grid=new QGridLayout(set_editor);
+        grid->setContentsMargins(0,0,0,0);
+        set_list=new QComboBox;grid->addWidget(set_list,0,0);
+        auto* remove=new QPushButton(tr("Remove set"));grid->addWidget(remove,0,1);
+        remove->setObjectName("routeRemoveSet");
+        set_from=new QComboBox;set_from->setObjectName("routeSetEnd");
+        set_from->addItems({tr("From start"),tr("From end")});grid->addWidget(set_from,1,0);
+        set_drill=new QComboBox;set_drill->setObjectName("routeSetDrilling");
+        grid->addWidget(set_drill,6,1);grid->addWidget(new QLabel(tr("Drilling")),6,0);
+        const auto field=[&](int row,const char* name,const QString& title,double low=0.,bool degrees=false){
+            auto* input=new QDoubleSpinBox;input->setObjectName(name);
+            input->setDecimals(4);input->setRange(low,degrees?360.:1.e6);
+            input->setKeyboardTracking(false);input->setSuffix(degrees?"°":" mm");
+            if(!title.isEmpty())grid->addWidget(new QLabel(title),row,0);
+            grid->addWidget(input,row,1);
+            return input;
+        };
+        set_station=field(1,"routeSetStation",{});
+        set_station->setToolTip(tr("Distance to the middle of the gasket."));
+        set_thickness=field(2,"routeGasket",tr("Gasket (installed)"),.0001);
+        set_roll=field(3,"routeSetRoll",tr("Bolt circle angle"),-360.,true);
+        set_near=field(4,"routeSetNear",tr("Near insertion"));
+        set_far=field(5,"routeSetFar",tr("Far insertion"));
+        connect(add_set,&QPushButton::clicked,this,[this]{
+            const auto& m=view->members.at(view->selected);
+            const auto& run=cached.at(key(view->graph.lines[m.position.source]));
+            auto& s=flange_sets.emplace_back();
+            s.run=run.occurrence;s.endpoint=run.first_point;s.station_mm=m.endpoint_reach_mm;
+            for(auto& id:s.occurrences)id=kernel::make_stable_id();
+            set_id=s.occurrences[1];
+            calculate();
+        });
+        connect(remove,&QPushButton::clicked,this,[this]{
+            if(auto it=current_set();it!=flange_sets.end()){flange_sets.erase(it);calculate();}
+        });
+        connect(set_list,&QComboBox::currentIndexChanged,this,[this]{
+            if(busy)return;
+            set_id=set_list->currentData().toString().toStdString();update_sets();
+        });
+        const auto edit=[this]{
+            if(busy||view->selected<0)return;
+            auto it=current_set();
+            if(it==flange_sets.end())return;
+            const auto& run=cached.at(key(view->graph.lines[view->members.at(view->selected).position.source]));
+            if(it->run!=run.occurrence)return;
+            it->endpoint=set_from->currentIndex()?run.last_point:run.first_point;
+            it->station_mm=set_station->value();it->installed_mm=set_thickness->value();
+            it->roll_degrees=set_roll->value();it->drilling=set_drill->currentData().toInt();
+            it->insertion_mm={set_near->value(),set_far->value()};
+            calculate();
+        };
+        for(auto* box:{set_station,set_thickness,set_roll,set_near,set_far})
+            connect(box,&QDoubleSpinBox::valueChanged,this,edit);
+        for(auto* combo:{set_from,set_drill})connect(combo,&QComboBox::currentIndexChanged,this,edit);
+    }
     void update_editor(){
+        if(original.route)update_sets();
         const auto* node=view->node_mode?&view->graph.nodes.at(view->active):nullptr;
         if(elbow){
             const QSignalBlocker block(elbow);
@@ -1160,7 +1330,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const auto label=tr("Profile %1").arg(position_number(i));
             editor_rows->setItem(row,0,new QTableWidgetItem(position_number(i)));
             editor_rows->setItem(row,1,new QTableWidgetItem(stock_name(s)));
-            editor_rows->setItem(row,2,new QTableWidgetItem(m.manual||view->shortages.contains(i)?QString("—"):QLocale().toString(view->displayed(i).blank_mm(),'f',3)));
+            editor_rows->setItem(row,2,new QTableWidgetItem(m.manual||view->shortages.contains(i)?QString("—"):QLocale().toString(view->pipe_length(i),'f',3)));
             auto combo=[&](int col){return qobject_cast<QComboBox*>(editor_rows->cellWidget(row,col));};
             auto distance=[&](int col){return qobject_cast<QDoubleSpinBox*>(editor_rows->cellWidget(row,col));};
             distance(3)->setValue(s.angle());
@@ -1275,12 +1445,40 @@ public:
         return &it->second;
     }
     void pick(const viewer::ViewerCandidate& c){
-        const auto* id=offer(c);
-        if(!id)return;
-        if(std::ranges::find(selected,*id)!=selected.end())return;
-        if(active==int(selected.size()))selected.push_back(*id);
-        else{inspected.erase(selected[active]);selected[active]=*id;}
-        last_pick=*id;
+        if(const auto* id=offer(c))pick_source(*id);
+    }
+    void pick_tree(QTreeWidgetItem* item){
+        if(!item||!isEnabled()||active<0)return;
+        const auto role=item->data(0,Qt::UserRole+3).toString();
+        if(role=="assembly-sketch-container"||role=="part-container"){
+            // A feature row owns the container ID. Only its direct Sketch child
+            // has the native ID used by the View and the frame definition.
+            const auto child_role=role=="part-container"?"part-sketch":"assembly-sketch";
+            QTreeWidgetItem* sketch=nullptr;
+            for(int i=0;i<item->childCount();++i){
+                auto* child=item->child(i);
+                if(child->data(0,Qt::UserRole+3).toString()!=child_role)continue;
+                if(sketch)return;
+                sketch=child;
+            }
+            if(!sketch)return;
+            item=sketch;
+        }else if(role!="assembly-sketch"&&role!="part-sketch"&&
+            !(original.route&&role=="assembly-construction"))return;
+        std::string path;
+        for(auto* row=item;row&&path.empty();row=row->parent())
+            path=row->data(0,Qt::UserRole+1).toString().toStdString();
+        const auto key=item->data(0,Qt::UserRole).toString().toStdString();
+        if(role=="assembly-construction"){
+            const auto it=inputs.find(key);
+            if(it!=inputs.end()&&it->second.occurrence==path)pick_source(it->first);
+        }else if(const auto it=pick_ids.find({path,key});it!=pick_ids.end())pick_source(it->second);
+    }
+    void pick_source(const std::string& id){
+        if(std::ranges::find(selected,id)!=selected.end())return;
+        if(active==int(selected.size()))selected.push_back(id);
+        else{inspected.erase(selected[active]);selected[active]=id;}
+        last_pick=id;
         active=int(selected.size());
         rebuild();
     }
@@ -1339,6 +1537,37 @@ public:
             }
         }
     }
+    static void layer_wire(std::vector<kernel::ViewerEdge>& edges,const fr::FlangeLayer& layer){
+        using namespace kernel::sheet_material;
+        const auto& site=layer.position;
+        const auto& f=layer.size;
+        const auto z=unit(sub(site.last,site.first)),x=layer.clock,y=cross(z,x);
+        const auto radial=[&](double angle,double r){return add(mul(x,r*std::cos(angle)),mul(y,r*std::sin(angle)));};
+        const auto wire=[&]()->auto&{
+            auto& e=edges.emplace_back();e.reference.owner_id=site.occurrence;
+            e.reference.semantic_key="frame:preview:"+std::to_string(edges.size());
+            return e.points;
+        };
+        const auto cylinder=[&](fr::Point a,fr::Point b,double diameter,int count){
+            for(auto center:{a,b}){
+                auto& ring=wire();
+                for(int i=0;i<=count;++i)ring.push_back(add(center,radial(2.*std::numbers::pi*(i%count)/count,.5*diameter)));
+            }
+            for(int i=0;i<4;++i){
+                const auto v=radial(.5*std::numbers::pi*i,.5*diameter);
+                wire()={add(a,v),add(b,v)};
+            }
+        };
+        cylinder(site.first,site.last,f.bore,48);
+        const auto plate=sub(site.last,mul(z,f.raised));
+        cylinder(site.first,plate,f.outside,64);
+        if(!f.holes)return;
+        cylinder(plate,site.last,f.face,64);
+        for(int i=0;i<f.holes;++i){
+            const auto offset=radial(2.*std::numbers::pi*i/f.holes,.5*f.pitch);
+            cylinder(add(site.first,offset),add(plate,offset),f.hole,24);
+        }
+    }
     void append_wire(std::vector<kernel::ViewerEdge>& edges,std::size_t row)const{
         using namespace kernel;
         if(view->shortages.contains(row))return;
@@ -1378,7 +1607,12 @@ public:
         });
         const auto& s=m.settings;
         const auto half=dimension_scale(dimension_cross(m.tangent,m.transverse),.5*s.depth());
-        if(s.section.tube()){tube_wire(edges,m,stroke);return;}
+        if(s.section.tube()){
+            tube_wire(edges,m,stroke);
+            if(view->tails.contains(row))for(const auto& piece:view->tails.at(row))tube_wire(edges,piece,stroke);
+            for(const auto& layer:view->layers)if(layer.run==row)layer_wire(edges,layer);
+            return;
+        }
         if(s.roll_degrees||m.copes[0]||m.copes[1]){
             // Parametric rails of the rolled box, clipped in section coordinates.
             const auto normal=dimension_cross(m.tangent,m.transverse);
@@ -1595,6 +1829,8 @@ public:
         tools_panel->addWidget(section_tools);
         if(original.route){
             bends=original.route->elbows;
+            flange_sets=original.route->flange_sets;
+            setup_sets(chooser);
             elbow=new QCheckBox(tr("Elbow EN 10253-1 (3D)"));
             elbow->setObjectName("routeElbow");
             elbow->setToolTip(tr("Fit a catalogue elbow between two straight tubes of the same size. The angle follows the node."));
@@ -1649,6 +1885,14 @@ public:
             connect(remove_orphans,&QPushButton::clicked,this,[this]{
                 std::erase_if(bends,[&](const auto& e){return missing_elbow(e);});
                 remove_orphans->hide();calculate();
+                if(modes->currentIndex()==0&&selection_changed)selection_changed();
+            });
+            remove_orphan_sets=new QPushButton(tr("Remove unassigned flange sets"));
+            remove_orphan_sets->setObjectName("routeRemoveOrphanSets");
+            remove_orphan_sets->hide();global->addWidget(remove_orphan_sets);
+            connect(remove_orphan_sets,&QPushButton::clicked,this,[this]{
+                std::erase_if(flange_sets,[&](const auto& s){return missing_set(s);});
+                remove_orphan_sets->hide();calculate();
                 if(modes->currentIndex()==0&&selection_changed)selection_changed();
             });
             include->setObjectName("routeFittings");
@@ -1800,7 +2044,7 @@ public:
 }
 
 QString frame_regeneration_message(const std::exception& error){
-    if(dynamic_cast<const fr::FittingClearanceError*>(&error)||std::string_view(error.what())=="No matching elbow.")
+    if(dynamic_cast<const fr::FittingClearanceError*>(&error)||std::string_view(error.what())=="No matching elbow."||std::string_view(error.what())=="No matching flange set.")
         return elbow_message(error);
     return {};
 }
@@ -1913,7 +2157,19 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
     };
     properties_dialog_=dialog;properties_dialog_instance_path_=prefix;
     tree_->setProperty("commandSelectionActive",true);
+    // A previous face/point filter would reject every layout source even
+    // though the command has installed its own, narrower eligibility filter.
+    const auto previous_filter=viewer_->selection_filter();
+    const auto set_filter=[this](viewer::SelectionFilter filter){
+        const QSignalBlocker blocker(selection_filter_combo_);
+        selection_filter_combo_->setCurrentIndex(int(filter));
+        viewer_->set_selection_filter(filter);
+    };
     viewer_->clear_selection();
+    if(previous_filter!=viewer::SelectionFilter::Curves)set_filter(viewer::SelectionFilter::All);
+    connect(tree_,&QTreeWidget::itemClicked,dialog,[this,dialog](QTreeWidgetItem* item,int){
+        if(properties_dialog_==dialog)dialog->pick_tree(item);
+    });
     viewer_->set_selection_contract({viewer::CandidateKind::SketchSegment,viewer::CandidateKind::SketchCurve,viewer::CandidateKind::Edge});
     viewer_->set_candidate_filter([dialog](const auto& c){return dialog->offer(c)!=nullptr;},false);
     dialog->connect_height_drag(viewer_);
@@ -1939,7 +2195,8 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
     };
     feature_reference_pick_=[this,dialog](const auto& c){dialog->pick(c);viewer_->clear_selection();};
     feature_reference_end_=[dialog]{dialog->finish_input();};
-    connect(dialog,&QDialog::finished,this,[this,dialog](int result){
+    connect(dialog,&QDialog::finished,this,[this,dialog,previous_filter,set_filter](int result){
+        set_filter(previous_filter);
         dialog->selection_changed={};feature_reference_pick_={};feature_reference_end_={};
         properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
         viewer_->set_extent_manipulator_callbacks({},{},{});

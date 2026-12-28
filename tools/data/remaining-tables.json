@@ -7882,6 +7882,15 @@
       "Kolana",
       "Gomiti"
     ],
+    "catalog_gaskets": [
+      "Plochá těsnění",
+      "Flat gaskets",
+      "Flachdichtungen",
+      "Joints plats",
+      "Плоские прокладки",
+      "Uszczelki płaskie",
+      "Guarnizioni piane"
+    ],
     "catalog_flanges": [
       "Příruby",
       "Flanges",
@@ -42260,6 +42269,15 @@
       "path": "12-PIPES-VALVES/01-HEATING/02-ELBOWS",
       "title": "catalog_elbows",
       "stock_catalogue": "elbows",
+      "headers": [],
+      "rows": [],
+      "notes": [],
+      "sources": []
+    },
+    {
+      "path": "12-PIPES-VALVES/01-HEATING/04-GASKETS",
+      "title": "catalog_gaskets",
+      "stock_catalogue": "gaskets",
       "headers": [],
       "rows": [],
       "notes": [],
