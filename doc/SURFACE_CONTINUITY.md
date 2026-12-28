@@ -33,11 +33,24 @@ fillet across a gap or add material to an open shell.
   model and watch the bands across both rails. It uses the viewer normals
   and has no effect on calculation, colors in the document or Undo.
   Faceting, stripe direction and zoom can all obscure defects.
-- **Inspect continuity** should report both requested and measured contact,
-  the worst station, and one-sided errors for each seam. Report position
-  in model length, angle in degrees, curvature in inverse length and its
-  first two arc-length derivatives in inverse length squared and cubed.
-  Show gaps, singularities and inconclusive intervals explicitly.
+- **View → Inspect continuity** measures one selected edge shared by two
+  faces of the active Body. Select another edge in the same field to
+  replace the measurement. The eye controls the wire highlight. Closing
+  the inspector leaves the history and calculated geometry unchanged.
+  Each row gives the largest sampled difference and its position as a
+  fraction of the edge parameter interval. Sampling includes both ends
+  and 31 equally spaced interior parameters. Spacing in arc length can
+  vary. A singular station or an unavailable support prevents a report.
+
+  The inspector uses the calculated B-Rep and both face parameter curves.
+  G0 checks the two traces against each other and the edge. G1 measures
+  the acute angle between tangent planes. In the normal section transverse
+  to the edge, G2 compares signed curvature with consistent normal orientation.
+  G3 and G4 compare the first and second derivatives of that curvature
+  with respect to section arc length. Interpret lower orders first. Peaks
+  between samples, one-sided limits at knots and derivatives outside this
+  section require further checks. These samples cannot certify a contact
+  order over the entire seam.
 - **Match boundary** should adjust the available control rows of an editable
   surface against a read-only reference, preserving its opposite boundary
   when possible. Reject incompatible locks. Expose a curvature comb as an

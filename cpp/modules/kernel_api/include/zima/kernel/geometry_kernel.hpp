@@ -1329,11 +1329,22 @@ struct LoftRequest {
     std::vector<std::optional<Vec3>> profile_radial_directions;
 };
 
+// An edge return follows its support in the input Body. No independent
+// container transform or authored transport frame is required.
+struct PanelHem {
+    enum class Profile { Flat, Wedge, Rope };
+    Profile profile{Profile::Flat};
+    int stage{1};
+    double developed{12.},clearance{1.4},opening{90.};
+    EdgeReference edge;
+    bool operator==(const PanelHem&) const = default;
+};
 struct SurfaceThickenRequest {
     FaceReference face;
     double thickness{1.}; // Total thickness; symmetric uses half on each side.
     SurfaceThicknessSide side{SurfaceThicknessSide::First};
     double tolerance{0.001};
+    std::optional<PanelHem> hem;
 };
 struct SurfaceSewingRequest {
     // Original native face identities, resolved at the operation's input

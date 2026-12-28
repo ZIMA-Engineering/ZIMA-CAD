@@ -1,4 +1,5 @@
 #include <zima/document/boundary_surface.hpp>
+#include <zima/kernel/seam_inspection.hpp>
 #include <zima/document/viewer_packet_json.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
@@ -462,6 +463,24 @@ int main(int argc,char** argv){try{
     require(native_result.calculation_errors.empty()&&std::abs(native_result.volume)<1e-9&&
         std::abs(measured_area(k,native_result)-80.*(170.+2.5*std::acos(-1.)))<.001,
         "ZIMA did not round exactly the common edge of two planar surfaces");
+    const auto inspect_contacts=[&](const kernel::BodyResult& sheet,int order){
+        int count=0;
+        for(const auto& edge:sheet.mesh.edges){
+            if(!edge.reference.valid()||edge.parameter_seam||edge.points.size()<2)continue;
+            // Each contact rail spans the full length of this test panel.
+            if(std::abs(std::abs(edge.points.front().y-edge.points.back().y)-80.)>1.e-6)continue;
+            if(edge.reference.owner_id!="native-round")continue;
+            const auto report=kernel::inspect_seam(sheet,edge.reference);
+            for(int i=0;i<=order;++i)
+                require(report.maxima[i].difference<1.e-7,"Seam inspection lost the authored contact order");
+            if(order==1)require(std::abs(report.maxima[2].difference-.2)<1.e-7,
+                "R5 contact must report 0.2 per mm normal curvature change");
+            else if(order<4)require(report.maxima[order+1].difference>1.e-7,"Inspector overestimated contact order");
+            ++count;
+        }
+        require(count==2,"Expected two inspected contact rails");
+    };
+    inspect_contacts(native_result,1);
     const auto verify_sheet_round=[&](const kernel::BodyResult& sheet,double angle,double radius,
                                       double length,double wall_sign) {
         const double setback=radius/std::tan(angle*.5);
@@ -557,6 +576,7 @@ int main(int argc,char** argv){try{
                 }
             }
             require(strips==1,"Expected exactly one smooth transition");
+            inspect_contacts(body,static_cast<int>(Fillet::blend_order(mode)));
         }
     }
     auto changed_history=sewing_history(90,reordered_sew);

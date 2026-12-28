@@ -10,6 +10,8 @@
 #include <zima/document/bend.hpp>
 #include <zima/kernel/mirror_geometry.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
+#include <zima/kernel/panel_hem.hpp>
+#include <zima/document/surface_thicken.hpp>
 #include <zima/assembly/planar_motion.hpp>
 #include <zima/assembly/component_positions.hpp>
 #include <zima/workspace/component_properties.hpp>
@@ -570,6 +572,118 @@ void fractional_family_test(const kernel::OcctKernel& kernel,const fs::path& dir
     require(std::abs(test::profile_dimension(member,*member.find_container(box.id),0)-22.75)<1e-9&&
         std::abs(test::measured_volume(kernel,cache.back())-22.75*8*6)<1e-8,"Fractional member changed on native reopen");
 }
+void panel_hem_test(const kernel::OcctKernel& engine,const fs::path& directory) {
+    using Profile=kernel::PanelHem::Profile;
+    for(const auto profile:{Profile::Flat,Profile::Wedge,Profile::Rope}) {
+        workspace::Workspace live;
+        auto part=document::PartDocument::create_default();
+        auto skin=test::rectangular_feature(part,{40.,.7,100.});
+        part.history={skin};
+        part.resolve_constructions();
+        const auto input=engine.evaluate_history(part.kernel_operations()).back();
+        const auto& mesh=input.mesh;
+        const auto edge=std::ranges::find_if(mesh.edges,[](const auto& e) {
+            return e.edge_treatment_side_references.size()==2&&e.points.size()>=2&&
+                std::ranges::all_of(e.points,[](auto p){return std::abs(p.x+20)<1.e-6&&std::abs(p.y+.35)<1.e-6;});
+        });
+        require(edge!=mesh.edges.end(),"Panel edge missing");
+        auto hem=document::create_surface_thicken();
+        auto& parameters=hem.surface_thicken;
+        for(const auto& f:mesh.triangle_references) {
+            if(f.surface&&std::abs(f.surface->axis.y)>.99&&
+               (f==edge->edge_treatment_side_references[0]||f==edge->edge_treatment_side_references[1]))
+                parameters.face={f.owner_id,f.semantic_key,{}};
+        }
+        require(parameters.face.valid(),"Hem skin missing");
+        parameters.hem=kernel::PanelHem{profile,1,12.,1.4,90.,edge->reference};
+        parameters.thickness=.7;
+        part.history.push_back(hem);
+        part.resolve_constructions();
+        const auto id=part.document_id;
+        live.add_part(part,engine.evaluate_history(part.kernel_operations()));
+        document::FamilyTable table;table.columns={"Stage"};
+        table.bindings["Stage"]={"dimension",hem.id,"parameter:hem_stage"};
+        table.instances={{"Open",{{"Stage","1"}}},{"Prehem",{{"Stage","2"}}},{"Closed",{{"Stage","3"}}}};
+        static_cast<void>(workspace::set_family_table(live,id,table));
+        const auto& base=live.open_part(id)->session;
+        const auto file=directory/("hem-"+std::to_string(static_cast<int>(profile))+".prtz");
+        base.document().save(file,base.calculated_boundaries());
+        const auto loaded=document::PartDocument::load(file);
+        require(loaded.find_container(hem.id)->surface_thicken==parameters,"Hem face/edge or section changed at reload");
+        int stage=0;
+        for(const auto& row:table.instances) {
+            const auto member=workspace::open_family_instance(live,engine,id,row.name,false);
+            const auto& variant=live.open_part(member)->session.document();
+            const auto* feature=variant.find_container(hem.id);
+            ++stage;
+            require(feature&&feature->surface_thicken.hem&&feature->surface_thicken.hem->stage==stage,"Hem family stage mismatch");
+            require(std::abs(volume(engine,live,member)-3640.)<1.e-4,"Panel and hem changed developed length");
+            const auto& h=*feature->surface_thicken.hem;
+            const auto spans=kernel::panel_hem_section(h,.7);
+            const auto tip=std::ranges::find(spans,"tip",&kernel::HemSpan::key);
+            require(tip!=spans.end()&&parameters.hem->edge==h.edge,"Hem tip or station identity lost");
+            if(stage==3)require(std::abs(tip->last.y-2.1)<1.e-8,"Closed hem clearance");
+        }
+        auto changed=loaded;
+        auto& edited=changed.find_container(hem.id)->surface_thicken;
+        edited.hem->opening=75.;
+        const auto shape=engine.evaluate_history(changed.kernel_operations()).back();
+        require(std::abs(test::measured_volume(engine,shape)-3640.)<1.e-4,"Custom opening volume");
+        const auto spans=kernel::panel_hem_section(*edited.hem,.7);
+        const auto land=std::ranges::find(spans,"outer:land",&kernel::HemSpan::key);
+        require(land!=spans.end()&&std::abs(std::atan2(land->last.y-land->first.y,
+            land->first.x-land->last.x)-75.*std::numbers::pi/180.)<1.e-9,"Opening angle relative to skin");
+        edited.hem->developed=.1;
+        bool rejected=false;
+        try{document::validate_surface_thicken_parameters(edited);}catch(const std::invalid_argument&){rejected=true;}
+        require(rejected,"Impossible hem accepted");
+        edited.hem->developed=12.;edited.hem->edge.semantic_key="missing";
+        rejected=false;
+        try{static_cast<void>(engine.evaluate_history(changed.kernel_operations()));}catch(const std::exception&){rejected=true;}
+        require(rejected,"Lost hem edge was silently replaced");
+    }
+    // A circular rim exercises a changing surface normal at every station.
+    // Check the volume independently using the radial first moment of the
+    // annular-sector nose and rectangular land (Pappus's centroid theorem).
+    auto sleeve=document::PartDocument::create_default();
+    const double r=100.,g=1.4,t=.7,L=12.;
+    auto barrel=test::circular_feature(sleeve,r,100.);
+    static_cast<void>(sleeve.sketches.back().add_circle(0,0,r-t));
+    sleeve.history={barrel};sleeve.resolve_constructions();
+    const auto input=engine.evaluate_history(sleeve.kernel_operations()).back();
+    const auto& mesh=input.mesh;
+    const auto skin=std::ranges::find_if(mesh.triangle_references,[&](const auto& f){
+        return f.surface&&f.surface->kind==kernel::SurfaceGeometry::Kind::Cylinder&&
+            std::abs(f.surface->radius-r)<1.e-7;
+    });
+    require(skin!=mesh.triangle_references.end(),"Cylindrical skin missing");
+    const auto rim=std::ranges::find_if(mesh.edges,[&](const auto& e){
+        return !e.parameter_seam&&e.points.size()>2&&std::abs(e.points.front().z-100)<1.e-6&&
+            std::ranges::find(e.edge_treatment_side_references,*skin)!=e.edge_treatment_side_references.end();
+    });
+    require(rim!=mesh.edges.end(),"Cylindrical rim missing");
+    auto hem=document::create_surface_thicken();
+    hem.surface_thicken.face={skin->owner_id,skin->semantic_key,{}};
+    hem.surface_thicken.hem=kernel::PanelHem{Profile::Flat,1,L,g,75.,rim->reference};
+    hem.surface_thicken.thickness=t;
+    sleeve.history.push_back(hem);sleeve.resolve_constructions();
+    for(double angle:{75.,90.,110.}){
+        sleeve.history.back().surface_thicken.hem->opening=angle;
+        const double a=angle*std::numbers::pi/180.,nose=(g+t)/2.,land=L-nose*a;
+        // Measure from the outer skin. The centre of the nose lies one
+        // outer radius below it. The mid-gauge radius sets the arc length.
+        const double moment=(nose+t/2)*t*L-std::sin(a)*(std::pow(g/2+t,3)-std::pow(g/2,3))/3.
+            -t*land*nose*std::cos(a)+.5*t*land*land*std::sin(a);
+        const double expected=std::numbers::pi*(r*r-(r-t)*(r-t))*100.+2*std::numbers::pi*(r*t*L-moment);
+        const auto result=engine.evaluate_history(sleeve.kernel_operations()).back();
+        require(std::abs(test::measured_volume(engine,result)-expected)<1.e-4,"Cylindrical hem radial moment");
+    }
+    sleeve.history.back().surface_thicken.face.semantic_key="missing";
+    bool lost=false;
+    try{static_cast<void>(engine.evaluate_history(sleeve.kernel_operations()));}catch(const std::exception&){lost=true;}
+    require(lost,"Missing skin was silently replaced");
+    std::cout<<"Panel hem: 9 Family states, 3 angled straight returns and 3 circular returns passed"<<std::endl;
+}
 void bend_state_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     workspace::Workspace live;auto part=document::PartDocument::create_default();
     auto bend=document::PartDocument::create_sketch_container();bend.feature_kind=document::FeatureKind::Bend;
@@ -1129,4 +1243,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);panel_hem_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

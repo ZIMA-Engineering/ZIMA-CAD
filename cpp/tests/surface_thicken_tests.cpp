@@ -1,4 +1,6 @@
 #include "surface_selection_fixture.hpp"
+#include <zima/workspace/panel_blank.hpp>
+#include <zima/workspace/operation_input.hpp>
 #include <zima/document/surface_thicken.hpp>
 #include <zima/document/boundary_surface.hpp>
 #include <zima/workspace/surface_thicken_operations.hpp>
@@ -11,6 +13,8 @@
 #include <zima/kernel/calculated_body_shape.hpp>
 #include "../app/surface_thicken_selection.hpp"
 #include <BRepTools.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <TopoDS.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <TopExp_Explorer.hxx>
@@ -46,7 +50,47 @@ void valid(const kernel::BodyResult& result,unsigned solid_count=1) {
     check(solids==solid_count&&result.volume>0.,"Thickening did not create the expected solids");
 }
 }
+static void blank_estimates(){
+    using namespace workspace::blank;
+    using kernel::Vec3;
+    auto surface=std::make_shared<kernel::ExactSurface>();
+    surface->kind=kernel::ExactSurface::Kind::Sphere;surface->radius=100.;
+    kernel::ExactSurfaceGeometry face;
+    face.support=surface;face.u_min=-.6;face.u_max=.6;face.v_min=-.2;face.v_max=.2;
+    const auto rectangle=[&](double u,double v){
+        std::vector<kernel::BSplineGeometry> loop;
+        const Vec3 points[]={{-u,-v,0},{u,-v,0},{u,v,0},{-u,v,0}};
+        for(int i=0;i<4;++i){
+            kernel::BSplineGeometry edge;
+            edge.degree=1;edge.knots={0,0,1,1};edge.weights={1.,1.};
+            edge.poles={points[i],points[(i+1)%4]};
+            loop.push_back(edge);
+        }
+        face.trim_loops.push_back(std::move(loop));
+    };
+    rectangle(.6,.2);rectangle(.1,.05);
+    const auto result=estimate(face);
+    const auto& outline=result.contours.front();
+    check(outline.size()==4&&result.contours.size()==2,"Blank lost a trim loop");
+    near(outline[0].x,-60.);near(outline[1].x,60.);near(outline[0].y,-20.);near(outline[2].y,20.);
+    near(result.max_edge_error,1./std::cos(.2)-1.,1.e-7);
+    near(estimate(face,false,.5,-1.).contours.front()[1].x,59.4);
+    face.reversed=true;
+    near(estimate(face,false,.5,-1.).contours.front()[1].x,60.6);
+    check(estimate(face,false,.3).max_edge_error>result.max_edge_error,"Off-centre spine had no effect");
+    auto sketch=editable_sketch(result);
+    check(sketch.segments.size()==8&&sketch.points.size()==8,"Expected two independently editable blank loops");
+    check(sketcher::Sketch::from_serialized(sketch.serialized()).points==sketch.points,"Blank points changed at reload");
+    surface->kind=kernel::ExactSurface::Kind::Cylinder;
+    near(estimate(face).max_edge_error,0.,1.e-7);near(estimate(face,true).max_edge_error,0.,1.e-7);
+    surface->kind=kernel::ExactSurface::Kind::Plane;
+    near(estimate(face,true,.2).max_edge_error,0.,1.e-7);
+    face.trim_loops.back().pop_back();
+    bool invalid=false;try{static_cast<void>(estimate(face));}catch(const std::invalid_argument&){invalid=true;}
+    check(invalid,"Blank accepted a broken trim loop");
+}
 int main(){try{
+    blank_estimates();
     kernel::OcctKernel kernel;kernel::SurfaceThickenRequest request{{"surface","surface:from:region",{}},2.};
     std::set<std::string> keys;std::array<double,2> centers{};
     for(unsigned mode=0;mode<3;++mode) {
@@ -95,6 +139,48 @@ int main(){try{
     auto spatial_thickness=request;spatial_thickness.face={"patch","surface:from:region",{}};spatial_thickness.thickness=1.;
     for(unsigned mode=0;mode<3;++mode){spatial_thickness.side=static_cast<kernel::SurfaceThicknessSide>(mode);
         const auto result=kernel.evaluate_history({{"patch",spatial},{"thick",spatial_thickness}}).back();valid(result);check(result.volume>195.&&result.volume<205.,"Spatial patch thickness has an implausible volume");}
+    // With one elevated corner, the normal along the straight x=0 edge
+    // turns with y. Transport must follow the support even on a straight rail.
+    {
+        auto formed=spatial_thickness;formed.side=kernel::SurfaceThicknessSide::Second;
+        const auto input=kernel.evaluate_history({{"patch",spatial},{"panel",formed}}).back();
+        kernel::SurfaceThickenRequest turn;
+        turn.hem.emplace();
+        turn.hem->opening=75.;turn.hem->developed=6.;
+        for(const auto& edge:input.mesh.edges){
+            if(edge.parameter_seam||edge.points.size()<2||
+                !std::ranges::all_of(edge.points,[](auto p){return std::abs(p.x)<1.e-6&&std::abs(p.z)<1.e-6;}))continue;
+            for(const auto& ref:edge.edge_treatment_side_references)if(ref.semantic_key.starts_with("thicken:cap:start:")){
+                turn.face={ref.owner_id,ref.semantic_key,{}};
+                turn.hem->edge=edge.reference;
+            }
+        }
+        check(turn.face.valid()&&turn.hem->edge.valid(),"Twisted panel has no rim");
+        const auto result=kernel.evaluate_history({{"patch",spatial},{"panel",formed},{"hem",turn}}).back();
+        valid(result);
+        near(result.volume-input.volume,120.,.02);
+        const auto tip=kernel::read_calculated_body_topology(result,{kernel::FaceReference{"hem","hem:tip",{}}});
+        check(tip.referenced_shapes.front().size()==1,"Twisted tip identity");
+        BRepAdaptor_Surface end(TopoDS::Face(tip.referenced_shapes.front().front()));
+        // z=xy/200. Resolve the free end in the *local* tangent/normal basis
+        // at each station. The land must be normal to the cut face at 75 deg.
+        const double a=75.*std::numbers::pi/180.,length=6.-1.2*a;
+        const double centre_x=-1.2*std::sin(a)-length*std::cos(a);
+        const double centre_y=1.7-1.2*std::cos(a)+length*std::sin(a);
+        double sign=0.,min_y=20.,max_y=0.;
+        for(int i=0;i<=8;++i)for(int j=0;j<=8;++j){
+            const auto p=end.Value(std::lerp(end.FirstUParameter(),end.LastUParameter(),i/8.),
+                std::lerp(end.FirstVParameter(),end.LastVParameter(),j/8.));
+            const double slope=p.Y()/200.,mag=std::hypot(1.,slope);
+            const double x=(p.X()+p.Z()*slope)/mag,normal=(p.Z()-slope*p.X())/mag;
+            if(sign==0.)sign=std::copysign(1.,normal);
+            const double y=sign*normal;
+            near(-(x-centre_x)*std::cos(a)+(y-centre_y)*std::sin(a),0.,turn.tolerance);
+            check(std::hypot(x-centre_x,y-centre_y)<=.5+turn.tolerance,"Hem tip outside gauge");
+            min_y=std::min(min_y,p.Y());max_y=std::max(max_y,p.Y());
+        }
+        near(min_y,0.);near(max_y,20.);
+    }
     std::cout<<"Spatial B-spline offsets passed"<<std::endl;
     // Reversing the source orientation reverses First / Second, not stored mode.
     arc.direction={0,0,-10};request.side=kernel::SurfaceThicknessSide::First;
@@ -202,6 +288,61 @@ int main(){try{
     const auto reopened=document::PartDocument::load(path,&cache);std::filesystem::remove(path);
     check(reopened.find_container(feature.id)->surface_thicken==changed.surface_thicken,"Native side or thickness did not round trip");
     kernel::OcctKernel cold;const auto rebuilt=cold.evaluate_history_incremental(reopened.kernel_operations(),cache).back();valid(rebuilt);near(rebuilt.volume,700.);
+    auto panel=feature;
+    panel.surface_thicken.sheet_panel=true;
+    bool symmetric=false;
+    try{document::validate_surface_thicken_parameters(panel.surface_thicken);}
+    catch(const std::invalid_argument&){symmetric=true;}
+    check(symmetric,"A sheet panel must preserve the design face");
+    panel.surface_thicken.side=kernel::SurfaceThicknessSide::Second;
+    workspace::Workspace panels;
+    panels.add_part(part,kernel.evaluate_history(part.kernel_operations()));
+    panels.activate(part.document_id);
+    check(workspace::commit_surface_thicken(panels,kernel,part.document_id,panel),"Sheet panel failed");
+    const auto& panel_session=panels.open_part(part.document_id)->session;
+    panel_session.document().save(path,panel_session.calculated_boundaries());
+    const auto stored_panel=document::PartDocument::load(path);
+    std::filesystem::remove(path);
+    check(stored_panel.find_container(panel.id)->surface_thicken==panel.surface_thicken,"Panel side lost");
+    const auto solid=cold.evaluate_history(stored_panel.kernel_operations()).back();
+    valid(solid);near(solid.volume,400.);
+    check(!workspace::commit_surface_thicken(panels,kernel,part.document_id,panel),"Unchanged panel committed");
+    check(workspace::step_part_document_history(panels,part.document_id,false)&&!panel_session.document().find_container(panel.id),"Panel Undo");
+    check(workspace::step_part_document_history(panels,part.document_id,true)&&panel_session.document().find_container(panel.id)->surface_thicken.sheet_panel,"Panel Redo");
+    // Use the output skin of Sheet from Surface directly. A translated
+    // master panel must still find its own edge when regenerated.
+    const auto* panel_input=workspace::calculated_operation_input(panel_session);
+    check(panel_input,"Missing panel calculation boundary");
+    const auto& mesh=panel_input->mesh;
+    auto fold=document::create_surface_thicken();
+    auto& params=fold.surface_thicken;
+    params.thickness=2.;
+    params.hem.emplace();
+    params.hem->stage=3;params.hem->developed=8.;
+    for(const auto& edge:mesh.edges){
+        if(edge.parameter_seam||edge.points.size()<2||edge.edge_treatment_side_references.size()!=2)continue;
+        if(!std::ranges::all_of(edge.points,[](auto p){return std::abs(p.x)<1.e-6&&std::abs(p.z)<1.e-6;}))continue;
+        for(const auto& ref:edge.edge_treatment_side_references){
+            const auto face=std::ranges::find(mesh.triangle_references,ref);
+            if(face==mesh.triangle_references.end()||!face->surface||std::abs(face->surface->axis.z)<.999)continue;
+            params.face={ref.owner_id,ref.semantic_key,{}};
+            params.hem->edge=edge.reference;
+        }
+    }
+    check(params.face.valid()&&params.hem->edge.valid(),"Thickened panel has no eligible rim");
+    check(workspace::commit_surface_thicken(panels,kernel,part.document_id,fold),"Hem on sheet panel failed");
+    auto folded=panel_session.calculated_boundaries().back();
+    kernel.ensure_body_properties(folded);valid(folded);near(folded.volume,720.);
+    panel_session.document().save(path,panel_session.calculated_boundaries());
+    auto restored=document::PartDocument::load(path);
+    std::filesystem::remove(path);
+    check(restored.find_container(fold.id)->surface_thicken==params,"Hem attachment lost on reopening");
+    for(auto& p:restored.sketches.front().points)p.x+=3.;
+    restored.resolve_constructions();
+    auto shifted=cold.evaluate_history(restored.kernel_operations()).back();
+    cold.ensure_body_properties(shifted);valid(shifted);near(shifted.volume,720.);
+    check(workspace::step_part_document_history(panels,part.document_id,false)&&!panel_session.document().find_container(fold.id),"Hem Undo");
+    check(workspace::step_part_document_history(panels,part.document_id,true)&&panel_session.document().find_container(fold.id)->surface_thicken==params,"Hem Redo");
     changed.surface_thicken.face.semantic_key="missing";bool rejected=false;try{static_cast<void>(workspace::commit_surface_thicken(live,kernel,part.document_id,changed));}catch(const std::exception&){rejected=true;}
     check(rejected&&state->session.document().serialized()==reopened.serialized(),"Invalid edit changed native history");
     std::cout<<"Surface thickening: exact planes and curved offsets, all sides, native ancestry, context, persistence, no-op and Undo/Redo passed\n";

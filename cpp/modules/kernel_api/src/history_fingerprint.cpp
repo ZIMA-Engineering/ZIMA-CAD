@@ -998,6 +998,13 @@ std::string encode_history_fingerprint(
             } else if constexpr (std::is_same_v<Request, SurfaceThickenRequest>) {
                 u64(1);u64(std::bit_cast<std::uint64_t>(primitive.thickness));
                 u64(std::bit_cast<std::uint64_t>(primitive.tolerance));u64(static_cast<unsigned>(primitive.side));
+                if(const auto& hem=primitive.hem) {
+                    u64(0x48454d);u64(static_cast<unsigned>(hem->profile));u64(hem->stage);
+                    for(double n:{hem->developed,hem->clearance,hem->opening})u64(std::bit_cast<std::uint64_t>(n));
+                    for(const auto* text:{&hem->edge.owner_id,&hem->edge.semantic_key}){
+                        u64(text->size());for(unsigned char c:*text)byte(c);
+                    }
+                }
                 for(const auto* value:{&primitive.face.owner_id,&primitive.face.semantic_key,&primitive.face.instance_path.get()}) {
                     u64(value->size());for(unsigned char c:*value)byte(c);
                 }

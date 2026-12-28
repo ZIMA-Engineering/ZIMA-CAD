@@ -1498,6 +1498,24 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                                 base, start, {front.x*8,front.y*8,front.z*8}, offset);
                         }
                     }
+                } else if(container->feature_kind==FeatureKind::SurfaceThicken&&container->surface_thicken.hem) {
+                    const auto& hem=*container->surface_thicken.hem;
+                    const auto* part_state=workspace_.open_part(document.document_id);
+                    const auto* input=part_state?workspace::calculated_operation_input(part_state->session,container->id):nullptr;
+                    if(input)for(const auto& edge:input->mesh.edges)if(edge.reference==hem.edge&&!edge.points.empty()) {
+                        const auto anchor=edge.points[edge.points.size()/2];
+                        kernel::ViewerDimension label;
+                        label.reference={container->id,"parameter:hem_stage",{}};
+                        label.value=hem.stage;label.label_only=true;label.driving=false;label.unit_suffix="";
+                        label.witness_first=label.witness_second=label.line_first=label.line_second=anchor;
+                        label.label_position=kernel::Vec3{anchor.x+8,anchor.y+8,anchor.z};
+                        label.display_text_override="["+std::to_string(hem.stage)+"]";
+                        kernel::ViewerMesh display;display.dimensions.push_back(std::move(label));
+                        if(const auto* body=document.body_owner_for_object(container->id))
+                            display=document.place_body_mesh(std::move(display),body->scope.id);
+                        mesh.dimensions.push_back(std::move(display.dimensions.front()));
+                        break;
+                    }
                 } else if (container->feature_kind == FeatureKind::Shell&&container->shell.thickness!=0.) {
                     kernel::ViewerDimension thickness;
                     thickness.reference={container->id,"parameter:thickness",{}};

@@ -2,6 +2,9 @@
 
 #include "application_settings.hpp"
 #include "assembly_workspace_window.hpp"
+#include "surface_thicken_dialog.hpp"
+#include "panel_hem_dialog.hpp"
+#include "seam_inspection_dialog.hpp"
 #include "document_tools_dialogs.hpp"
 #include "drawing_window.hpp"
 #include "primitive_properties_dialog.hpp"
@@ -14,6 +17,7 @@
 #include <zima/document/profile_status.hpp>
 #include <zima/document/sheet_profile.hpp>
 #include <zima/kernel/sheet_attachment_reference.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/viewer/mesh_view.hpp>
 #include <zima/workspace/model_calculation.hpp>
 
@@ -71,7 +75,15 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         kernel::OcctKernel kernel;const auto path=directory/"application-tools.prtz";part.save(path,kernel.evaluate_history(part.kernel_operations()));
         const auto other_path=directory/"application-other.prtz";
         auto other_part=document::PartDocument::create_default();document::BodyHistoryGraph other_graph;
-        static_cast<void>(other_graph.create_body("Other application"));other_part.set_body_history(other_graph);other_part.save(other_path);
+        static_cast<void>(other_graph.create_body("Other application"));
+        auto panel_sketch=sketcher::Sketch::create_default();
+        static_cast<void>(panel_sketch.add_rectangle(-20,-.35,20,.35));
+        auto plate=document::PartDocument::create_extrusion_container(panel_sketch.id);
+        panel_sketch.owner_container_id=plate.id;
+        plate.extrusion.length_forward=100.;plate.extrusion.height=100.;
+        other_graph.insert({document::PartHistoryKind::Feature,plate.id});
+        other_part.history={plate};other_part.sketches={panel_sketch};other_part.set_body_history(other_graph);
+        other_part.resolve_constructions();other_part.save(other_path,kernel.evaluate_history(other_part.kernel_operations()));
         const auto drawing_path=directory/"application-drawing.drwz";drawing::DrawingDocument::create_default().save(drawing_path);
         const auto assembly_path=directory/"application-assembly.asmz";
         auto assembly_document=assembly::AssemblyDocument::create_default();
@@ -198,6 +210,50 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         flush();
         check(!settings_dialog(),"View middle-button double-click did not confirm sheet settings");
         check(selector()->isEnabled(),"Sheet settings left application selector disabled");
+        auto* panel_action=window.findChild<QAction*>("sheetFromSurfaceAction");
+        check(panel_action&&toolbar->actions().contains(panel_action)&&panel_action->isEnabled(),"Sheet from Surface missing");
+        panel_action->trigger();flush();
+        auto* sheet_panel=window.findChild<QDialog*>("surfaceThickenDialog");
+        check(sheet_panel&&sheet_panel->findChild<QDoubleSpinBox*>("surfaceThickenThickness")->value()==2.5,
+            "Sheet panel did not inherit thickness");
+        auto* skin_side=sheet_panel->findChild<QComboBox*>("surfaceThickenSide");
+        check(skin_side&&skin_side->count()==2&&skin_side->currentIndex()==1,"Sheet panel must preserve one skin");
+        sheet_panel->reject();flush();
+        {
+            auto* action=window.findChild<QAction*>("panelBlankAction");
+            check(action&&toolbar->actions().contains(action)&&action->isEnabled(),"Missing blank estimate");
+            action->trigger();flush();
+            auto* blank=dynamic_cast<app::SurfaceThickenDialog*>(window.findChild<QDialog*>("surfaceThickenDialog"));
+            check(blank&&blank->findChild<QDoubleSpinBox*>("panelBlankSpine")->value()==50.,"Blank spine default");
+            auto* view=dynamic_cast<viewer::MeshView*>(model_view);
+            check(view,"No model view for blank");
+            const auto& faces=view->mesh().triangle_references;
+            const auto face=std::ranges::find_if(faces,[](const auto& f){return f.surface_result;});
+            check(face!=faces.end(),"Missing exact surface for blank");
+            blank->set_face({face->owner_id,face->semantic_key,{}});flush();
+            blank->findChild<QLineEdit*>("surfaceThickenName")->setText("Blank test");
+            blank->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!window.findChild<QDialog*>("surfaceThickenDialog"),"Cannot confirm blank");
+            const auto has_blank=[&] {
+                for(QTreeWidgetItemIterator it(window.findChild<QTreeWidget*>("documentTree"));*it;++it)
+                    if((*it)->text(0).contains("Blank test"))return true;
+                return false;
+            };
+            check(has_blank(),"Editable blank not in tree");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(!has_blank(),"Blank Undo");
+            window.findChild<QAction*>("redoAction")->trigger();flush();check(has_blank(),"Blank Redo");
+            window.findChild<QAction*>("undoAction")->trigger();flush();
+        }
+        auto* hem_action=window.findChild<QAction*>("sheetHemAction");
+        check(hem_action&&toolbar->actions().contains(hem_action)&&hem_action->isEnabled(),"Missing independent hem action");
+        hem_action->trigger();flush();
+        auto* hem_stage=window.findChild<QComboBox*>("panelHemStage");
+        check(hem_stage&&hem_stage->isVisible()&&hem_stage->count()==3,"Missing hem stages");
+        auto* hem_gauge=window.findChild<QDoubleSpinBox*>("panelHemThickness");
+        check(hem_gauge&&hem_gauge->isVisible()&&hem_gauge->value()==2.5,"Hem did not inherit sheet gauge");
+        auto* hem_dialog=dynamic_cast<PanelHemDialog*>(window.findChild<QDialog*>("panelHemDialog"));
+        check(hem_dialog,"Hem properties missing");
+        hem_stage->setCurrentIndex(1);flush();hem_dialog->reject();flush();
         selector()->click();flush();
         check(modeling->isChecked()&&menu->actions().contains(modeling_feature),"Cannot return to Modeling after confirming sheet settings");
         sheet->trigger();flush();
@@ -215,6 +271,92 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         check(window.open_document_path(QString::fromStdString(document::path_to_utf8(other_path))),"Other Part failed to open");flush();
         auto* other_selector=selector();
         check(modeling->isChecked()&&other_selector&&other_selector->isChecked(),"New Part inherited another Part application or lost its Modeling selector");
+        {
+            sheet->trigger();flush();
+            auto editor=[&](){return dynamic_cast<PanelHemDialog*>(window.findChild<QDialog*>("panelHemDialog"));};
+            {
+                auto* action=window.findChild<QAction*>("inspectSeamAction");
+                check(action,"Continuity inspector missing");
+                const auto before=kernel::body_calculation_count.load();
+                action->trigger();flush();
+                auto* inspector=dynamic_cast<SeamInspectionDialog*>(window.findChild<QDialog*>("seamInspectionDialog"));
+                check(inspector,"Cannot open continuity inspector");
+                auto* view=dynamic_cast<viewer::MeshView*>(model_view);
+                const auto& edges=view->mesh().edges;
+                auto edge=std::ranges::find_if(edges,[](const auto& e){return e.reference.valid()&&e.edge_treatment_side_references.size()==2;});
+                check(edge!=edges.end(),"Inspector edge missing");
+                inspector->select_edge({edge->reference.owner_id,edge->reference.semantic_key,{}},QStringLiteral("Panel"));
+                flush();
+                auto* table=inspector->findChild<QTableWidget*>("seamInspectionResults");
+                check(table&&table->item(1,1)->text().startsWith("90")&&table->item(4,1)->text().startsWith("0"),
+                    "Continuity inspector did not measure perpendicular planes");
+                check(capture("continuity.png"),"Continuity inspector screenshot");
+                inspector->reject();flush();
+                check(kernel::body_calculation_count.load()==before,"Continuity inspection calculated a body");
+            }
+            window.findChild<QAction*>("sheetHemAction")->trigger();flush();
+            auto* dialog=editor();check(dialog,"Cannot open hem");
+            const auto draft=dialog->pending;
+            check(draft.surface_thicken.hem&&draft.surface_thicken.hem->stage==1,"Cancelled stage leaked to next hem");
+            const auto calls=kernel::body_calculation_count.load();
+            auto* view=dynamic_cast<viewer::MeshView*>(model_view);
+            const auto& mesh=view->mesh();
+            const auto edge=std::ranges::find_if(mesh.edges,[](const auto& e){
+                return e.edge_treatment_side_references.size()==2&&e.points.size()>=2&&
+                    std::ranges::all_of(e.points,[](auto p){return std::abs(p.x+20)<1.e-6&&std::abs(p.y+.35)<1.e-6;});
+            });
+            check(edge!=mesh.edges.end(),"Hem rail is missing");
+            const auto face=std::ranges::find_if(mesh.triangle_references,[&](const auto& f){
+                return f.surface&&std::abs(f.surface->axis.y)>.99&&
+                    (f==edge->edge_treatment_side_references[0]||f==edge->edge_treatment_side_references[1]);
+            });
+            check(face!=mesh.triangle_references.end(),"Hem skin is missing");
+            viewer::ViewerCandidate pick;
+            pick.kind=viewer::CandidateKind::Face;pick.geometry=viewer::CandidateGeometry::Display;
+            pick.owner_id=face->owner_id;pick.semantic_key=face->semantic_key;
+            check(view->candidate_filter()&&view->candidate_filter()(pick),"Skin was filtered out");
+            dialog->set_face({face->owner_id,face->semantic_key,{}});
+            pick.kind=viewer::CandidateKind::Edge;pick.owner_id=edge->reference.owner_id;
+            pick.semantic_key=edge->reference.semantic_key;
+            check(view->candidate_filter()(pick),"Incident edge was filtered out");
+            auto unrelated=pick;unrelated.semantic_key="unrelated";
+            check(!view->candidate_filter()(unrelated),"Unrelated edge was offered");
+            dialog->set_edge({pick.owner_id,pick.semantic_key,{}});
+            dialog->findChild<QDoubleSpinBox*>("hem_angle")->setValue(75.);
+            dialog->findChild<QDoubleSpinBox*>("panelHemThickness")->setValue(.7);
+            dialog->findChild<QComboBox*>("panelHemProfile")->setCurrentIndex(2);
+            dialog->findChild<QComboBox*>("panelHemStage")->setCurrentIndex(2);flush();
+            check(kernel::body_calculation_count.load()==calls,"Hem preview calculated a body");
+            check(capture("panel-hem.png"),"Hem screenshot");
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor(),"Hem could not be committed");
+            auto row=[&]() -> QTreeWidgetItem* {
+                for(QTreeWidgetItemIterator it(window.findChild<QTreeWidget*>("documentTree"));*it;++it)
+                    if((*it)->data(0,Qt::UserRole).toString().toStdString()==draft.id&&
+                       (*it)->data(0,Qt::UserRole+3)=="part-container")return *it;
+                return nullptr;
+            };
+            check(row(),"Hem history row missing");
+            const auto saved_count=kernel::body_calculation_count.load();
+            window.show_parameter_dimensions(draft.id);flush();
+            check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){
+                return d.reference.owner_id==draft.id&&d.reference.semantic_key=="parameter:hem_stage"&&
+                    d.label_only&&d.display_text_override=="[3]";
+            }),"Hem stage label missing from View");
+            check(capture("panel-hem-state.png"),"Hem inspection screenshot");
+            check(window.finish_parameter_dimensions(),"Cannot close panel hem inspection");flush();
+            check(kernel::body_calculation_count.load()==saved_count,"Hem inspection calculated a body");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(!row(),"Hem Undo");
+            window.findChild<QAction*>("redoAction")->trigger();flush();check(row(),"Hem Redo");
+            window.show_tree_item_properties(row());flush();
+            dialog=editor();
+            check(dialog&&dialog->pending.surface_thicken.hem->stage==3&&dialog->pending.surface_thicken.hem->opening==75.,"Hem edit lost stage or angle");
+            const auto before=kernel::body_calculation_count.load();
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor()&&kernel::body_calculation_count.load()==before,"Unchanged hem recalculated");
+            window.findChild<QAction*>("undoAction")->trigger();flush();check(!row(),"Unchanged hem inserted history");
+            modeling->trigger();flush();
+        }
         tabs->setCurrentIndex(0);flush();check(sheet->isChecked(),"Tab switch lost per-document application");
         selector()->click();flush();check(selector()->isChecked()&&!sheet_button()->isChecked()&&menu->actions().contains(modeling_feature),"Mode button failed to sync Applications menu");
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();

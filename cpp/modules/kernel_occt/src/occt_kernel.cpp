@@ -101,6 +101,7 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <zima/kernel/panel_hem.hpp>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -6622,6 +6623,7 @@ std::vector<OwnedVertex> complete_shell_vertices(const TopoDS_Shape& shape,
 
 #include "surface_sewing_geometry.inc"
 #include "surface_thicken_geometry.inc"
+#include "panel_hem_geometry.inc"
 #include "loft_offset_geometry.inc"
 #include "loft_geometry.inc"
 #include "surface_intersection_geometry.inc"
@@ -19549,6 +19551,8 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     if(!primitive.make_solid)for(auto& face:swept.faces)face.reference.surface_result=true;
                     return swept;
                 } else if constexpr (std::is_same_v<Request, SurfaceThickenRequest>) {
+                    if(primitive.hem)return panel_hem_data(primitive,operation.owner_id,result_shape,
+                        owned_topology->faces,owned_topology->edges);
                     auto thickened=make_thickened_surface_data(primitive,operation.owner_id,result_shape,
                         owned_topology->faces,owned_topology->edges,owned_topology->vertices);
                     result_shape=std::move(thickened.remaining.shape);

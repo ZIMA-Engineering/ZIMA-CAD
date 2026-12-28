@@ -965,6 +965,8 @@ struct SurfaceThickenParameters {
     kernel::FaceReference face;
     double thickness{1.};
     kernel::SurfaceThicknessSide side{kernel::SurfaceThicknessSide::First};
+    bool sheet_panel{};
+    std::optional<kernel::PanelHem> hem;
     bool operator==(const SurfaceThickenParameters&)const=default;
 };
 struct SheetFormParameters {

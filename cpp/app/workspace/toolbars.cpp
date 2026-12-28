@@ -761,7 +761,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
             curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
             thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})set_scope(action);
-        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertStockAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
+        for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertStockAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","sheetFromSurfaceAction","panelBlankAction","sheetHemAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))set_scope(action);
         for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))set_scope(action);
     }
@@ -1606,6 +1606,27 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             const auto& part=workspace_.open_part(workspace_.active_document_id())->session.document();
             const auto* body=part.body_history.find(part.body_history.active_body_id());
             convert->setEnabled(!properties_dialog_&&body&&!body->derived_copy);add_command(convert);
+            auto* panel=findChild<QAction*>("sheetFromSurfaceAction");
+            if(!panel){
+                panel=new QAction(resource_icon("surface-thicken"),tr("Sheet from Surface"),this);
+                panel->setObjectName("sheetFromSurfaceAction");
+                connect(panel,&QAction::triggered,this,[this]{show_surface_thicken_properties({},true);});
+            }
+            panel->setEnabled(!properties_dialog_&&body&&!body->derived_copy);add_command(panel);
+            auto* blank=findChild<QAction*>("panelBlankAction");
+            if(!blank){
+                blank=new QAction(resource_icon("flat"),tr("Estimate blank"),this);
+                blank->setObjectName("panelBlankAction");
+                connect(blank,&QAction::triggered,this,[this]{show_surface_thicken_properties({},true,true);});
+            }
+            blank->setEnabled(!properties_dialog_&&body&&!body->derived_copy);add_command(blank);
+            auto* hem=findChild<QAction*>("sheetHemAction");
+            if(!hem){
+                hem=new QAction(resource_icon("bend"),tr("Panel hem"),this);
+                hem->setObjectName("sheetHemAction");
+                connect(hem,&QAction::triggered,this,[this]{show_panel_hem_properties();});
+            }
+            hem->setEnabled(!properties_dialog_&&body&&!body->derived_copy);add_command(hem);
             auto* flat=findChild<QAction*>("flatAction");
             if(!flat) {
                 flat=new QAction(resource_icon("flat"),tr("Tabule"),this);flat->setObjectName("flatAction");

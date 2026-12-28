@@ -19,8 +19,10 @@ public:
     document::HistoryContainer pending;
     std::function<void()> changed;
     std::function<QString(const kernel::FaceReference&)> label;
-    SurfaceThickenDialog(document::HistoryContainer initial,std::function<void(document::HistoryContainer)> commit,QWidget* parent)
-        :PropertiesSubWindow(tr("Vlastnosti zesílení plochy"),parent),pending(std::move(initial)),commit_(std::move(commit)) {
+    std::function<void(document::HistoryContainer,bool,double)> estimate;
+    SurfaceThickenDialog(document::HistoryContainer initial,std::function<void(document::HistoryContainer)> commit,QWidget* parent,bool blank=false)
+        :PropertiesSubWindow(initial.surface_thicken.sheet_panel?tr("Sheet from Surface"):tr("Vlastnosti zesílení plochy"),parent),pending(std::move(initial)),commit_(std::move(commit)) {
+        if(blank)set_internal_title(tr("Estimate blank"));
         setObjectName("surfaceThickenDialog");setAttribute(Qt::WA_DeleteOnClose);setProperty("originSelectionBound",true);
         auto* form=new QFormLayout;content_layout()->addLayout(form);
         auto* name=new QLineEdit(QString::fromStdString(pending.name),this);name->setObjectName("surfaceThickenName");form->addRow(tr("Název"),name);
@@ -30,9 +32,25 @@ public:
         connect(thickness_,&QDoubleSpinBox::valueChanged,this,[this](double value){pending.surface_thicken.thickness=value;});
         ui::bind_numeric_value_lock(thickness_,"thickness",pending.value_locks,[this]{notify();});
         auto* side=new QComboBox(this);side->setObjectName("surfaceThickenSide");
-        side->addItems({tr("První strana"),tr("Druhá strana"),tr("Symetricky")});side->setCurrentIndex(static_cast<int>(pending.surface_thicken.side));form->addRow(tr("Směr"),side);
+        side->addItems({tr("První strana"),tr("Druhá strana")});
+        if(!pending.surface_thicken.sheet_panel)side->addItem(tr("Symetricky"));
+        side->setCurrentIndex(static_cast<int>(pending.surface_thicken.side));form->addRow(tr("Směr"),side);
         connect(side,&QComboBox::currentIndexChanged,this,[this](int value){pending.surface_thicken.side=static_cast<kernel::SurfaceThicknessSide>(value);});
         auto* note=new QLabel(tr("Tloušťka se měří kolmo k ploše. Symetricky znamená polovinu tloušťky na každou stranu."),this);
+        if(pending.surface_thicken.sheet_panel)
+            note->setText(tr("Select the side on which material is added. The original skin stays in place."));
+        if(blank) {
+            thickness_->setMinimum(-1.e9);
+            thickness_->setValue(0.);
+            pending.surface_thicken.thickness=0.;
+            static_cast<QLabel*>(form->labelForField(thickness_))->setText(tr("Reference surface offset"));
+            static_cast<QLabel*>(form->labelForField(side))->setText(tr("Spine direction"));
+            side->setItemText(0,"U");side->setItemText(1,"V");side->setCurrentIndex(0);
+            spine_=new QDoubleSpinBox(this);spine_->setObjectName("panelBlankSpine");
+            spine_->setRange(1.,99.);spine_->setValue(50.);spine_->setSuffix(" %");
+            form->addRow(tr("Spine position"),spine_);
+            note->setText(tr("Creates an independent XY sketch from one face. Start at 50% and adjust the outline after checking a trial plate."));
+        }
         note->setWordWrap(true);content_layout()->addWidget(note);
         table_=new QTableWidget(1,4,this);table_->setObjectName("surfaceThickenReferences");table_->setHorizontalHeaderLabels({{},{},tr("Plocha"),{}});
         table_->verticalHeader()->hide();table_->setSelectionMode(QAbstractItemView::NoSelection);table_->setEditTriggers(QAbstractItemView::NoEditTriggers);ui::install_reference_cell_delegate(table_);
@@ -61,7 +79,17 @@ public:
         const QSignalBlocker block(eye_);eye_->setEnabled(populated);eye_->setChecked(inspected());table_->viewport()->update();
     }
 private:
-    bool submit()override{try{thickness_->interpretText();commit_(pending);return true;}catch(const std::exception& error){status_->setText(tr(error.what()));return false;}}
+    QDoubleSpinBox* spine_{};
+    bool submit()override{
+        try{
+            thickness_->interpretText();
+            if(spine_){
+                spine_->interpretText();
+                estimate(pending,pending.surface_thicken.side==kernel::SurfaceThicknessSide::Second,spine_->value()*.01);
+            } else commit_(pending);
+            return true;
+        }catch(const std::exception& error){status_->setText(tr(error.what()));return false;}
+    }
     void notify(){if(changed)changed();}
     std::function<void(document::HistoryContainer)> commit_;
     QTableWidget* table_{};QToolButton* eye_{};ui::UnitDoubleSpinBox* thickness_{};QLabel* status_{};bool active_{true},inspected_{};

@@ -1,4 +1,6 @@
 #include "trail.hpp"
+#include "../seam_inspection_dialog.hpp"
+#include <zima/workspace/operation_input.hpp>
 #include "cfd_studies.inc"
 #include "../finite_wing_dialog.hpp"
 #include <zima/workspace/named_view_operations.hpp>
@@ -335,6 +337,55 @@ void AssemblyWorkspaceWindow::create_actions() {
         if(!viewer_)return;
         viewer_->setProperty("zebraStripes",on);
         viewer_->update();
+    });
+    auto* inspect=view->addAction(tr("Inspect continuity"));
+    inspect->setObjectName("inspectSeamAction");
+    connect(inspect,&QAction::triggered,this,[this]{
+        if(!viewer_||properties_dialog_||!active_sketch_id_.empty())return;
+        const auto id=workspace_.active_document_id();
+        const auto* part=workspace_.open_part(id);
+        const auto occurrence=resolve_active_occurrence(id);
+        if(!part||!occurrence||!workspace::calculated_operation_input(part->session)){
+            state_->setText(tr("Select a single edge shared by two faces of the active body."));return;
+        }
+        const auto previous=viewer_->confirmed_candidate();
+        auto* dialog=new SeamInspectionDialog(this);
+        properties_dialog_=dialog;properties_dialog_instance_path_=*occurrence;
+        dialog->measure=[this,id](const auto& reference){
+            const auto* active=workspace_.open_part(id);
+            const auto* input=active?workspace::calculated_operation_input(active->session):nullptr;
+            if(!input)throw std::invalid_argument("Select a single edge shared by two faces of the active body.");
+            return kernel::inspect_seam(*input,reference);
+        };
+        dialog->changed=[this,path=*occurrence,dialog]{
+            std::set<viewer::EdgeKey> keys;
+            if(dialog->inspected())keys.insert({dialog->edge.owner_id,dialog->edge.semantic_key,path});
+            viewer_->set_constraint_reference_highlights({},std::move(keys));
+        };
+        const auto allowed=[path=*occurrence,dialog](const viewer::ViewerCandidate& c){
+            return dialog->active()&&c.kind==viewer::CandidateKind::Edge&&
+                c.geometry==viewer::CandidateGeometry::Display&&c.instance_path==path&&
+                !c.owner_id.empty()&&!c.semantic_key.empty();
+        };
+        viewer_->set_selection_contract({viewer::CandidateKind::Edge});viewer_->set_candidate_filter(allowed,false);
+        feature_reference_pick_=[this,dialog,allowed,id](const auto& c){
+            if(!allowed(c))return;
+            const auto* active=workspace_.open_part(id);
+            if(!active)return;
+            const auto* owner=active->session.document().find_container(c.owner_id);
+            const auto label=reference_display_label(kernel::EdgeReference{c.owner_id,c.semantic_key,c.instance_path},
+                viewer_->mesh().original_references);
+            dialog->select_edge({c.owner_id,c.semantic_key,{}},
+                QString::fromStdString(owner?owner->name:c.owner_id)+" / "+label.value_or(tr("Hrana")));
+        };
+        feature_reference_end_=[dialog]{dialog->end_entry();};
+        connect(dialog,&QDialog::finished,this,[this,dialog]{
+            dialog->changed={};dialog->measure={};feature_reference_pick_={};feature_reference_end_={};
+            properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
+            viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
+            viewer_->set_constraint_reference_highlights({},{});viewer_->clear_selection();
+        });
+        dialog->show();if(previous&&allowed(*previous))feature_reference_pick_(*previous);
     });
     auto* dimension_frame=view->addAction(tr("Prostorový rám kót"));
     dimension_frame->setObjectName("showDimensionFrameAction");dimension_frame->setCheckable(true);

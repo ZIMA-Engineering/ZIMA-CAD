@@ -1145,7 +1145,7 @@ private:
     void edit_file_settings(bool sheet_metal = false);
     void show_boundary_surface_properties(const std::string& container_id = {});
     void show_surface_sewing_properties(const std::string& container_id = {});
-    void show_surface_thicken_properties(const std::string& container_id = {});
+    void show_surface_thicken_properties(const std::string& container_id = {},bool sheet_panel=false,bool blank=false);
     void show_surface_intersection_properties(const std::string& container_id = {});
     void show_surface_trim_properties(const std::string& container_id = {});
     void show_sheet_tab_properties(const std::string& container_id={});
@@ -1249,6 +1249,7 @@ private:
     void show_loft_properties(std::string container_id = {});
     void show_helical_sweep_properties(const std::string& container_id = {});
     void show_sweep3d_properties(std::string container_id = {}, bool start_as_curve = false);
+    void show_panel_hem_properties(const std::string& id = {});
     void transform_sketch_container(
         const std::string& container_id,
         zima::document::FeatureKind target_kind);

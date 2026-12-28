@@ -1,3 +1,4 @@
+#include <zima/kernel/panel_hem.hpp>
 #include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/weldment_source.hpp>
 namespace zima::document {
@@ -1294,7 +1295,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "74"},
+        {"format_version", "75"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -14425,6 +14426,18 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         } else if (container.feature_kind == FeatureKind::SurfaceThicken) {
             const auto& data=source.at("surface_thicken");const auto& face=data.at("face");
             auto& value=container.surface_thicken;
+            value.sheet_panel=data.value("sheet_panel",false);
+            if(data.contains("panel_hem")){
+                const auto& h=data.at("panel_hem");
+                if(!h.at("profile").is_number_integer()||!h.at("stage").is_number_integer()||
+                   h.at("profile")<0||h.at("profile")>2||h.at("stage")<1||h.at("stage")>3)
+                    throw std::runtime_error("Invalid hem stage.");
+                value.hem=kernel::PanelHem{
+                    static_cast<kernel::PanelHem::Profile>(h.at("profile").get<int>()),
+                    h.at("stage").get<int>(),h.at("developed").get<double>(),
+                    h.at("clearance").get<double>(),h.at("opening").get<double>(),
+                    {h.at("owner_id").get<std::string>(),h.at("semantic_key").get<std::string>(),{}}};
+            }
             value.face={face.at("owner_id"),face.at("semantic_key"),face.at("instance_path")};
             value.thickness=data.at("thickness");
             const auto side=data.at("side").get<unsigned>();
@@ -15945,6 +15958,11 @@ nlohmann::json PartDocument::serialized(
             if(!removed_reference_states.contains(container.id)&&!failed_containers.contains(container.id))validate_surface_thicken_parameters(value);
             serialized["surface_thicken"]={{"face",{{"owner_id",face.owner_id},{"semantic_key",face.semantic_key},{"instance_path",face.instance_path}}},
                 {"thickness",value.thickness},{"side",static_cast<unsigned>(value.side)}};
+            if(value.sheet_panel)serialized["surface_thicken"]["sheet_panel"]=true;
+            if(const auto& h=value.hem)serialized["surface_thicken"]["panel_hem"]={
+                {"profile",static_cast<int>(h->profile)},{"stage",h->stage},{"developed",h->developed},
+                {"clearance",h->clearance},{"opening",h->opening},{"owner_id",h->edge.owner_id},
+                {"semantic_key",h->edge.semantic_key}};
         } else if (container.feature_kind == FeatureKind::SurfaceSewing) {
             auto data=nlohmann::json::array();
             for(const auto& face:container.surface_sewing.faces)data.push_back({{"owner_id",face.owner_id},{"semantic_key",face.semantic_key},{"instance_path",face.instance_path}});
@@ -16242,7 +16260,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 97},
+        {"format_version", 98},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

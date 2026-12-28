@@ -173,7 +173,9 @@ struct HistoryDependencyCollector {
             }
             break;
         case FeatureKind::SurfaceThicken:
-            reference(root,feature.surface_thicken.face);break;
+            reference(root,feature.surface_thicken.face);
+            if(feature.surface_thicken.hem)reference(root,feature.surface_thicken.hem->edge);
+            break;
         case FeatureKind::SheetForm:
             reference(root,feature.sheet_form.support);break;
         case FeatureKind::SurfaceSewing:

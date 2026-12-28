@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="75")return 98; // Panel hems and sheet panels.
         if(outer_version=="74")return 97; // Point trajectories in Modeling Features.
         if(outer_version=="73")return 96; // Native stock in an editable Body.
         if(outer_version=="72")return 95; // Optional local Body materials.
@@ -33,11 +34,19 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>97)
+        if(version<82||version>98)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        // 97 -> 98. Older Parts have no face-driven panel hems. All existing
+        // surface offsets remain ordinary thickenings, including symmetric ones.
+        // The native readers supply nullopt and false respectively.
+        for(const auto& item:source.at("history"))
+            if(item.contains("surface_thicken")&&(item.at("surface_thicken").contains("sheet_panel")||
+                    item.at("surface_thicken").contains("panel_hem"))&&
+                    (source_version<98||item.at("type")!="surface_thicken"))
+                throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         // 96 -> 97 adds an explicit result kind. Existing point-only
         // Sketches retain their authored side state and result type.
         if(source_version<97)for(const auto& item:source.at("history"))
@@ -81,6 +90,10 @@ struct PartFormatConversion {
         return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
+        if(source_version<98)for(auto& row:converted.history) {
+            row.surface_thicken.hem.reset();
+            row.surface_thicken.sheet_panel=false;
+        }
         // 85 -> 86. Older files contain no sketch truss inputs.
         if(source_version<86)converted.sketch_trusses.clear();
         // Explicit 82 -> 83 converter: old features have no pulley definition.

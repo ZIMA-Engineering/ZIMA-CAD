@@ -66,7 +66,15 @@ Slots feature_slots(document::HistoryContainer& f) {
     case FeatureKind::Revolution: return {{"angle",&f.revolution.angle_degrees},{"length_reverse",&f.revolution.angle_reverse},{"profile_offset",&f.revolution.profile_plane_offset},{"thin_thickness",&f.revolution.thin_thickness}};
     case FeatureKind::Fillet: return {{"primary",&f.edge_treatment.primary_size},{"secondary",&f.edge_treatment.secondary_size}};
     case FeatureKind::Chamfer: return {{"primary",&f.edge_treatment.primary_size},{"secondary",&f.edge_treatment.secondary_size},{"treatment_angle",&f.edge_treatment.angle_degrees}};
-    case FeatureKind::SurfaceThicken: return {{"thickness",&f.surface_thicken.thickness}};
+    case FeatureKind::SurfaceThicken: {
+        Slots result{{"thickness",&f.surface_thicken.thickness}};
+        if(auto& h=f.surface_thicken.hem) {
+            result.emplace("hem_length",&h->developed);
+            result.emplace("hem_clearance",&h->clearance);
+            result.emplace("hem_angle",&h->opening);
+        }
+        return result;
+    }
     case FeatureKind::Shell: return f.shell.thickness==0.?Slots{}:Slots{{"thickness",&f.shell.thickness}};
     case FeatureKind::Flat: return f.flat.thickness_override?Slots{{"thickness",&f.flat.thickness}}:Slots{};
     case FeatureKind::Bend: {
@@ -200,6 +208,7 @@ template<class Doc> void add_feature_references(std::vector<FamilyReference>& ou
         for(const auto& p:document::gear_parameter_values(f))if(p.writable)add(p.key,p.value);
     }else if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))add(key,value);
     else for(const auto& [key,value]:feature_slots(f))add(key,*value);
+    if(f.feature_kind==FeatureKind::SurfaceThicken&&f.surface_thicken.hem)add("hem_stage",f.surface_thicken.hem->stage);
     if(const auto* fine=fine_metric(f)) {
         add(f.feature_kind==FeatureKind::Thread?"thread_designation":"nominal_diameter",fine->nominal_diameter);
         add("pitch",fine->pitch);
@@ -231,6 +240,11 @@ void assign_feature(document::HistoryContainer& f,const std::string& key,double 
     if(f.feature_kind==FeatureKind::MechGear){document::assign_gear_parameter(f,key,value);return;}
     if(f.feature_kind==FeatureKind::DerivedCopy&&document::assign_pattern_dimension(f.derived_copy,key,value))return;
     if(f.value_locks.contains(key))throw std::invalid_argument("The family dimension is locked.");
+    if(f.feature_kind==FeatureKind::SurfaceThicken&&f.surface_thicken.hem&&key=="hem_stage"){
+        if(value!=1&&value!=2&&value!=3)throw std::invalid_argument("Invalid hem stage.");
+        f.surface_thicken.hem->stage=static_cast<int>(value);
+        return;
+    }
     if(f.feature_kind==FeatureKind::Thread&&key=="thread_designation") {
         const auto* size=coarse_metric(value);
         if(!size||!family_opening_size(f))throw std::invalid_argument("The requested thread designation is not in this catalog.");
@@ -481,6 +495,8 @@ template<class Doc> std::map<std::string,RelationDimension> dimension_inputs(con
         };
         if(primitive_definition(f.feature_kind))for(const auto& [key,value]:primitive_dimensions(f))slot(key,value);
         else for(const auto& [key,value]:feature_slots(f))slot(key,*value);
+        if(f.feature_kind==FeatureKind::SurfaceThicken&&f.surface_thicken.hem)
+            add(f.id,"parameter:hem_stage",f.surface_thicken.hem->stage,false,!f.value_locks.contains("hem_stage"),true);
         if(f.feature_kind==FeatureKind::ShaftThread) {
             add(f.id,"parameter:nominal_diameter",f.shaft_thread.nominal_diameter,false,false);
             add(f.id,"parameter:pitch",f.shaft_thread.pitch,false,false);

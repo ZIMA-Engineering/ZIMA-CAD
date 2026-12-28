@@ -194,6 +194,8 @@ void append_dimension_parameters(std::vector<DimensionParameter>& out,
         }
         break;
     case FeatureKind::SurfaceThicken:
+        if(feature.surface_thicken.hem)add({"hem_stage","hem_length","hem_clearance","hem_angle"});
+        [[fallthrough]];
     case FeatureKind::Shell:
         add({"thickness"}); break;
     case FeatureKind::Hole:

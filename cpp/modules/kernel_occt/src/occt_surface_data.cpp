@@ -1,4 +1,6 @@
 #include <zima/kernel/occt_surface_data.hpp>
+#include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/kernel/panel_surface.hpp>
 #include <zima/kernel/occt_curve_data.hpp>
 #include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
@@ -146,5 +148,23 @@ std::shared_ptr<const ExactSurfaceGeometry> capture_exact_surface_geometry(const
         if(!loop.empty())result->trim_loops.push_back(std::move(loop));
     }
     result->validate();return result;
+}
+}
+
+namespace zima::kernel {
+std::shared_ptr<const ExactSurfaceGeometry> resolve_panel_surface(
+        const BodyResult& body,const FaceReference& reference) {
+    constexpr auto missing="Select a face with an exact surface and trim loops.";
+    try {
+        const auto topology=read_calculated_body_topology(body,{reference});
+        const auto& row=topology.referenced_shapes.at(0);
+        if(row.size()==1&&row.front().ShapeType()==TopAbs_FACE)
+            if(auto surface=capture_exact_surface_geometry(TopoDS::Face(row.front())))return surface;
+    } catch(const Standard_Failure&) {
+        throw std::invalid_argument(missing);
+    } catch(const std::invalid_argument&) {
+        throw std::invalid_argument(missing);
+    }
+    throw std::invalid_argument(missing);
 }
 }
