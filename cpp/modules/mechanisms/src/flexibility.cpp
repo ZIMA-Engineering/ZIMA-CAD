@@ -1,5 +1,6 @@
 #include <zima/mechanisms/flexibility.hpp>
 #include <algorithm>
+#include <zima/mechanisms/hose.hpp>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -20,7 +21,7 @@ Vec3 neutral(double s,double k) {
 }
 kernel::RigidTransform end_frame(const FlexibilityDefinition& d,double value) {
     kernel::RigidTransform local;
-    if(d.kind==FlexibilityKind::HelicalSpring)local.translation={d.length+value,0,0};
+    if(d.kind==FlexibilityKind::HelicalSpring||d.kind==FlexibilityKind::Hose)local.translation={d.length+value,0,0};
     else {
         const double a=value*std::numbers::pi/180.,c=std::cos(a),s=std::sin(a);
         local.rotation={c,-s,0,s,c,0,0,0,1};
@@ -32,7 +33,8 @@ kernel::RigidTransform end_frame(const FlexibilityDefinition& d,double value) {
 PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::vector<FlexibilitySample> samples,std::vector<CoilSectionWeight> sections)
     :definition_(std::move(definition)),source_(std::move(samples)),local_(source_),output_(source_),trial_(source_),coil_sections_(std::move(sections)) {
     const auto& d=definition_;
-    if((d.kind!=FlexibilityKind::HelicalSpring&&d.kind!=FlexibilityKind::LeafSpring&&d.kind!=FlexibilityKind::SpiralSpring)||
+    if((d.kind==FlexibilityKind::Hose)!=bool(d.hose)||
+        (d.kind!=FlexibilityKind::Hose&&d.kind!=FlexibilityKind::HelicalSpring&&d.kind!=FlexibilityKind::LeafSpring&&d.kind!=FlexibilityKind::SpiralSpring)||
         (d.kind==FlexibilityKind::SpiralSpring)!=d.spiral.has_value()||
         (d.spiral&&(!finite(d.spiral->moving)||!std::isfinite(d.spiral->fixed_radius)||!std::isfinite(d.spiral->moving_radius)||
             d.spiral->fixed_radius<=0||d.spiral->moving_radius<=0||std::abs(d.spiral->moving_radius-d.spiral->fixed_radius)<1e-9))||!d.frame.valid()||
@@ -68,6 +70,11 @@ PreparedFlexibility::PreparedFlexibility(FlexibilityDefinition definition,std::v
         // accommodate the terminal transition of the section-preserving map.
         if(!usable)coil_sections_.clear();
     }
+    if(d.hose) {
+        hose_=std::make_shared<PreparedHose>(d,source_);
+        reset();
+        return;
+    }
     // Authored endpoints must be admissible, not silently replaced by nearer
     // stops. Local folding is affine in the control, so endpoint checks cover
     // the complete finite authored interval for every prepared sample.
@@ -82,6 +89,12 @@ FlexibilityResult PreparedFlexibility::move_to(double requested) {
     if(d.upper)value=std::min(value,*d.upper);
     const bool limited=value!=requested;
     if(value==0){reset();return {true,limited,0};}
+    if(hose_) {
+        kernel::RigidTransform end;
+        if(!hose_->evaluate(value,source_,trial_,end))return {false,true,coordinate_};
+        output_.swap(trial_);attachment_=end;coordinate_=value;
+        return {true,limited,value};
+    }
     const double scale=1+value/d.length;
     const double k=value*(std::numbers::pi/180.)/d.length;
     if(d.kind==FlexibilityKind::HelicalSpring&&(!std::isfinite(scale)||scale<=1e-10))return {false,false,coordinate_};

@@ -25,6 +25,30 @@ std::unique_ptr<document::DocumentSession> flexible_source(bool angular) {
     return std::make_unique<document::DocumentSession>(part,std::move(calculated));
 }
 void flexible_spatial_motion() {
+    {
+        auto part=document::PartDocument::create_default();
+        document::BodyFlexibilityDefinition hose;hose.name="Hose";
+        hose.body_id=part.body_history.create_body("Hose");
+        auto feature=test_support::sweep_fixture(document::FeatureKind::Sweep3D);
+        part.history.push_back(feature);part.insert_history_entry(document::PartHistoryKind::Feature,feature.id);
+        part.resolve_constructions();
+        document::bind_hose_sweep(part,hose,feature.id);hose.nominal_length=20;hose.minimum_bend_radius=10;
+        part.flexibility={hose};kernel::OcctKernel engine;
+        document::DocumentSession source(part,engine.evaluate_history(part.kernel_operations()));
+        Fixture fixture;auto& m=fixture.doc.mechanisms[0];
+        auto& support=fixture.doc.components[3];support.source_document_id=part.document_id;
+        m.joints[3].references=MechanismReferencePair{fixture.ref(4,"origin:point"),fixture.ref(3,"origin:point")};
+        m.flexibility.push_back({support.occurrence_id,hose.id,hose.input_id,m.joints[2].id,-1});
+        std::array<FlexibleMotionSource,1> bindings{{{m.flexibility[0],&source}}};
+        AssemblySession session(fixture.doc);
+        PreparedSpatialMotion motion(session,m.id,bindings);
+        check(motion.limits(2).lower==0&&!motion.move_joint(session,2,-1).valid(),"Mechanism passed taut hose");
+        check(motion.move_joint(session,2,.5).valid(),"Hose blocked valid motion");
+        auto accepted=motion.poses();const auto& cable=*motion.flexible_occurrences()[0].motion;
+        const auto mesh=cable.mesh().vertices;
+        check(!motion.move_joint(session,2,4).valid()&&motion.poses()==accepted&&cable.coordinate()==-.5&&
+              cable.mesh().vertices==mesh,"Bend radius did not restore both poses");
+    }
     auto leaf=flexible_source(true),spring=flexible_source(false);
     const auto leaf_native=leaf->document().serialized(),spring_native=spring->document().serialized();
     Fixture f;auto& m=f.doc.mechanisms[0];

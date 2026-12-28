@@ -100,15 +100,30 @@ additional strain constraints or explicit sliding. The free-tangent
 single-span solution is insufficient for prescribed connector tangents,
 multiple clips, contact, minimum bend radius or a generally nonplanar path.
 
-For integration, resolve the selected Sweep face back to the exact authored
-2D or 3D rail and oriented section. Use its analytical or tolerance-controlled
-arc length and carry a parallel-transport frame between constrained stations.
-Weight bending by local stiffness and reject invalid endpoint or radius
-solutions. In a mechanism, capture the complete pose before a trial step,
-check every span before publication, locate the first limit along the
-stepped path, restore the checkpoint on failure and report the limiting
-occurrence and missing length. Test reverse motion, large time steps,
-multiple simultaneous limits and repeated simulation. Preserve the nominal
-source model. Reuse the existing tension/compression spring coordinate for
-an extensible straight element. No mechanism stop or new flexibility mode
-is wired into this development binary.
+## Body flexibility for sweeps
+
+The production path uses the native Sweep request. Bind a face or the
+feature of one open 2D or 3D solid Sweep on an unscaled Body. The stable
+feature and terminal point IDs identify the route. A version 3 flexibility
+record stores the minimum bend radius and bow bias for a hose. Existing
+spring records keep their versions. The original solid remains authoritative.
+
+The last endpoint moves along the chord of the last span. Earlier points
+stay in place. Each exact line, arc or cubic interval has its own neutral
+length. Rounding intervals also keep their own budgets. An automatic smooth
+junction can turn with the last span when the preceding interval has slack.
+Prescribed tangents keep their authored directions. The end frame follows
+the change in tangent. A section rotates as a unit, preserving existing
+offsets and twist. This does not impose a separate length on each strand.
+
+Adaptive Gaussian integration measures the rail. The solver brackets the
+bow amplitude and checks speed and curvature bounds over each interval.
+The Part linear tolerance governs length and radius acceptance. Zero
+disables the radius check. Reaching the remaining slack limits extension.
+An incompatible tangent or bend rejects the attempted pose. A linked
+prismatic joint uses the same prepared motion with the sign of its ratio.
+The motion preview deforms the viewer mesh only. The nominal BRep is
+unchanged. Use a tension or compression spring for extensible material.
+
+Independent six-axis connector motion, imposed twist during playback,
+self-contact, arbitrary moving grips and stress prediction remain open.

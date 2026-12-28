@@ -15675,6 +15675,118 @@
         "height": 1050,
         "width": 1660
       }
+    },
+    {
+      "path": "cs/hose.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "8e0d832f848e82e5fc32bfe54eb0e30b2db06e14f20303fccd71c238387d4bc0",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "cs/seam.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "26906f37f57c1467c94001d2379b2e0df8c0647e60b57d505ff59455aa1b4062",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "en/hose.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "695a6aafc3d167bb76921f07fd01c329b78cb8f138904134a18f180a6bdcd8c1",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "en/seam.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "c074fad4bf92d25d158efb6e7d3f83607af8bda2c06502674460cbb1ce8e8b64",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "de/hose.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "a23bb138aad4c92000c0b08debc1e478a519dcfd81c13210de93549302f126bf",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "de/seam.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "8e509b16ef503dba68069179581e19f0cacc2e117bcdf5bf86464482b54d7ecd",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "fr/hose.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "a783dfcf731ea0d53d998de775a5b849891983ab492572007324273317a21ecc",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "fr/seam.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "bb7bda546b448514cba84418a30f2dcf28836de2f30ba26b2f022b020b0d2e96",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "ru/hose.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "0423cad0e942de79dd5efe15c0bfcfc93347692e4f26a6e016064f20aeb7f880",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "ru/seam.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "67d4ebd0820556e5e4f7be13eb5baf0d8122f3b9c6919195432357d08514801b",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "pl/hose.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "136af0c928bbdce779c54663f1f21fcc9fe7ef8d4edc32e06cb6fd6177e6590f",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "pl/seam.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "89f187929f0e94e316e6ae38e4ee8dc7fc435b546b58303bfb6d256799eb8d23",
+      "guide": "assembly-fem",
+      "case": "seam"
+    },
+    {
+      "path": "it/hose.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "79d3a91b7b3d646afc72892f4935ac9de87c1e69ad90c3198a77e9a2561fb427",
+      "guide": "sweep",
+      "case": "hose"
+    },
+    {
+      "path": "it/seam.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "817a3286b3a876f74e45bb5b7c47ba3473f7c81745821aebcae712708a2d9ee0",
+      "guide": "assembly-fem",
+      "case": "seam"
     }
   ]
 }

@@ -19,3 +19,11 @@ Per una parete sottile indica lo spessore e il lato. Una superficie resta aperta
 La precisione personalizzata modifica la tolleranza di approssimazione del corpo in millimetri e incide sulla geometria calcolata. Scegli un valore adeguato alla precisione richiesta.
 
 Consulta [Sweep 2D](../../SWEEP_2D.md), [Sweep 3D](../../3D_CURVE_AND_SWEEP.md) e [Sweep elicoidale](../../HELICAL_SWEEP.md).
+
+## Tubo flessibile o cavo
+
+In **Proprietà di flessibilità** scegliere **Tubo flessibile o cavo**. Selezionare una faccia o la voce nell’albero di una sweep solida 2D o 3D aperta in un corpo separato. Impostare il raggio minimo di curvatura. Zero disattiva il controllo. Il valore 0,5 distribuisce la flessione simmetricamente.
+
+Fare clic su **Provaci** e trascinare la maniglia viola. L’estremità si muove lungo la corda dell’ultimo tratto. Ogni tratto mantiene la lunghezza. I fissaggi intermedi rimangono in posizione e consentono la rotazione se la tangente 3D non impone una direzione. Nel meccanismo spaziale collegare l’ingresso a un giunto prismatico. Il tubo teso limita la corsa. Una curvatura non ammessa conserva l’ultima posizione valida.
+
+![Tubo flessibile o cavo](../images/it/hose.png)

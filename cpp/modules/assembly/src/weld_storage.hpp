@@ -10,12 +10,15 @@ inline void validate_weld(const Weld& w) {
     const auto positive=[](double v){return std::isfinite(v)&&v>0;};
     const auto finite=[](kernel::Vec3 v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);};
     const auto unit=[&](kernel::Vec3 v){return finite(v)&&std::abs(v.x*v.x+v.y*v.y+v.z*v.z-1)<1e-7;};
-    if(d.is_spot() ? (!d.material.empty()||d.density_kg_m3!=0||w.solid||!std::isfinite(d.spot_x)||
+    if(d.resistance() ? (!d.material.empty()||d.density_kg_m3!=0||w.solid||!std::isfinite(d.spot_x)||
                       !std::isfinite(d.spot_y)||!std::isfinite(d.spot_angle)||
                       (w.spots&&(!w.route||w.spots->size()!=d.count))) :
                      (d.material.empty()||!positive(d.density_kg_m3)||w.spots))
         throw std::invalid_argument("Invalid weld definition.");
-    if((d.centred&&(d.is_spot()||d.reverse))||w.id.empty()||!positive(d.size)||
+    if(d.is_seam()!=!d.seam_sketch.empty()||
+       (d.is_seam()&&(!d.full||d.crown!=0||d.count!=1||w.spots||d.to_rim||d.reverse||d.opposite)))
+        throw std::invalid_argument("Invalid weld definition.");
+    if((d.centred&&(d.resistance()||d.reverse))||w.id.empty()||!positive(d.size)||
        !std::isfinite(d.crown)||(d.is_spot()&&d.crown<0)||!std::isfinite(d.offset)||d.offset<0||
        !positive(d.length)||!positive(d.pitch)||!d.count||d.count>1000||
        d.faces[0].occurrence==d.faces[1].occurrence)
@@ -63,7 +66,7 @@ inline void validate_weld(const Weld& w) {
             !std::isfinite(r.gap)||!std::isfinite(r.depth)||r.gap<0||r.depth<0)
             throw std::invalid_argument("Invalid weld route.");
     }
-    if(w.interface_only&&(!w.route||w.solid||!d.to_rim||d.kind!=WeldDefinition::Kind::Butt||
+    if(w.interface_only&&(!w.route||w.solid||(!d.is_seam()&&(!d.to_rim||d.kind!=WeldDefinition::Kind::Butt))||
         w.route->gap!=0||w.route->outline.empty()||d.crown!=0||!d.full))
         throw std::invalid_argument("Invalid weld definition.");
     if(w.solid) {
@@ -112,12 +115,13 @@ WeldJson save_welds(const std::vector<Weld>& welds,GeometryId save) {
         if(d.is_spot())spot={{"x",d.spot_x},{"y",d.spot_y},{"angle",d.spot_angle},{"resolved",bool(w.spots)}};
         output.push_back({{"id",w.id},{"kind",d.kind==WeldDefinition::Kind::FlareBevel?"flare-bevel":
             d.kind==WeldDefinition::Kind::SingleV?"single-v":d.kind==WeldDefinition::Kind::SingleBevel?"single-bevel":
-            d.kind==WeldDefinition::Kind::FlareV?"flare-v":d.is_spot()?"spot":d.kind==WeldDefinition::Kind::Fillet?"fillet":"butt"},
+            d.kind==WeldDefinition::Kind::FlareV?"flare-v":d.is_spot()?"spot":d.is_seam()?"seam":d.kind==WeldDefinition::Kind::Fillet?"fillet":"butt"},
             {"spot",std::move(spot)},
             {"faces",std::move(faces)},{"material",d.material},{"density_kg_m3",d.density_kg_m3},
             {"size",d.size},{"crown",d.crown},{"reverse",d.reverse},{"opposite",d.opposite},{"full",d.full},
             {"offset",d.offset},{"length",d.length},{"pitch",d.pitch},{"count",d.count},{"suppressed",w.suppressed},
             {"route",std::move(route)},{"solid",w.solid?WeldJson(save(*w.solid)):WeldJson(nullptr)}});
+        if(d.is_seam())output.back()["seam"]={{"version",1},{"sketch_id",d.seam_sketch}};
         if(d.centred)output.back()["centred"]=true;
         if(w.interface_only)output.back()["interface_only"]=true;
         if(d.blend)output.back()["blend"]=true;
@@ -144,7 +148,13 @@ std::vector<Weld> load_welds(const WeldJson& array,int version,Load load) {
     for(const auto& j:array) {
         Weld w;auto& d=w.definition;
         j.at("id").get_to(w.id);j.at("suppressed").get_to(w.suppressed);
-        d.kind=version>=78&&j.at("kind")=="single-v"?WeldDefinition::Kind::SingleV:
+        // Older weld records have no seam source and retain their original meaning.
+        if(j.contains("seam")) {
+            if(version<83||j.at("kind")!="seam"||j.at("seam").at("version")!=1)
+                throw std::invalid_argument("Invalid weld definition.");
+            j.at("seam").at("sketch_id").get_to(d.seam_sketch);
+        }
+        d.kind=version>=83&&j.at("kind")=="seam"?WeldDefinition::Kind::Seam:version>=78&&j.at("kind")=="single-v"?WeldDefinition::Kind::SingleV:
             version>=78&&j.at("kind")=="single-bevel"?WeldDefinition::Kind::SingleBevel:
             version>=77&&j.at("kind")=="flare-bevel"?WeldDefinition::Kind::FlareBevel:
             version>=77&&j.at("kind")=="flare-v"?WeldDefinition::Kind::FlareV:

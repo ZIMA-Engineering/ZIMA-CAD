@@ -1,4 +1,5 @@
 #include <zima/mechanisms/flexibility.hpp>
+#include <zima/mechanisms/hose.hpp>
 #include <zima/mechanisms/leaf_deflection.hpp>
 #include <zima/mechanisms/coil_section_field.hpp>
 #include <atomic>
@@ -94,7 +95,74 @@ void verify(FlexibilityKind kind,bool tilted) {
 }
 }
 #include "coil_section_field_tests.inc"
+void hose_equations() {
+    using Segment=zima::kernel::Sweep3DRequest::PathSegment;
+    // Material stations on four parallel strands, including clamped ends.
+    for(const bool locked:{false,true}) {
+        auto path=std::make_shared<HosePath>();
+        path->spans={{"first",{-50,0,0},{0,0,0}},{"last",{0,0,0},{100,0,0}}};
+        path->lock_start=path->lock_end=locked;
+        FlexibilityDefinition d;d.kind=FlexibilityKind::Hose;d.length=100;d.upper=0;d.hose=path;
+        std::vector<FlexibilitySample> points;
+        for(int i=-1000;i<=2000;++i)for(int j=0;j<4;++j)points.push_back({{i*.05,0,double(j)},{1,0,0}});
+        PreparedFlexibility cable(d,points);
+        for(double q:{-5.,-20.,-2.}) {
+            check(cable.move_to(q).valid,"Bend rejected");
+            const auto& samples=cable.samples();
+            double summed=0;
+            for(unsigned k=0;k<samples.size();k+=4) {
+                if(k<=4000)near(samples[k].point,points[k].point,1e-8,"Material slid through a fixed station");
+                near(sub(samples[k+3].point,samples[k].point),{0,0,3},1e-8,"Ribbon width changed");
+                if(k>4000) {
+                    const auto dx=sub(samples[k].point,samples[k-4].point);
+                    summed+=std::sqrt(dot(dx,dx));
+                }
+            }
+            near(samples[samples.size()-4].point,{100+q,0,0},1e-8,"End station changed");
+            if(locked)near(samples.back().normal,{1,0,0},1e-8,"Tangent rotated");
+            check(std::abs(summed-100)<d.linear_tolerance,"Span length equation");
+        }
+        check(cable.move_to(1).at_limit&&cable.coordinate()==0,"Passed taut hose stop");
+    }
+    // The same quadratic represented as cubic rails with and without a
+    // subdivision at u=1/4. Both parameterizations must give the same pose.
+    {
+        Segment whole{"whole",{0,0,0},{120,0,0}};
+        whole.bezier_control_points={{0,0,0},{40,20,0},{80,20,0},{120,0,0}};
+        Segment split{"split",whole.start,whole.end};
+        split.bezier_spans.push_back({whole.start,Vec3{10,5,0},Vec3{20,8.75,0},Vec3{30,11.25,0}});
+        split.bezier_spans.push_back({Vec3{30,11.25,0},Vec3{60,18.75,0},Vec3{90,15,0},whole.end});
+        auto prepare=[&](const Segment& span){
+            auto path=std::make_shared<HosePath>();path->spans={span};path->radius=30;
+            FlexibilityDefinition d;d.kind=FlexibilityKind::Hose;d.length=120;d.linear_tolerance=.0001;d.hose=path;
+            std::vector<FlexibilitySample> samples;
+            for(int i=0;i<=200;++i) {
+                const double t=i/200.;
+                samples.push_back({{120*t,60*t*(1-t),0},{1,0,0}});
+            }
+            return PreparedFlexibility(d,samples);
+        };
+        auto a=prepare(whole),b=prepare(split);
+        for(double q:{-3.,2.,-1.}) {
+            check(a.move_to(q).valid&&b.move_to(q).valid,"Subdivided hose motion");
+            for(unsigned k=0;k<a.samples().size();++k) {
+                near(a.samples()[k].point,b.samples()[k].point,.0001,"Artificial knot changed hose shape");
+                near(a.samples()[k].normal,b.samples()[k].normal,1e-5,"Artificial knot changed hose tangent");
+            }
+        }
+    }
+    const Segment arc{"arc",{0,0,0},{100,0,0},{},Vec3{50,50,0}};
+    const double slack=50*std::numbers::pi-100;
+    check(std::abs(hose_span_length(arc,.001)-100-slack)<1e-8,"Arc budget");
+    auto path=std::make_shared<HosePath>();path->spans={arc};path->radius=49;
+    FlexibilityDefinition d;d.kind=FlexibilityKind::Hose;d.length=100;d.upper=slack;d.hose=path;
+    PreparedFlexibility bent(d,{{{50,50,0},{1,0,0}}});
+    check(bent.move_to(slack+1).at_limit&&bent.coordinate()==slack,"Arc stop");
+    near(bent.samples()[0].point,{25*std::numbers::pi,0,0},.001,"Taut arc midpoint");
+    check(!bent.move_to(-10).valid&&bent.coordinate()==slack,"Arc radius failure lost last pose");
+}
 int main(){try{
+    hose_equations();
     {
         FlexibilityDefinition leaf;leaf.kind=FlexibilityKind::LeafSpring;leaf.length=100;
         const LeafDeflection bend(leaf);

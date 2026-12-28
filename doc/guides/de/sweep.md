@@ -28,3 +28,11 @@ Modell erforderliche Genauigkeit bei.
 
 Siehe [2D-Sweep](../../SWEEP_2D.md), [3D-Sweep](../../3D_CURVE_AND_SWEEP.md) und
 [Helix-Sweep](../../HELICAL_SWEEP.md).
+
+## Schlauch oder Kabel
+
+Wählen Sie unter **Flexibilitätseigenschaften** den Typ **Schlauch oder Kabel**. Wählen Sie eine Fläche oder den Baumeintrag eines offenen 2D- oder 3D-Volumensweeps in einem eigenen Körper. Geben Sie den Mindestbiegeradius ein. Null deaktiviert die Prüfung. Der Wert 0,5 verteilt die Durchbiegung symmetrisch.
+
+Klicken Sie auf **Ausprobieren** und ziehen Sie am violetten Griff. Das Ende bewegt sich entlang der letzten Sehne. Jeder Abschnitt behält seine Länge. Zwischenhalter bleiben fest und erlauben eine Drehung, sofern keine 3D-Tangente die Richtung vorgibt. Koppeln Sie den Eingang im räumlichen Mechanismus mit einem Schubgelenk. Ein gespannter Schlauch begrenzt den Hub. Bei unzulässiger Biegung bleibt die letzte gültige Lage erhalten.
+
+![Schlauch oder Kabel](../images/de/hose.png)

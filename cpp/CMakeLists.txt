@@ -400,6 +400,7 @@ target_link_libraries(zima_render PUBLIC zima_document_core zima_kernel_api PRIV
 
 add_library(zima_mechanisms modules/mechanisms/src/planar_mechanism.cpp
     modules/mechanisms/src/transmission_mechanism.cpp
+    modules/mechanisms/src/hose.cpp
     modules/mechanisms/src/flexibility.cpp)
 target_include_directories(zima_mechanisms PUBLIC modules/mechanisms/include)
 target_link_libraries(zima_mechanisms PUBLIC zima_kernel_api)
@@ -1820,6 +1821,10 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_body_flexibility_tests tests/body_flexibility_tests.cpp)
     target_link_libraries(zima_cpp_body_flexibility_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_body_flexibility_tests COMMAND zima_cpp_body_flexibility_tests)
+    add_test(NAME zima_cpp_hose_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_hose_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FLEXIBILITY_ONLY=1;ZIMA_VERIFY_HOSE_ONLY=1"
+        TIMEOUT 150 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
     add_executable(zima_cpp_flexibility_command_tests tests/flexibility_command_tests.cpp)
     target_link_libraries(zima_cpp_flexibility_command_tests PRIVATE zima_workspace)

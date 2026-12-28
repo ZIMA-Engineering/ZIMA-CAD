@@ -29,6 +29,7 @@ struct BodyFlexibilityDefinition {
     double nominal_length{};
     std::optional<double> lower,upper; // signed mm / degrees, zero is nominal
     std::vector<FlexibilityRegion> regions;
+    double minimum_bend_radius{},bow_bias{.5};
     bool operator==(const BodyFlexibilityDefinition&) const = default;
 };
 

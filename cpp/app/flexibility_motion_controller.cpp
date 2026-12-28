@@ -1,4 +1,5 @@
 #include "flexibility_motion_controller.hpp"
+#include <zima/mechanisms/hose.hpp>
 #include "motion_control_presentation.hpp"
 #include <QTimer>
 #include <iostream>
@@ -102,6 +103,13 @@ void FlexibilityMotionController::install_controls() {
         if(!active())return;const auto before=motion_->coordinate();const auto result=input_->move(origin,direction);
         if(!publish()){static_cast<void>(motion_->move_to(before));feedback_(tr("This position is not reachable. The last valid position is retained."));return;}
         using S=assembly::MotionInputStatus;
+        const auto& d=motion_->definition();
+        if(d.hose&&result==S::AtLimit&&std::abs(motion_->coordinate()-d.hose->taut_travel)<=d.linear_tolerance) {
+            feedback_(tr("The hose or cable is taut. Further extension is blocked."));return;
+        }
+        if(d.hose&&result==S::Rejected) {
+            feedback_(tr("The hose cannot follow this motion. Check the bend radius and tangents."));return;
+        }
         feedback_(result==S::AtLimit?tr("The drive limit has been reached."):
             result==S::Rejected?tr("This position is not reachable. The last valid position is retained."):
             result==S::InvalidRay?tr("Change the viewing direction to move this control."):tr("Ready. Drag the purple control in View."));

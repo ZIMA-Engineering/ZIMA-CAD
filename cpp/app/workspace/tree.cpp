@@ -1345,9 +1345,10 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         }
         int weld_index=0;
         for(const auto& weld:assembly->session.document().welds) {
-            auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+(weld.definition.is_spot()?tr("Resistance spot weld"):QString::fromStdString(weld.definition.material));
+            auto text=tr("Weld %1").arg(++weld_index)+QStringLiteral(" · ")+(weld.definition.is_seam()?tr("Resistance seam weld"):weld.definition.is_spot()?tr("Resistance spot weld"):QString::fromStdString(weld.definition.material));
             if(weld.suppressed)text+=tr(" [potlačeno]");
             else if(!weld.calculated())text+=tr(" [nevypočítáno]");
+            else if(weld.definition.is_seam())text+=QStringLiteral(" · %1 mm").arg(QLocale().toString(weld.definition.size));
             else if(weld.definition.is_spot())text+=QStringLiteral(" · %1 × Ø%2 mm").arg(weld.definition.count).arg(QLocale().toString(weld.definition.size));
             else text+=QStringLiteral(" · %1 g").arg(QLocale().toString(weld.mass_kg()*1000,'g',6));
             auto* item=new QTreeWidgetItem(parent,{text});

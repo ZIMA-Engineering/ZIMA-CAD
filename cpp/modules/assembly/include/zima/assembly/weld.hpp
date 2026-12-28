@@ -14,7 +14,7 @@ struct WeldFace {
 };
 
 struct WeldDefinition {
-    enum class Kind { Fillet, Butt, Spot, FlareBevel, FlareV, SingleV, SingleBevel };
+    enum class Kind { Fillet, Butt, Spot, FlareBevel, FlareV, SingleV, SingleBevel, Seam };
     Kind kind{Kind::Fillet};
     std::array<WeldFace,2> faces;
     std::string material;
@@ -35,6 +35,9 @@ struct WeldDefinition {
     std::vector<unsigned> pointed; // Index of the segment ending at this corner.
     bool to_rim{};
     bool blend{};
+    std::string seam_sketch; // Native Assembly sketch, size is the full contact width.
+    [[nodiscard]] bool is_seam() const { return kind==Kind::Seam; }
+    [[nodiscard]] bool resistance() const { return is_spot()||is_seam(); }
     [[nodiscard]] double run_length() const { return length+(double(count)-1.)*pitch; }
     [[nodiscard]] double start_offset(double span) const {
         return full?0.:(centred?(span-run_length())/2.:offset);
@@ -86,8 +89,9 @@ struct Weld {
     bool suppressed{};
     WeldSpots spots;
     bool interface_only{};
+    std::shared_ptr<const WeldPatch> seam_patch;
     [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):interface_only||bool(solid);}
-    void invalidate(){solid.reset();spots.reset();interface_only=false;}
+    void invalidate(){solid.reset();spots.reset();seam_patch.reset();interface_only=false;}
     [[nodiscard]] double mass_kg() const {
         return solid&&!suppressed?std::abs(solid->scene_independent_data().volume)*definition.density_kg_m3*1e-9:0.;
     }

@@ -28,7 +28,11 @@ circle/start point, radial guide, pitch and cross-section.</p>
 <p><strong>Custom precision</strong> changes body approximation tolerance in millimetres, not
 just display quality. Preserve the accuracy required by your model.</p>
 <p>See <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/SWEEP_2D.md">2D Sweep</a>, <a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/3D_CURVE_AND_SWEEP.md">3D Sweep</a> and
-<a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/HELICAL_SWEEP.md">Helical Sweep</a>.</p></article></main>
+<a href="https://github.com/ZIMA-Engineering/ZIMA-CAD/blob/main/doc/HELICAL_SWEEP.md">Helical Sweep</a>.</p>
+<h2 id="hose-or-cable">Hose or cable</h2>
+<p>In <strong>Flexibility properties</strong>, select <strong>Hose or cable</strong>. Pick a face or the Tree item of an open 2D or 3D solid sweep. Use a separate Body for this sweep. Set the minimum bend radius, or enter 0 to disable the check. A bias of 0.5 distributes the bow symmetrically.</p>
+<p>Choose <strong>Try</strong> and drag the purple control. The last end moves along its chord. Each interval keeps its length. Intermediate grips stay put and allow rotation unless a 3D tangent fixes the direction. In a spatial mechanism, link this input to a sliding joint. A taut hose limits travel. An impossible bend retains the last valid pose.</p>
+<p><img alt="Hose or cable" src="../../images/en/hose.png" /></p></article></main>
 <footer><div><a class="footer-brand" href="../../../0000-index/index_en.html">ZIMA-CAD</a><span>Open parametric CAD.</span></div><div class="socials"><a href="https://www.facebook.com/" rel="noopener">Facebook</a><a href="https://github.com/ZIMA-Engineering/ZIMA-CAD" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="Developer"><p><span>ZIMA-CAD is developed by</span> <strong>Ing. Vladimír Zima</strong> · <a href="https://www.zima-engineering.cz/">ZIMA-Engineering</a></p><dl><div><dt>Registered office</dt><dd>Přelovice 99, 533 41 Přelovice, Czech Republic</dd></div><div><dt>Business ID (IČO)</dt><dd><a href="https://ares.gov.cz/ekonomicke-subjekty/res/73840203">73840203</a></dd></div><div><dt>Tax ID (DIČ)</dt><dd>CZ8012093309</dd></div></dl></section>
 <p class="footer-contact"><a href="../../../0600-contact/0000-index/index_en.html">Contact</a><a href="mailto:vladimir.zima@zima-cad.org">vladimir.zima@zima-cad.org</a></p><small>© 2026 ZIMA-Engineering · GPL-3.0-or-later</small></footer>

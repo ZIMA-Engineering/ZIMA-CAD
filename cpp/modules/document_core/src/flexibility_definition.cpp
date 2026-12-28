@@ -23,7 +23,7 @@ void validate_flexibility_definitions(const std::vector<BodyFlexibilityDefinitio
         require(!row.id.empty()&&!row.input_id.empty()&&!row.body_id.empty()&&!row.name.empty()&&
             ids.insert(row.id).second&&inputs.insert(row.input_id).second&&bodies.insert(row.body_id).second);
         validate_native_metadata_text(row.name);
-        require(row.kind==Kind::HelicalSpring||row.kind==Kind::LeafSpring||row.kind==Kind::SpiralSpring);
+        require(row.kind==Kind::HelicalSpring||row.kind==Kind::LeafSpring||row.kind==Kind::SpiralSpring||row.kind==Kind::Hose);
         require(valid(row.fixed_point)&&valid(row.moving_point)&&row.fixed_point!=row.moving_point&&
             (!row.bend_plane||valid(*row.bend_plane))&&(row.kind!=Kind::LeafSpring||row.bend_plane.has_value()));
         require(row.last_frame.valid()&&std::isfinite(row.nominal_length)&&row.nominal_length>0&&
@@ -40,6 +40,12 @@ void validate_flexibility_definitions(const std::vector<BodyFlexibilityDefinitio
             deforming|=region.role==Role::Deforming;
         }
         require(deforming);
+        if(row.kind==Kind::Hose) {
+            require(!row.bend_plane&&row.regions.size()==1&&!row.regions.front().face&&
+                row.fixed_point.owner_id==row.regions.front().feature_id&&row.moving_point.owner_id==row.fixed_point.owner_id&&
+                std::isfinite(row.minimum_bend_radius)&&row.minimum_bend_radius>=0&&
+                std::isfinite(row.bow_bias)&&row.bow_bias>=0&&row.bow_bias<=1);
+        }
     }
 }
 Json flexibility_definitions_json(const std::vector<BodyFlexibilityDefinition>& rows) {
@@ -47,13 +53,18 @@ Json flexibility_definitions_json(const std::vector<BodyFlexibilityDefinition>& 
     auto out=Json::array();
     for(const auto& row:rows) {
         Json value{{"id",row.id},{"input_id",row.input_id},{"body_id",row.body_id},{"name",row.name},
-            {"kind",row.kind==Kind::HelicalSpring?"helical_spring":row.kind==Kind::SpiralSpring?"spiral_spring":"leaf_spring"},
+            {"kind",row.kind==Kind::Hose?"hose":row.kind==Kind::HelicalSpring?"helical_spring":row.kind==Kind::SpiralSpring?"spiral_spring":"leaf_spring"},
             {"fixed_point",reference_json(row.fixed_point)},{"moving_point",reference_json(row.moving_point)},
             {"bend_plane",row.bend_plane?reference_json(*row.bend_plane):Json(nullptr)},
             {"frame",{{"rotation",row.last_frame.rotation},{"translation",Json::array({row.last_frame.translation.x,row.last_frame.translation.y,row.last_frame.translation.z})}}},
             {"nominal_length",row.nominal_length},{"lower",row.lower?Json(*row.lower):Json(nullptr)},
             {"upper",row.upper?Json(*row.upper):Json(nullptr)},{"regions",Json::array()}};
         if(row.kind==Kind::SpiralSpring)value["version"]=2;
+        if(row.kind==Kind::Hose) {
+            value["version"]=3;
+            value["minimum_bend_radius"]=row.minimum_bend_radius;
+            value["bow_bias"]=row.bow_bias;
+        }
         for(const auto& region:row.regions)value["regions"].push_back({{"feature_id",region.feature_id},
             {"face",region.face?reference_json(*region.face):Json(nullptr)},{"role",role_name(region.role)}});
         out.push_back(std::move(value));
@@ -67,8 +78,14 @@ std::vector<BodyFlexibilityDefinition> flexibility_definitions_from_json(const J
         row.body_id=value.at("body_id");row.name=value.at("name");
         const auto kind=value.at("kind").get<std::string>();
         const auto version=value.value("version",1);
-        require((version==1&&(kind=="helical_spring"||kind=="leaf_spring"))||(version==2&&kind=="spiral_spring"));
-        row.kind=kind=="helical_spring"?Kind::HelicalSpring:kind=="spiral_spring"?Kind::SpiralSpring:Kind::LeafSpring;
+        require((version==1&&(kind=="helical_spring"||kind=="leaf_spring"))||(version==2&&kind=="spiral_spring")||
+                (version==3&&kind=="hose"));
+        // Versions 1 and 2 have no route settings. Keep the initialized defaults.
+        if(version==3) {
+            row.minimum_bend_radius=value.at("minimum_bend_radius");
+            row.bow_bias=value.at("bow_bias");
+        }
+        row.kind=kind=="hose"?Kind::Hose:kind=="helical_spring"?Kind::HelicalSpring:kind=="spiral_spring"?Kind::SpiralSpring:Kind::LeafSpring;
         row.fixed_point=reference_from<kernel::VertexReference>(value.at("fixed_point"));
         row.moving_point=reference_from<kernel::VertexReference>(value.at("moving_point"));
         if(!value.at("bend_plane").is_null())row.bend_plane=reference_from<kernel::FaceReference>(value.at("bend_plane"));

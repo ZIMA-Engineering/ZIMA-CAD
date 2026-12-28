@@ -1,5 +1,6 @@
 #include "flexibility_definition_dialog.hpp"
 #include "flexibility_diagram.hpp"
+#include <zima/document/body_flexibility.hpp>
 #include <zima/mechanisms/leaf_deflection.hpp>
 #include "resource_icon.hpp"
 #include <zima/ui/reference_cell.hpp>
@@ -47,17 +48,44 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     if(!pending.body_id.empty()&&body_->findData(QString::fromStdString(pending.body_id))<0)body_->addItem(tr("Missing flexibility Body"),QString::fromStdString(pending.body_id));
     body_->setCurrentIndex(std::max(0,body_->findData(QString::fromStdString(pending.body_id))));form->addRow(tr("Těleso"),body_);
     connect(body_,&QComboBox::currentIndexChanged,this,[this]{
-        pending.body_id=body_->currentData().toString().toStdString();pending.regions.clear();inspected_regions_.clear();input_=Input::None;refresh();notify();
+        pending.body_id=body_->currentData().toString().toStdString();
+        pending.regions.clear();inspected_regions_.clear();input_=Input::None;
+        if(pending.kind==mechanisms::FlexibilityKind::Hose) {
+            pending.fixed_point={};pending.moving_point={};region_row_=0;input_=Input::Region;
+        }
+        refresh();notify();
     });
-    kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring"),tr("Flat spiral")});
-    kind_->setCurrentIndex(pending.kind==mechanisms::FlexibilityKind::SpiralSpring?2:pending.kind==mechanisms::FlexibilityKind::LeafSpring?1:0);form->addRow(tr("Flexibility type"),kind_);
+    kind_=new QComboBox(this);kind_->setObjectName("flexibilityKind");kind_->addItems({tr("Helical spring"),tr("Leaf spring"),tr("Flat spiral"),tr("Hose or cable")});
+    kind_->setCurrentIndex(static_cast<int>(pending.kind));form->addRow(tr("Flexibility type"),kind_);
     content_layout()->addWidget(new FlexibilityDiagram(this));
     connect(kind_,&QComboBox::currentIndexChanged,this,[this](int kind){
-        pending.kind=kind==2?mechanisms::FlexibilityKind::SpiralSpring:kind?mechanisms::FlexibilityKind::LeafSpring:mechanisms::FlexibilityKind::HelicalSpring;
+        const bool hose=kind==static_cast<int>(mechanisms::FlexibilityKind::Hose);
+        if(hose||pending.kind==mechanisms::FlexibilityKind::Hose) {
+            pending.regions.clear();pending.fixed_point={};pending.moving_point={};
+            inspected_attachments_.clear();inspected_regions_.clear();region_row_=0;
+        }
+        if(!hose) {pending.minimum_bend_radius=0;pending.bow_bias=.5;}
+        else {
+            pending.minimum_bend_radius=findChild<QDoubleSpinBox*>("hoseRadius")->value();
+            pending.bow_bias=findChild<QDoubleSpinBox*>("hoseBias")->value();
+        }
+        pending.kind=static_cast<mechanisms::FlexibilityKind>(kind);
         if(kind!=1){pending.bend_plane.reset();inspected_attachments_.erase(2);}
         // Different physical quantities must not reinterpret a previous limit.
-        pending.lower.reset();pending.upper.reset();input_=Input::None;refresh();notify();
+        pending.lower.reset();pending.upper.reset();input_=hose?Input::Region:Input::None;refresh();notify();
     });
+    auto* settings=new QWidget(this);settings->setObjectName("hoseSettings");
+    auto* hose_form=new QFormLayout(settings);hose_form->setContentsMargins(0,0,0,0);
+    auto* radius=new ui::UnitDoubleSpinBox(ui::InputQuantity::Length,settings);
+    radius->setObjectName("hoseRadius");radius->setRange(0,1e9);radius->setValue(pending.minimum_bend_radius);
+    auto* bias=new ui::UnitDoubleSpinBox(ui::InputQuantity::Scalar,settings);
+    bias->setObjectName("hoseBias");bias->setRange(0,1);bias->setSingleStep(.05);bias->setValue(pending.bow_bias);
+    for(auto* spin:{radius,bias})spin->setMaximumWidth(160);
+    hose_form->addRow(tr("Minimum bend radius (0 = off)"),radius);
+    hose_form->addRow(tr("Bow bias (0–1)"),bias);
+    content_layout()->addWidget(settings);
+    connect(radius,&QDoubleSpinBox::valueChanged,this,[this](double v){pending.minimum_bend_radius=v;notify();});
+    connect(bias,&QDoubleSpinBox::valueChanged,this,[this](double v){pending.bow_bias=v;notify();});
     attachments_=reference_table(this,"flexibilityAttachments",4);content_layout()->addWidget(attachments_);
     connect(attachments_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(row==0?Input::FixedPoint:row==1?Input::MovingPoint:Input::BendPlane);});
     auto* axis_hint=new QLabel(tr("A Helical Sweep compresses and extends perpendicular to its first Sketch."),this);
@@ -84,7 +112,7 @@ FlexibilityDefinitionDialog::FlexibilityDefinitionDialog(document::PartDocument 
     };
     connect(lower_enabled_,&QCheckBox::toggled,this,update_limits);connect(upper_enabled_,&QCheckBox::toggled,this,update_limits);
     connect(lower_,&QDoubleSpinBox::valueChanged,this,update_limits);connect(upper_,&QDoubleSpinBox::valueChanged,this,update_limits);
-    auto* hint=new QLabel(tr("Select features in this Body. Assign fixed, deforming and moving regions."),this);hint->setWordWrap(true);content_layout()->addWidget(hint);
+    auto* hint=new QLabel(tr("Select features in this Body. Assign fixed, deforming and moving regions."),this);hint->setObjectName("flexibilityRegionHint");hint->setWordWrap(true);content_layout()->addWidget(hint);
     regions_=reference_table(this,"flexibilityRegions",5);regions_->setMinimumHeight(140);content_layout()->addWidget(regions_,1);
     connect(regions_,&QTableWidget::cellClicked,this,[this](int row,int col){if(col==2)arm(Input::Region,row);});
     try_=new QPushButton(this);try_->setObjectName("tryFlexibilityButton");try_->setAutoDefault(false);try_->setCheckable(true);
@@ -130,6 +158,8 @@ bool FlexibilityDefinitionDialog::accepts(const viewer::ViewerCandidate& c) cons
     if(input_==Input::BendPlane)return c.kind==viewer::CandidateKind::Plane||c.kind==viewer::CandidateKind::Face;
     const auto* feature=source_.find_container(c.owner_id);const auto* body=source_.body_history.owner(c.owner_id);
     return feature&&!feature->suppressed&&body&&body->scope.id==pending.body_id&&
+        (pending.kind!=mechanisms::FlexibilityKind::Hose||feature->feature_kind==document::FeatureKind::Sweep2D||
+         feature->feature_kind==document::FeatureKind::Sweep3D)&&
         (c.kind==viewer::CandidateKind::Container||c.kind==viewer::CandidateKind::Face);
 }
 void FlexibilityDefinitionDialog::set_reference(const viewer::ViewerCandidate& c) {
@@ -137,6 +167,10 @@ void FlexibilityDefinitionDialog::set_reference(const viewer::ViewerCandidate& c
     if(input_==Input::FixedPoint)pending.fixed_point={c.owner_id,c.semantic_key,{}};
     else if(input_==Input::MovingPoint)pending.moving_point={c.owner_id,c.semantic_key,{}};
     else if(input_==Input::BendPlane)pending.bend_plane=kernel::FaceReference{c.owner_id,c.semantic_key,{}};
+    else if(pending.kind==mechanisms::FlexibilityKind::Hose) {
+        try{document::bind_hose_sweep(source_,pending,c.owner_id);}
+        catch(const std::exception&){show_submission_error(tr("Select an open solid sweep with a valid path."));return;}
+    }
     else {
         document::FlexibilityRegion region{c.owner_id,{},mechanisms::FlexibilityRole::Deforming};
         if(c.kind==viewer::CandidateKind::Face)region.face=kernel::FaceReference{c.owner_id,c.semantic_key,{}};
@@ -173,15 +207,21 @@ void FlexibilityDefinitionDialog::refresh() {
     const bool leaf=pending.kind==mechanisms::FlexibilityKind::LeafSpring;
     const bool spiral=pending.kind==mechanisms::FlexibilityKind::SpiralSpring;
     const bool angular=leaf||spiral;
+    const bool hose=pending.kind==mechanisms::FlexibilityKind::Hose;
+    findChild<QWidget*>("hoseSettings")->setVisible(hose);
+    attachments_->setVisible(!hose);
+    findChild<QLabel*>("flexibilityRegionHint")->setVisible(!hose);
+    regions_->setColumnHidden(4,hose);
     auto* diagram=static_cast<FlexibilityDiagram*>(findChild<QWidget*>("flexibilityDiagram"));
-    diagram->set_leaf(leaf);diagram->setVisible(!spiral);
+    diagram->set_leaf(leaf);diagram->setVisible(!spiral&&!hose);
     lower_enabled_->setText(angular?tr("Minimum angle φ"):tr("Minimum change ΔL"));
     upper_enabled_->setText(angular?tr("Maximum angle φ"):tr("Maximum change ΔL"));
-    findChild<QLabel*>("flexibilityLimitHint")->setText(spiral?
+    findChild<QLabel*>("flexibilityLimitHint")->setText(hose?
+        tr("Select the face or Tree item of a 2D or 3D sweep. Each span keeps its length. ΔL moves the last end along its chord. A bias of 0.5 is symmetric."):spiral?
         tr("Select the two ends of the flat spiral. Turn the moving end about the spiral axis. Zero degrees restores the original shape."):leaf?
         tr("Drag the purple control at the moving end perpendicular to the straight leaf in the selected plane. The angle limits determine the available travel."):
         tr("ΔL = 0 is the original length L₀. Negative ΔL compresses; positive ΔL extends. For example, L₀ = 50 mm and ΔL = −10 mm gives a final length of 40 mm."));
-    findChild<QLabel*>("flexibilityAxisHint")->setVisible(!angular);
+    findChild<QLabel*>("flexibilityAxisHint")->setVisible(!angular&&!hose);
     const QSignalBlocker lo(lower_),hi(upper_),le(lower_enabled_),he(upper_enabled_);
     lower_->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);upper_->set_quantity(angular?ui::InputQuantity::Angle:ui::InputQuantity::Length);
     lower_enabled_->setChecked(pending.lower.has_value());upper_enabled_->setChecked(pending.upper.has_value());
@@ -203,13 +243,13 @@ void FlexibilityDefinitionDialog::refresh() {
         field->set_missing(!owner.empty()&&!available);field->set_active_input(input_==input);field->set_inspected(available&&inspected_attachments_.contains(row));
         attachments_->setCellWidget(row,3,ui::centered_cell_widget(ui::build_reference_inspection_button(available,available&&inspected_attachments_.contains(row),[this,row](bool on){if(on)inspected_attachments_.insert(row);else inspected_attachments_.erase(row);refresh();notify();})));
     }
-    regions_->setRowCount(0);regions_->setRowCount(static_cast<int>(pending.regions.size())+1);
-    regions_->setHorizontalHeaderLabels({tr("Č."),QString{},tr("Region"),QString{},tr("Motion role")});
+    regions_->setRowCount(0);regions_->setRowCount(hose?1:static_cast<int>(pending.regions.size())+1);
+    regions_->setHorizontalHeaderLabels({tr("Č."),QString{},hose?tr("Sweep path"):tr("Region"),QString{},tr("Motion role")});
     int role_width=regions_->horizontalHeader()->fontMetrics().horizontalAdvance(tr("Motion role"))+24;
     for(int row=0;row<regions_->rowCount();++row) {
         const bool filled=row<static_cast<int>(pending.regions.size());regions_->setItem(row,0,new QTableWidgetItem(QString::number(row+1)));
         auto* indicator=ui::build_reference_row_indicator([this,row,filled]{
-            if(filled){pending.regions.erase(pending.regions.begin()+row);inspected_regions_.clear();}
+            if(filled){if(pending.kind==mechanisms::FlexibilityKind::Hose){pending.fixed_point={};pending.moving_point={};}pending.regions.erase(pending.regions.begin()+row);inspected_regions_.clear();}
             arm(Input::Region,std::min(row,static_cast<int>(pending.regions.size())));
         });ui::set_reference_row_populated(indicator,filled);indicator->setToolTip(filled?tr("Remove this flexibility region."):tr("Vyberte…"));
         for(auto* child:indicator->findChildren<QWidget*>())child->setToolTip(indicator->toolTip());regions_->setCellWidget(row,1,indicator);
@@ -230,6 +270,6 @@ bool FlexibilityDefinitionDialog::submit() {
     if((pending.lower&&*pending.lower>0)||(pending.upper&&*pending.upper<0)) {
         show_submission_error(tr("The lower limit must be zero or negative; the upper limit must be zero or positive."));return false;
     }
-    try {commit_(pending);return true;}catch(const std::exception&){show_submission_error(tr("Flexibility could not be prepared. Check the Body, attachments, regions and limits."));return false;}
+    try {commit_(pending);return true;}catch(const std::exception&){show_submission_error(pending.kind==mechanisms::FlexibilityKind::Hose?tr("Check the open sweep, its attachments and the minimum bend radius."):tr("Flexibility could not be prepared. Check the Body, attachments, regions and limits."));return false;}
 }
 }

@@ -26,3 +26,11 @@ just display quality. Preserve the accuracy required by your model.
 
 See [2D Sweep](../SWEEP_2D.md), [3D Sweep](../3D_CURVE_AND_SWEEP.md) and
 [Helical Sweep](../HELICAL_SWEEP.md).
+
+## Hose or cable
+
+In **Flexibility properties**, select **Hose or cable**. Pick a face or the Tree item of an open 2D or 3D solid sweep. Use a separate Body for this sweep. Set the minimum bend radius, or enter 0 to disable the check. A bias of 0.5 distributes the bow symmetrically.
+
+Choose **Try** and drag the purple control. The last end moves along its chord. Each interval keeps its length. Intermediate grips stay put and allow rotation unless a 3D tangent fixes the direction. In a spatial mechanism, link this input to a sliding joint. A taut hose limits travel. An impossible bend retains the last valid pose.
+
+![Hose or cable](images/en/hose.png)

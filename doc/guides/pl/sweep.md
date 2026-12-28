@@ -19,3 +19,11 @@ Dla cienkiej ścianki wybierz grubość i stronę. Powierzchnia ma otwarte końc
 Własna dokładność zmienia tolerancję przybliżenia bryły w milimetrach i wpływa na geometrię modelu.
 
 Zobacz [przeciągnięcie 2D](../../SWEEP_2D.md), [przeciągnięcie 3D](../../3D_CURVE_AND_SWEEP.md) oraz [linię śrubową](../../HELICAL_SWEEP.md).
+
+## Wąż lub kabel
+
+W oknie **Właściwości elastyczności** wybierz **Wąż lub kabel**. Wskaż ścianę albo pozycję w drzewie dla przeciągnięcia bryłowego 2D lub 3D po otwartej ścieżce w osobnej bryle. Podaj minimalny promień gięcia. Zero wyłącza kontrolę. Wartość 0,5 rozkłada ugięcie symetrycznie.
+
+Kliknij **Spróbuj** i przeciągnij fioletowy uchwyt. Koniec porusza się wzdłuż cięciwy ostatniego odcinka. Każdy odcinek zachowuje długość. Uchwyty pośrednie pozostają w miejscu i umożliwiają obrót, o ile styczna krzywej 3D nie narzuca kierunku. W mechanizmie przestrzennym połącz wejście z przegubem przesuwnym. Napięty wąż ogranicza skok. Przy niedopuszczalnym zgięciu pozostaje ostatnie poprawne położenie.
+
+![Wąż lub kabel](../images/pl/hose.png)

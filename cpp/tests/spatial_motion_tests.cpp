@@ -7,6 +7,7 @@
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/occt_kernel.hpp>
 #include "profile_solid_fixture.hpp"
+#include "sweep_test_support.hpp"
 #include "pitch_motion_fixture.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>

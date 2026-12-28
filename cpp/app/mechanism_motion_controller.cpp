@@ -1,4 +1,5 @@
 #include "mechanism_motion_controller.hpp"
+#include <zima/mechanisms/hose.hpp>
 #include <zima/assembly/motion_program.hpp>
 #include "mechanism_point_attachment.hpp"
 #include "mechanism_flexibility_scene.hpp"
@@ -388,7 +389,16 @@ bool MechanismMotionController::position_motor(double elapsed_seconds) {
     }
     motor_elapsed_=elapsed_seconds;
     if(!publish()){source_changed();return false;}
-    if(limit){stop_motor();set_status(tr("The drive limit has been reached."));}
+    if(limit) {
+        const bool taut=spatial_&&std::ranges::any_of(spatial_->flexible_occurrences(),[&](const auto& entry) {
+            const auto& d=entry.motion->definition();
+            return entry.joint==motor_joint_&&motor_speed_*entry.factor>0&&d.hose&&
+                std::abs(entry.motion->coordinate()-d.hose->taut_travel)<=d.linear_tolerance;
+        });
+        stop_motor();
+        set_status(taut?tr("The hose or cable is taut. Further extension is blocked."):
+                        tr("The drive limit has been reached."));
+    }
     return true;
 }
 void MechanismMotionController::inspect_joint(const std::string& id,bool lever) {

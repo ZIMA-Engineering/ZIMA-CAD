@@ -2,11 +2,14 @@
 #include <zima/kernel/rigid_transform.hpp>
 #include <zima/mechanisms/coil_section_field.hpp>
 #include <optional>
+#include <memory>
 #include <vector>
 
 namespace zima::mechanisms {
 
-enum class FlexibilityKind { HelicalSpring, LeafSpring, SpiralSpring };
+enum class FlexibilityKind { HelicalSpring, LeafSpring, SpiralSpring, Hose };
+struct HosePath;
+class PreparedHose;
 enum class FlexibilityRole { Fixed, Deforming, Moving };
 
 // Kinematic display definition. Local X runs from the fixed attachment to the
@@ -23,6 +26,8 @@ struct FlexibilityDefinition {
     double length{};
     std::optional<double> lower,upper;
     std::optional<SpiralMotion> spiral;
+    std::shared_ptr<const HosePath> hose;
+    double linear_tolerance{.001};
 };
 struct FlexibilitySample {
     kernel::Vec3 point,normal;
@@ -55,6 +60,7 @@ private:
     std::vector<CoilSectionWeight> coil_sections_;
     kernel::RigidTransform attachment_;
     double coordinate_{};
+    std::shared_ptr<const PreparedHose> hose_;
 };
 
 } // namespace zima::mechanisms

@@ -19,3 +19,11 @@ Aggiungi un collegamento solidale e seleziona due corpi che condividono una supe
 Nel gruppo **FEM** scegliere **FEM ad aste**. Selezionare le occorrenze delle parti nella vista 3D. Passare a Corpo o Schizzo e fare clic su una linea per affinare la selezione. Confermare con **OK**. Assegnare vincoli e carichi direttamente ai nodi creati. ZC usa le loro posizioni nell’assieme. Scegliere se collegare le aste che si intersecano. Un incrocio nella sola proiezione non crea un nodo. Confermare e salvare l’assieme. Vedere [l’esempio del ponte](fem.md#warren).
 
 Per flessione e torsione attiva **Telaio 3D con nodi rigidi**. Inserisci i [momenti nodali](fem.md#frame) negli assi globali dell’assieme.
+
+## Saldatura a rulli
+
+In uno schizzo dell’assieme sul piano di contatto tracciare un percorso continuo senza diramazioni con segmenti e archi di cerchio. Scegliere **Saldatura…**, **Saldatura 3D** e **Saldatura a rulli**. Selezionare le due facce delle lamiere a contatto e lo schizzo in **Percorso del cordone**.
+
+Immettere la larghezza totale. Per 4 mm lasciare 2 mm su ogni lato e intorno alle estremità. La fascia deve rimanere su entrambe le lamiere ed evitare i fori. Confermare con **OK**. Includere entrambe le lamiere e la saldatura in **FEM volumetrico**. Solo la fascia trasferisce il carico, senza massa aggiuntiva. Dopo una modifica dello schizzo rigenerare l’assieme e ricreare la mesh.
+
+![Saldatura a rulli](../images/it/seam.png)

@@ -4,6 +4,8 @@
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include "profile_solid_fixture.hpp"
 #include "sweep_test_support.hpp"
+#include "spline_loop_sweep_fixture.hpp"
+#include <zima/mechanisms/hose.hpp>
 #include <chrono>
 #include <iostream>
 #include <numbers>
@@ -312,6 +314,93 @@ void helical_axis_matrix(const kernel::OcctKernel& engine) {
     }
     std::cout<<"Coil axis: fractional turns, radial endpoint offset, translated/rotated placement, reversed supports, repeated compression/extension, exact reset and endpoint grip passed\n";
 }
+void hose_matrix(const kernel::OcctKernel& engine) {
+    for(bool locked:{true,false}) {
+        auto part=document::PartDocument::create_default();
+        const auto body=part.body_history.create_body("Hose");
+        auto sweep=test_support::spline_loop_sweep_fixture(false,80,30,2);
+        if(!locked) {
+            for(auto& p:sweep.sweep3d.path.curve_points) {
+                p.curve_tangent_enabled=false;
+                p.curve_tangent=document::Curve3DTangentMode::Automatic;
+            }
+            check(document::PartDocument::reframe_sweep3d_profile(sweep,0),"Spline section frame");
+        }
+        add(part,sweep);part.resolve_constructions();
+        auto calculated=engine.evaluate_history(part.kernel_operations());
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Spline hose fixture");
+        document::BodyFlexibilityDefinition def;def.body_id=body;def.name="Cable";
+        document::bind_hose_sweep(part,def,sweep.id);
+        document::DocumentSession session(part,std::move(calculated));
+        const auto frame=document::resolve_body_flexibility_frame(session,def);
+        check(frame.hose->spans.size()==3&&frame.hose->lock_start==locked&&frame.hose->lock_end==locked,
+              "Spline hose lost grip or tangent");
+        check(frame.upper.value_or(0)>1,"Missing spline slack");
+        def.nominal_length=frame.length;def.last_frame=frame.frame;
+        def.minimum_bend_radius=2;
+        part.flexibility={def};session.commit_metadata(part);
+        document::PreparedBodyFlexibility motion(session,def);
+        for(double q:{-2.,1.,-1.,0.}) {
+            check(motion.move_to(q).valid,"Spline hose rejected reachable end");
+            const auto pose=motion.moving_attachment();
+            near(pose.translation,frame.frame.point({frame.length+q,0,0}),"Spline grip moved off axis");
+            if(locked)near(pose.direction({1,0,0}),frame.frame.direction({1,0,0}),"Locked tangent rotated");
+        }
+        if(locked)check(!motion.move_to(*frame.upper).valid&&motion.coordinate()==0,"Tautness broke a tangent");
+        const auto folder=std::filesystem::current_path()/"build/verification/body-flexibility-1208";
+        std::filesystem::create_directories(folder);
+        const auto file=folder/(locked?"Clamped.prtz":"Hinged.prtz");
+        part.save(file,session.calculated_boundaries());
+        std::vector<kernel::BodyResult> boundaries;auto read=document::PartDocument::load(file,&boundaries);
+        document::DocumentSession restored(std::move(read),std::move(boundaries));
+        document::PreparedBodyFlexibility replay(restored,restored.document().flexibility.front());
+        check(replay.move_to(1).valid,"Lost spline path after reload");
+    }
+    for(bool planar:{true,false}) {
+        auto part=document::PartDocument::create_default();
+        const auto body=part.body_history.create_body("Hose");
+        auto feature=test_support::sweep_fixture(planar?document::FeatureKind::Sweep2D:document::FeatureKind::Sweep3D);
+        part.document_precision["linear_tolerance"]="0.002";
+        add(part,feature);part.resolve_constructions();
+        auto calculated=engine.evaluate_history(part.kernel_operations());
+        check(!calculated.empty()&&calculated.back().calculation_errors.empty(),"Hose fixture");
+        document::BodyFlexibilityDefinition def;def.body_id=body;def.name="Cable";
+        document::bind_hose_sweep(part,def,feature.id);def.bow_bias=.6;def.minimum_bend_radius=3;
+        document::DocumentSession session(part,std::move(calculated));
+        const auto frame=document::resolve_body_flexibility_frame(session,def);
+        def.nominal_length=frame.length;def.last_frame=frame.frame;
+        check(std::abs(frame.length-20)<1e-8,"Wrong hose chord");
+        check(frame.linear_tolerance==.002,"Wrong hose precision");
+        check(frame.upper==0.,"Taut hose must have no slack");
+        part.flexibility={def};session.commit_metadata(part);
+        check(session.undo()&&session.document().flexibility.empty()&&session.redo(),"Hose Undo/Redo");
+        const auto now=std::chrono::steady_clock::now();
+        document::PreparedBodyFlexibility motion(session,def);
+        const auto start=std::chrono::steady_clock::now();
+        const auto nominal=motion.mesh().vertices;
+        for(auto delta:{-1.,-2.,-3.,-1.}) {
+            check(motion.move_to(delta).valid,"Permitted hose bend rejected");
+            near(motion.moving_attachment().translation,frame.frame.point({20+delta,0,0}),"Hose grip detached");
+            check(motion.mesh().vertices!=nominal,"Hose display did not move");
+        }
+        check(motion.move_to(2).at_limit&&motion.mesh().vertices==nominal,"Taut hose did not stop");
+        const auto stop=std::chrono::steady_clock::now();
+        std::cout<<"Hose "<<(planar?"2D":"3D")<<" prepared in "<<std::chrono::duration<double,std::milli>(start-now).count()
+                 <<" ms, five moves "<<std::chrono::duration<double,std::milli>(stop-start).count()<<" ms, vertices "<<nominal.size()<<std::endl;
+        const auto folder=std::filesystem::current_path()/"build/verification/body-flexibility-1208";
+        std::filesystem::create_directories(folder);
+        const auto file=folder/(planar?"Cable2D.prtz":"Hose3D.prtz");
+        part.save(file,session.calculated_boundaries());
+        std::vector<kernel::BodyResult> boundaries;auto read=document::PartDocument::load(file,&boundaries);
+        check(read.flexibility==part.flexibility,"Lost hose settings");
+        document::DocumentSession restored(std::move(read),std::move(boundaries));
+        document::PreparedBodyFlexibility replay(restored,def);
+        check(replay.move_to(-1).valid,"Cannot bend reloaded hose");
+        def.minimum_bend_radius=100;
+        document::PreparedBodyFlexibility stiff(restored,def);
+        check(!stiff.move_to(-3).valid&&stiff.coordinate()==0&&stiff.mesh().vertices==nominal,"Bend radius bypassed");
+    }
+}
 int main(int argc,char** argv){try {kernel::OcctKernel engine;
     if(argc==2) {
         std::vector<kernel::BodyResult> boundaries;auto part=document::PartDocument::load(std::filesystem::u8path(argv[1]),&boundaries);
@@ -326,6 +415,7 @@ int main(int argc,char** argv){try {kernel::OcctKernel engine;
         }
         std::cout<<"Saved spring preparation, bounds and reset passed\n";return 0;
     }
+    hose_matrix(engine);
     helical_axis_matrix(engine);
     // Keep the original affine equation oracle for the supported fallback,
     // separately from the section-preserving core and native spring examples.

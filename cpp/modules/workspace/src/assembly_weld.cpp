@@ -2,6 +2,7 @@
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/calculated_topology.hpp>
 #include <BRepTools.hxx>
+#include <zima/document/helical_geometry.hpp>
 #include <BRep_Tool.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
@@ -358,7 +359,7 @@ WeldRoute route(const Support& a,const Support& b,const WeldDefinition& d) {
     if(d.kind==WeldDefinition::Kind::Fillet&&(a.radius||b.radius))return circular_route(a,b);
     if(a.radius||b.radius)reject(missing);
     auto u=a.normal,v=b.normal;
-    if(d.is_spot()) {
+    if(d.resistance()) {
         constexpr auto touch="Select opposite planar sheet faces in contact.";
         if(u.Dot(v)>0||u.Crossed(v).Magnitude()>1e-10||
            std::abs(gp_Vec(a.origin,b.origin).Dot(u))>tol)reject(touch);
@@ -868,13 +869,152 @@ assembly::WeldDefinition weld_perimeter(const assembly::AssemblyDocument& doc,co
     reject(disconnected);
 } catch(const Standard_Failure&){reject(disconnected);}
 
+namespace {
+// A seam is the planar union of exact line/arc strokes. Each stroke has two
+// parallel offsets and round end caps. No triangulated edge enters FEM.
+constexpr auto bad_seam="Select one continuous unbranched path of lines or circular arcs in the contact plane.";
+constexpr auto bad_strip="The full seam width must fit on both sheets, clear of holes and other welds.";
+struct SeamStroke {
+    gp_Pnt a,m,b;
+    gp_Vec t0,t1;
+    double length{};
+    bool circular{};
+};
+std::vector<SeamStroke> seam_strokes(const AssemblyDocument& doc,const WeldDefinition& d,const WeldRoute& frame) {
+    namespace h=document::helical_geometry;
+    const auto sketch=std::ranges::find(doc.sketches,d.seam_sketch,&sketcher::Sketch::id);
+    const auto* owner=sketch==doc.sketches.end()?nullptr:doc.find_sketch_container(sketch->owner_container_id);
+    if(!owner||owner->suppressed||!owner->placement.reference_valid||!doc.history_visible(owner->id)||
+       !(d.size>tol)||!std::isfinite(d.size))reject(bad_seam);
+    const auto normal=axis(frame.second);
+    const auto at=[&](h::P p) {
+        const auto q=point(sketch->world_point(p[0],p[1]));
+        if(std::abs(gp_Vec(point(frame.start),q).Dot(normal))>tol)reject(bad_seam);
+        return q;
+    };
+    at({0,0});at({1,0});at({0,1});
+    const auto profile=sketch->evaluated_profile_sketch();
+    const auto active=[](const auto& c){return !c.construction;};
+    if(std::ranges::any_of(profile.circles,active)||std::ranges::any_of(profile.ellipses,active)||
+       std::ranges::any_of(profile.elliptical_arcs,active)||std::ranges::any_of(profile.bsplines,active))reject(bad_seam);
+    std::vector<h::Curve> path;
+    try {
+        const std::vector<std::string> starts;
+        path=h::guide_curves(profile,h::P{},false,true,&starts);
+    }catch(const std::exception&){reject(bad_seam);}
+    std::vector<SeamStroke> strokes;
+    for(const auto& item:path) {
+        const auto a=at(item.start),m=at(item.at(.5)),b=at(item.end);
+        if(a.Distance(b)<=tol)reject(bad_seam);
+        if(std::ranges::any_of(profile.arcs,[&](const auto& arc){return arc.id==item.id;})) {
+            const auto arc=GC_MakeArcOfCircle(a,m,b).Value();
+            BRepAdaptor_Curve curve(BRepBuilderAPI_MakeEdge(arc).Edge());
+            if(curve.Circle().Radius()<=d.size*.5+tol)reject(bad_strip);
+            gp_Pnt q;gp_Vec t0,t1;
+            curve.D1(curve.FirstParameter(),q,t0);curve.D1(curve.LastParameter(),q,t1);
+            strokes.push_back({a,m,b,t0.Normalized(),t1.Normalized(),GCPnts_AbscissaPoint::Length(curve),true});
+        }else {
+            const auto t=gp_Vec(a,b).Normalized();
+            strokes.push_back({a,m,b,t,t,a.Distance(b)});
+        }
+    }
+    return strokes;
+}
+template<class Emit> void stroke_edges(const SeamStroke& s,const gp_Vec& n,double r,Emit emit) {
+    const auto da=n.Crossed(s.t0)*r,db=n.Crossed(s.t1)*r;
+    const auto a=s.a.Translated(da),b=s.b.Translated(db),c=s.b.Translated(-db),d=s.a.Translated(-da);
+    const auto arc=[&](gp_Pnt p,gp_Pnt m,gp_Pnt q){emit(BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p,m,q).Value()).Edge());};
+    if(s.circular) {
+        const auto dm=n.Crossed(gp_Vec(s.a,s.b).Normalized())*r;
+        arc(a,s.m.Translated(dm),b);
+        arc(b,s.b.Translated(s.t1*r),c);
+        arc(c,s.m.Translated(-dm),d);
+    }else {
+        emit(BRepBuilderAPI_MakeEdge(a,b).Edge());
+        arc(b,s.b.Translated(s.t1*r),c);
+        emit(BRepBuilderAPI_MakeEdge(c,d).Edge());
+    }
+    arc(d,s.a.Translated(s.t0*(-r)),a);
+}
+void append_seam_edge(WeldRoute& route,const TopoDS_Edge& edge) {
+    BRepAdaptor_Curve curve(edge);
+    const int steps=curve.GetType()==GeomAbs_Line?1:48;
+    auto& line=route.outline.emplace_back();
+    for(int i=0;i<=steps;++i)line.push_back(vec(curve.Value(std::lerp(curve.FirstParameter(),curve.LastParameter(),double(i)/steps)).XYZ()));
+}
+TopoDS_Shape seam_region(const AssemblyDocument& doc,const WeldDefinition& d,WeldRoute& route,bool preview) {
+    const auto strokes=seam_strokes(doc,d,route);
+    route.span=0;route.outline.clear();
+    TopoDS_Shape strip;
+    std::vector<TopoDS_Shape> pieces;
+    const bool closed=strokes.front().a.Distance(strokes.back().b)<=tol;
+    for(const auto& stroke:strokes) {
+        route.span+=stroke.length;
+        BRepBuilderAPI_MakeWire wire;
+        stroke_edges(stroke,axis(route.second),d.size/2,[&](const TopoDS_Edge& e) {
+            if(preview)append_seam_edge(route,e);
+            else wire.Add(e);
+        });
+        if(preview)continue;
+        if(!wire.IsDone()||!wire.Wire().Closed())reject(bad_seam);
+        const auto patch=BRepBuilderAPI_MakeFace(wire.Wire(),true).Face();
+        if(!BRepCheck_Analyzer(patch).IsValid())reject(bad_seam);
+        const double expected=stroke.length*d.size+std::numbers::pi*d.size*d.size/4;
+        if(std::abs(area(patch)-expected)>tol*expected)reject(bad_seam);
+        // Reject non-local self contact. Adjacent caps intentionally overlap.
+        for(std::size_t j=0;j+1<pieces.size();++j) {
+            if(closed&&j==0&&pieces.size()+1==strokes.size())continue;
+            if(area(common(pieces[j],patch))>tol*tol)reject(bad_strip);
+        }
+        pieces.push_back(patch);
+        if(strip.IsNull())strip=patch;
+        else {
+            BRepAlgoAPI_Fuse joined(strip,patch);
+            if(!joined.IsDone()||joined.HasErrors())reject(bad_seam);
+            joined.SimplifyResult(true,true);
+            strip=joined.Shape();
+        }
+    }
+    if(!preview) {
+        TopExp_Explorer face(strip,TopAbs_FACE);
+        if(!face.More()||!BRepCheck_Analyzer(strip).IsValid())reject(bad_seam);
+        auto result=face.Current();face.Next();if(face.More())reject(bad_seam);
+        for(TopExp_Explorer it(result,TopAbs_EDGE);it.More();it.Next())append_seam_edge(route,TopoDS::Edge(it.Current()));
+        return result;
+    }
+    return strip;
+}
+void check_seam(const TopoDS_Shape& patch,const Support& a,const Support& b) {
+    const double expected=area(patch);
+    if(!(expected>0))reject(bad_strip);
+    for(const auto* sheet:{&a,&b})if(std::abs(area(common(patch,sheet->face))-expected)>tol*expected)reject(bad_strip);
+}
+void check_resistance_overlap(const AssemblyDocument& doc,const Weld& w,const TopoDS_Shape& patch) {
+    const auto& d=w.definition;
+    for(const auto& other:doc.welds)if(!other.suppressed&&other.id!=w.id&&other.calculated()&&other.route) {
+        const auto& f=other.definition.faces;
+        if(!((f[0]==d.faces[0]&&f[1]==d.faces[1])||(f[0]==d.faces[1]&&f[1]==d.faces[0])))continue;
+        if(other.definition.is_seam()) {
+            auto route=*other.route;
+            if(area(common(patch,seam_region(doc,other.definition,route,false)))>tol*tol)reject(bad_strip);
+        }else if(d.is_seam()&&other.spots)for(const auto& disc:*other.spots) {
+            const gp_Circ circle(gp_Ax2(point(disc.centre),gp_Dir(axis(disc.normal))),disc.radius);
+            const auto wire=BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire();
+            if(area(common(patch,BRepBuilderAPI_MakeFace(wire,true).Face()))>tol*tol)reject(bad_strip);
+        }
+    }
+}
+}
+
 assembly::WeldRoute weld_guide(const assembly::AssemblyDocument& doc,const assembly::WeldDefinition& d) try {
-    WeldInputs inputs(doc,d);return connected_route(inputs,d);
+    WeldInputs inputs(doc,d);auto frame=connected_route(inputs,d);
+    if(d.is_seam())seam_region(doc,d,frame,true);
+    return frame;
 } catch(const Standard_Failure&){reject(bad_route);}
 
 void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try {
     const auto& d=w.definition;
-    if(!d.is_spot()&&(d.material.empty()||!std::isfinite(d.density_kg_m3)||d.density_kg_m3<=0))
+    if(!d.resistance()&&(d.material.empty()||!std::isfinite(d.density_kg_m3)||d.density_kg_m3<=0))
         reject("Choose a weld material with a positive density.");
     if(!std::isfinite(d.size)||!std::isfinite(d.offset)||!std::isfinite(d.length)||
         !std::isfinite(d.pitch)||!std::isfinite(d.crown))reject(invalid);
@@ -882,9 +1022,22 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     if(d.faces[0].occurrence==d.faces[1].occurrence||suppressed.contains(d.faces[0].occurrence)||
         suppressed.contains(d.faces[1].occurrence))reject(missing);
     WeldInputs inputs(doc,d);
-    const auto frame=connected_route(inputs,d);
+    auto frame=connected_route(inputs,d);
     const auto& a=inputs.get(d.faces[0]);
     const auto& b=inputs.get(d.faces[1]);
+    if(d.is_seam()) {
+        const auto order=doc.complete_history_order();
+        const auto sketch=std::ranges::find(doc.sketches,d.seam_sketch,&sketcher::Sketch::id);
+        if(sketch==doc.sketches.end()||std::ranges::find(order,sketch->owner_container_id,&AssemblyDocument::HistoryEntry::id)>=
+           std::ranges::find(order,w.id,&AssemblyDocument::HistoryEntry::id))reject(bad_seam);
+        const auto patch=seam_region(doc,d,frame,false);
+        check_seam(patch,a,b);check_resistance_overlap(doc,w,patch);
+        std::ostringstream data;
+        BRepTools::Write(patch,data,false,false,TopTools_FormatVersion_CURRENT);
+        w.invalidate();w.interface_only=true;w.route=std::move(frame);
+        w.seam_patch=std::make_shared<const WeldPatch>(WeldPatch{0,area(patch),data.str()});
+        return;
+    }
     if(d.is_spot()) {
         auto discs=spot_discs(d,frame);
         for(const auto& disc:discs) {
@@ -892,6 +1045,7 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
             const auto edge=BRepBuilderAPI_MakeEdge(circle).Edge();
             const auto wire=BRepBuilderAPI_MakeWire(edge).Wire();
             const auto patch=BRepBuilderAPI_MakeFace(wire,true).Face();
+            check_resistance_overlap(doc,w,patch);
             const double expected=std::numbers::pi*disc.radius*disc.radius;
             for(const auto* sheet:{&a,&b}) {
                 const double covered=area(common(patch,sheet->face));
@@ -984,6 +1138,15 @@ std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDo
             result.push_back({side,area(it.Current()),data.str()});
         }
     };
+    if(d.is_seam()) {
+        if(w.seam_patch)return {*w.seam_patch};
+        // A saved display outline is never FEM input. Resolve the native rail.
+        auto frame=*w.route;
+        const auto patch=seam_region(doc,d,frame,false);
+        check_seam(patch,a,b);
+        append(0,patch);
+        return result;
+    }
     if(d.kind!=WeldDefinition::Kind::Butt) {
         if(!w.solid)return {};
         const auto shape=kernel::read_calculated_body_shape(w.solid->get());
@@ -1057,7 +1220,7 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
     };
     try {
         if(w.definition.is_spot())return spot_wires(spot_discs(w.definition,*w.route),w.id);
-        if(w.definition.kind==WeldDefinition::Kind::Butt&&w.definition.to_rim) {
+        if(w.definition.is_seam()||(w.definition.kind==WeldDefinition::Kind::Butt&&w.definition.to_rim)) {
             for(const auto& line:w.route->outline) {
                 kernel::ViewerEdge edge;edge.points=line;edge.display_owner_id=w.id;
                 edges.push_back(std::move(edge));

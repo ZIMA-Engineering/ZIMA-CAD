@@ -164,6 +164,13 @@ The current [Feature direction verification](doc/verification/20261022-feature-s
 documents physical side reversal with stable parameter panels and logical
 Start/End, together with the factory and release acceptance boundary.
 
+## After the Windows 2026122802 release
+
+See the [Windows verification record](doc/verification/20261228-hoses-and-seams.md) for tested geometry and remaining limits.
+
+- Use [Hose or cable](doc/guides/sweep.md#hose-or-cable) for an open solid sweep with fixed guides, a minimum bend radius and linear travel at the last end.
+- A [resistance seam](doc/ASSEMBLY_WELDS.md) can bond two sheet faces along an Assembly Sketch in Solid FEM. The symbol is also available on its own.
+
 ## Development build, 2026-12-28
 
 - [CAD exchange](doc/development/20261228-cad-interchange.md) adds optional

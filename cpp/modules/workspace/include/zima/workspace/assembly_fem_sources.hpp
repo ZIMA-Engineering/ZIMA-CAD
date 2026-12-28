@@ -25,6 +25,7 @@ struct AssemblyFemWeldBody {
     assembly::WeldSpots spots;
     std::vector<assembly::WeldPatch> patches;
     bool interface_only{};
+    std::shared_ptr<const assembly::WeldPatch> seam_patch;
 };
 struct AssemblyFemSources {
     std::vector<AssemblyFemSourceBody> bodies;

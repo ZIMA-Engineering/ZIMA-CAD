@@ -27,3 +27,11 @@ par votre modèle.
 
 Voir le [balayage 2D](../../SWEEP_2D.md), le [balayage 3D](../../3D_CURVE_AND_SWEEP.md)
 et le [balayage hélicoïdal](../../HELICAL_SWEEP.md).
+
+## Flexible ou câble
+
+Dans **Propriétés de flexibilité**, choisissez **Flexible ou câble**. Sélectionnez une face ou le nœud d’un balayage solide 2D ou 3D ouvert dans un corps distinct. Indiquez le rayon de courbure minimal. Zéro désactive le contrôle. La valeur 0,5 répartit la flèche symétriquement.
+
+Cliquez sur **Essayer** et déplacez la poignée violette. L’extrémité suit la corde du dernier tronçon. Chaque tronçon garde sa longueur. Les attaches intermédiaires restent en place et permettent la rotation, sauf si une tangente 3D impose la direction. Dans le mécanisme spatial, liez cette entrée à une glissière. Un flexible tendu limite la course. Une courbure impossible conserve la dernière position valide.
+
+![Flexible ou câble](../images/fr/hose.png)

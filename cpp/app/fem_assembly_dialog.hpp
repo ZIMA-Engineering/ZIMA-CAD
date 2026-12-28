@@ -49,7 +49,7 @@ public:
     using WeldBodies=std::array<assembly::FemSourceSelection,2>;
     void add_weld(const std::string& id,unsigned number,bool fillet,std::function<QString()> faces,
                   const std::string& material,std::optional<WeldBodies> bodies,
-                  std::function<assembly::FemWeldSelection()> read,unsigned spots=0,double diameter=0,int flare=0) {
+                  std::function<assembly::FemWeldSelection()> read,unsigned spots=0,double diameter=0,int flare=0,bool seam=false) {
         if(!weld_group_) {
             weld_group_=new QGroupBox(scroll_->widget());
             weld_layout_=new QVBoxLayout(weld_group_);
@@ -61,7 +61,7 @@ public:
         const auto saved=std::ranges::find(initial_.welds,id,&assembly::FemWeldSelection::weld_id);
         const auto index=welds_.size();
         auto& row=welds_.emplace_back(WeldRow{id,number,fillet,std::move(faces),material,box,detail,bodies,{},spots,diameter});
-        row.flare=flare;
+        row.flare=flare;row.seam=seam;
         if(saved!=initial_.welds.end())row.value=*saved;
         box->setChecked(row.value.has_value());refresh_weld(row);
         connect(box,&QCheckBox::toggled,this,[this,index,read=std::move(read)](bool checked) {
@@ -115,7 +115,7 @@ private:
         std::optional<assembly::FemWeldSelection> value;
         unsigned spots;
         double diameter;
-        int flare{};
+        int flare{};bool seam{};
     };
     std::vector<WeldRow> welds_;
     QGroupBox* weld_group_{};
@@ -124,15 +124,15 @@ private:
         explanation_->setText(tr("Selecting a weld adds its two Bodies and connects only the welded areas. Clearing it keeps the Bodies."));
         weld_group_->setTitle(tr("3D weld connections"));
         row.box->setEnabled(row.bodies.has_value()||row.value.has_value());
-        const auto label=row.number?tr("Weld %1").arg(row.number)+" · "+(row.spots?tr("Resistance spot weld"):row.flare==1?tr("Flare bevel weld"):row.flare==2?tr("Flare V weld"):row.fillet?tr("Fillet weld"):tr("Square butt weld")):
+        const auto label=row.number?tr("Weld %1").arg(row.number)+" · "+(row.seam?tr("Resistance seam weld"):row.spots?tr("Resistance spot weld"):row.flare==1?tr("Flare bevel weld"):row.flare==2?tr("Flare V weld"):row.fillet?tr("Fillet weld"):tr("Square butt weld")):
             tr("Missing weld")+" · "+QString::fromStdString(row.id);
-        row.box->setText(label+(row.spots?QStringLiteral(" · %1 × Ø%2 mm").arg(row.spots).arg(QLocale().toString(row.diameter)):
+        row.box->setText(label+(row.seam?QStringLiteral(" · %1 mm").arg(QLocale().toString(row.diameter)):row.spots?QStringLiteral(" · %1 × Ø%2 mm").arg(row.spots).arg(QLocale().toString(row.diameter)):
             row.material.empty()?QString{}:" · "+QString::fromStdString(row.material)));
         auto text=row.faces?row.faces():QString{};
         if(!row.bodies)text+=" "+tr("The selected weld is unavailable. Repair it or clear it in the FEM study.");
         else if(row.value) {
             if(row.value->material!=row.material)text+=" "+tr("The weld material changed. Select the weld again in FEM properties.");
-            else if(!row.spots)text+=QStringLiteral("\nE = %1 MPa   ·   ν = %2").arg(QLocale().toString(row.value->young_MPa,'g',9),QLocale().toString(row.value->poisson,'g',8));
+            else if(!row.spots&&!row.seam)text+=QStringLiteral("\nE = %1 MPa   ·   ν = %2").arg(QLocale().toString(row.value->young_MPa,'g',9),QLocale().toString(row.value->poisson,'g',8));
         }
         row.detail->setTextFormat(Qt::PlainText);row.detail->setText(text);
     }

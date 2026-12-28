@@ -27,3 +27,11 @@ kvalitu zobrazení. Zachovejte přesnost požadovanou vaším modelem.
 
 Viz [2D tažení](../../SWEEP_2D.md), [3D tažení](../../3D_CURVE_AND_SWEEP.md)
 a [šroubové tažení](../../HELICAL_SWEEP.md).
+
+## Hadice nebo kabel
+
+V okně **Vlastnosti pružnosti** zvolte **Hadice nebo kabel**. Vyberte plochu otevřeného objemového 2D nebo 3D tažení nebo jeho položku ve stromu. Tažení ponechte v samostatném tělese. Nastavte minimální poloměr ohybu. Nula kontrolu vypne. Při hodnotě 0,5 se průhyb rozloží souměrně.
+
+Klikněte na **Vyzkoušet** a táhněte za fialový ovladač. Konec se posouvá ve směru tětivy posledního úseku. Každý úsek si drží délku. Mezilehlé úchyty stojí na místě a dovolí natočení, pokud směr neurčuje tečna 3D křivky. V prostorovém mechanismu propojte tento vstup s posuvným kloubem. Napnutá hadice omezí zdvih. Při nepřípustném ohybu zůstane poslední platná poloha.
+
+![Hadice nebo kabel](../images/cs/hose.png)

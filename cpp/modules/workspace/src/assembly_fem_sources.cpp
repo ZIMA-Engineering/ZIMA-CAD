@@ -266,19 +266,19 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
         const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
         if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route)
             throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
-        if(selected.spot!=it->definition.is_spot()||selected.material!=it->definition.material)
+        if(selected.spot!=it->definition.resistance()||selected.material!=it->definition.material)
             throw std::invalid_argument("The weld material changed. Select the weld again in FEM properties.");
         const auto supports=fem_weld_supports(study,*it,result.bodies,
             [](const auto& body)->const kernel::BodyResult&{return body.local.get();});
-        if(selected.spot) {
+        if(it->definition.is_spot()) {
             result.welds.push_back({selected,it->definition,{},supports,{},it->spots});
             continue;
         }
-        if(it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||!it->definition.continuation.empty()) {
+        if(it->definition.is_seam()||it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||!it->definition.continuation.empty()) {
             auto patches=weld_contact_patches(doc,*it);
             if(patches.empty())unavailable();
             result.welds.push_back({selected,it->definition,it->solid.value_or(kernel::BodySnapshot{}),supports,{},{},
-                std::move(patches),it->interface_only});
+                std::move(patches),it->interface_only,it->seam_patch});
             if(it->solid)placed.push_back(*it->solid);
             continue;
         }
@@ -324,7 +324,7 @@ bool assembly_fem_sources_current(const Workspace& live,const std::string& id,co
             const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
             if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route||
                it->definition!=previous.definition||it->spots!=previous.spots||
-               it->interface_only!=previous.interface_only||
+               it->interface_only!=previous.interface_only||it->seam_patch!=previous.seam_patch||
                (!selected.spot&&!it->interface_only&&(!it->solid||!same_geometry(*it->solid,previous.solid))))return false;
         }
         return true;

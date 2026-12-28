@@ -331,7 +331,7 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
             const mechanisms::LeafDeflection bend(motion->definition());
             restrict(bend.lower(),true);restrict(bend.upper(),false);
         }else {
-            restrict(definition->lower,true);restrict(definition->upper,false);
+            restrict(motion->definition().lower,true);restrict(motion->definition().upper,false);
         }
         flexible_.push_back({binding.occurrence_id,binding.definition_id,binding.input_id,definition->body_id,index,
             factor,joint.construction_coordinate,std::move(motion)});
@@ -634,7 +634,8 @@ bool PreparedSpatialMotion::update_flexibility() {
             continue;
         }
         const auto result=value.motion->move_to(coordinate);
-        const double tolerance=d.kind!=mechanisms::FlexibilityKind::HelicalSpring?1e-9:1e-8;
+        const double tolerance=d.kind==mechanisms::FlexibilityKind::Hose?d.linear_tolerance:
+            d.kind!=mechanisms::FlexibilityKind::HelicalSpring?1e-9:1e-8;
         if(!result.valid||std::abs(result.coordinate-coordinate)>tolerance)return false;
     }
     return true;

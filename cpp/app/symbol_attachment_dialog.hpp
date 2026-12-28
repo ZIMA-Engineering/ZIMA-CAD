@@ -77,7 +77,7 @@ public:
         set_preview_callback([this](const auto& instance){
             placement_.symbol=instance;
             if(around_) {
-                const bool spot=symbols::is_interface_spot(symbol_definition(),instance.variant);
+                const bool spot=symbols::is_interface_weld(symbol_definition(),instance.variant);
                 around_->setVisible(!spot);
                 placement_.weld_all_around=!spot&&around_->isChecked();
             }

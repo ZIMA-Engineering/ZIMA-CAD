@@ -52,7 +52,7 @@ void MechanismDefinitionDialog::refresh_flexibility() {
         for(const auto& j:pending.joints) {
             const bool linear=j.kind==MechanismJointKind::Prismatic;
             if(linear?kind==mechanisms::FlexibilityKind::SpiralSpring:
-                j.kind!=MechanismJointKind::Revolute||kind==mechanisms::FlexibilityKind::HelicalSpring)continue;
+                j.kind!=MechanismJointKind::Revolute||kind==mechanisms::FlexibilityKind::HelicalSpring||kind==mechanisms::FlexibilityKind::Hose)continue;
             auto label=QString::fromStdString(j.name.empty()?j.id:j.name);
             if(kind==mechanisms::FlexibilityKind::LeafSpring)label+=linear?QStringLiteral(" (mm)"):QStringLiteral(" (°)");
             joint->addItem(label,QString::fromStdString(j.id));

@@ -1,3 +1,4 @@
+#include <zima/kernel/stable_id.hpp>
 #include <zima/symbols/definition.hpp>
 #include <zima/assembly/weld_layout.hpp>
 #include <zima/symbols/placement.hpp>
@@ -450,7 +451,27 @@ int main(int argc,char** argv) {
                     for(auto p:edge.points){left=std::min(left,p.x);right=std::max(right,p.x);}
                 }return right-left;};
                 const auto original=measure(std::map<std::string,std::string>{});
-                if(variant=="SPOT/interface") {
+                if(variant=="SEAM/interface") {
+                    const auto seam=d.evaluate(variant,{{"Seam width","3.5"},{"Seam length","120"}});
+                    check(seam.size()==4&&seam[0].texts.at(0).value=="3.5"&&seam[1].circles.size()==1&&
+                          seam[1].segments.size()==2&&seam[2].texts.at(0).value=="120"&&seam[3].segments.size()==1,
+                          "Seam geometry or size fields missing");
+                    auto drawing=drawing::DrawingDocument::create_default();
+                    auto& marks=drawing.sheets.front().symbol_annotations;
+                    for(const auto& type:{"SEAM/interface","SPOT/interface"}) {
+                        symbols::Placement mark;
+                        mark.symbol.id=kernel::make_stable_id();mark.symbol.variant=type;
+                        mark.symbol.definition=d.serialized();mark.symbol.x=40;mark.symbol.y=15;
+                        if(mark.symbol.variant==variant)mark.symbol.text_values={{"Seam width","3.5"},{"Seam length","120"}};
+                        mark.frame.origin={50.,40.+25*marks.size(),0};mark.leader=true;
+                        marks.push_back(std::move(mark));
+                    }
+                    const auto file=directory/"resistance.drwz";drawing.save(file);
+                    const auto read=drawing::DrawingDocument::load(file);
+                    check(read.sheets.front().symbol_annotations==marks&&
+                          !read.sheets.front().symbol_annotations.front().viewer_mesh(0.,true).edges.empty(),
+                          "Seam or spot indication changed after drawing reopen");
+                }else if(variant=="SPOT/interface") {
                     const auto single=d.evaluate(variant);
                     check(single.size()==4&&single[1].circles.size()==1&&single[1].points.size()==1&&
                         single[1].points.front().y==0&&single[1].points.front().x>single[1].circles.front().radius&&
@@ -468,7 +489,7 @@ int main(int argc,char** argv) {
             }
             check(symbols::Definition::from_serialized(d.serialized()).serialized()==d.serialized(),"Weld layout persistence changed");
         }
-        check(weld_count==73,"Expected six welds, three sides, four contours and one interface spot");
+        check(weld_count==74,"Expected 72 arc weld variants and both resistance welds");
 
         workspace::Workspace live;auto carrier=workspace::template_part_from_sketch(title,"Symbols");const auto id=carrier.document_id;
         live.add_part(std::move(carrier),{},directory/"undo.tblz");auto* state=live.open_part(id);const auto original=state->session.document().sketches.front();

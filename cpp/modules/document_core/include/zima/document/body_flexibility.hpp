@@ -5,6 +5,8 @@ namespace zima::document {
 
 // Retained last-valid geometry is repair context, never a valid motion input.
 [[nodiscard]] bool flexibility_reference_source_available(const PartDocument&,const std::string& owner);
+// Bind the entire native sweep and its two terminal station identities.
+void bind_hose_sweep(const PartDocument&,BodyFlexibilityDefinition&,const std::string& feature);
 // Exact attachment resolution, independent of display refinement. Creation may
 // retain this real frame if subsequent region preparation fails.
 [[nodiscard]] mechanisms::FlexibilityDefinition resolve_body_flexibility_frame(

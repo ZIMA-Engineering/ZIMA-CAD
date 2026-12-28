@@ -19,3 +19,11 @@ Add a bonded connection and pick two Bodies sharing a surface. Placement or edge
 Choose **Member FEM** on the **FEM** group. In the 3D view, pick each part occurrence. Switch to Body or Sketch and click a line to refine the selection. Confirm with **OK**. Assign supports and loads directly to the resulting nodes. ZC uses their positions in the Assembly. Choose whether intersecting members share a node. Members that cross only in projection stay separate. Confirm and save the Assembly. See the [bridge example](fem.md#warren).
 
 For bending and torsion, enable **3D frame with rigid joints**. Enter [nodal moments](fem.md#frame) in the global axes of the Assembly.
+
+## Resistance seam weld
+
+Draw one continuous, unbranched path of lines and circular arcs in an Assembly Sketch in the contact plane. Choose **Weld…** and **3D weld**, then select **Resistance seam weld**. Pick both touching sheet faces and choose the Sketch in **Seam path**.
+
+Enter the full width. For 4 mm, allow 2 mm on either side and around the ends. Keep the strip clear of holes and sheet edges. Confirm with **OK**. Include both sheets and the weld in **Solid FEM**. Only the strip transfers load. The weld adds no mass. After a Sketch edit, regenerate and remesh.
+
+![Resistance seam weld](images/en/seam.png)

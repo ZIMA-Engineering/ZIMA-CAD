@@ -280,10 +280,27 @@ calculation. See the [Warren bridge example](examples/fem/README.md).
   Verify endpoint positions, tangency, dimensions and repeated edits, including
   Undo/Redo and save/reopen. Keep display sampling separate from the definition.
 
-### Flexible hoses and cables in Mechanisms (TODO, 2026-12-21)
+### Resistance seams
 
-- Author the route and cross-section as model geometry. Explore grouping
-  routed components with springs under flexible elements in Mechanisms.
+- [x] Support [resistance seams](doc/ASSEMBLY_WELDS.md) with an Assembly
+  Sketch, a symbol and a bonded FEM patch.
+
+### User-defined component stacks (planned)
+
+- Give each recipe an ordered list of components and named input and output
+  geometry. A point, axis and optional orientation define each seat. The
+  exit face of one washer becomes the entry seat of the next component.
+  Keep diameter, grip, engagement and part selection in typed Relations.
+  Use an ordinary bolt, two washers and a nut as the first example. Keep the
+  recipe editable so users can build other stacks from their own Parts.
+  Preserve immediate Assembly ownership and reject circular inputs.
+
+### Flexible hoses and cables in Mechanisms (first implementation)
+
+- [x] Use the native 2D or 3D Sweep as the route and cross-section.
+  [Body flexibility](doc/development/20261228-component-inputs-and-flexible-routes.md#body-flexibility-for-sweeps)
+  holds each span length during linear travel and checks prescribed
+  directions and minimum bend radius.
 - Attach the ends and optional intermediate guides to moving components.
   Track fitting orientation as well as position so a rotating wrist can
   twist the cable even if its centerline endpoints do not move.

@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <chrono>
+#include <numbers>
 using namespace zima;
 using namespace assembly;
 namespace {
@@ -268,6 +269,65 @@ void run() {
     doc.synchronize_history();
     const double base=(300*50*10+300*10*20)*7.85e-6;
     near(measure_assembly(doc).mass_kg.value(),base);
+    {
+        auto joint=doc;
+        auto sketch=sketcher::Sketch::create_default();sketch.plane=sketcher::SketchPlane::XY;sketch.refresh_default_frame();
+        static_cast<void>(sketch.add_segment(25,5,85,5));
+        joint.insert_sketch(sketch);
+        Weld seam;seam.id=kernel::make_stable_id();
+        auto& spec=seam.definition;spec.kind=WeldDefinition::Kind::Seam;
+        spec.seam_sketch=sketch.id;spec.size=4;
+        spec.faces={face(joint.components[0],1,10),face(joint.components[1],1,0)};
+        workspace::calculate_weld(joint,seam);
+        check(seam.calculated()&&seam.interface_only&&!seam.solid&&!seam.spots&&seam.route->outline.size()==4,
+              "Seam contact missing");
+        near(seam.mass_kg(),0);near(seam.route->span,60);
+        const double expected=240+4*std::numbers::pi;
+        near(workspace::weld_contact_patches(joint,seam).at(0).area,expected);
+        auto invalid=seam;invalid.definition.size=11;reject([&]{workspace::calculate_weld(joint,invalid);});
+        invalid=seam;invalid.definition.seam_sketch="missing";reject([&]{workspace::calculate_weld(joint,invalid);});
+        joint.welds.push_back(seam);joint.synchronize_history();
+        auto encoded=joint.serialized();
+        auto reopened=AssemblyDocument::from_serialized(encoded);
+        hydrate(reopened,joint);
+        check(reopened.welds.at(0).definition==spec,"Seam settings changed");
+        near(workspace::weld_contact_patches(reopened,reopened.welds.at(0)).at(0).area,expected);
+        workspace::regenerate_welds(reopened);
+        check(reopened.welds[0].calculated(),"Seam regeneration");
+        near(measure_assembly(reopened).mass_kg.value(),base);
+        AssemblySession lap(reopened);
+        auto changed=reopened;
+        auto& path=changed.sketches.at(0);
+        static_cast<void>(path.add_arc(85,8,85,5,88,8));
+        lap.commit(changed);
+        check(!lap.document().welds[0].calculated()&&lap.document().welds[0].route&&lap.undo()&&
+              lap.document().welds[0].calculated()&&lap.redo(),"Stale seam after Sketch edit or Undo/Redo");
+        workspace::regenerate_welds(changed);
+        check(changed.welds[0].calculated(),"Seam with a tangent arc");
+        near(changed.welds[0].route->span,60+1.5*std::numbers::pi);
+        near(workspace::weld_contact_patches(changed,changed.welds[0]).at(0).area,expected+6*std::numbers::pi);
+        static_cast<void>(changed.sketches[0].add_segment(85,5,85,3));
+        workspace::regenerate_welds(changed);
+        check(!changed.welds[0].calculated(),"Branched seam accepted");
+        auto detached=reopened;
+        detached.sketches.clear();
+        workspace::regenerate_welds(detached);
+        check(!detached.welds.front().calculated()&&detached.welds.front().route&&
+              !detached.welds.front().seam_patch,"Detached weld kept a live patch or lost its frame");
+        auto ring=doc;
+        auto closed=sketcher::Sketch::create_default();
+        closed.plane=sketcher::SketchPlane::XY;closed.refresh_default_frame();
+        static_cast<void>(closed.add_rectangle(25,2,85,8));
+        ring.insert_sketch(closed);
+        auto loop=seam;loop.definition.seam_sketch=closed.id;loop.definition.size=2;
+        workspace::calculate_weld(ring,loop);
+        near(loop.route->span,132.);
+        near(workspace::weld_contact_patches(ring,loop).at(0).area,260+std::numbers::pi);
+        ring.welds.push_back(loop);ring.synchronize_history();
+        auto duplicate=loop;duplicate.id=kernel::make_stable_id();
+        std::swap(duplicate.definition.faces[0],duplicate.definition.faces[1]);
+        reject([&]{workspace::calculate_weld(ring,duplicate);});
+    }
     {
         auto joint=doc;
         Weld spots;spots.id=kernel::make_stable_id();

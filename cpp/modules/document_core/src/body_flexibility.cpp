@@ -6,6 +6,8 @@
 #include <zima/kernel/transition_edge_display.hpp>
 #include <zima/document/helical_geometry.hpp>
 #include <algorithm>
+#include <zima/document/precision.hpp>
+#include <zima/mechanisms/hose.hpp>
 #include <map>
 #include <set>
 #include <tuple>
@@ -142,8 +144,68 @@ struct ResolvedFlexibilityFrame {
     mechanisms::FlexibilityDefinition definition;
     Vec moving;
 };
+kernel::Sweep3DRequest hose_request(const PartDocument& doc,const std::string& id) {
+    auto operations=doc.kernel_operations(true,true);
+    auto it=std::ranges::find(operations,id,&kernel::HistoryOperation::owner_id);
+    if(it==operations.end()||it->suppressed||!it->input_error.empty()||!flexibility_reference_source_available(doc,id))
+        fail(FlexibilityPreparationIssue::MissingReference,id);
+    auto* sweep=std::get_if<kernel::Sweep3DRequest>(&it->primitive);
+    const auto* feature=doc.find_container(id);
+    if(!feature||(feature->feature_kind!=FeatureKind::Sweep3D&&feature->feature_kind!=FeatureKind::Sweep2D)||
+       !sweep||!sweep->make_solid||sweep->path_segments.empty()||sweep->path_point_ids.size()<2)
+        fail(FlexibilityPreparationIssue::InvalidFrame,id);
+    return std::move(*sweep);
+}
+ResolvedFlexibilityFrame hose_frame(const PartDocument& doc,const BodyFlexibilityDefinition& authored) {
+    if(authored.regions.size()!=1)fail(FlexibilityPreparationIssue::MissingFeature,authored.id);
+    const auto& id=authored.regions.front().feature_id;
+    const auto* body=doc.body_history.owner(id);
+    if(!body||body->scope.id!=authored.body_id||body->scale||body->derived_copy||body->link)
+        fail(FlexibilityPreparationIssue::MissingBody,id);
+    auto request=hose_request(doc,id);
+    if(authored.fixed_point.semantic_key!="hose:"+request.path_point_ids.front()||
+       authored.moving_point.semantic_key!="hose:"+request.path_point_ids.back())
+        fail(FlexibilityPreparationIssue::MissingReference,id);
+    const kernel::RigidTransform placement{kernel::inertia_frame(body->scope.rotation_degrees()),body->scope.translation()};
+    auto path=std::make_shared<mechanisms::HosePath>();
+    path->radius=authored.minimum_bend_radius;path->bias=authored.bow_bias;
+    path->spans=std::move(request.path_segments);
+    for(auto& s:path->spans) {
+        s.start=placement.point(s.start);s.end=placement.point(s.end);
+        if(s.arc_midpoint)s.arc_midpoint=placement.point(*s.arc_midpoint);
+        for(auto& p:s.bezier_control_points)p=placement.point(p);
+        for(auto& piece:s.bezier_spans)for(auto& p:piece)p=placement.point(p);
+    }
+    const auto& feature=*doc.find_container(id);
+    if(feature.feature_kind==FeatureKind::Sweep3D) {
+        const auto& curve=feature.sweep3d.path;
+        if(curve.curve_points.size()<2)fail(FlexibilityPreparationIssue::MissingReference,id);
+        const auto locked=[](const auto& p){return p.curve_tangent_enabled&&p.curve_tangent!=Curve3DTangentMode::Automatic;};
+        path->lock_start=locked(curve.curve_points[curve.curve_points.size()-2])||
+            (curve.curve_type==Curve3DType::Arc&&curve.curve_points.size()==2);
+        path->lock_end=locked(curve.curve_points.back());
+    }
+    const auto& last=path->spans.back();
+    const double tol=precision_value(doc.document_precision,"linear_tolerance",.001);
+    const auto chord=sub(last.end,last.start);
+    const auto distance=norm(chord);
+    if(!(tol>0)||distance<=tol||norm(sub(last.end,path->spans.front().start))<=tol)
+        fail(FlexibilityPreparationIssue::InvalidFrame,id);
+    const auto x=unit(chord,id);
+    auto z=authored.last_frame.direction({0,0,1});
+    if(norm(cross(z,x))<1e-8)z=std::abs(x.z)<.9?Vec{0,0,1}:Vec{0,1,0};
+    const auto y=unit(cross(z,x),id);z=cross(x,y);
+    mechanisms::FlexibilityDefinition result{authored.kind,{{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},last.start},
+        distance,authored.lower,authored.upper};
+    const auto slack=std::max(0.,mechanisms::hose_span_length(last,tol)-distance);
+    path->taut_travel=slack;
+    result.upper=std::min(result.upper.value_or(slack),slack);
+    result.linear_tolerance=tol;result.hose=std::move(path);
+    return {result,last.end};
+}
 ResolvedFlexibilityFrame resolve_frame(const DocumentSession& session,const BodyFlexibilityDefinition& authored) {
     const auto& doc=session.document();const auto nominal=flexible_body(session,authored);
+    if(authored.kind==mechanisms::FlexibilityKind::Hose)return hose_frame(doc,authored);
     const auto& final=session.calculated_boundaries().back();
     const auto origin=doc.origin_viewer_mesh().original_references;
     const auto body_origins=doc.body_origin_reference_geometry();
@@ -243,6 +305,13 @@ ResolvedFlexibilityFrame resolve_frame(const DocumentSession& session,const Body
     return {{authored.kind,{{x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z},fixed},length,authored.lower,authored.upper},moving};
 }
 }
+void bind_hose_sweep(const PartDocument& doc,BodyFlexibilityDefinition& d,const std::string& id) {
+    const auto request=hose_request(doc,id);
+    d.fixed_point={id,"hose:"+request.path_point_ids.front(),{}};
+    d.moving_point={id,"hose:"+request.path_point_ids.back(),{}};
+    d.regions={{id,{},Role::Deforming}};
+    d.bend_plane.reset();d.kind=mechanisms::FlexibilityKind::Hose;
+}
 mechanisms::FlexibilityDefinition resolve_body_flexibility_frame(const DocumentSession& session,const BodyFlexibilityDefinition& authored) {
     return resolve_frame(session,authored).definition;
 }
@@ -285,6 +354,8 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     for(const auto& ref:mesh.triangle_references) {
         auto [it,inserted]=face_index.emplace(key(ref),faces.size());triangles.push_back(it->second);if(!inserted)continue;
         if(!ref.valid()||!ref.instance_path.empty())fail(FlexibilityPreparationIssue::AmbiguousRegion,ref.owner_id);
+        if(definition.hose&&!derived_face(ref,authored.regions.front()))
+            fail(FlexibilityPreparationIssue::AmbiguousRegion,ref.owner_id);
         Face face{ref};bool explicit_face=false;
         for(std::size_t i=0;i<authored.regions.size();++i) {
             const auto& region=authored.regions[i];
@@ -436,10 +507,11 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
     // Validate the actual authored interval before allocating derived display
     // subdivisions. In particular, a folding leaf cannot request a huge mesh.
     auto sections=coil_section_weights(section_field,definition,samples);
-    motion_=std::make_unique<mechanisms::PreparedFlexibility>(definition,std::move(samples),std::move(sections));display_=mesh;
+    if(!definition.hose)motion_=std::make_unique<mechanisms::PreparedFlexibility>(definition,std::move(samples),std::move(sections));
+    display_=mesh;
     if(!oblique_interface.empty()&&!motion_->preserves_coil_sections())
         fail(FlexibilityPreparationIssue::IncompatibleInterface,oblique_interface);
-    if(authored.kind==mechanisms::FlexibilityKind::LeafSpring) {
+    if(definition.hose||authored.kind==mechanisms::FlexibilityKind::LeafSpring) {
         double transverse=0;
         for(std::size_t i=0;i<mesh.vertices.size();++i)if(vertex_roles[i]==Role::Deforming)
             transverse=std::max(transverse,std::abs(definition.frame.inverse_point(mesh.vertices[i]).y));
@@ -449,8 +521,8 @@ PreparedBodyFlexibility::PreparedBodyFlexibility(const DocumentSession& session,
         // across the transverse span too to bound the mixed term below.
         constexpr double tolerance=.02; // mm, disposable display geometry only
         const double k=preview_angle_*std::numbers::pi/180/length;
-        const double station_step=std::sqrt(4*tolerance/(k+k*k*transverse));
-        const double transverse_step=std::sqrt(tolerance/std::max(k,1e-12));
+        const double station_step=definition.hose?length/32:std::sqrt(4*tolerance/(k+k*k*transverse));
+        const double transverse_step=definition.hose?std::numeric_limits<double>::infinity():std::sqrt(tolerance/std::max(k,1e-12));
         const auto append=[&](Vec p,Role role) {
             if(display_.vertices.size()>=2'000'000)fail(FlexibilityPreparationIssue::InvalidGeometry,authored.id);
             const auto index=static_cast<std::uint32_t>(display_.vertices.size());display_.vertices.push_back(p);vertex_roles.push_back(role);return index;

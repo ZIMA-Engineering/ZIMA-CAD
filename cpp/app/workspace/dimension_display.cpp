@@ -185,7 +185,7 @@ void AssemblyWorkspaceWindow::show_parameter_dimensions(
         const auto definition=std::ranges::find(part.flexibility,owner_id,&document::BodyFlexibilityDefinition::id);
         if(definition!=part.flexibility.end()) {
             const auto path=workspace_.active_occurrence_path();
-            const bool angular=definition->kind!=mechanisms::FlexibilityKind::HelicalSpring;
+            const bool angular=definition->kind!=mechanisms::FlexibilityKind::HelicalSpring&&definition->kind!=mechanisms::FlexibilityKind::Hose;
             std::vector<kernel::ViewerDimension> dimensions;
             for(bool lower:{true,false}) {
                 const auto& value=lower?definition->lower:definition->upper;if(!value)continue;

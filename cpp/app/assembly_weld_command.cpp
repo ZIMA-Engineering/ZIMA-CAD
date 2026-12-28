@@ -16,6 +16,7 @@
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/document/component_source.hpp>
 #include <iostream>
+#include <numbers>
 #include "application_settings.hpp"
 #include <QTemporaryDir>
 #include <QScopeGuard>
@@ -59,7 +60,11 @@ symbols::Placement weld_symbol(const QString& root,const Weld* weld=nullptr) {
         };
         symbol.use_cad_variant=false;
         placement.weld_all_around=weld->calculated()&&d.full&&weld->route&&weld->route->closed;
-        if(d.is_spot()){
+        if(d.is_seam()) {
+            symbol.variant="SEAM/interface";
+            symbol.text_values["Seam width"]=mm(d.size);
+            symbol.text_values["Seam length"]=weld->calculated()&&weld->route?mm(weld->route->span):"";
+        }else if(d.is_spot()){
             symbol.variant="SPOT/interface";
             symbol.text_values["Spot diameter"]=mm(d.size);
             symbol.text_values["Spot series"]=d.count>1?std::to_string(d.count)+" ("+mm(d.pitch)+")":"";
@@ -143,7 +148,9 @@ public:
     QCheckBox* add_symbol{};
     QLabel* spacing{};
 
-    WeldDialog(Weld initial,const QString& root,QWidget* parent,bool creating=false)
+    bool inspect_path{};
+    std::function<void()> update_path;
+    WeldDialog(Weld initial,const QString& root,QWidget* parent,bool creating=false,const assembly::AssemblyDocument* model=nullptr)
         :PropertiesSubWindow(creating?tr("Weld…"):tr("3D weld…"),parent),pending(std::move(initial)) {
         setObjectName("assemblyWeldDialog");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -161,7 +168,7 @@ public:
         type->setObjectName("weldKind");kind=type;
         type->addItems({tr("Fillet weld"),tr("Square butt weld"),tr("Resistance spot weld"),
                         tr("Flare bevel weld"),tr("Flare V weld"),
-                        tr("Tupý V svar"),tr("Tupý půl-V svar")});
+                        tr("Tupý V svar"),tr("Tupý půl-V svar"),tr("Resistance seam weld")});
         type->setCurrentIndex(static_cast<int>(d.kind));
         form->addRow(tr("Typ"),type);
         auto* hint=new QLabel(this);
@@ -227,6 +234,63 @@ public:
             faces_->scrollToBottom();refresh();
         });
         form=new QFormLayout;content_layout()->addLayout(form);
+        auto* rail=new QTableWidget(1,4,this);
+        rail->setObjectName("weldPath");rail->verticalHeader()->hide();
+        rail->setHorizontalHeaderLabels({tr("Č."),{},tr("Seam path"),{}});
+        rail->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        rail->setSelectionMode(QAbstractItemView::NoSelection);
+        ui::install_reference_cell_delegate(rail);
+        for(int col:{0,1,3}){rail->horizontalHeader()->setSectionResizeMode(col,QHeaderView::Fixed);rail->setColumnWidth(col,34);}
+        rail->horizontalHeader()->setSectionResizeMode(2,QHeaderView::Stretch);
+        rail->setRowHeight(0,34);rail->setFixedHeight(rail->horizontalHeader()->sizeHint().height()+40);
+        rail->setItem(0,0,new QTableWidgetItem("1"));
+        auto* field=new ui::ReferenceCellItem;rail->setItem(0,2,field);
+        auto* eye=ui::build_reference_inspection_button(false,false,[this,field](bool on){
+            inspect_path=on;field->set_inspected(on);notify();
+        });
+        rail->setCellWidget(0,3,ui::centered_cell_widget(eye));
+        form->addRow(rail);
+        auto* paths=new QMenu(rail);paths->setObjectName("seamPaths");
+        if(model) {
+            for(const auto& entry:model->complete_history_order()) {
+                if(entry.id==pending.id)break;
+                if(entry.kind!=assembly::AssemblyDocument::HistoryKind::Sketch||!model->history_visible(entry.id))continue;
+                const auto* container=model->find_sketch_container(entry.id);
+                if(!container||container->suppressed||!container->placement.reference_valid)continue;
+                for(const auto& item:model->sketches)if(item.owner_container_id==entry.id)
+                    paths->addAction(QString::fromStdString(item.name))->setData(QString::fromStdString(item.id));
+            }
+        }
+        auto* arrow=ui::build_reference_row_indicator([this]{
+            pending.definition.seam_sketch.clear();inspect_path=false;update_path();notify();
+        });
+        rail->setCellWidget(0,1,ui::centered_cell_widget(arrow));
+        update_path=[this,paths,field,arrow,eye] {
+            auto& id=pending.definition.seam_sketch;
+            field->clear_reference();field->setText(tr("Vyberte…"));
+            if(!id.empty()){
+                field->set_reference(QString::fromStdString(id));
+                field->setText(QString::fromStdString(id));field->set_missing(true);
+                for(auto* a:paths->actions())if(a->data().toString().toStdString()==id){
+                    field->set_missing(false);field->setText(a->text());break;
+                }
+            }
+            ui::set_reference_row_populated(arrow,!id.empty());
+            eye->setEnabled(!id.empty()&&!field->text().isEmpty()&&field->text()!=QString::fromStdString(id));
+            const QSignalBlocker block(eye);eye->setChecked(inspect_path);field->set_inspected(inspect_path);
+        };
+        connect(paths,&QMenu::triggered,this,[this](QAction* selected) {
+            pending.definition.seam_sketch=selected->data().toString().toStdString();
+            inspect_path=false;update_path();notify();
+        });
+        connect(paths,&QMenu::aboutToHide,this,[field]{field->set_active_input(false);});
+        connect(rail,&QTableWidget::cellClicked,this,[this,paths,field,rail](int,int col) {
+            if(col!=2)return;
+            active=-1;refresh();
+            if(paths->isEmpty()){status->setText(tr("Create a sketch in the contact plane before the weld."));return;}
+            field->set_active_input(true);paths->popup(rail->viewport()->mapToGlobal(rail->visualItemRect(field).bottomLeft()));
+        });
+        update_path();
         ends=new QComboBox(this);ends->setObjectName("weldEndMode");
         ends->addItems({tr("Depth strip"),tr("Face intersection"),tr("Transition between ends")});
         ends->setCurrentIndex(d.kind==Kind::Butt&&d.to_rim?(d.blend?2:1):0);
@@ -291,7 +355,7 @@ public:
         const auto cap=[this,form,contour,crown] {
             auto& def=pending.definition;
             const int index=contour->currentIndex();
-            form->setRowVisible(crown,!def.is_spot()&&index!=0);
+            form->setRowVisible(crown,!def.resistance()&&index!=0);
             def.crown=index==0?0.:index==1?crown->value():-crown->value();
             notify();
         };
@@ -334,7 +398,7 @@ public:
         const auto repeat=[=,this] {
             auto& def=pending.definition;
             const bool spot=def.is_spot();
-            def.full=!spot&&full->isChecked();def.count=count->value();
+            def.full=def.is_seam()||(!spot&&full->isChecked());def.count=def.is_seam()?1:count->value();
             for(QWidget* control:std::array<QWidget*,3>{anchors,offset,segment})
                 form->setRowVisible(control,!spot&&!def.full);
             form->setRowVisible(spacing,!spot&&!def.full);
@@ -356,8 +420,13 @@ public:
             full->setEnabled(i==0||(rows()==2&&!whole));
             add_pair->setVisible(i==0||i==3);around->setVisible(i==0);
             const bool spot=def.is_spot();
-            size->setText(spot?tr("Spot weld diameter"):i?tr("Fill depth"):tr("Throat a"));
-            hint->setText(spot?tr("Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame."):
+            const bool seam=def.is_seam();
+            form->setRowVisible(rail,seam);
+            if(seam&&!def.continuation.empty()) {
+                def.continuation.clear();def.pointed.clear();active=-1;rebuild_pairs();
+            }
+            size->setText(seam?tr("Seam width"):spot?tr("Spot weld diameter"):i?tr("Fill depth"):tr("Throat a"));
+            hint->setText(seam?tr("Select two touching sheet faces and a sketch in their contact plane. The seam extends half its width to each side."):spot?tr("Select two touching sheet faces. The row centre is offset from the centre of their overlap in the first sheet's frame."):
                 i==3?tr("Select the flat end face first, then the outside radius of the other part."):
                 i==4?tr("Select two outside radii with parallel axes."):
                 i==5?tr("Select the two bevel faces of the V groove."):
@@ -365,16 +434,16 @@ public:
                 whole?tr("Select two opposing parallel end faces."):i?tr("Select opposite parallel faces with a positive root gap."):
                   tr("Select two faces meeting along a line or a circular arc."));
             for(QWidget* field:std::array<QWidget*,4>{materials,density,contour,full})
-                form->setRowVisible(field,!spot);
-            form->setRowVisible(crown,!spot&&contour->currentIndex()!=0);
+                form->setRowVisible(field,!def.resistance());
+            form->setRowVisible(crown,!def.resistance()&&contour->currentIndex()!=0);
             form->setRowVisible(opposite,(i==1&&!whole)||def.is_flare());
             form->setRowVisible(x,spot);form->setRowVisible(y,spot);
             if(i!=0)allow_edges->setChecked(false);
             allow_edges->setVisible(i==0);
-            form->setRowVisible(contour,!spot&&!whole);
-            form->setRowVisible(full,!spot&&!whole);
-            if(spot){def.material.clear();def.density_kg_m3=0;}
-            if(!spot&&def.material.empty())select_material();
+            form->setRowVisible(contour,!def.resistance()&&!whole);
+            form->setRowVisible(full,!def.resistance()&&!whole);
+            if(def.resistance()){def.material.clear();def.density_kg_m3=0;}
+            if(!def.resistance()&&def.material.empty())select_material();
             repeat();
             if(changed)refresh();
         };
@@ -465,7 +534,8 @@ private:
             const auto& d=pending.definition;
             if(d.faces[0].key.empty()||d.faces[1].key.empty())throw std::invalid_argument(d.is_flare()?
                 "Select the specified flat or rounded faces in order.":"Select one planar face on each of two different parts.");
-            if(!d.is_spot()&&d.density_kg_m3<=0)throw std::invalid_argument("Choose a weld material with a positive density.");
+            if(d.is_seam()&&d.seam_sketch.empty())throw std::invalid_argument("Select one continuous unbranched path of lines or circular arcs in the contact plane.");
+            if(!d.resistance()&&d.density_kg_m3<=0)throw std::invalid_argument("Choose a weld material with a positive density.");
             for(const auto& pair:d.continuation)
                 for(unsigned i=0;i<2;++i)if(pair[i].key.empty()||pair[i].occurrence!=d.faces[i].occurrence)
                     throw std::invalid_argument("Select consecutive weld faces without gaps or branches.");
@@ -492,7 +562,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         if(old==doc.welds.end()||old->suppressed||!doc.history_visible(id))return;
         w=*old;
     }
-    auto* dialog=new WeldDialog(w,application_settings_.resolved_paths.value("Materials"),this,id.empty());
+    auto* dialog=new WeldDialog(w,application_settings_.resolved_paths.value("Materials"),this,id.empty(),&doc);
     if(dialog->representation)connect(dialog->representation,&QComboBox::currentIndexChanged,dialog,[this,dialog](int index){
         if(!index)return;
         // A symbol has its own existing attachment and variant editor. Opening
@@ -523,9 +593,11 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         auto candidate=current->session.document();
         auto pending=dialog->pending;
         pending.invalidate();
-        if(pending.definition.is_spot()) {
+        if(!pending.definition.is_seam())pending.definition.seam_sketch.clear();
+        if(pending.definition.resistance()) {
             auto& d=pending.definition;
             d.centred=d.reverse=d.opposite=false;d.offset=d.crown=0;d.length=40;
+            if(d.is_seam()){d.spot_x=d.spot_y=d.spot_angle=0;d.pitch=70;}
         }else pending.definition.spot_x=pending.definition.spot_y=pending.definition.spot_angle=0;
         if(id.empty()) {
             candidate.welds.push_back(pending);
@@ -607,7 +679,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
             c.geometry_index=index;selected.push_back(std::move(c));
         }
         viewer_->set_inspected_faces(std::move(selected));
-        if(resolve||previous.faces!=d.faces||previous.kind!=d.kind||previous.continuation!=d.continuation||
+        if(resolve||(d.is_seam()&&(d.seam_sketch!=previous.seam_sketch||d.size!=previous.size))||previous.faces!=d.faces||previous.kind!=d.kind||previous.continuation!=d.continuation||
            previous.to_rim!=d.to_rim||previous.blend!=d.blend||(d.is_flare()&&previous.opposite!=d.opposite)) {
             resolve=false;previous=d;guide.reset();reason.clear();
             if(!d.faces[0].key.empty()&&!d.faces[1].key.empty()) {
@@ -646,6 +718,11 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         dialog->status->setText(message);
         auto preview=dialog->pending;preview.route=guide;
         auto edges=workspace::weld_preview(preview);
+        if(d.is_seam()&&dialog->inspect_path) {
+            const auto& sketches=workspace_.open_assembly(doc_id)->session.document().sketches;
+            const auto item=std::ranges::find(sketches,d.seam_sketch,&sketcher::Sketch::id);
+            if(item!=sketches.end())for(auto& edge:item->viewer_mesh().edges)edges.push_back(std::move(edge));
+        }
         if(!path.occurrence_ids.empty())for(auto& edge:edges)for(auto& p:edge.points)
             p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);
         viewer_->set_transient_edges(std::move(edges));
@@ -734,6 +811,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         auto* kinds=probe.findChild<QComboBox*>("weldKind");
         check(kinds&&kinds->itemText(0)==settings.qt_translations.value("Fillet weld")&&
             kinds->itemText(2)==settings.qt_translations.value("Resistance spot weld")&&
+            kinds->itemText(7)==settings.qt_translations.value("Resistance seam weld")&&
             kinds->itemText(1)==settings.qt_translations.value("Square butt weld"),"Missing localized weld types");
         check(probe.allow_edges->text()==settings.qt_translations.value("Allow straight edge selection"),
               "Missing localized weld selection mode");
@@ -1151,10 +1229,27 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     model=assembly::AssemblyDocument::create_default();
     add("SPOT-LOWER",{120,40,2},-1);add("SPOT-UPPER",{120,40,2},1);
     model.components[0].placement.x=-40;model.components[1].placement.x=40;
+    auto seam_path=sketcher::Sketch::create_default();seam_path.plane=sketcher::SketchPlane::XY;seam_path.refresh_default_frame();
+    static_cast<void>(seam_path.add_segment(-12,0,12,0));model.insert_sketch(seam_path);
     const auto spot_file=directory/"SPOT-TEST.asmz";
     model.save(spot_file);
     check(window.open_document_path(QString::fromStdString(document::path_to_utf8(spot_file))),"Cannot open sheet pair");flush();
     auto& lap=window.workspace_.open_assembly(model.document_id)->session;
+    window.weld_action_->trigger();flush();
+    dialog=current();check(dialog&&dialog->representation,"No seam creation properties");
+    dialog->kind->setCurrentIndex(int(Kind::Seam));flush();
+    select(0,true);select(1,true);
+    auto* create_paths=dialog->findChild<QMenu*>("seamPaths");
+    check(create_paths&&create_paths->actions().size()==1,"No unique seam path on creation");
+    create_paths->actions().first()->trigger();flush();
+    dialog->findChild<QDoubleSpinBox*>("weldSize")->setValue(4.);flush();
+    ok();
+    check(!current()&&lap.document().welds.size()==1&&lap.document().welds.front().calculated()&&
+          lap.document().welds.front().definition.seam_sketch==seam_path.id&&
+          lap.document().welds.front().mass_kg()==0,"Direct seam creation failed");
+    check(lap.undo()&&lap.document().welds.empty()&&lap.redo()&&lap.document().welds.front().calculated()&&
+          lap.undo(),"Seam creation Undo/Redo");
+    window.refresh_scene();flush();
     window.weld_action_->trigger();flush();
     dialog=current();check(dialog,"No spot properties");
     dialog->findChild<QComboBox*>("weldKind")->setCurrentIndex(2);flush();
@@ -1226,6 +1321,72 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     workspace::regenerate_assembly(rebuilt_spots,kernel,model.document_id);
     const auto& restored=rebuilt_spots.open_assembly(model.document_id)->session.document();
     check(restored.welds.at(0).spots&&restored.fem_studies.at(0)==fem,"Regeneration lost spot contacts");
+    // Repeat the lap solve with a single native Sketch bond. No filler
+    // element, disc approximation or contact of the entire lap is allowed.
+    window.show_assembly_weld_properties(spot.id);flush();
+    dialog=current();check(dialog,"Cannot replace spot row with seam");
+    dialog->kind->setCurrentIndex(int(Kind::Seam));flush();
+    auto* paths=dialog->findChild<QMenu*>("seamPaths");
+    check(paths&&!paths->actions().isEmpty(),"Seam sketch not offered");
+    paths->actions().first()->trigger();flush();
+    dialog->findChild<QDoubleSpinBox*>("weldSize")->setValue(4.);
+    check(dialog->pending.definition.seam_sketch==seam_path.id&&
+          !dialog->findChild<QComboBox*>("weldMaterial")->isVisible(),"Wrong seam editor");
+    if(!output.isEmpty())dialog->grab().save(output+"/seam-dialog.png");
+    ok();if(current())throw std::runtime_error("Seam confirmation: "+current()->status->text().toStdString());
+    const auto seam=lap.document().welds.front();
+    check(seam.definition.is_seam()&&seam.calculated()&&seam.interface_only&&!seam.solid&&!seam.spots&&seam.mass_kg()==0,
+          "Seam contact missing or added filler");
+    const auto mark=weld_symbol(window.application_settings_.resolved_paths.value("Symbols"),&seam);
+    check(mark.symbol.variant=="SEAM/interface"&&mark.symbol.text_values.at("Seam length")=="24","Seam symbol or length");
+    const auto version=lap.revision();
+    window.show_assembly_weld_properties(seam.id);flush();ok();
+    check(!current()&&lap.revision()==version,"Unchanged seam created a transaction");
+    check(lap.undo()&&lap.document().welds.front().spots&&lap.redo()&&lap.document().welds.front().definition==seam.definition,
+          "Seam Undo/Redo");
+    window.refresh_scene();flush();
+    const auto approved=workspace::read_assembly_fem_sources(window.workspace_,model.document_id,lap.document().fem_studies.at(0));
+    check(approved.welds.at(0).patches.size()==1&&approved.welds.at(0).interface_only&&
+          std::abs(approved.welds.at(0).patches[0].area-96-4*std::numbers::pi)<1e-6,"Wrong seam area in FEM");
+    window.generate_fem_mesh();flush();
+    check(window.active_generated_fem_mesh(),"Seam mesh failed: "+window.state_->text().toStdString());
+    window.solve_fem_statics();flush();
+    check(window.active_fem_deformation(),"Seam analysis failed: "+window.state_->text().toStdString());
+    if(!output.isEmpty()) {
+        window.grab().save(output+"/seam-result.png");
+        const auto folder=std::filesystem::u8path(output.toStdString())/"SEAM-EXAMPLE";
+        std::filesystem::create_directories(folder);
+        auto example=lap.document();
+        for(auto& part:example.components) {
+            const auto dest=folder/part.source_path.filename();
+            std::filesystem::copy_file(part.source_path,dest);
+            part.source_path=dest;
+        }
+        example.save(folder/"SEAM-FEM.asmz");
+        auto loaded=assembly::AssemblyDocument::load(folder/"SEAM-FEM.asmz");
+        workspace::regenerate_welds(loaded);
+        check(loaded.welds.front().calculated()&&loaded.fem_studies==example.fem_studies,"Portable seam lost FEM study");
+    }
+    auto saved_seam=lap.document();saved_seam.save(directory/"SEAM-TEST.asmz");
+    auto reread=assembly::AssemblyDocument::load(directory/"SEAM-TEST.asmz");
+    workspace::regenerate_welds(reread);
+    check(reread.welds.front().calculated()&&reread.welds.front().definition==seam.definition,"Lost seam after reopen");
+    const auto seam_revision=lap.revision();
+    for(const auto* language:{"en","de","fr","ru","it","pl","cs"}) {
+        QSettings cfg(languages.filePath("config.ini"),QSettings::IniFormat);
+        cfg.setValue("Application/Language",language);cfg.sync();
+        const auto settings=ApplicationSettings::load(languages.path());
+        apply_application_translations(app,settings);
+        window.show_assembly_weld_properties(seam.id);flush();
+        auto* edit=current();
+        check(edit&&edit->kind->currentText()==settings.qt_translations.value("Resistance seam weld"),
+              "Seam editor language");
+        if(!output.isEmpty())edit->grab().save(output+"/seam-"+language+".png");
+        edit->findChild<QDoubleSpinBox*>("weldSize")->setValue(5.);
+        edit->reject();flush();
+        check(!current()&&lap.revision()==seam_revision&&lap.document().welds.front().definition==seam.definition,
+              "Seam Cancel changed width");
+    }
 #endif
     std::cout<<"Assembly weld UI passed\n";return 0;
 } catch(const std::exception& e){std::cerr<<"Assembly weld UI failed: "<<e.what()<<'\n';return 1;}

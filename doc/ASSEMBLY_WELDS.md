@@ -3,7 +3,7 @@
 ## What works now
 
 The ISO 2553 symbol family includes fillet, square butt, single-V, single-bevel
-and resistance spot indications. The [symbol guide](SYMBOLS_USER_GUIDE.md#resistance-spot-weld)
+and resistance spot and seam indications. The [symbol guide](SYMBOLS_USER_GUIDE.md#resistance-spot-weld)
 describes full-size spot rows and [intermittent weld segments](SYMBOLS_USER_GUIDE.md#intermittent-welds-in-an-assembly-sketch)
 in Assembly Sketches. The native circles and line segments use the existing
 file format and can be edited independently. They do not create an
@@ -13,7 +13,7 @@ associative joint, a manufacturing procedure or solver constraints.
 
 In the active Assembly, choose **Weld**. In **Weld representation**, choose
 **Weld symbol (ISO 2553)** to open the existing symbol and attachment
-editor, including its resistance spot variant. This creates an indication
+editor, including resistance spot and seam variants. This creates an indication
 with zero added mass. For a joint, keep **3D weld** and pick one
 planar face on each of two immediate Part occurrences. Use the eye to inspect a face or
 click its field to replace it. The wire shows the pending shape. Only
@@ -56,6 +56,17 @@ do not update the indication.
   rotation by the right-hand rule. Check the preview circles. Each disc
   must fit inside both trimmed faces, clear of holes and other spots.
   The joint connects existing material and adds no mass or filler.
+
+* For a **resistance seam weld**, create an Assembly Sketch in the plane
+  where the two sheets touch, before creating the weld. Draw a single
+  connected, unbranched path of line segments and circular arcs. In the
+  weld editor, pick both opposing planar faces, choose that Sketch in
+  **Seam path** and enter the full **Seam width**. Inspect the path with
+  the eye. Each arc radius must exceed half the width. The preview
+  shows individual strokes. Confirm to merge them into one contact.
+  The entire strip, including its round ends, must lie on both faces,
+  clear of holes and other resistance contacts. Recheck the joint with
+  **Regenerate** after an edit or a source replacement.
 
 For deposits the operation checks the entire contact strips and rejects metal crossing
 existing solids. For a failed calculation, adjust the inputs or cancel.
@@ -100,6 +111,19 @@ including the midside nodes of quadratic elements. The rest of the touching
 Part surfaces stay independent. A weld symbol or Sketch line has no solid
 and cannot transfer load. Welds inside a subassembly belong to studies
 defined there.
+
+For a **resistance seam**, include both sheets and the weld in Solid FEM.
+The mesher uses the union of planar strokes offset by half the width on
+each side of the path. Only that patch is bonded. Avoid adding a separate
+bond across the whole overlap. An isolated straight path of length 24 mm
+and width 4 mm has contact area 96 + 4π mm². Like a spot, the interface
+adds no mass. The ideal bond does not predict weld failure or residual stress.
+
+Assembly payload 83 accepts a seam record with version 1 and the persistent
+Sketch ID. The existing size field stores full width. Reopening retains the
+last outline. The exact FEM patch can be rebuilt from the Sketch and faces.
+Older weld kinds omit the seam record. Use a build supporting seams to
+open files that contain this type.
 
 For a resistance spot joint, the mesher partitions the interface along
 the circles. Only nodes on the two matching disc patches are shared,

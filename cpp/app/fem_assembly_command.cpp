@@ -99,7 +99,7 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
             const auto it=std::ranges::find(doc.welds,selected.weld_id,&assembly::Weld::id);
             if(it==doc.welds.end()||!doc.history_visible(it->id)||it->suppressed||!it->calculated()||!it->route)
                 throw std::invalid_argument("The selected weld is unavailable. Repair it or clear it in the FEM study.");
-            if(it->definition.is_spot()!=selected.spot||it->definition.material!=selected.material)
+            if(it->definition.resistance()!=selected.spot||it->definition.material!=selected.material)
                 throw std::invalid_argument("The weld material changed. Select the weld again in FEM properties.");
             workspace::fem_weld_supports(value,*it,catalog->bodies,
                 [](const auto& body)->const kernel::BodyResult&{return body.geometry.get();});
@@ -148,10 +148,10 @@ void AssemblyWorkspaceWindow::show_assembly_fem_properties(const std::string& id
             }
         }
         dialog->add_weld(weld.id,number,d.kind==assembly::WeldDefinition::Kind::Fillet,std::move(labels),
-            d.material,bodies,[root,id=weld.id,material=d.material,spot=d.is_spot()]{
+            d.material,bodies,[root,id=weld.id,material=d.material,spot=d.resistance()]{
                 if(spot)return assembly::FemWeldSelection{id,{},0,0,true};
                 return read_weld_elasticity(root,id,material);
-            },d.is_spot()?d.count:0,d.size,d.kind==assembly::WeldDefinition::Kind::FlareBevel?1:d.kind==assembly::WeldDefinition::Kind::FlareV?2:0);
+            },d.is_spot()?d.count:0,d.size,d.kind==assembly::WeldDefinition::Kind::FlareBevel?1:d.kind==assembly::WeldDefinition::Kind::FlareV?2:0,d.is_seam());
     }
     for(const auto& old:initial.welds)
         if(std::ranges::find(doc.welds,old.weld_id,&assembly::Weld::id)==doc.welds.end())

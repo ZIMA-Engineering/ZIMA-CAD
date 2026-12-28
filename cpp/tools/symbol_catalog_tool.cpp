@@ -292,6 +292,31 @@ void append_resistance_spot(symbols::Definition& family) {
     family.validate();
 }
 
+void append_resistance_seam(symbols::Definition& family) {
+    if(family.id!="ze:welding:iso2553:family"||!family.reference_line_layout||
+            family.reference_line_layout->columns.size()!=3||family.variants.contains("SEAM/interface"))
+        throw std::invalid_argument("Expected the original welding family without a resistance seam");
+    const std::string prefix="ze:welding:iso2553:SEAM:interface:";
+    auto width=sketch(prefix+"width"),glyph=sketch(prefix+"glyph"),length=sketch(prefix+"length");
+    text(width,"value","5",0,1);
+    text(length,"value","50",0,1);
+    glyph.points.push_back({"center",3,0,true});
+    glyph.circles.push_back({"seam","center",2,false});
+    family.pens[glyph.id]["seam"]="yellow";
+    line(glyph,"top",0,1,6,1);line(glyph,"bottom",0,-1,6,-1);
+    family.fields["Seam width"]={width.id,"value",{"3","4","5","6","8"},true};
+    family.fields["Seam length"]={length.id,"value",{"","25","50","100"},true};
+    auto& row=family.variants["SEAM/interface"];
+    row.sketches={width.id,glyph.id,length.id};
+    row.text_values={{"Seam width","5"},{"Seam length","50"}};
+    for(std::size_t i=0;i<row.sketches.size();++i)
+        family.reference_line_layout->columns[i].push_back(row.sketches[i]);
+    family.sketches.push_back(std::move(width));
+    family.sketches.push_back(std::move(glyph));
+    family.sketches.push_back(std::move(length));
+    family.validate();
+}
+
 // Direction of the bisector and half-angle define a genuine native arc.
 void weld_arc(sketcher::Sketch& s,const std::string& id,double x,double y,
               double radius,double middle,double half) {
@@ -360,12 +385,13 @@ void append_weld_profiles(symbols::Definition& family) {
 
 // Extend the issued library in place, retaining every existing Body, Sketch,
 // Family binding and document ID. Run on a staged factory copy.
-void extend_welding_library(const std::filesystem::path& file,bool profiles=false) {
+void extend_welding_library(const std::filesystem::path& file,bool profiles=false,bool seam=false) {
     auto part=document::PartDocument::load(file);
     auto definition=symbols::native_definition(part,false);
     const auto previous=definition.sketches.size();
     const auto existing=definition.variants;
-    if(profiles)append_weld_profiles(definition);
+    if(seam)append_resistance_seam(definition);
+    else if(profiles)append_weld_profiles(definition);
     else append_resistance_spot(definition);
     auto table=document::parse_family_table(part.family_table);
     auto bodies=part.body_history;
@@ -418,6 +444,10 @@ int main(int argc,char** argv) {
     try {
         if(argc==3&&std::string(argv[1])=="--add-weld-profiles") {
             extend_welding_library(std::filesystem::u8path(argv[2]),true);
+            return 0;
+        }
+        if(argc==3&&std::string(argv[1])=="--add-resistance-seam") {
+            extend_welding_library(std::filesystem::u8path(argv[2]),false,true);
             return 0;
         }
         if(argc==3&&std::string(argv[1])=="--add-resistance-spot") {
@@ -614,6 +644,7 @@ int main(int argc,char** argv) {
         definitions.push_back({root/"geometric-tolerances/ZE-DATUM-FEATURE.symz",datum_feature()});
         auto family=combined_family(welds,"ze:welding:iso2553:family","ZE-WELDING-ISO2553");
         append_resistance_spot(family);
+        append_resistance_seam(family);
         append_weld_profiles(family);
         definitions.push_back({root/"welding/ZE-WELDING-ISO2553.symz",std::move(family)});
         int variants=0;for(const auto& entry:definitions)variants+=int(entry.second.variants.size());

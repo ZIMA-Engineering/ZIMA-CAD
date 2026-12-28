@@ -302,7 +302,7 @@ private:
     QComboBox* contour_{};
     std::string selected_variant() const {
         auto key=variant_->currentData().toString().toStdString();
-        if(contour_&&contour_->currentIndex()>0&&!symbols::is_interface_spot(definition_,key)) {
+        if(contour_&&contour_->currentIndex()>0&&!symbols::is_interface_weld(definition_,key)) {
             const auto offset=key.find('/');
             if(offset!=std::string::npos) {
                 const auto full=key.substr(0,offset)+"/"+contour_->currentData().toString().toStdString()+key.substr(offset);
@@ -314,7 +314,7 @@ private:
     void update_preview(){
         if(definition_.id=="ze:welding:iso2553:family")show_submission_error({});
         const auto key_variant=selected_variant();
-        if(contour_)presentation_form_->setRowVisible(contour_,!symbols::is_interface_spot(definition_,key_variant));
+        if(contour_)presentation_form_->setRowVisible(contour_,!symbols::is_interface_weld(definition_,key_variant));
         const auto& row=definition_.variants.at(key_variant);
         const bool segments=use_seam_layout(key_variant);
         if(datum_hint_)datum_hint_->setVisible(!definition_.fields.contains("Primary datum")||std::ranges::find(row.sketches,definition_.fields.at("Primary datum").sketch_id)==row.sketches.end());

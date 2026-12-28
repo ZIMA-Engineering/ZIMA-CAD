@@ -9,6 +9,7 @@
 #include "sketch_properties_dialog.hpp"
 #include "document_tools_dialogs.hpp"
 #include "../tests/profile_solid_fixture.hpp"
+#include "../tests/sweep_test_support.hpp"
 #include <zima/document/body_flexibility.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <zima/ui/reference_cell.hpp>
@@ -48,6 +49,89 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
     const auto original=ApplicationSettings::load(QDir::currentPath());
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HOSE_ONLY")) {
+            for(const auto* lang:{"cs","en","de","fr","ru","it","pl"}) {
+                QTemporaryDir base;
+                QSettings ini(base.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",lang);
+                ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
+                const auto settings=ApplicationSettings::load(base.path());apply_application_translations(application,settings);
+                AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()),base.path());
+                window.resize(1440,970);window.show();flush();
+                auto part=document::PartDocument::create_default();
+                const auto body=part.body_history.create_body("Hose");
+                auto sweep=test_support::sweep_fixture(document::FeatureKind::Sweep3D);
+                part.history.push_back(sweep);part.insert_history_entry(document::PartHistoryKind::Feature,sweep.id);
+                part.resolve_constructions();
+                kernel::OcctKernel engine;
+                const auto file=directory/("hose-"+std::string(lang)+".prtz");
+                part.save(file,engine.evaluate_history(part.kernel_operations()));
+                check(window.open_document_path(QString::fromStdWString(file.wstring())),"Hose GUI open");flush();
+                auto& session=window.workspace_.open_part(part.document_id)->session;
+                const auto calc=kernel::body_calculation_count.load();
+                window.show_flexibility_properties(body);flush();
+                auto* editor=dynamic_cast<FlexibilityDefinitionDialog*>(window.properties_dialog_);
+                check(editor,"Hose GUI editor");
+                auto* kind=editor->findChild<QComboBox*>("flexibilityKind");
+                kind->setCurrentIndex(3);flush();
+                check(kind->currentText()==settings.qt_translations.value("Hose or cable"),"Hose label");
+                check(!editor->findChild<QTableWidget*>("flexibilityAttachments")->isVisible(),"Spring attachments visible");
+                const auto& faces=window.viewer_->mesh().triangle_references;
+                check(!faces.empty(),"Missing hose face");
+                viewer::ViewerCandidate pick;pick.kind=viewer::CandidateKind::Face;
+                pick.owner_id=faces[0].owner_id;pick.semantic_key=faces[0].semantic_key;
+                editor->set_reference(pick);flush();
+                check(editor->pending.regions.size()==1&&!editor->pending.regions[0].face&&
+                      editor->pending.regions[0].feature_id==sweep.id,"Sweep face did not bind hose");
+                editor->findChild<QDoubleSpinBox*>("hoseRadius")->setValue(4);
+                editor->findChild<QDoubleSpinBox*>("hoseBias")->setValue(.6);flush();
+                auto* test=editor->findChild<QPushButton*>("tryFlexibilityButton");
+                test->click();flush();
+                check(test->isChecked()&&session.document().flexibility.empty(),"Hose trial committed or rejected");
+                auto* view=window.viewer_;
+                auto* controller=FlexibilityMotionController::find(&window);
+                check(controller&&controller->active(),"No hose control");
+                view->set_camera_frame({0,60,10},{0,-1,0},{1,0,0},viewer::ProjectionMode::Orthographic,32,45);
+                flush();view->grabFramebuffer();
+                const auto grip=view->motion_control_handle_position();
+                check(grip.has_value(),"Invisible hose grip");
+                const auto original_vertices=view->mesh().vertices;
+                const auto mouse=[&](QEvent::Type type,double dx) {
+                    const QPointF p=*grip+QPointF(dx,0);
+                    QMouseEvent event(type,p,view->mapToGlobal(p.toPoint()),
+                        type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,
+                        type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
+                    QApplication::sendEvent(view,&event);flush();
+                };
+                mouse(QEvent::MouseButtonPress,0);
+                mouse(QEvent::MouseMove,-32);
+                check(controller->coordinate()<0&&view->mesh().vertices!=original_vertices,"No hose drag");
+                const double previous=controller->coordinate();
+                mouse(QEvent::MouseMove,-50);
+                check(controller->coordinate()<previous,"Repeated drag failed");
+                mouse(QEvent::MouseMove,32);
+                check(controller->coordinate()==0&&view->mesh().vertices==original_vertices,"Taut hose moved past grip");
+                check(window.state_->text()==settings.qt_translations.value("The hose or cable is taut. Further extension is blocked."),
+                      "Hose stop feedback");
+                mouse(QEvent::MouseButtonRelease,32);
+                test->click();flush();
+                if(auto output=qEnvironmentVariable("ZIMA_HOSE_CAPTURES");!output.isEmpty())editor->grab().save(output+"/hose-"+lang+".png");
+                editor->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(!window.properties_dialog_&&session.document().flexibility.size()==1,"Hose GUI OK");
+                const auto def=session.document().flexibility[0];const auto rev=session.revision();
+                check(def.minimum_bend_radius==4&&std::abs(def.bow_bias-.6)<1e-8,"GUI lost hose settings");
+                for(bool cancel:{true,false}) {
+                    window.show_flexibility_properties(def.id);flush();
+                    auto* edit=dynamic_cast<FlexibilityDefinitionDialog*>(window.properties_dialog_);
+                    if(cancel)edit->findChild<QDoubleSpinBox*>("hoseRadius")->setValue(2);
+                    edit->buttons()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();flush();
+                    check(!window.properties_dialog_&&session.revision()==rev,"Hose Cancel/unchanged OK");
+                }
+                check(session.undo()&&session.document().flexibility.empty()&&session.redo()&&
+                      session.document().flexibility.front()==def&&kernel::body_calculation_count.load()==calc,"Hose GUI Undo/Redo");
+                session.mark_saved();window.close();flush();std::cout<<"Hose GUI passed "<<lang<<std::endl;
+            }
+            return 0;
+        }
         if(const auto file=qEnvironmentVariable("ZIMA_VERIFY_LEAF_AXLE");!file.isEmpty()) {
 #include "leaf_axle_ui_verification.inc"
             return 0;

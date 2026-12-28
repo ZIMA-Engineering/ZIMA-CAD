@@ -75,7 +75,7 @@ kernel::ViewerMesh Placement::viewer_mesh(std::optional<double> paper_frame_angl
         kernel::AnnotationStroke info;info.contact=frame.origin;
         info.grip=frame.world({symbol.x,symbol.y,offset_z});info.arrow_length=arrow_length;info.perpendicular=perpendicular_leader||leader_ending==LeaderEnding::Triangle;
         info.framed=definition.frame_layout.has_value();
-        info.all_around=weld_all_around&&definition.reference_line_layout&&!is_interface_spot(definition,symbol.variant);
+        info.all_around=weld_all_around&&definition.reference_line_layout&&!is_interface_weld(definition,symbol.variant);
         info.short_shelf=short_shelf&&!structured;info.shelf_length=shelf_length;
         info.kind=reference?static_cast<int>(reference->kind):2;
         if(info.kind==3)info.kind=0;

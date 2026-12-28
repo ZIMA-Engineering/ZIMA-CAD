@@ -338,6 +338,15 @@ The opposite-side row lies on the dashed reference line. These definitions cover
 single- and double-sided elementary indications; mixed-type combined welds, site flags,
 finish/contour symbols and process tails are not provided by this catalog.
 
+### Resistance seam weld
+
+In the welding family choose **Resistance seam weld** and enter the width
+and path length. The circle between parallel strokes is the seam indication.
+When deriving the symbol from an [Assembly weld](ASSEMBLY_WELDS.md),
+the length follows the centreline, including arcs. The two round ends of
+the contact strip do not increase the indicated length. Inserting a symbol
+alone creates an annotation. Create the actual joint in the Assembly for FEM.
+
 ### Resistance spot weld
 
 Select **Symbol**, open `welding/ZE-WELDING-ISO2553.symz` and choose
