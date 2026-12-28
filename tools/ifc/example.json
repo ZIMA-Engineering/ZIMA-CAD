@@ -7,6 +7,7 @@
       "id": "A",
       "source": "SKETCH_CONCENTRIC_RING.prtz",
       "class": "IfcPipeSegment",
+      "representation": "straight_pipe",
       "system": "Feed",
       "origin_mm": [
         100,
@@ -38,6 +39,7 @@
       "id": "B",
       "source": "SKETCH_CONCENTRIC_RING.prtz",
       "class": "IfcPipeSegment",
+      "representation": "straight_pipe",
       "system": "Feed",
       "origin_mm": [
         100,

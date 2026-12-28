@@ -18,6 +18,8 @@ import export_coordination as exporter
 class Coordination(unittest.TestCase):
     def setUp(self):
         self.job = json.loads(Path(__file__).with_name("example.json").read_text())
+        for item in self.job["products"]:
+            item.pop("representation")
         self.snapshot = patch.object(exporter, "snapshot", return_value=(
             "source-document", {"material": "S235JR", "private": "do not export"},
             ([(0., 0., 0.), (20., 0., 0.), (0., 20., 0.), (0., 0., 10.)],
@@ -62,6 +64,22 @@ class Coordination(unittest.TestCase):
         def identities(f):
             return {x.Name: x.GlobalId for x in f.by_type("IfcProduct")}
         self.assertEqual(identities(model), identities(again))
+
+    def test_swept_pipe(self):
+        for item in self.job["products"]:
+            item["representation"] = "straight_pipe"
+        self.read.return_value = ("source-document", {"material": "S235JR"}, (5., 10., 10.))
+        model = self.convert()
+        self.assertEqual(len(model.by_type("IfcExtrudedAreaSolid")), 2)
+        self.assertFalse(model.by_type("IfcTriangulatedFaceSet"))
+        for solid in model.by_type("IfcExtrudedAreaSolid"):
+            self.assertEqual(solid.SweptArea.Radius, 10.)
+            self.assertEqual(solid.SweptArea.WallThickness, 5.)
+            self.assertEqual(solid.Depth, 10.)
+        self.job["connections"] = []
+        self.job["products"][0]["ports"][0]["origin_mm"] = [0, 0, 9.9]
+        with self.assertRaises(ValueError):
+            self.convert()
 
     def test_reject(self):
         for key, value in (("id", "A"), ("origin_mm", [100, 200, 3011]),

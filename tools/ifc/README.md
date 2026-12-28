@@ -52,6 +52,7 @@ its entire visible snapshot as a single mesh, including any visible building.
 | Field | Meaning |
 | --- | --- |
 | `source`, `id`, `class` | Native .prtz or .asmz relative to the job, unique occurrence identifier and IFC class |
+| `representation` | Default `mesh` for coordination, or explicit `straight_pipe` for an eligible native pipe segment |
 | `origin_mm`, `x`, `z` | Origin in the common project frame and perpendicular unit axes. Defaults are the identity frame. |
 | `parameters` | List of allowed shared user-parameter keys to copy as text. Source document ID is always included. |
 | `material` | Optional material label overriding the shared material parameter |
@@ -73,10 +74,20 @@ its entire visible snapshot as a single mesh, including any visible building.
 | Other explicit coordination object | IfcBuildingElementProxy |
 | Connector, system and connection | IfcDistributionPort, IfcDistributionSystem and IfcRelConnectsPorts |
 
-The tool uses `document.parameters.get` and `export.stl` in a private CLI
-session once per distinct source path. It reads the saved geometry in mm,
-writes IFC4 triangulated face sets and checks a reopened IFC file before
-creating the destination. The input limit is two million triangles per source.
+The example uses `straight_pipe`. This requires one valid one-sided
+extrusion of two concentric circles sharing an origin point, with identity
+Body and Feature frames, an internal XY profile and no draft. Native
+`feature.get` and `sketch.entity.get` supply depth and radii. The tool
+writes an IfcCircleHollowProfileDef and IfcExtrudedAreaSolid and rejects
+off-axis, duplicate or incorrectly oriented end ports. An unsupported
+profile fails this explicit request. Use a separate occurrence transform
+to position or rotate the pipe.
+
+For other products the tool uses `export.stl` and writes IFC4 triangulated
+face sets with a limit of two million triangles per source. Reimport of
+these meshes may produce many separate surface products. The tool reads
+`document.parameters.get`, caches source data by path and representation
+for the job, checks a reopened IFC file and creates a new destination.
 Positions are independent of the mesh. Port origins and directions come from
 the job. Reuse an ID only for the same object. Occurrence, system and port
 GUIDs are deterministic for the project UUID. Relationship GUIDs may change.
@@ -93,10 +104,13 @@ regenerated analytical volume and zero material mass even at a nonzero density.
 The export trial used two instances of a recovered ZIMA-CAD tube, one system
 and one port connection. IfcOpenShell reopened the file, found both ports at
 (100, 200, 3010) mm and world bounds (90, 190, 3000) to (110, 210, 3020) mm.
-The schema and EXPRESS checks reported no errors. IfcConvert accepted the
-result for STEP conversion. The independent Python tests use synthetic
-triangles, check placement and parameter selection, and reject incompatible
-port and identity edits.
+The schema and EXPRESS checks reported no errors. In the analytical case
+IfcConvert generated two closed manifold solids. ZIMA-CAD imported, saved,
+regenerated and exported them again. OCCT reported two valid solids with
+volume 4,712.388980384482 mm³ versus 4,712.388980384691 mm³ before the
+native round trip. The bounding coordinates were unchanged. The Python
+tests cover both representations, placement, parameter selection and
+rejection of incompatible port and identity edits.
 
 Tessellated coordination output has finite chord error. It cannot certify
 an analytical pipe diameter or the identity of an authoring face. Full BIM
