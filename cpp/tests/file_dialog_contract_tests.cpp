@@ -45,7 +45,7 @@ int main(int argc,char** argv) {
             std::ofstream(directory.filePath(name).toStdString())<<"";
         for(int mode=0;mode<3;++mode) {
             parent.setProperty("instanceWorkingDirectory",mode==1?directory.path():library);
-            bool places=false,filters=true;
+            bool places=false,filters=true,drive_names=false,drive_places=false;
             QTimer::singleShot(500,&parent,[&] {
                 auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
                 if(!dialog)return;
@@ -59,6 +59,25 @@ int main(int argc,char** argv) {
                 for(const auto place:{QStandardPaths::DownloadLocation,QStandardPaths::DesktopLocation,QStandardPaths::DocumentsLocation}) {
                     const auto path=QStandardPaths::writableLocation(place);
                     if(!path.isEmpty()&&QFileInfo(path).isDir())places&=urls.contains(QUrl::fromLocalFile(path));
+                }
+                {
+                    auto* proxy=dialog->proxyModel();
+                    auto* files=proxy?qobject_cast<QFileSystemModel*>(proxy->sourceModel()):nullptr;
+                    drive_names=files&&proxy->rowCount()>0;
+                    drive_places=drive_names;
+                    for(int i=0;files&&i<proxy->rowCount();++i){
+                        const auto row=proxy->index(i,0);
+                        const auto source=proxy->mapToSource(row);
+                        const auto path=files->filePath(source);
+                        const auto label=row.data().toString().trimmed();
+                        const auto native=source.data().toString().trimmed();
+                        drive_names&=!label.isEmpty()&&
+                            label==(native.isEmpty()?QDir::toNativeSeparators(path):native)&&
+                            row.data(QFileSystemModel::FilePathRole).toString()==path;
+#ifdef Q_OS_WIN
+                        if(QFileInfo(path).isDir())drive_places&=urls.count(QUrl::fromLocalFile(path))==1;
+#endif
+                    }
                 }
                 if(mode==0) {
                     auto* proxy=dialog->proxyModel();
@@ -89,6 +108,8 @@ int main(int argc,char** argv) {
             if(mode==2)(void)zima::app::choose_directory(&child,"Directory",directory.path());
             check(places,"Home, working directory or ZIMA-CAD shortcut failed");
             check(filters,"STEP extension case filtered out");
+            check(drive_names,"Computer has blank or incorrect drive labels");
+            check(drive_places,"A drive is missing or repeated in Places");
         }
         for(const auto& name:QStringList{"part-23.prtz","Frame.02.asmz","Příruba.01.drwz","tool.7.toolz"}) {
             bool prefilled=false;

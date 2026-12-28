@@ -25,6 +25,7 @@
 #include <QStyle>
 #include <QTreeView>
 
+#include <algorithm>
 #include <utility>
 
 namespace zima::app {
@@ -61,7 +62,16 @@ public:
         // painting instead; never install them as a worker icon provider.
         if ((role == Qt::DisplayRole || role == Qt::ToolTipRole) && index.column() == 0) {
             if (const auto* files = qobject_cast<const QFileSystemModel*>(sourceModel())) {
-                const auto info=files->fileInfo(mapToSource(index));
+                const auto source=mapToSource(index);
+                // Computer rows are volumes. fileName() is empty at a drive
+                // root. Keep the system label and never probe its 0000-index.
+                if(source.isValid()&&!source.parent().isValid()){
+                    const auto path=files->filePath(source);
+                    if(role==Qt::ToolTipRole)return QDir::toNativeSeparators(path);
+                    const auto label=source.data(Qt::DisplayRole).toString();
+                    return label.trimmed().isEmpty()?QDir::toNativeSeparators(path):label;
+                }
+                const auto info=files->fileInfo(source);
                 if(info.isDir()){
                     const QString path=info.absoluteFilePath();
                     if(role==Qt::ToolTipRole)return path;
@@ -212,6 +222,19 @@ int exec_with_places(QFileDialog& dialog) {
     add(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),QObject::tr("Downloads"),resource_icon("storage-download"));
     add(QStandardPaths::writableLocation(QStandardPaths::DesktopLocation),QObject::tr("Desktop"),dialog.style()->standardIcon(QStyle::SP_DesktopIcon));
     add(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation),QObject::tr("Documents"),resource_icon("web-folder"));
+#ifdef Q_OS_WIN
+    // Include mapped drives in this dialog only. Compare the drive paths
+    // lexically so enumeration never requests network volume metadata.
+    for(const auto& drive:QDir::drives()){
+        const auto path=drive.filePath();
+        const auto url=QUrl::fromLocalFile(path);
+        if(std::any_of(urls.cbegin(),urls.cend(),[&](const auto& place){
+            return place.toLocalFile().compare(path,Qt::CaseInsensitive)==0;
+        }))continue;
+        urls.append(url);
+        labels.insert(url,{QDir::toNativeSeparators(path),{}});
+    }
+#endif
     for(const auto& url:original)if(!urls.contains(url))urls.append(url);
     dialog.setSidebarUrls(urls);
     if(auto* sidebar=dialog.findChild<QListView*>("sidebar")) {
