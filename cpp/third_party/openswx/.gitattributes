@@ -1,0 +1,2 @@
+# Preserve upstream formatting in vendored pugixml.
+pugixml/src/pugixml.cpp -whitespace

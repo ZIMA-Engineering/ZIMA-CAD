@@ -3,8 +3,9 @@
 ## SolidWorks, Autodesk and IFC
 
 Choose **File → Import** in a Part or Assembly. Alternatively enable external
-files in the file manager and double-click a supported source. Install the
-[optional converters](development/20261228-cad-interchange.md) before use.
+files in the file manager and double-click a supported source. Windows
+includes the SolidWorks reader. For other external readers, see
+[converter setup](development/20261228-cad-interchange.md).
 The command runs local software with your account permissions. Use trusted
 models and converter installations.
 

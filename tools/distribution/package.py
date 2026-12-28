@@ -413,6 +413,17 @@ def native_factory_assets(runtime):
                   if path.is_file() and path.suffix.lower() in extensions)
 
 
+def verify_solidworks_reader(runtime, env):
+    # Test the deployed binary with the clean runtime DLL search path.
+    for notice in ('OpenSWX.txt', 'pugixml.txt'):
+        if not (runtime / 'licenses' / notice).stat().st_size:
+            raise ValueError('Empty converter license: ' + notice)
+    check = run([runtime / 'swx2step.exe', '--help'], cwd=runtime, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    if b'Usage: swx2step' not in check.stderr + check.stdout:
+        raise ValueError('Unexpected SolidWorks converter in Windows runtime')
+
+
 def smoke(root, version, gui=True):
     linux = os.name != 'nt'
     runtime = root / ('linux' if linux else 'windows') / version
@@ -420,6 +431,8 @@ def smoke(root, version, gui=True):
     suffix = '' if linux else '.exe'
     launcher = root / ('ZIMA-CAD.sh' if linux else 'ZIMA-CAD.exe')
     env = clean_environment(runtime)
+    if not linux:
+        verify_solidworks_reader(runtime, env)
     project = root / 'Projects' / 'package-smoke'
     project.mkdir(parents=True)
     selected = run([launcher, '-Check'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15).stdout
@@ -684,7 +697,7 @@ def package(args):
         # files below their staging source. Runtime assets must come from Git too.
         committed_source = root / 'source' / version
         export_source(ROOT, commit, committed_source)
-        for exe in ('zima-cad-cpp.exe', 'zima-cad-cli.exe', 'zima-cad-update.exe'):
+        for exe in ('zima-cad-cpp.exe', 'zima-cad-cli.exe', 'zima-cad-update.exe', 'swx2step.exe'):
             shutil.copy2(build / exe, runtime / exe)
         if args.gmsh_sdk:
             shutil.copy2(gmsh_dll, runtime / gmsh_dll.name)
@@ -708,6 +721,9 @@ def package(args):
         shutil.copy2(source / 'LICENSE', root / 'LICENSE')
         shutil.copy2(source / 'LICENSE', licenses / 'ZIMA-CAD.txt')
         shutil.copy2(source / 'cpp/third_party/qtkeychain/COPYING', licenses / 'qtkeychain.txt')
+        reader = committed_source / 'cpp/third_party/openswx'
+        shutil.copy2(reader / 'LICENSE', licenses / 'OpenSWX.txt')
+        shutil.copy2(reader / 'pugixml/LICENSE.md', licenses / 'pugixml.txt')
         shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE', licenses / 'simdjson.txt')
         shutil.copy2(source / 'cpp/third_party/simdjson/LICENSE-MIT', licenses / 'simdjson-MIT.txt')
         shutil.copy2(source / 'cpp/third_party/qdxf/LICENSE', licenses / 'ZIMA-libqdxf-libdxfrw.txt')

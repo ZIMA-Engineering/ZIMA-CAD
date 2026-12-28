@@ -32,8 +32,11 @@ would still require a Parasolid reader.
 
 ## Converter setup
 
-Install a trusted converter independently. Use a full path in the environment
-or the layout relative to the application executable below. Do not copy
+Windows builds include swx2step beside the GUI and CLI. Import does not
+require installation, a preference or a PATH entry. An explicit absolute
+ZIMA_OPENSWX path overrides the bundled copy. The remaining readers and the
+Linux SolidWorks reader require independent installation. Use a full path
+in the environment or the layout below. Do not copy
 foreign Qt or OCCT DLLs into the ZIMA-CAD executable directory.
 
 | Variable | Windows development layout | Tested build |

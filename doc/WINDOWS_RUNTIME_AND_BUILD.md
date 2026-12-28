@@ -96,6 +96,22 @@ this kit. The packager rejects Qt dependencies outside the selected SDK and
 includes its provenance and SPDX notices. Both the main executable and
 `QtWebEngineProcess.exe` participate in native dependency closure validation.
 
+## Bundled SolidWorks reader
+
+Both Windows application targets build `swx2step.exe` from the
+[pinned source subset](../cpp/third_party/openswx/README.zima.md). The reader
+uses its own UTF-8 process manifest so that assembly paths can include
+characters outside the Windows system code page. The host retains its own
+settings. Keep the executable beside the applications. Include it in DLL
+discovery and carry OpenSWX and pugixml notices under `licenses`.
+The extracted package check runs the converter with a clean search path.
+
+For the import check, remove `ZIMA_OPENSWX` from the test process and
+use a saved SLDPRT and a complete SLDASM in a Unicode folder. Import each,
+undo, redo, save and reopen the native documents. Confirm that a missing
+component cannot publish a partial assembly. The reader converts saved
+geometry. Check the result against the source before use.
+
 ## Optional DWG reader
 
 Use `-LibreDwg <directory>` with the Windows builder. Populate that directory

@@ -12,6 +12,31 @@ import zipfile
 import package
 
 
+class SolidWorksReaderTests(unittest.TestCase):
+    def test_verify_deployed_reader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            notices = runtime / 'licenses'
+            notices.mkdir()
+            env = {'PATH': str(runtime)}
+            with patch.object(package, 'run') as invoke:
+                with self.assertRaises(FileNotFoundError):
+                    package.verify_solidworks_reader(runtime, env)
+                (notices / 'OpenSWX.txt').write_text('MIT')
+                (notices / 'pugixml.txt').touch()
+                with self.assertRaises(ValueError):
+                    package.verify_solidworks_reader(runtime, env)
+                invoke.assert_not_called()
+                (notices / 'pugixml.txt').write_text('MIT')
+                invoke.return_value = subprocess.CompletedProcess([], 0, b'', b'Bad usage')
+                with self.assertRaises(ValueError):
+                    package.verify_solidworks_reader(runtime, env)
+                invoke.return_value = subprocess.CompletedProcess([], 0, b'', b'Usage: swx2step [options]')
+                package.verify_solidworks_reader(runtime, env)
+                self.assertEqual(invoke.call_args.args[0], [runtime / 'swx2step.exe', '--help'])
+                self.assertEqual(invoke.call_args.kwargs['env'], env)
+
+
 class PortableWebsiteTests(unittest.TestCase):
     def test_only_catalogue_recordings_are_remote(self):
         with tempfile.TemporaryDirectory() as tmp:
