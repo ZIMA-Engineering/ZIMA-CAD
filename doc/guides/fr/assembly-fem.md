@@ -27,3 +27,13 @@ Dans le plan de contact, tracez dans une esquisse d’assemblage un chemin conti
 Saisissez la largeur totale. Pour 4 mm, prévoyez 2 mm de chaque côté et autour des extrémités. La bande doit rester sur les deux tôles et éviter les trous. Validez par **OK**. Incluez les deux tôles et la soudure dans **FEM volumique**. Seule la bande transmet la charge, sans ajout de masse. Après modification de l’esquisse, régénérez l’assemblage et refaites le maillage.
 
 ![Soudure à la molette](../images/fr/seam.png)
+
+## Extrémités d’un cordon continu
+
+Sélectionnez les deux faces du joint. Dans une répétition d’assemblage, vous pouvez choisir une copie précise de la pièce. Pour un cordon droit, laissez **Sur toute la longueur** coché et activez **Limites du cordon**. Cliquez dans le champ de début ou de fin et choisissez une face, une arête droite ou un sommet. Un champ vide conserve l’extrémité initiale.
+
+Un plan coupe le cordon selon son inclinaison. Décochez le rognage de cette extrémité pour une coupe perpendiculaire au cordon. Un sommet est projeté sur l’axe du cordon. Pour une arête droite, le point le plus proche de l’axe est retenu. Si elle est parallèle, choisissez un sommet.
+
+Utilisez **Ajouter un tronçon** pour inclure l’autre côté de la nervure. Pour un double chanfrein, conservez la même face droite et choisissez le chanfrein opposé. Régénérez après un déplacement. Seules les faces du joint transmettent la charge.
+
+![Extrémités d’un cordon continu](../images/fr/weld-limits.png)

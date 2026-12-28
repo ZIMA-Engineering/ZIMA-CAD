@@ -1,5 +1,7 @@
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
+#include <zima/assembly/weld_support.hpp>
+#include <zima/kernel/pattern_geometry.hpp>
 #include <zima/kernel/calculated_topology.hpp>
 #include <BRepTools.hxx>
 #include <zima/document/helical_geometry.hpp>
@@ -29,6 +31,10 @@
 #include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopExp.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <limits>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <gp_Pln.hxx>
@@ -49,6 +55,7 @@ constexpr auto missing="Select one planar face on each of two different parts.";
 constexpr auto bad_route="The faces do not define a single straight weld path.";
 constexpr auto bad_fit="The weld does not fit the selected faces.";
 constexpr auto invalid="Invalid weld solid.";
+constexpr auto bad_limit="Select a crossing plane, a nonparallel straight edge or a vertex. The start must precede the end on a straight weld.";
 Vec3 vec(gp_XYZ p){return {p.X(),p.Y(),p.Z()};}
 gp_Pnt point(Vec3 v){return {v.x,v.y,v.z};}
 gp_Vec axis(Vec3 v){return {v.x,v.y,v.z};}
@@ -58,6 +65,35 @@ gp_Trsf placement(const ComponentPlacement& p) {
     result.SetValues(r[0],r[1],r[2],p.x,r[3],r[4],r[5],p.y,r[6],r[7],r[8],p.z);
     return result;
 }
+struct WeldPart {
+    const PartOccurrence* source;
+    gp_Trsf transform;
+};
+WeldPart weld_part(const AssemblyDocument& doc,const WeldFace& ref) {
+    const auto* part=doc.find_occurrence(ref.occurrence);
+    if(!part||part->source_missing||!part->placement_valid||is_skeleton(*part)||
+       !weld_support_current(*part,ref)||!part->calculated_source->calculation_errors.empty())reject(missing);
+    if(ref.pattern_path.empty())return {part,placement(part->placement)};
+
+    // Mirror pattern_body's order on the exact native shapes. The aggregate
+    // mesh has neither unique face keys nor authoritative surface geometry.
+    const auto path=InstancePath::decode(ref.pattern_path);
+    const auto* seed=weld_source(doc,*part,ref.pattern_path);
+    if(!seed||!seed->calculated_source->calculation_errors.empty())reject(missing);
+    const auto pattern=kernel::validated_pattern(*part->derived_copy->pattern);
+    for(unsigned i=1;i<pattern.count;++i) {
+        if(kernel::pattern_copy_id(pattern,i)!=path.occurrence_ids.front())continue;
+        if(!kernel::pattern_copy_enabled(pattern,i))break;
+        const auto origin=kernel::pattern_point({},pattern,i);
+        const auto x=kernel::pattern_vector({1,0,0},pattern,i);
+        const auto y=kernel::pattern_vector({0,1,0},pattern,i);
+        const auto z=kernel::pattern_vector({0,0,1},pattern,i);
+        gp_Trsf move;
+        move.SetValues(x.x,y.x,z.x,origin.x,x.y,y.y,z.y,origin.y,x.z,y.z,z.z,origin.z);
+        return {seed,placement(part->placement)*move*placement(seed->placement)};
+    }
+    reject(missing);
+}
 struct Support {
     TopoDS_Shape body;
     TopoDS_Face face;
@@ -66,19 +102,28 @@ struct Support {
     gp_Trsf transform;
     double radius{};
     gp_Vec direction;
+    bool inside{};
+    std::vector<TopoDS_Face> chain;
 };
-Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
-    const auto* part=doc.find_occurrence(ref.occurrence);
-    if(!part||part->source_document_id!=ref.document||part->source_missing||!part->placement_valid||
-       is_skeleton(*part)||part->source_kind!=ComponentSourceKind::Part||
-       !part->calculated_source->calculation_errors.empty())reject(missing);
+Support resolve(const AssemblyDocument& doc,const WeldFace& ref,bool allow_chain=false) {
+    const auto [part,transform]=weld_part(doc,ref);
     kernel::CalculatedBodyTopology native;
     try {
         native=kernel::read_calculated_body_topology(part->calculated_source.get(),
             {kernel::FaceReference{ref.owner,ref.key,{}}});
     } catch(const std::exception&){reject(missing);}
-    if(native.referenced_shapes.size()!=1||native.referenced_shapes[0].size()!=1)reject(missing);
-    const auto loc=TopLoc_Location(placement(part->placement));
+    if(native.referenced_shapes.size()!=1||native.referenced_shapes[0].empty())reject(missing);
+    const auto loc=TopLoc_Location(transform);
+    if(native.referenced_shapes[0].size()>1) {
+        if(!allow_chain)reject(missing);
+        Support result;result.body=native.shape.Moved(loc);
+        for(TopExp_Explorer it(native.shape,TopAbs_FACE);it.More();it.Next()) {
+            if(std::ranges::any_of(native.referenced_shapes[0],[&](const auto& f){return it.Current().IsSame(f);}))
+                result.chain.push_back(TopoDS::Face(it.Current().Moved(loc)));
+        }
+        if(result.chain.size()!=native.referenced_shapes[0].size())reject(missing);
+        return result;
+    }
     // A reference identifies a subshape, but material side follows the
     // oriented occurrence in the final solid, including reversed shells.
     TopoDS_Face face;
@@ -95,16 +140,16 @@ Support resolve(const AssemblyDocument& doc,const WeldFace& ref) {
         gp_Pnt p;gp_Vec du,dv;
         surface.D1(0.,0.,p,du,dv);
         const auto sign=face.Orientation()==TopAbs_REVERSED?-1.:1.;
-        if(du.Crossed(dv).Dot(radial)*sign<=0)reject(bad_fit);
-        return {native.shape.Moved(loc),face,{},cylinder.Location(),placement(part->placement),
-                cylinder.Radius(),gp_Vec(cylinder.Axis().Direction())};
+        const bool inside=du.Crossed(dv).Dot(radial)*sign<=0;
+        return {native.shape.Moved(loc),face,{},cylinder.Location(),transform,
+                cylinder.Radius(),gp_Vec(cylinder.Axis().Direction()),inside};
     }
     if(surface.GetType()!=GeomAbs_Plane)reject(missing);
     gp_Pnt origin;gp_Vec du,dv;
     surface.D1(0.,0.,origin,du,dv);
     gp_Vec normal=du.Crossed(dv).Normalized();
     if(face.Orientation()==TopAbs_REVERSED)normal.Reverse();
-    return {native.shape.Moved(loc),face,normal,origin,placement(part->placement)};
+    return {native.shape.Moved(loc),face,normal,origin,transform};
 }
 TopoDS_Shape common(const TopoDS_Shape& a,const TopoDS_Shape& b) {
     BRepAlgoAPI_Common both(a,b);
@@ -118,11 +163,11 @@ double volume(const TopoDS_Shape& s) {
     GProp_GProps props;BRepGProp::VolumeProperties(s,props,true);return std::abs(props.Mass());
 }
 struct Line {gp_Pnt a,b;};
-std::vector<Line> lines(const TopoDS_Shape& s) {
+std::vector<Line> lines(const TopoDS_Shape& s,bool straight_only=false) {
     std::vector<Line> out;
     for(TopExp_Explorer it(s,TopAbs_EDGE);it.More();it.Next()) {
         BRepAdaptor_Curve c(TopoDS::Edge(it.Current()));
-        if(c.GetType()!=GeomAbs_Line)reject(bad_route);
+        if(c.GetType()!=GeomAbs_Line){if(straight_only)continue;reject(bad_route);}
         out.push_back({c.Value(c.FirstParameter()),c.Value(c.LastParameter())});
     }
     return out;
@@ -131,7 +176,7 @@ std::vector<Line> lines(const TopoDS_Shape& s) {
 // untrimmed surfaces. Project along the plane normal (or the line of
 // centres) and use only the common, uninterrupted axial interval.
 WeldRoute flare_route(const Support& a,const Support& b,const WeldDefinition& d) {
-    if(!b.radius||(a.radius>0)!=(d.kind==WeldDefinition::Kind::FlareV))
+    if(a.inside||b.inside||!b.radius||(a.radius>0)!=(d.kind==WeldDefinition::Kind::FlareV))
         reject("Select the specified flat or rounded faces in order.");
     auto t=b.direction;
     if(a.radius?a.direction.Crossed(t).Magnitude()>1e-10:std::abs(a.normal.Dot(t))>1e-10)
@@ -199,6 +244,41 @@ WeldRoute flare_route(const Support& a,const Support& b,const WeldDefinition& d)
     frame.limit=std::max(0.,frame.limit);
     return frame;
 }
+// A rib aligned with the cylinder axis has a straight, finite root edge.
+// Its end can be tangent at mid-width, leaving a small gap at either flank.
+WeldRoute rib_route(const Support& plane,const Support& cylinder) {
+    if(plane.radius||cylinder.inside)reject(bad_route);
+    const auto u=plane.normal;
+    const auto z=cylinder.direction;
+    const auto radius=cylinder.radius;
+    const auto offset=gp_Vec(cylinder.origin,plane.origin).Dot(u);
+    if(offset<-tol||offset>=radius-tol)reject(bad_fit);
+    const double x=std::max(0.,offset),y=std::sqrt(radius*radius-x*x);
+    auto v=z.Crossed(u).Normalized();
+    std::optional<WeldRoute> chosen;
+    for(const auto& edge:lines(plane.face,true)) {
+        const auto along=gp_Vec(edge.a,edge.b);
+        if(along.Magnitude()<=tol||along.Crossed(z).Magnitude()>tol)continue;
+        const double h=gp_Vec(cylinder.origin,edge.a).Dot(v);
+        const double gap=std::abs(h)-y;
+        if(gap<-tol||(chosen&&gap>chosen->gap+tol))continue;
+        const auto up=h<0?-v:v;
+        const auto t=u.Crossed(up);
+        const auto start=along.Dot(t)>0?edge.a:edge.b;
+        const auto foot=start.Translated(-up*gap);
+        const auto generator=BRepBuilderAPI_MakeEdge(foot,foot.Translated(t*along.Magnitude())).Edge();
+        const auto spans=lines(common(generator,cylinder.face));
+        if(spans.empty())continue;
+        if(spans.size()!=1||(chosen&&std::abs(chosen->gap-gap)<=tol))reject(bad_route);
+        const auto& segment=spans.front();
+        const auto delta=gp_Vec(segment.a,segment.b);
+        const auto root=(delta.Dot(t)>0?segment.a:segment.b).Translated(up*gap);
+        chosen=WeldRoute{vec(root.XYZ()),vec(t.XYZ()),vec(u.XYZ()),vec(up.XYZ()),
+                         delta.Magnitude(),std::max(0.,gap),x,{0.,radius}};
+    }
+    if(!chosen)reject(bad_route);
+    return *chosen;
+}
 WeldRoute circular_route(const Support& a,const Support& b) {
     const auto& plane=a.radius?b:a;
     const auto& cylinder=a.radius?a:b;
@@ -210,16 +290,18 @@ WeldRoute circular_route(const Support& a,const Support& b) {
     BRepAdaptor_Curve curve(TopoDS::Edge(it.Current()));
     it.Next();if(it.More()||curve.GetType()!=GeomAbs_Circle)reject(bad_route);
     const auto circle=curve.Circle();
-    const auto z=a.radius?-plane.normal:plane.normal;
+    auto z=a.radius?-plane.normal:plane.normal;
+    if(cylinder.inside)z.Reverse();
     auto start=curve.Value(circle.Axis().Direction().Dot(gp_Dir(z))>0?curve.FirstParameter():curve.LastParameter());
     // A full circle has no physical end. Use its authored cylindrical
     // frame, independent of Boolean section edge ordering and placement.
     if(std::abs(curve.LastParameter()-curve.FirstParameter()-2*std::numbers::pi)<1e-10)
         start=circle.Location().Translated(gp_Vec(BRepAdaptor_Surface(cylinder.face).Cylinder().XAxis().Direction())*circle.Radius());
     const auto radial=gp_Vec(circle.Location(),start).Normalized();
+    const auto normal=cylinder.inside?-radial:radial;
     const double angle=curve.LastParameter()-curve.FirstParameter();
     WeldRoute r{vec(start.XYZ()),vec(z.Crossed(radial).XYZ()),
-        vec((a.radius?plane.normal:radial).XYZ()),vec((a.radius?radial:plane.normal).XYZ()),angle*circle.Radius()};
+        vec((a.radius?plane.normal:normal).XYZ()),vec((a.radius?normal:plane.normal).XYZ()),angle*circle.Radius()};
     r.axis=vec(z.XYZ());r.centre=vec(circle.Location().XYZ());r.angle=angle;
     return r;
 }
@@ -305,7 +387,9 @@ WeldRoute groove_route(const Support& a,const Support& b,const WeldDefinition& d
     const bool half=d.kind==WeldDefinition::Kind::SingleBevel;
     auto u=half?a.normal:(a.normal-b.normal).Normalized();
     auto v=(b.normal-u*b.normal.Dot(u)).Normalized();
-    const auto first=lines(a.face),second=lines(b.face);
+    // Circular cutouts and distant corner rounds need not belong to the
+    // straight run. prism() verifies both contact strips against the full trims.
+    const auto first=lines(a.face,true),second=lines(b.face,true);
     if(first.empty()||second.empty())reject(bad_fit);
     if(!half) {
         const auto toe=[&](const auto& edges) {
@@ -356,7 +440,13 @@ WeldRoute groove_route(const Support& a,const Support& b,const WeldDefinition& d
 WeldRoute route(const Support& a,const Support& b,const WeldDefinition& d) {
     if(d.is_groove())return groove_route(a,b,d);
     if(d.is_flare())return flare_route(a,b,d);
-    if(d.kind==WeldDefinition::Kind::Fillet&&(a.radius||b.radius))return circular_route(a,b);
+    if(d.kind==WeldDefinition::Kind::Fillet&&(a.radius||b.radius)) {
+        const auto& plane=a.radius?b:a;
+        const auto& cylinder=a.radius?a:b;
+        if(!plane.radius&&std::abs(plane.normal.Dot(cylinder.direction))<=1e-10)
+            return rib_route(plane,cylinder);
+        return circular_route(a,b);
+    }
     if(a.radius||b.radius)reject(missing);
     auto u=a.normal,v=b.normal;
     if(d.resistance()) {
@@ -444,28 +534,143 @@ using Pair=std::array<WeldFace,2>;
 struct WeldInputs {
     std::vector<std::pair<WeldFace,Support>> supports;
     const AssemblyDocument& doc;
+    bool allow_chain{};
+    TopoDS_Shape bevel_fill;
     const Support& get(const WeldFace& ref) {
         for(const auto& item:supports)if(item.first==ref)return item.second;
-        return supports.emplace_back(ref,resolve(doc,ref)).second;
+        return supports.emplace_back(ref,resolve(doc,ref,allow_chain)).second;
     }
     WeldInputs(const AssemblyDocument& model,const WeldDefinition& d):doc(model) {
-        supports.reserve(2*(d.continuation.size()+1));
+        allow_chain=d.kind==WeldDefinition::Kind::SingleBevel&&d.full&&d.to_rim;
+        supports.reserve(2*(d.continuation.size()+1)+(d.limited()?2:0));
     }
 };
-WeldRoute connected_route(WeldInputs& inputs,const WeldDefinition& d) {
-    auto root=route(inputs.get(d.faces[0]),inputs.get(d.faces[1]),d);
+void check_interference(const TopoDS_Shape& deposit,const TopoDS_Shape& other);
+// A chamfer on a bent sheet may identify a continuous run of planar and
+// conical flanks. A full, flush half-V fills the gap back to the flat land.
+// Clip each exact projection to that land, including its trimmed ends.
+WeldRoute bevel_chain(const Support& a,const Support& b,const WeldDefinition& d,TopoDS_Shape& fill,bool preview) {
+    if(d.kind!=WeldDefinition::Kind::SingleBevel||d.crown!=0||!d.full||!d.to_rim||!d.continuation.empty())reject(missing);
+    const auto& land=a.chain.empty()?a:b;
+    const auto& bevel=a.chain.empty()?b:a;
+    if(land.face.IsNull()||land.radius||bevel.chain.empty())reject(missing);
+    const auto n=land.normal;
+    const auto height=[&](gp_Pnt p){return gp_Vec(land.origin,p).Dot(n);};
+    WeldRoute frame;
+    double gap=0,top=0,slope=0;
+    for(const auto& f:bevel.chain) {
+        BRepAdaptor_Surface surface(f);
+        if(surface.GetType()!=GeomAbs_Plane&&
+           !(surface.GetType()==GeomAbs_Cone&&surface.Cone().Axis().Direction().IsParallel(gp_Dir(n),1e-9)))reject(missing);
+        gp_Pnt p;gp_Vec du,dv;
+        surface.D1((surface.FirstUParameter()+surface.LastUParameter())/2,
+                   (surface.FirstVParameter()+surface.LastVParameter())/2,p,du,dv);
+        auto normal=du.Crossed(dv).Normalized();
+        if(f.Orientation()==TopAbs_REVERSED)normal.Reverse();
+        const double cosine=-n.Dot(normal);
+        if(cosine<=tol||cosine>=1-tol)reject(bad_fit);
+        const auto across=(normal+n*cosine).Normalized();
+        const auto ratio=normal.Dot(across)/cosine;
+        double low=std::numeric_limits<double>::max(),high=-low;
+        for(TopExp_Explorer it(f,TopAbs_EDGE);it.More();it.Next()) {
+            BRepAdaptor_Curve c(TopoDS::Edge(it.Current()));
+            if(c.GetType()!=GeomAbs_Line&&
+               !(c.GetType()==GeomAbs_Circle&&c.Circle().Axis().Direction().IsParallel(gp_Dir(n),1e-9)))reject(bad_fit);
+            for(double t:{c.FirstParameter(),c.LastParameter()}) {
+                const auto h=height(c.Value(t));
+                low=std::min(low,h);high=std::max(high,h);
+            }
+        }
+        if(low<-tol||high-low<=tol)reject(bad_fit);
+        if(!slope) {
+            gap=std::max(0.,low);top=high;slope=ratio;
+            frame.first=vec(n.XYZ());
+        } else if(std::abs(low-gap)>tol||std::abs(high-top)>tol||std::abs(slope-ratio)>tol)reject(bad_fit);
+    }
+    if(!preview) {
+        const auto reach=top+1.;
+        const auto stock=BRepPrimAPI_MakePrism(land.face,n*reach).Shape();
+        for(const auto& f:bevel.chain) {
+            const auto piece=common(BRepPrimAPI_MakePrism(f,-n*reach).Shape(),stock);
+            if(volume(piece)<=tol*tol||area(common(piece,f))<=tol*tol)reject(bad_fit);
+            if(fill.IsNull())fill=piece;
+            else {
+                check_interference(fill,piece);
+                BRepAlgoAPI_Fuse join(fill,piece);
+                if(!join.IsDone()||join.HasErrors())reject(bad_fit);
+                fill=join.Shape();
+            }
+        }
+        TopExp_Explorer solid(fill,TopAbs_SOLID);
+        if(!solid.More()||!BRepCheck_Analyzer(fill).IsValid())reject(bad_fit);
+        solid.Next();if(solid.More())reject(disconnected);
+    }
+    frame.gap=gap;frame.slopes[1]=slope;frame.limit=(top-gap)/slope;
+    // The projected root length comes from analytic line and circle edges.
+    // The stored polyline is strictly the display outline of this deposit.
+    NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> edges;
+    if(preview) {
+        for(const auto& f:bevel.chain)TopExp::MapShapes(f,TopAbs_EDGE,edges);
+    } else TopExp::MapShapes(fill,TopAbs_EDGE,edges);
+    for(int k=1;k<=edges.Extent();++k) {
+        const auto e=TopoDS::Edge(edges(k));if(BRep_Tool::Degenerated(e))continue;
+        BRepAdaptor_Curve curve(e);
+        const double start=curve.FirstParameter(),end=curve.LastParameter();
+        const auto from=curve.Value(start);
+        if(std::abs(height(from)-gap)<tol&&std::abs(height(curve.Value(end))-gap)<tol&&
+           std::abs(height(curve.Value((start+end)/2))-gap)<tol) {
+            if(!frame.span) {
+                gp_Pnt point;gp_Vec t;
+                curve.D1(start,point,t);t.Normalize();
+                frame.start=vec(point.Translated(-n*gap).XYZ());
+                frame.tangent=vec(t.XYZ());frame.second=vec(t.Crossed(n).Normalized().XYZ());
+            }
+            frame.span+=GCPnts_AbscissaPoint::Length(curve);
+        }
+        auto& line=frame.outline.emplace_back();
+        const int steps=curve.GetType()==GeomAbs_Line?1:32;
+        for(int i=0;i<=steps;++i)line.push_back(vec(curve.Value(start+(end-start)*i/steps).XYZ()));
+        if(preview) {
+            // Project the authored wire onto the land for interaction.
+            // Trimming, joining and volume validation belong to confirmation.
+            auto projected=line;
+            for(auto& q:projected)q=vec(point(q).Translated(-n*height(point(q))).XYZ());
+            const auto first=line.front(),last=line.back();
+            frame.outline.push_back({first,projected.front()});
+            frame.outline.push_back({last,projected.back()});
+            frame.outline.push_back(std::move(projected));
+        }
+    }
+    if(frame.span<=tol)reject(bad_fit);
+    return frame;
+}
+WeldRoute connected_route(WeldInputs& inputs,const WeldDefinition& d,bool preview=false) {
+    const auto& left=inputs.get(d.faces[0]);
+    const auto& right=inputs.get(d.faces[1]);
+    if(!left.chain.empty()||!right.chain.empty())return bevel_chain(left,right,d,inputs.bevel_fill,preview);
+    auto root=route(left,right,d);
+    if(d.kind==WeldDefinition::Kind::SingleBevel&&!d.continuation.empty()) {
+        const auto& other=d.continuation.front();
+        if(!d.full||d.continuation.size()!=1||!d.pointed.empty()||other[0]!=d.faces[0]||
+           !other[1].same_part(d.faces[1])||other[1]==d.faces[1])reject(disconnected);
+        const auto& bevel=inputs.get(other[1]);
+        if(!bevel.chain.empty())reject(disconnected);
+        root.following.push_back(groove_route(left,bevel,d));
+        if(!weld_both_sides(root))reject(disconnected);
+        return root;
+    }
     if(d.kind!=WeldDefinition::Kind::Fillet) {
         if(!d.continuation.empty()&&(!d.full||d.kind!=WeldDefinition::Kind::FlareBevel))reject(disconnected);
         std::set<std::pair<std::string,std::string>> seen;
         for(const auto& pair:d.continuation) {
-            if(!seen.emplace(pair[1].owner,pair[1].key).second||pair[0]!=d.faces[0]||pair[1].occurrence!=d.faces[1].occurrence||pair[1]==d.faces[1])reject(disconnected);
+            if(!seen.emplace(pair[1].owner,pair[1].key).second||pair[0]!=d.faces[0]||!pair[1].same_part(d.faces[1])||pair[1]==d.faces[1])reject(disconnected);
             root.following.push_back(route(inputs.get(pair[0]),inputs.get(pair[1]),d));
         }
         return root;
     }
     auto end=endpoint(root);
     for(const auto& pair:d.continuation) {
-        for(unsigned j=0;j<2;++j)if(pair[j].occurrence!=d.faces[j].occurrence)reject(disconnected);
+        for(unsigned j=0;j<2;++j)if(!pair[j].same_part(d.faces[j]))reject(disconnected);
         auto next=route(inputs.get(pair[0]),inputs.get(pair[1]),d);
         if(d.full&&d.continuation.size()==1&&d.pointed.empty()&&
            (pair[0]==d.faces[0]||pair[1]==d.faces[1])&&!touches(end,point(next.start))) {
@@ -522,6 +727,86 @@ TopoDS_Shape corner_solid(const Corner& join,const TopoDS_Face& profile,const We
     BRepAlgoAPI_Fuse joined(left,right);
     if(!joined.IsDone()||joined.HasErrors())reject(corner_error);
     return joined.Shape();
+}
+
+// End planes belong to the primary route. A return run on the other
+// side of a rib can have the opposite tangent, so clip in physical space.
+std::pair<double,double> limited_range(const WeldRoute& root,gp_Pnt p,gp_Vec t,double span) {
+    double first=0,last=span;
+    for(unsigned i=0;i<2;++i)if(const auto& plane=root.end_planes[i]) {
+        const auto n=axis(plane->normal);
+        const auto dot=n.Dot(t);
+        if(std::abs(dot)<1e-10)reject(bad_limit);
+        double at=gp_Vec(p,point(plane->origin)).Dot(n)/dot;
+        if(!std::isfinite(at))reject(bad_limit);
+        const bool start=(axis(root.tangent).Dot(t)>0)==(i==0);
+        if(start)first=std::max(first,at);else last=std::min(last,at);
+    }
+    if(last-first<=tol)reject(bad_limit);
+    return {first,last};
+}
+WeldEndPlane limit_plane(WeldInputs& inputs,const WeldLimit& ref,const WeldRoute& root) {
+    const auto t=axis(root.tangent);
+    const auto p=point(root.start);
+    if(ref.planar()) {
+        const auto& support=inputs.get(ref);
+        if(support.radius||!support.chain.empty())reject(bad_limit);
+        const auto dot=support.normal.Dot(t);
+        if(std::abs(dot)<1e-10)reject(bad_limit);
+        if(ref.mode==WeldLimit::Mode::TrimToPlane)return {vec(support.origin.XYZ()),vec(support.normal.XYZ())};
+        const auto at=gp_Vec(p,support.origin).Dot(support.normal)/dot;
+        return {vec(p.Translated(t*at).XYZ()),root.tangent};
+    }
+    const auto [source,transform]=weld_part(inputs.doc,ref);
+    using Id=kernel::CalculatedTopologyReference;
+    const bool vertex=ref.mode==WeldLimit::Mode::Vertex;
+    const auto id=vertex?Id{kernel::VertexReference{ref.owner,ref.key,{}}}:Id{kernel::EdgeReference{ref.owner,ref.key,{}}};
+    kernel::CalculatedBodyTopology native;
+    try{native=kernel::read_calculated_body_topology(source->calculated_source.get(),{id});}
+    catch(const std::exception&){reject(missing);}
+    if(native.referenced_shapes.size()!=1||native.referenced_shapes.front().size()!=1)reject(missing);
+    const auto& shape=native.referenced_shapes.front().front();
+    if(vertex) {
+        const auto v=BRep_Tool::Pnt(TopoDS::Vertex(shape)).Transformed(transform);
+        return {vec(v.XYZ()),root.tangent};
+    }
+    const BRepAdaptor_Curve edge(TopoDS::Edge(shape));
+    if(edge.GetType()!=GeomAbs_Line)reject(bad_limit);
+    const auto a=edge.Value(edge.FirstParameter()).Transformed(transform);
+    const auto b=edge.Value(edge.LastParameter()).Transformed(transform);
+    // Minimise squared distance from the finite edge to the weld axis in
+    // the transverse plane. Reject an ambiguous parallel edge.
+    const gp_Vec ab(a,b);
+    const auto transverse=ab-t*ab.Dot(t);
+    if(transverse.SquareMagnitude()<=std::max(tol*tol,1e-20*ab.SquareMagnitude()))reject(bad_limit);
+    const auto u=std::clamp(gp_Vec(a,p).Dot(transverse)/transverse.SquareMagnitude(),0.,1.);
+    return {vec(a.Translated(ab*u).XYZ()),root.tangent};
+}
+void resolve_limits(WeldInputs& inputs,const WeldDefinition& d,WeldRoute& root) {
+    if(!d.limited())return;
+    if(!d.full||d.resistance()||(d.kind==WeldDefinition::Kind::Butt&&d.to_rim)||
+       root.angle>0||root.closed||!root.outline.empty()||
+       (!root.following.empty()&&!weld_both_sides(root)))reject(bad_limit);
+    const auto suppressed=inputs.doc.effectively_suppressed_occurrences();
+    for(unsigned i=0;i<2;++i)if(const auto& ref=d.end_faces[i]) {
+        if(suppressed.contains(ref->occurrence))reject(bad_limit);
+        const auto plane=limit_plane(inputs,*ref,root);
+        root.end_planes[i]=plane;
+        const auto n=axis(plane.normal);
+        const auto at=gp_Vec(point(root.start),point(plane.origin)).Dot(n)/n.Dot(axis(root.tangent));
+        if(at<-tol||at>root.span+tol)reject(bad_limit);
+    }
+    limited_range(root,point(root.start),axis(root.tangent),root.span);
+    for(const auto& leg:root.following)limited_range(root,point(leg.start),axis(leg.tangent),leg.span);
+}
+TopoDS_Shape clip_to_ends(TopoDS_Shape shape,const WeldRoute& root) {
+    for(unsigned i=0;i<2;++i)if(const auto& plane=root.end_planes[i]) {
+        const auto base=point(plane->origin);
+        const auto split=BRepBuilderAPI_MakeFace(gp_Pln(base,gp_Dir(axis(plane->normal)))).Face();
+        const auto keep=base.Translated(axis(root.tangent)*(i?-1.:1.));
+        shape=common(shape,BRepPrimAPI_MakeHalfSpace(split,keep).Solid());
+    }
+    return shape;
 }
 
 struct Section {
@@ -596,6 +881,26 @@ std::vector<Section> sections(const WeldDefinition& d,const WeldRoute& r) {
             const auto chord=gp_Vec(first,last);
             if(chord.Magnitude()<=tol||std::abs(d.crown)>chord.Magnitude()/2||d.size+d.crown<=tol)reject(bad_fit);
             s.crown=first.Translated(chord*.5+v*d.crown);
+        } else if(fillet&&r.radii[1]>0) {
+            // The flat cap is the 45-degree line at distance a from the
+            // actual rib corner. Intersect it with the near cylinder arc.
+            const double radius=r.radii[1],x=r.depth;
+            if(x>=radius||r.gap>=d.size)reject(bad_fit);
+            const double y=std::sqrt(radius*radius-x*x);
+            const double sum=x+y+r.gap+leg;
+            const double disc=2*radius*radius-sum*sum;
+            if(disc<=tol*tol)reject(bad_fit);
+            const double toe_x=(sum-std::sqrt(disc))/2;
+            if(toe_x<=x+tol)reject(bad_fit);
+            const auto centre=p.Translated(-u*x-v*(y+r.gap));
+            const auto foot=p.Translated(-v*r.gap);
+            const auto toe=centre.Translated(u*toe_x+v*(sum-toe_x));
+            const auto high=p.Translated(v*leg);
+            s.profile={high,p};
+            if(r.gap>tol)s.profile.push_back(foot);
+            s.profile.push_back(toe);
+            s.sides[1]=centre.Translated((gp_Vec(centre,foot)+gp_Vec(centre,toe)).Normalized()*radius);
+            s.crown=high.Translated(gp_Vec(high,toe)*.5+(u+v).Normalized()*d.crown);
         } else if(fillet) {
             s.profile={p.Translated(u*leg),p,p.Translated(v*leg)};
             s.crown=p.Translated((u+v).Normalized()*(chord_height+d.crown));
@@ -684,7 +989,7 @@ void check_end_patch(const TopoDS_Shape& patch,const gp_Pnt& toe,const gp_Vec& a
     if(spans.size()!=1||spans.front().a.Distance(spans.front().b)<=tol)reject(bad_fit);
 }
 TopoDS_Shape prism(const Section& s,const Support& a,const Support& b,const WeldDefinition& d,
-                   const WeldRoute& r,TopoDS_Face& profile) {
+                   const WeldRoute& r,TopoDS_Face& profile,const WeldRoute& root) {
     const bool crowned=d.crown!=0,flat_to_round=d.kind==WeldDefinition::Kind::FlareBevel;
     auto land=a.face;
     if(d.to_rim&&flat_to_round) {
@@ -703,8 +1008,9 @@ TopoDS_Shape prism(const Section& s,const Support& a,const Support& b,const Weld
             BRepBuilderAPI_MakeEdge(p[i-1],p[i]).Edge();
         wire.Add(edge);
         if(i==1||i==p.size()-1) {
-            const auto strip=sweep(edge);
+            const auto strip=clip_to_ends(sweep(edge),root);
             const double contact=area(strip);
+            if(contact<=tol*tol)reject(bad_fit);
             const auto covered=common(strip,i==1?land:b.face);
             if(std::abs(area(covered)-contact)>1e-7*std::max(1.,contact)) {
                 if(!flat_to_round||i!=1)reject(bad_fit);
@@ -729,6 +1035,13 @@ TopoDS_Shape prism(const Section& s,const Support& a,const Support& b,const Weld
         solid=pieces.Current();
         pieces.Next();if(pieces.More())reject(bad_fit);
     }
+    if(d.limited()) {
+        const auto clipped=clip_to_ends(solid,root);
+        TopExp_Explorer pieces(clipped,TopAbs_SOLID);
+        if(!pieces.More())reject(bad_limit);
+        solid=pieces.Current();pieces.Next();
+        if(pieces.More())reject(bad_limit);
+    }
     if(!BRepCheck_Analyzer(solid).IsValid()||solid.ShapeType()!=TopAbs_SOLID||volume(solid)<=1e-12)
         reject(invalid);
     return solid;
@@ -741,7 +1054,7 @@ void check_interference(const TopoDS_Shape& deposit,const TopoDS_Shape& other) {
 }
 }
 
-WeldEdgeInput weld_edge_input(const assembly::PartOccurrence& part,const kernel::ViewerEdge& pick) try {
+static WeldEdgeInput weld_edge_at(const assembly::PartOccurrence& part,const kernel::ViewerEdge& pick,const gp_Trsf& transform) try {
     if(!pick.reference.valid()||part.source_missing||!part.placement_valid)reject(bad_route);
     // Display data supplies only the stable IDs. Use the actual B-Rep for
     // straightness, endpoints and incidence, even on a split or trimmed edge.
@@ -760,7 +1073,6 @@ WeldEdgeInput weld_edge_input(const assembly::PartOccurrence& part,const kernel:
     const auto& edge=shapes.front().front();
     BRepAdaptor_Curve curve(TopoDS::Edge(edge));
     if(curve.GetType()!=GeomAbs_Line)reject(bad_route);
-    const auto transform=placement(part.placement);
     WeldEdgeInput result;
     result.start=vec(curve.Value(curve.FirstParameter()).Transformed(transform).XYZ());
     result.end=vec(curve.Value(curve.LastParameter()).Transformed(transform).XYZ());
@@ -777,6 +1089,20 @@ WeldEdgeInput weld_edge_input(const assembly::PartOccurrence& part,const kernel:
     if(result.faces.empty())reject(bad_route);
     return result;
 } catch(const Standard_Failure&){reject(bad_route);}
+
+WeldEdgeInput weld_edge_input(const assembly::PartOccurrence& part,const kernel::ViewerEdge& pick) {
+    return weld_edge_at(part,pick,placement(part.placement));
+}
+WeldEdgeInput weld_edge_input(const assembly::AssemblyDocument& doc,const assembly::WeldFace& ref,
+                              const kernel::ViewerEdge& pick) {
+    const auto [part,transform]=weld_part(doc,ref);
+    auto result=weld_edge_at(*part,pick,transform);
+    for(auto& face:result.faces) {
+        face.occurrence=ref.occurrence;
+        face.pattern_path=ref.pattern_path;
+    }
+    return result;
+}
 
 bool weld_edge_matches(const WeldEdgeInput& edge,const assembly::WeldRoute& guide,
                        const assembly::WeldDefinition& d,unsigned row) {
@@ -795,7 +1121,20 @@ bool weld_edge_matches(const WeldEdgeInput& edge,const assembly::WeldRoute& guid
 bool weld_both_sides(const assembly::WeldRoute& a) {
     if(a.closed||a.angle>0||a.following.size()!=1)return false;
     const auto& b=a.following.front();
-    if(b.angle>0||std::abs(a.span-b.span)>tol||(axis(a.tangent)+axis(b.tangent)).Magnitude()>tol)return false;
+    if(b.angle>0||std::abs(a.span-b.span)>tol)return false;
+    if(a.radii[1]!=b.radii[1]||a.radii[0]!=b.radii[0])return false;
+    if(a.slopes[1]>0||b.slopes[1]>0) {
+        // Both bevels share the same straight land and longitudinal extent.
+        // Their opening directions face away from the intervening root.
+        const auto across=gp_Vec(point(a.start),point(b.start));
+        const auto opening=axis(a.second);
+        return a.slopes[0]==0&&b.slopes[0]==0&&a.slopes[1]>0&&b.slopes[1]>0&&
+               (axis(a.first)-axis(b.first)).Magnitude()<=tol&&
+               (axis(a.tangent)-axis(b.tangent)).Magnitude()<=tol&&
+               (opening+axis(b.second)).Magnitude()<=tol&&
+               across.Crossed(opening).Magnitude()<=tol&&across.Dot(opening)<=tol;
+    }
+    if((axis(a.tangent)+axis(b.tangent)).Magnitude()>tol)return false;
     const auto across=gp_Vec(point(a.start),endpoint(b));
     if(across.Magnitude()<=tol)return false;
     const auto delta=across.Normalized();
@@ -807,15 +1146,20 @@ bool weld_both_sides(const assembly::WeldRoute& a) {
 }
 
 double weld_path_length(const assembly::WeldRoute& r) {
-    double length=r.span;
-    for(const auto& part:r.following)length+=part.span;
+    const auto length_of=[&](const WeldRoute& leg) {
+        if(!r.end_planes[0]&&!r.end_planes[1])return leg.span;
+        const auto [a,b]=limited_range(r,point(leg.start),axis(leg.tangent),leg.span);
+        return b-a;
+    };
+    double length=length_of(r);
+    for(const auto& part:r.following)length+=length_of(part);
     return length;
 }
 
 kernel::Vec3 weld_end(const assembly::WeldRoute& r){return vec(endpoint(r).XYZ());}
 
 assembly::WeldDefinition weld_perimeter(const assembly::AssemblyDocument& doc,const assembly::WeldDefinition& source) try {
-    if(source.kind!=WeldDefinition::Kind::Fillet)reject(disconnected);
+    if(source.kind!=WeldDefinition::Kind::Fillet||source.limited())reject(disconnected);
     auto d=source;d.full=true;
     WeldInputs inputs(doc,d);
     auto path=connected_route(inputs,d);
@@ -827,9 +1171,8 @@ assembly::WeldDefinition weld_perimeter(const assembly::AssemblyDocument& doc,co
         auto trial=d;
         const auto& base=inputs.get(d.faces[1-side]);
         if(base.radius)continue;
-        const auto* part=doc.find_occurrence(d.faces[side].occurrence);
+        const auto [part,transform]=weld_part(doc,d.faces[side]);
         const auto topology=kernel::calculated_topology(part->calculated_source.get());
-        const auto transform=placement(part->placement);
         const TopLoc_Location loc(transform);
         struct Candidate {WeldFace ref;TopoDS_Face face;Bnd_Box bounds;};
         std::vector<Candidate> candidates;
@@ -1007,7 +1350,8 @@ void check_resistance_overlap(const AssemblyDocument& doc,const Weld& w,const To
 }
 
 assembly::WeldRoute weld_guide(const assembly::AssemblyDocument& doc,const assembly::WeldDefinition& d) try {
-    WeldInputs inputs(doc,d);auto frame=connected_route(inputs,d);
+    WeldInputs inputs(doc,d);auto frame=connected_route(inputs,d,true);
+    resolve_limits(inputs,d,frame);
     if(d.is_seam())seam_region(doc,d,frame,true);
     return frame;
 } catch(const Standard_Failure&){reject(bad_route);}
@@ -1019,10 +1363,11 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     if(!std::isfinite(d.size)||!std::isfinite(d.offset)||!std::isfinite(d.length)||
         !std::isfinite(d.pitch)||!std::isfinite(d.crown))reject(invalid);
     const auto suppressed=doc.effectively_suppressed_occurrences();
-    if(d.faces[0].occurrence==d.faces[1].occurrence||suppressed.contains(d.faces[0].occurrence)||
+    if(d.faces[0].same_part(d.faces[1])||suppressed.contains(d.faces[0].occurrence)||
         suppressed.contains(d.faces[1].occurrence))reject(missing);
     WeldInputs inputs(doc,d);
     auto frame=connected_route(inputs,d);
+    resolve_limits(inputs,d,frame);
     const auto& a=inputs.get(d.faces[0]);
     const auto& b=inputs.get(d.faces[1]);
     if(d.is_seam()) {
@@ -1066,7 +1411,9 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     }
     TopoDS_Compound deposit;BRep_Builder builder;builder.MakeCompound(deposit);
     const bool whole=d.kind==WeldDefinition::Kind::Butt&&d.to_rim;
-    const auto runs=whole?std::vector<Deposit>{}:deposits(d,frame);
+    const bool chain=!a.chain.empty()||!b.chain.empty();
+    if(chain)builder.Add(deposit,inputs.bevel_fill);
+    const auto runs=(whole||chain)?std::vector<Deposit>{}:deposits(d,frame);
     const auto count=runs.size();
     std::vector<TopoDS_Face> profiles(count);
     std::vector<TopoDS_Shape> pieces;
@@ -1091,7 +1438,8 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
     for(std::size_t k=0;k<count;++k) {
         const auto& run=runs[k];
         const auto& pair=run.index?d.continuation[run.index-1]:d.faces;
-        add(prism(run.section,inputs.get(pair[0]),inputs.get(pair[1]),d,run.frame,profiles[k]));
+        const bool reverse=d.kind==WeldDefinition::Kind::Fillet&&run.frame.radii[1]>0&&inputs.get(pair[0]).radius>0;
+        add(prism(run.section,inputs.get(pair[reverse]),inputs.get(pair[!reverse]),d,run.frame,profiles[k],frame));
     }
     for(std::size_t i=0;i<count;++i)if(runs[i].joins_next) {
         const auto j=(i+1)%count;
@@ -1109,7 +1457,8 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
         check_interference(deposit,kernel::read_calculated_body_shape(other.solid->get()));
     for(const auto& part:doc.components) {
         if(is_skeleton(part)||suppressed.contains(part.occurrence_id)||
-            part.occurrence_id==d.faces[0].occurrence||part.occurrence_id==d.faces[1].occurrence)continue;
+            (part.source_kind!=ComponentSourceKind::Pattern&&
+            (part.occurrence_id==d.faces[0].occurrence||part.occurrence_id==d.faces[1].occurrence)))continue;
         if(part.source_missing||!part.placement_valid)reject(missing);
         if(part.calculated_source->kernel_shape.empty()&&part.source_kind==ComponentSourceKind::Assembly) {
             const auto native=assembly::calculate_component_body(part,kernel::OcctKernel{});
@@ -1129,7 +1478,9 @@ void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try
 std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDocument& doc,const assembly::Weld& w) try {
     const auto& d=w.definition;
     if(!w.calculated()||!w.route||w.suppressed||d.is_spot())return {};
-    const auto a=resolve(doc,d.faces[0]),b=resolve(doc,d.faces[1]);
+    WeldInputs inputs(doc,d);
+    const auto& a=inputs.get(d.faces[0]);
+    const auto& b=inputs.get(d.faces[1]);
     std::vector<assembly::WeldPatch> result;
     const auto append=[&](unsigned side,const TopoDS_Shape& patch) {
         for(TopExp_Explorer it(patch,TopAbs_FACE);it.More();it.Next()) {
@@ -1147,7 +1498,7 @@ std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDo
         append(0,patch);
         return result;
     }
-    if(d.kind!=WeldDefinition::Kind::Butt) {
+    if(d.kind!=WeldDefinition::Kind::Butt||d.limited()) {
         if(!w.solid)return {};
         const auto shape=kernel::read_calculated_body_shape(w.solid->get());
         // Intersect the actual deposit with each selected trimmed support.
@@ -1157,7 +1508,8 @@ std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDo
             const auto collect=[&](const WeldFace& ref,const Support& support) {
                 if(!seen.emplace(ref.owner,ref.key).second)return;
                 const auto before=result.size();
-                append(side,common(shape,support.face));
+                if(support.chain.empty())append(side,common(shape,support.face));
+                else for(const auto& f:support.chain)append(side,common(shape,f));
                 if(result.size()==before)reject(bad_fit);
             };
             collect(d.faces[side],side?b:a);
@@ -1197,7 +1549,7 @@ std::vector<assembly::WeldContacts> weld_contacts(const assembly::Weld& weld) {
     std::vector<assembly::WeldContacts> result;
     // The FEM strip contract is planar. A chord cannot represent a curved bond.
     if(weld.suppressed||!weld.solid||!weld.route||weld.definition.is_flare()||
-       weld.definition.to_rim||weld.route->angle>0||!weld.definition.continuation.empty())return result;
+       weld.definition.limited()||weld.definition.to_rim||weld.route->angle>0||weld.route->radii[1]>0||!weld.definition.continuation.empty())return result;
     // Exactly the two ruled strips checked against the supporting faces by
     // prism(). The cap, root and reinforcement never become bonded patches.
     for(const auto& section:sections(weld.definition,*weld.route)) {
@@ -1220,7 +1572,8 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
     };
     try {
         if(w.definition.is_spot())return spot_wires(spot_discs(w.definition,*w.route),w.id);
-        if(w.definition.is_seam()||(w.definition.kind==WeldDefinition::Kind::Butt&&w.definition.to_rim)) {
+        if(w.definition.is_seam()||(w.definition.kind==WeldDefinition::Kind::Butt&&w.definition.to_rim)||
+           (w.definition.is_groove()&&!w.route->outline.empty())) {
             for(const auto& line:w.route->outline) {
                 kernel::ViewerEdge edge;edge.points=line;edge.display_owner_id=w.id;
                 edges.push_back(std::move(edge));
@@ -1230,7 +1583,7 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
         const auto runs=deposits(w.definition,*w.route);
         const auto sweep=[&](gp_Pnt q,auto position,double angle) {
             const int steps=std::max(1,int(std::ceil(angle*32)));
-            auto from=q;
+            auto from=position(q,0.);
             for(int i=1;i<=steps;++i) {
                 const auto to=position(q,double(i)/steps);
                 if(!touches(from,to))add(from,to);
@@ -1241,8 +1594,13 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
             const auto& run=runs[k];
             const auto& s=run.section;
             const auto& p=s.profile;
-            const auto move=[&](gp_Pnt q,double f){return run.frame.angle>0?
-                travel(run.frame,q,f):q.Translated(s.along*f);};
+            const auto move=[&](gp_Pnt q,double f){
+                if(run.frame.angle>0)return travel(run.frame,q,f);
+                if(!w.definition.limited())return q.Translated(s.along*f);
+                const auto t=s.along.Normalized();
+                const auto [a,b]=limited_range(*w.route,q,t,s.along.Magnitude());
+                return q.Translated(t*(a+f*(b-a)));
+            };
             for(const auto& q:p)sweep(q,move,run.frame.angle);
             if(run.joins_next) {
                 const auto& next=runs[(k+1)%runs.size()];

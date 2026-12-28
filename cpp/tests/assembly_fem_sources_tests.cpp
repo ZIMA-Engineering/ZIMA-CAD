@@ -36,6 +36,26 @@ struct Fixture {
 assembly::FemStudy study(const std::vector<assembly::FemSourceSelection>& sources) {
     assembly::FemStudy value;value.name="Selection";value.sources=sources;return value;
 }
+void pattern_member() {
+    Fixture source;workspace::Workspace live;live.add_part(source.part,source.boundaries);
+    auto doc=assembly::AssemblyDocument::create_default();
+    auto seed=source.occurrence();seed.placement.x=10;seed.grounded=true;
+    auto group=assembly::AssemblyDocument::create_part_occurrence("Pattern",seed.source_document_id,{},{});
+    group.derived_copy=document::DerivedCopyParameters{{seed.occurrence_id},{{},group.occurrence_id+":origin","origin:axis:z"}};
+    auto& p=group.derived_copy->pattern.emplace();p.circular=true;p.full_circle=true;p.count=4;
+    doc.components={seed,group};doc.synchronize_history();kernel::OcctKernel k;doc.calculate_derived_copies(k);
+    const auto copy=doc.components.back().nested_snapshot.at(0).occurrence_id;
+    live.add_assembly(doc);
+    const auto path=assembly::InstancePath{{group.occurrence_id,copy}}.encoded();
+    auto selection=study({{path,source.part.document_id,source.first}});
+    const auto resolved=workspace::read_assembly_fem_sources(live,doc.document_id,selection);
+    check(resolved.bodies.size()==1&&resolved.bodies[0].source.instance_path==path,"Pattern FEM source identity");
+    check(workspace::assembly_fem_sources_current(live,doc.document_id,selection,resolved),"Pattern FEM source cache");
+    const auto published=workspace::assembly_fem_published_bodies(live,doc.document_id);
+    check(published.size()==8,"Missing pattern members in published Bodies");
+    GProp_GProps props;BRepGProp::VolumeProperties(kernel::read_calculated_body_shape(resolved.bodies[0].placed),props);
+    near(props.Mass(),8);near(props.CentreOfMass().X(),0);near(props.CentreOfMass().Y(),10);
+}
 void multibody_and_nested() {
     Fixture source;workspace::Workspace live;live.add_part(source.part,source.boundaries);
     auto nested=assembly::AssemblyDocument::create_default();auto child=source.occurrence();child.placement.x=3;child.placement.rotation_z=90;
@@ -223,4 +243,4 @@ void closed_source_confirmation() {
     check(workspace::commit_assembly_fem_condition(live,edit,wrong)&&attempt.accepted(fixed.id),"Unchanged closed-source failure did not acknowledge on retry");
 }
 }
-int main(){try{multibody_and_nested();boolean_result();condition_transactions();missing_result_domains();closed_source_confirmation();std::cout<<"Assembly FEM sources: multibody/Boolean selection, repeated/nested placement, native reference identity, source material, stale/suppressed/derived-domain rejection and open/closed-source condition transactions passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{pattern_member();multibody_and_nested();boolean_result();condition_transactions();missing_result_domains();closed_source_confirmation();std::cout<<"Assembly FEM sources: multibody/Boolean selection, repeated/nested placement, native reference identity, source material, stale/suppressed/derived-domain rejection and open/closed-source condition transactions passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

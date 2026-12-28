@@ -1,4 +1,7 @@
 #include <zima/workspace/assembly_fem_sources.hpp>
+#include <zima/assembly/weld_support.hpp>
+#include <gp_Quaternion.hxx>
+#include <numbers>
 #include <zima/workspace/assembly_fem_welds.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -20,6 +23,7 @@ struct PublishedLeaf {
     std::string name;
     kernel::BodySnapshot body;
     bool available{};
+    bool pattern{};
 };
 std::vector<PublishedLeaf> published_leaves(const assembly::AssemblyDocument& doc) {
     std::vector<PublishedLeaf> result;
@@ -38,9 +42,41 @@ std::vector<PublishedLeaf> published_leaves(const assembly::AssemblyDocument& do
     };
     for(const auto& node:doc.occurrence_snapshot()) {
         const auto* component=doc.find_occurrence(node.occurrence_id);
-        if(component)visit(visit,node,component->calculated_source,{},true);
+        if(!component)continue;
+        if(node.source_kind!=assembly::ComponentSourceKind::Pattern) {
+            visit(visit,node,component->calculated_source,{},true);
+            continue;
+        }
+        // Pattern packets bake all copies into one display compound. FEM
+        // needs each individual native domain with its own occurrence path.
+        if(node.manually_suppressed||node.dependency_suppressed||node.source_missing||
+           !node.placement_valid||node.invalid_imported_geometry||!component->derived_copy||
+           !component->calculated_source->calculation_errors.empty())continue;
+        const auto append=[&](assembly::InstancePath suffix,const auto& name) {
+            const auto* seed=assembly::weld_source(doc,*component,suffix.encoded());
+            if(!seed||seed->calculated_source->invalid_imported_geometry)return;
+            const auto path=assembly::InstancePath{{node.occurrence_id}}.encoded()+suffix.encoded();
+            result.push_back({{path,seed->source_document_id,{}},name,seed->calculated_source,true,true});
+        };
+        for(const auto& copy:node.children) {
+            const auto suffix=assembly::InstancePath{{copy.occurrence_id}};
+            if(component->derived_copy->source_ids.size()==1)append(suffix,copy.name);
+            else for(const auto& seed:copy.children)append(suffix.child(seed.occurrence_id),copy.name+" / "+seed.name);
+        }
     }
     return result;
+}
+std::vector<kernel::KernelRigidPlacement> source_frames(const Workspace& live,const std::string& id,
+        const assembly::InstancePath& path,bool pattern) {
+    if(!pattern)return live.occurrence_placements(id,path);
+    const auto frame=live.occurrence_appearance_frame(id,path);
+    if(!frame)unavailable();
+    const auto& [x,y,z]=frame->axes;
+    const gp_Mat matrix(x.x,y.x,z.x,x.y,y.y,z.y,x.z,y.z,z.z);
+    double rx,ry,rz;
+    gp_Quaternion(matrix).GetEulerAngles(gp_Extrinsic_XYZ,rx,ry,rz);
+    constexpr double degrees=180./std::numbers::pi;
+    return {{frame->origin,{rx*degrees,ry*degrees,rz*degrees}}};
 }
 bool material_body(const kernel::BodyResult& body) {
     return body.solid_present&&!body.kernel_shape.empty()&&!body.source_fingerprint.empty()&&
@@ -206,7 +242,7 @@ std::vector<AssemblyFemPublishedBody> assembly_fem_published_bodies(const Worksp
     std::vector<AssemblyFemPublishedBody> result;
     for(const auto& leaf:published_leaves(state->session.document()))if(leaf.available) {
         const auto path=assembly::InstancePath::decode(leaf.source.instance_path);
-        const auto frames=live.occurrence_placements(id,path);
+        const auto frames=source_frames(live,id,path,leaf.pattern);
         const document::PartDocument* document{};
         if(const auto* opened=live.open_part(leaf.source.source_document_id))document=&opened->session.document();
         else document=cached_source_labels(live,id,path);
@@ -244,8 +280,8 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
         if(bodies.empty())unavailable();
         if(selected.body_id.empty()&&available!=resulting_bodies(part.result))stale();
         const auto path=assembly::InstancePath::decode(selected.instance_path);
-        const auto frames=live.occurrence_placements(id,path);
-        validate_nested_placements(live,id,path,frames);
+        const auto frames=source_frames(live,id,path,leaf->pattern);
+        if(!leaf->pattern)validate_nested_placements(live,id,path,frames);
         for(const auto& body:bodies) {
             if(std::ranges::find(available,body)==available.end())unavailable();
             const auto found=part.result->body_outputs.find(body);
@@ -274,7 +310,7 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
             result.welds.push_back({selected,it->definition,{},supports,{},it->spots});
             continue;
         }
-        if(it->definition.is_seam()||it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||!it->definition.continuation.empty()) {
+        if(it->definition.limited()||it->definition.is_seam()||it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||it->route->radii[1]>0||!it->definition.continuation.empty()) {
             auto patches=weld_contact_patches(doc,*it);
             if(patches.empty())unavailable();
             result.welds.push_back({selected,it->definition,it->solid.value_or(kernel::BodySnapshot{}),supports,{},{},
@@ -299,8 +335,8 @@ bool assembly_fem_sources_current(const Workspace& live,const std::string& id,co
             if(leaf==leaves.end()||!leaf->available)return false;
             const auto ids=selected.body_id.empty()?resulting_bodies(leaf->body):std::vector{selected.body_id};
             if(selected.body_id.empty()&&(!leaf->body->calculation_errors.empty()||ids!=leaf->body->kernel_compound_bodies))return false;
-            const auto path=assembly::InstancePath::decode(selected.instance_path);const auto frames=live.occurrence_placements(id,path);
-            validate_nested_placements(live,id,path,frames,false);
+            const auto path=assembly::InstancePath::decode(selected.instance_path);const auto frames=source_frames(live,id,path,leaf->pattern);
+            if(!leaf->pattern)validate_nested_placements(live,id,path,frames,false);
             const auto* open=live.open_part(selected.source_document_id);
             if(open&&open->session.calculated_boundaries().empty())return false;
             if(open&&selected.body_id.empty()&&resulting_bodies(open->session.calculated_boundaries().back())!=ids)return false;

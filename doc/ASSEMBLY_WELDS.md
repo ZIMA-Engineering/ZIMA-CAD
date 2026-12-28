@@ -15,12 +15,13 @@ In the active Assembly, choose **Weld**. In **Weld representation**, choose
 **Weld symbol (ISO 2553)** to open the existing symbol and attachment
 editor, including resistance spot and seam variants. This creates an indication
 with zero added mass. For a joint, keep **3D weld** and pick one
-planar face on each of two immediate Part occurrences. Use the eye to inspect a face or
+support face on each of two Part occurrences. You can also pick a specific
+copy of a Part in a pattern owned by the active Assembly. Use the eye to inspect a face or
 click its field to replace it. The wire shows the pending shape. Only
 **OK** commits a joint. To edit it, right-click the weld in the Tree and
 choose **Properties**. The Tree also offers suppression, restoration and removal.
 
-For a straight fillet or butt weld, you can start by selecting a straight edge.
+For a straight fillet, enable **Allow straight edge selection** to start with an edge.
 Confirm the supporting faces if the edge has more than one possible joint.
 The weld keeps the original support references. Selecting a weld in the View
 or Tree highlights its wire and selects the same weld in both places.
@@ -30,8 +31,24 @@ Cancelling its placement leaves the weld in place. Later changes to the weld
 do not update the indication.
 
 * For a **fillet weld**, pick faces meeting along one straight line. Enter
-  the effective throat **a**. The legs have equal length. The material side
+  the effective throat **a**. On a right-angle joint the legs have equal length. The material side
   comes from each face's orientation on its final solid.
+* For a **rib on a cylinder**, pick a rib flank parallel to the cylinder
+  axis and the outer cylindrical face. The deposit follows the cylinder.
+  A flat rib end can touch the crown yet leave clearance at the two flanks.
+  For a centred 10 mm rib tangent to a cylinder of radius 62 mm, the flank
+  gap is `62 − √(62² − 5²)`, about 0.202 mm. The computed gap must be
+  smaller than **a**. Check manufacturing limits separately.
+* For a **double-sided fillet**, use **Add segment** to pick the other
+  flank on the same pair of Parts. For a **double bevel**, select the
+  straight land first, then the first bevel. Add the opposite bevel on
+  the same land. The command checks the common span and opposing openings.
+  The two bevels can have different depths. The symbol editor chooses
+  the two-sided variant when both sides form one joint.
+* A flush single bevel on a bent sheet may follow a continuous chamfer
+  through a bend. Pick its common straight land and the chamfer. The
+  cylindrical bend can produce a conical bevel between planar flanks.
+  The combined deposit must form one valid solid.
 * For a **square butt weld**, pick parallel opposing faces separated by a
   positive gap. Their projected overlap must be rectangular with a unique
   longer edge. The longer dimension sets the seam length. Enter the fill
@@ -84,6 +101,33 @@ remain independent and contribute no mass. A 3D weld is available to FEM
 studies in its owning Assembly. Creating it leaves existing studies,
 drawing annotations and welding procedures unchanged.
 
+## Limiting a continuous straight weld
+
+Keep **Full length** selected and enable **Weld limits**. Select the
+**Start limit**, **End limit** or both. An empty field leaves that end
+at the natural end of the joint. Clear the row to replace the reference.
+The eye inspects the chosen geometry independently. Each end can use a
+different Part, including a different member of the same pattern.
+
+* A **planar face** uses its supporting plane. With **Trim start to face**
+  or **Trim end to face** selected, this plane cuts the whole deposit.
+  Clear the checkbox to keep a square cut at the same root intersection.
+* A **vertex** projects orthogonally onto the root axis.
+* A **straight edge** uses the point on the finite edge closest to the
+  root axis. Choose a vertex instead if the edge is parallel to that axis.
+
+The start must precede the end on the original straight run. For both
+sides of a rib, one physical plane cuts both deposits, even when their
+travel directions differ. The cut only removes material. It cannot extend
+a joint past the available supports. Circular paths, chains around corners,
+intermittent runs, complete butt end fills and resistance joints use their
+own end conditions.
+
+Moving a reference changes the result on regeneration. If an occurrence
+or copy disappears, the definition and last valid frame remain available
+for repair. Restore the reference and regenerate or replace it in
+**Properties**. A limiting Part contributes no additional FEM bond.
+
 ## Connecting Parts through a weld in FEM
 
 1. Activate the Assembly containing the weld and create or edit an Assembly
@@ -105,8 +149,10 @@ drawing annotations and welding procedures unchanged.
 
 Both flat and convex fillet and square butt deposits participate as real
 elastic solids. Each segment shares mesh nodes with each Part only on the
-two contact strips derived from its native profile and extrusion interval.
-The mesher checks complete coverage of both strips for every segment,
+two contact regions. Simple straight runs use strips. Inclined limits,
+curved supports and grooves use intersections of the exact deposited
+solid with the trimmed joint faces.
+The mesher checks coverage of the selected interfaces,
 including the midside nodes of quadratic elements. The rest of the touching
 Part surfaces stay independent. A weld symbol or Sketch line has no solid
 and cannot transfer load. Welds inside a subassembly belong to studies
@@ -152,9 +198,14 @@ selected weld IDs, material names and elastic constants per study in
 payload 67. Format 54 (payload 68) adds resistance spot joints and their
 selection per study. Conversion preserves earlier deposit selections.
 Studies predating format 53 start with no welds selected. Only explicit Save
-or Save As writes the new format. Both start Assembly templates now use
-format 55 (payload 69), which adds [sketch frame inputs](FEM_STATUS.md)
-and retains these welds and study selections. Keep copies for collaborators
+or Save As writes the new format. Format 55 (payload 69) added [sketch frame inputs](FEM_STATUS.md).
+Payload 83 supports versioned optional references. A missing copy path
+means a direct Part. Missing end references preserve the natural ends.
+Version 1 limits use an inclined plane and version 2 distinguishes a
+square cut at a plane, a straight edge or a vertex. The last valid planes
+are repair data. Regeneration resolves the native subshapes again.
+The double-bevel and cylindrical rib extensions carry separate version
+markers. Keep copies for collaborators
 using older releases.
 
 The native `zima_cpp_assembly_weld_tests` check covers the worked example,

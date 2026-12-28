@@ -1,5 +1,5 @@
 #pragma once
-#include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/weld_support.hpp>
 
 namespace zima::assembly::detail {
 // Direct edits can invalidate an input before the next explicit Regenerate.
@@ -32,9 +32,13 @@ inline void invalidate_detached_welds(AssemblyDocument& doc,const AssemblyDocume
                 }
             }
         }
-        for(const auto& ref:weld.definition.faces) {
+        const auto& d=weld.definition;
+        for(const auto* dependency:std::array<const WeldFace*,4>{&d.faces[0],&d.faces[1],d.end_faces[0]?&*d.end_faces[0]:nullptr,
+                                  d.end_faces[1]?&*d.end_faces[1]:nullptr}) {
+            if(!dependency)continue;
+            const auto& ref=*dependency;
             const auto* part=doc.find_occurrence(ref.occurrence);
-            if(!part||part->source_missing||!part->placement_valid||part->source_document_id!=ref.document||
+            if(!part||part->source_missing||!part->placement_valid||!weld_support_current(*part,ref)||
                suppressed.contains(ref.occurrence)) {
                 weld.invalidate();break;
             }

@@ -10,7 +10,21 @@ namespace zima::assembly {
 
 struct WeldFace {
     std::string occurrence,document,owner,key;
+    // Relative InstancePath inside an Assembly pattern. The owning history
+    // dependency stays on the immediate component in occurrence.
+    std::string pattern_path;
+    [[nodiscard]] bool same_part(const WeldFace& other)const {
+        return occurrence==other.occurrence&&pattern_path==other.pattern_path;
+    }
     bool operator==(const WeldFace&) const = default;
+};
+
+struct WeldLimit : WeldFace {
+    enum class Mode { TrimToPlane, PlaneStation, Edge, Vertex };
+    Mode mode{Mode::TrimToPlane};
+    WeldLimit(const WeldFace& source,Mode selected=Mode::TrimToPlane):WeldFace(source),mode(selected){}
+    [[nodiscard]] bool planar() const { return mode==Mode::TrimToPlane||mode==Mode::PlaneStation; }
+    bool operator==(const WeldLimit&) const = default;
 };
 
 struct WeldDefinition {
@@ -36,6 +50,10 @@ struct WeldDefinition {
     bool to_rim{};
     bool blend{};
     std::string seam_sketch; // Native Assembly sketch, size is the full contact width.
+    // Limits are independent of the two bonded faces. The selected geometry
+    // may belong to a third occurrence and must never become a FEM bond.
+    std::array<std::optional<WeldLimit>,2> end_faces{};
+    [[nodiscard]] bool limited() const { return end_faces[0]||end_faces[1]; }
     [[nodiscard]] bool is_seam() const { return kind==Kind::Seam; }
     [[nodiscard]] bool resistance() const { return is_spot()||is_seam(); }
     [[nodiscard]] double run_length() const { return length+(double(count)-1.)*pitch; }
@@ -50,6 +68,9 @@ struct WeldDefinition {
 
 // Unit vectors in the immediate owning Assembly. Keep a last valid frame for
 // repair. A failed operation never contributes its previous solid to totals.
+struct WeldEndPlane {
+    kernel::Vec3 origin,normal;
+};
 struct WeldRoute {
     kernel::Vec3 start,tangent,first,second;
     double span{},gap{},depth{};
@@ -63,6 +84,7 @@ struct WeldRoute {
     bool closed{};
     std::array<double,2> slopes{}; // Planar bevel run per unit of fill depth.
     std::vector<std::vector<kernel::Vec3>> outline; // Display only, derived from the exact end-face overlap.
+    std::array<std::optional<WeldEndPlane>,2> end_planes{};
 };
 // Two planar contact rectangles for each straight deposit segment.
 // The vectors span the full length and contact width from the same corner.

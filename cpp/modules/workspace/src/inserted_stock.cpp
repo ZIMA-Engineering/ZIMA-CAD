@@ -1,5 +1,6 @@
 #include <zima/workspace/inserted_stock.hpp>
 #include <zima/workspace/assembly_fem_welds.hpp>
+#include <zima/assembly/weld_support.hpp>
 #include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/body_link_operations.hpp>
 #include <zima/workspace/document_dependencies.hpp>
@@ -68,12 +69,14 @@ struct Groups {
                 const auto& face=weld.definition.faces[i];
                 const auto* part=doc.find_occurrence(face.occurrence);
                 if(!part||!doc.history_visible(face.occurrence)||part->suppressed||part->source_missing||
-                   part->source_document_id!=face.document){available=false;break;}
-                const auto& source=part->calculated_source.get();
+                   !assembly::weld_support_current(*part,face)){available=false;break;}
+                const auto* seed=assembly::weld_source(doc,*part,face.pattern_path);
+                if(!seed){available=false;break;}
+                const auto& source=seed->calculated_source.get();
                 for(const auto& id:source.kernel_compound_bodies){
                     const auto found=source.body_outputs.find(id);
                     if(found==source.body_outputs.end())continue;
-                    Selection s{assembly::InstancePath{{face.occurrence}}.encoded(),face.document,id};
+                    Selection s{assembly::InstancePath{{face.occurrence}}.encoded()+face.pattern_path,face.document,id};
                     const auto owns=[&](const auto& f){return assembly_fem_owns_face(s,found->second.get(),f);};
                     if(!owns(face))continue;
                     if(!joint.ends[i].body_id.empty()||!std::ranges::all_of(weld.definition.continuation,

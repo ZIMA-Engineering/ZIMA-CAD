@@ -8,7 +8,7 @@ namespace zima::workspace {
 inline bool assembly_fem_owns_face(const assembly::FemSourceSelection& source,
         const kernel::BodyResult& body,const assembly::WeldFace& face) {
     if(source.source_document_id!=face.document||
-       source.instance_path!=assembly::InstancePath{{face.occurrence}}.encoded())return false;
+       source.instance_path!=assembly::InstancePath{{face.occurrence}}.encoded()+face.pattern_path)return false;
     const auto owns=[&](auto&& self,const kernel::BodyResult& value)->bool {
         for(const auto& row:value.kernel_faces)
             if(row.reference.owner_id==face.owner&&row.reference.semantic_key==face.key)return true;

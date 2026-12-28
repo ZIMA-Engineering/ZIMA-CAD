@@ -27,3 +27,13 @@ In uno schizzo dell’assieme sul piano di contatto tracciare un percorso contin
 Immettere la larghezza totale. Per 4 mm lasciare 2 mm su ogni lato e intorno alle estremità. La fascia deve rimanere su entrambe le lamiere ed evitare i fori. Confermare con **OK**. Includere entrambe le lamiere e la saldatura in **FEM volumetrico**. Solo la fascia trasferisce il carico, senza massa aggiuntiva. Dopo una modifica dello schizzo rigenerare l’assieme e ricreare la mesh.
 
 ![Saldatura a rulli](../images/it/seam.png)
+
+## Estremità di un cordone continuo
+
+Seleziona le due facce del giunto. In una serie di assieme puoi scegliere una copia specifica della parte. Per un cordone rettilineo mantieni attivo **Intera lunghezza** e seleziona **Limiti del cordone**. Fai clic nel campo iniziale o finale e scegli una faccia, uno spigolo rettilineo o un vertice. Un campo vuoto mantiene l’estremità originale.
+
+Il piano taglia il cordone secondo la propria inclinazione. Disattiva il taglio sulla faccia per ottenere un taglio perpendicolare a quella estremità. Il vertice viene proiettato sull’asse del cordone. Per uno spigolo rettilineo si usa il punto più vicino all’asse. Se lo spigolo è parallelo scegli un vertice.
+
+Usa **Aggiungi tratto** per includere il lato opposto della nervatura. Per un doppio smusso mantieni la stessa faccia piana di testa e scegli lo smusso opposto. Rigenera dopo lo spostamento della parte. Solo le facce del giunto trasferiscono il carico.
+
+![Estremità di un cordone continuo](../images/it/weld-limits.png)

@@ -27,3 +27,13 @@ Zeichnen Sie in einer Baugruppenskizze auf der Kontaktebene einen zusammenhänge
 Geben Sie die volle Breite ein. Für 4 mm benötigen Sie auf jeder Seite und um die Enden 2 mm Platz. Der Streifen muss auf beiden Blechen liegen und Löcher aussparen. Bestätigen Sie mit **OK**. Nehmen Sie beide Bleche und die Naht in die Studie **Volumen-FEM** auf. Nur der Streifen überträgt Last ohne zusätzliche Masse. Regenerieren Sie nach einer Skizzenänderung die Baugruppe und erzeugen Sie das Netz erneut.
 
 ![Widerstandsrollennahtschweißung](../images/de/seam.png)
+
+## Enden einer durchgehenden Schweißnaht
+
+Wählen Sie beide Fügeflächen. In einem Baugruppenmuster können Sie eine bestimmte Teilkopie wählen. Lassen Sie bei geradem Verlauf **Gesamte Länge** aktiv und wählen Sie **Nahtbegrenzungen**. Klicken Sie in das Feld für Anfang oder Ende und wählen Sie eine Fläche, eine gerade Kante oder einen Eckpunkt. Ein leeres Feld behält das ursprüngliche Ende bei.
+
+Eine Ebene schneidet die Naht in ihrem Winkel. Deaktivieren Sie den Beschnitt am jeweiligen Ende für einen Schnitt senkrecht zur Naht. Ein Eckpunkt wird auf die Nahtachse projiziert. Bei einer geraden Kante gilt der achsnächste Punkt. Bei parallelen Kanten wählen Sie einen Eckpunkt.
+
+Mit **Abschnitt hinzufügen** nehmen Sie die Gegenseite der Rippe auf. Behalten Sie bei einer K-Naht die gerade Stirnfläche bei und wählen Sie die gegenüberliegende Fase. Regenerieren Sie die Baugruppe nach dem Verschieben. Nur die Fügeflächen übertragen Lasten.
+
+![Enden einer durchgehenden Schweißnaht](../images/de/weld-limits.png)

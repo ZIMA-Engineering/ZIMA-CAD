@@ -27,3 +27,13 @@ W szkicu złożenia na płaszczyźnie styku narysuj ciągłą ścieżkę bez roz
 Wprowadź pełną szerokość. Dla 4 mm zostaw 2 mm z każdej strony i wokół końców. Pas musi leżeć na obu blachach poza otworami. Zatwierdź przyciskiem **OK**. Uwzględnij obie blachy i zgrzeinę w **MES bryłowy**. Tylko pas przenosi obciążenie, bez dodatkowej masy. Po zmianie szkicu zregeneruj złożenie i utwórz siatkę ponownie.
 
 ![Zgrzeina liniowa](../images/pl/seam.png)
+
+## Końce spoiny ciągłej
+
+Wybierz obie ściany złącza. W szyku złożenia możesz wskazać konkretną kopię części. Dla prostej spoiny pozostaw zaznaczoną opcję **Na całej długości** i włącz **Granice spoiny**. Kliknij pole początku lub końca i wskaż ścianę, prostą krawędź lub wierzchołek. Puste pole zachowuje pierwotny koniec.
+
+Płaszczyzna przycina spoinę zgodnie ze swoim nachyleniem. Aby uzyskać cięcie prostopadłe, wyłącz przycinanie do ściany dla tego końca. Wierzchołek jest rzutowany na oś spoiny. Dla prostej krawędzi używany jest punkt najbliższy osi. Jeżeli krawędź jest równoległa, wybierz wierzchołek.
+
+Użyj opcji **Dodaj odcinek**, aby uwzględnić drugą stronę żebra. Dla spoiny typu K zachowaj tę samą prostą ścianę czołową i wybierz przeciwny skos. Po przesunięciu części zregeneruj złożenie. Obciążenie przenoszą tylko ściany złącza.
+
+![Końce spoiny ciągłej](../images/pl/weld-limits.png)

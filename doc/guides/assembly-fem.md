@@ -27,3 +27,13 @@ Draw one continuous, unbranched path of lines and circular arcs in an Assembly S
 Enter the full width. For 4 mm, allow 2 mm on either side and around the ends. Keep the strip clear of holes and sheet edges. Confirm with **OK**. Include both sheets and the weld in **Solid FEM**. Only the strip transfers load. The weld adds no mass. After a Sketch edit, regenerate and remesh.
 
 ![Resistance seam weld](images/en/seam.png)
+
+## Ends of a continuous weld
+
+Select both joint faces. You can pick a particular Part copy in an Assembly pattern. Keep **Full length** selected and enable **Weld limits** for a straight run. Click the start or end field and pick a face, a straight edge or a vertex. Leave a field empty to keep the original end.
+
+A plane trims the deposit at its own angle. Clear the trim checkbox for that end to cut perpendicular to the weld instead. A vertex projects onto the weld axis. A straight edge uses its closest point to the axis. Choose a vertex if the edge is parallel.
+
+Use **Add segment** to include the opposite side of a rib. For a double bevel, keep the same straight land and pick the opposite bevel. Regenerate after moving a support. Only the joint faces transfer load.
+
+![Ends of a continuous weld](images/en/weld-limits.png)

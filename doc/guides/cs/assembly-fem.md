@@ -27,3 +27,13 @@ Ve skice sestavy nakreslete v rovině styku jednu souvislou dráhu z úseček a 
 Zadejte celou šířku švu. Pro 4 mm ponechte po obou stranách a kolem konců 2 mm místa. Pás musí ležet na obou pleších mimo otvory. Potvrďte tlačítkem **OK**. Do studie **Objemový FEM** zahrňte oba plechy i svar. Zatížení přenáší jen pás švu. Svar nepřidává hmotnost. Po změně skici regenerujte sestavu a vytvořte síť znovu.
 
 ![Odporový švový svar](../images/cs/seam.png)
+
+## Konce souvislého svaru
+
+Vyberte obě plochy spoje. V poli sestavy můžete vybrat konkrétní kopii dílu. U přímého svaru ponechte **Po celé délce** a zapněte **Meze svaru**. Klikněte do pole začátku nebo konce a vyberte plochu, přímou hranu nebo vrchol. Prázdné pole ponechá původní konec.
+
+Rovina ořízne svar pod svým úhlem. Chcete-li čelo kolmé k dráze svaru, vypněte u daného konce oříznutí podle plochy. Vrchol se promítne na osu svaru. U přímé hrany se použije bod nejbližší k ose. Je-li hrana rovnoběžná s osou, vyberte vrchol.
+
+Druhou stranu žebra přidáte tlačítkem **Přidat úsek**. U oboustranného půl V ponechte stejné rovné čelo a vyberte protější úkos. Po posunutí dílu sestavu regenerujte. Zatížení přenášejí jen plochy spoje.
+
+![Konce souvislého svaru](../images/cs/weld-limits.png)

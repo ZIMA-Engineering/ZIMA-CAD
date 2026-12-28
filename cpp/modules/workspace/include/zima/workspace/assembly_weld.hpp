@@ -10,6 +10,7 @@ struct WeldEdgeInput {
     std::vector<assembly::WeldFace> faces;
 };
 WeldEdgeInput weld_edge_input(const assembly::PartOccurrence&,const kernel::ViewerEdge&);
+WeldEdgeInput weld_edge_input(const assembly::AssemblyDocument&,const assembly::WeldFace&,const kernel::ViewerEdge&);
 bool weld_edge_matches(const WeldEdgeInput&,const assembly::WeldRoute&,const assembly::WeldDefinition&,unsigned row);
 // Resolve the exact guide once when the pair of selected faces changes.
 assembly::WeldRoute weld_guide(const assembly::AssemblyDocument&,const assembly::WeldDefinition&);

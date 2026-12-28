@@ -15843,6 +15843,62 @@
       "sha256": "2edb6dc6552f449b9061e440c541f39a72f50672991f7f9454112ce716147745",
       "guide": "sweep",
       "case": "hose-ends"
+    },
+    {
+      "path": "en/weld-limits.png",
+      "language": "en",
+      "kind": "native dialog",
+      "sha256": "4f100c4ac283e266e16edf9fecd2fe769a9f21e14414a9c94d153a1113e73b0c",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "cs/weld-limits.png",
+      "language": "cs",
+      "kind": "native dialog",
+      "sha256": "164db5a0e3efc16086b91ab3956a0a3cbc5d410d2f05cd50defd16f94e4e8619",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "de/weld-limits.png",
+      "language": "de",
+      "kind": "native dialog",
+      "sha256": "d2a8318e71d70c5deebdaabd17585acd64bb03f608aad2ebc0173ce9e19a73b7",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "fr/weld-limits.png",
+      "language": "fr",
+      "kind": "native dialog",
+      "sha256": "7cede98e19209390e0fc87265fba810265857f970d5f843d35fa17f422649d83",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "ru/weld-limits.png",
+      "language": "ru",
+      "kind": "native dialog",
+      "sha256": "7aa2f644d4bcfc3361218c8ff0f82ed5d67019be580ecfc0c23572a63edca535",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "pl/weld-limits.png",
+      "language": "pl",
+      "kind": "native dialog",
+      "sha256": "1e68bf61b351796bae75e17e0ad1d75601128b41a522c334aba1aa30acd688c4",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
+    },
+    {
+      "path": "it/weld-limits.png",
+      "language": "it",
+      "kind": "native dialog",
+      "sha256": "a476cb5094322757a1e92dd2cd8dbd7634f2f7129a9f99959e3430690bd6d499",
+      "guide": "assembly-fem",
+      "case": "weld-limits"
     }
   ]
 }

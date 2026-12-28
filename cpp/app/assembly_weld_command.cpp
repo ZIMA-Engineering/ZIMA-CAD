@@ -7,6 +7,7 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <zima/workspace/assembly_weld.hpp>
+#include <zima/assembly/weld_support.hpp>
 #include <zima/workspace/assembly_fem_sources.hpp>
 #include <zima/workspace/modeling_confirmation.hpp>
 #include <zima/document/material_library.hpp>
@@ -37,6 +38,7 @@ namespace {
 using assembly::Weld;
 using assembly::WeldDefinition;
 using assembly::WeldFace;
+using LimitMode=assembly::WeldLimit::Mode;
 using Kind=WeldDefinition::Kind;
 symbols::Placement weld_symbol(const QString& root,const Weld* weld=nullptr) {
     const auto file=QDir(root).filePath("welding/ZE-WELDING-ISO2553.symz");
@@ -74,16 +76,18 @@ symbols::Placement weld_symbol(const QString& root,const Weld* weld=nullptr) {
                 d.kind==Kind::FlareV?"FLARE-V":d.kind==Kind::SingleV?"V-BUTT":
                 d.kind==Kind::SingleBevel?"BEVEL-BUTT":"SQUARE-BUTT";
             const auto contour=d.crown<0?"concave":d.crown>0?"convex":"flat";
-            const bool both=fillet&&weld->route&&workspace::weld_both_sides(*weld->route);
+            const bool both=(fillet||d.kind==Kind::SingleBevel)&&weld->route&&
+                d.continuation.size()==1&&workspace::weld_both_sides(*weld->route);
             const std::string side=both?"/both_sides":"/arrow_side";
             symbol.variant=kind+"/"+contour+side;
             // A custom library can still contain the original family.
             if(!definition.variants.contains(symbol.variant))symbol.variant=kind+side;
-            symbol.text_values["Arrow size"]=d.to_rim&&(d.kind==Kind::Butt||!d.continuation.empty())?
+            symbol.text_values["Arrow size"]=d.to_rim&&(d.kind==Kind::Butt||(!both&&!d.continuation.empty()))?
                 "":(fillet?"a":"s")+mm(d.size);
             symbol.text_values["Arrow length"]=d.full?"":d.count==1?mm(d.length):
                 std::to_string(d.count)+" x "+mm(d.length)+" ("+mm(d.pitch-d.length)+")";
-            if(both){symbol.text_values["Other size"]=symbol.text_values["Arrow size"];
+            if(both){symbol.text_values["Other size"]=d.to_rim?"s"+mm(weld->route->following.front().limit):
+                    symbol.text_values["Arrow size"];
                 symbol.text_values["Other length"]=symbol.text_values["Arrow length"];}
         }
         if(!definition.variants.contains(symbol.variant))throw std::invalid_argument("Invalid weld definition.");
@@ -108,36 +112,50 @@ public:
     QDoubleSpinBox* size_field{};
     QCheckBox* full_run{};
     QComboBox* kind{};
+    QCheckBox* limits{};
+    std::array<QCheckBox*,2> trim{};
+    WeldFace empty;
+    bool entering_limit()const{return active>=rows();}
+    int total_rows()const{return rows()+(limits->isChecked()?2:0);}
     int rows()const{return 2+2*int(pending.definition.continuation.size());}
     WeldFace& ref_at(int i) {
         auto& d=pending.definition;
+        if(i>=rows()){
+            auto& limit=d.end_faces.at(i-rows());
+            return limit?static_cast<WeldFace&>(*limit):empty;
+        }
         return i<2?d.faces.at(i):d.continuation.at(i/2-1)[i%2];
     }
     void rebuild_pairs() {
         faces_->setRowCount(2);
         inspected.resize(2);triangle_hint.resize(2);arrows_.resize(2);eyes_.resize(2);
-        faces_->setRowCount(rows());
-        for(int i=2;i<rows();++i) {
+        faces_->setRowCount(total_rows());
+        for(int i=2;i<total_rows();++i) {
             inspected.push_back(0);triangle_hint.push_back(0);
             faces_->setRowHeight(i,34);
-            faces_->setItem(i,0,new QTableWidgetItem(QString::number(i/2+1)));
+            faces_->setItem(i,0,new QTableWidgetItem(QString::number(i>=rows()?i+1:i/2+1)));
             auto* control=ui::build_reference_row_indicator([this,i] {
                 auto& d=pending.definition;
+                if(i>=rows()) {
+                    d.end_faces[i-rows()].reset();inspected[i]=false;active=i;refresh();return;
+                }
                 d.continuation.erase(d.continuation.begin()+i/2-1);d.pointed.clear();
                 active=-1;rebuild_pairs();refresh();
             });
-            control->findChild<QPushButton*>()->setToolTip(tr("Remove this weld segment."));
+            control->findChild<QPushButton*>()->setToolTip(i>=rows()?tr("Clear the weld limit."):tr("Remove this weld segment."));
             arrows_.push_back(control);
             faces_->setCellWidget(i,1,ui::centered_cell_widget(control));
             faces_->setItem(i,2,new ui::ReferenceCellItem);
             auto* eye=ui::build_reference_inspection_button(false,false,[this,i](bool on){inspected[i]=on;refresh();});
             eyes_.push_back(eye);
             faces_->setCellWidget(i,3,ui::centered_cell_widget(eye));
-            if(pending.definition.is_flare()&&i%2==0)faces_->setRowHidden(i,true);
+            if(i<rows()&&(pending.definition.is_flare()||pending.definition.kind==Kind::SingleBevel)&&i%2==0)faces_->setRowHidden(i,true);
         }
-        if(full_run)full_run->setEnabled(pending.definition.kind==Kind::Fillet||(rows()==2&&pending.definition.kind!=Kind::Butt)||
-            (rows()==2&&!pending.definition.to_rim));
-        if(kind)kind->setEnabled(rows()==2);
+        const bool bounded=limits->isChecked();
+        if(full_run)full_run->setEnabled(!bounded&&(pending.definition.kind==Kind::Fillet||
+            (rows()==2&&(pending.definition.kind!=Kind::Butt||!pending.definition.to_rim))));
+        if(kind)kind->setEnabled(rows()==2&&!bounded);
+        if(ends)ends->setEnabled(!bounded);
     }
     std::vector<std::size_t> triangle_hint{0,0};
     std::array<std::optional<workspace::WeldEdgeInput>,2> edge_inputs;
@@ -222,15 +240,39 @@ public:
         add_pair=new QPushButton(ui::reference_arrow_icon(Qt::RightArrow),tr("Add segment"),this);
         add_pair->setObjectName("weldAddPair");
         around=new QPushButton(tr("Around perimeter"),this);around->setObjectName("weldPerimeter");
-        options->addWidget(add_pair);options->addWidget(around);options->addStretch();
+        limits=new QCheckBox(tr("Weld limits"),this);
+        limits->setObjectName("weldLimitFaces");limits->setChecked(d.limited());
+        options->addWidget(add_pair);options->addWidget(around);options->addWidget(limits);options->addStretch();
+        connect(limits,&QCheckBox::toggled,this,[this](bool on) {
+            auto& def=pending.definition;
+            if(!on)def.end_faces={};
+            if(active>=2)active=-1;
+            rebuild_pairs();
+            if(on&&!def.faces[0].key.empty()&&!def.faces[1].key.empty()) {
+                active=rows();faces_->scrollToBottom();
+            }
+            refresh();
+        });
         content_layout()->addLayout(options);
+        auto* trims=new QHBoxLayout;
+        for(int i=0;i<2;++i) {
+            trim[i]=new QCheckBox(i?tr("Trim end to face"):tr("Trim start to face"),this);
+            trim[i]->setObjectName(i?"weldTrimEnd":"weldTrimStart");
+            trim[i]->setToolTip(tr("Clear to cut perpendicular to the weld at the intersection with the plane."));
+            trim[i]->hide();trims->addWidget(trim[i]);
+            connect(trim[i],&QCheckBox::toggled,this,[this,i](bool on) {
+                auto& ref=pending.definition.end_faces[i];
+                if(ref&&ref->planar()){ref->mode=on?LimitMode::TrimToPlane:LimitMode::PlaneStation;refresh();}
+            });
+        }
+        trims->addStretch();content_layout()->addLayout(trims);
         connect(around,&QPushButton::clicked,this,[this]{if(perimeter)perimeter();});
         connect(add_pair,&QPushButton::clicked,this,[this] {
             auto& def=pending.definition;
             auto next=def.faces;next[1]={};
             def.continuation.push_back(std::move(next));
             rebuild_pairs();active=rows()-1;
-            if(def.is_flare())full_run->setChecked(true);
+            if(def.is_flare()||def.kind==Kind::SingleBevel)full_run->setChecked(true);
             faces_->scrollToBottom();refresh();
         });
         form=new QFormLayout;content_layout()->addLayout(form);
@@ -404,6 +446,7 @@ public:
             form->setRowVisible(spacing,!spot&&!def.full);
             form->setRowVisible(count,!def.full);
             form->setRowVisible(angle,spot&&def.count>1);
+            limits->setVisible(!def.resistance()&&def.full&&!(def.kind==Kind::Butt&&def.to_rim));
             form->setRowVisible(pitch,!def.full&&def.count>1);notify();
         };
         const auto set_kind=[=,this](int i) {
@@ -417,8 +460,8 @@ public:
             form->setRowVisible(ends,i==1);
             form->setRowVisible(rim,def.is_flare()||def.is_groove());
             form->setRowVisible(size_field,!def.to_rim);
-            full->setEnabled(i==0||(rows()==2&&!whole));
-            add_pair->setVisible(i==0||i==3);around->setVisible(i==0);
+            full->setEnabled(!limits->isChecked()&&(i==0||(rows()==2&&!whole)));
+            add_pair->setVisible(i==0||i==3||i==6);around->setVisible(i==0);
             const bool spot=def.is_spot();
             const bool seam=def.is_seam();
             form->setRowVisible(rail,seam);
@@ -458,10 +501,17 @@ public:
         content_layout()->addWidget(status);
         set_initial_size({650,840});
     }
-    void select(const assembly::AssemblyDocument& doc,WeldFace face,std::optional<workspace::WeldEdgeInput> edge) {
-        if(active<0||face.occurrence==ref_at(active^1).occurrence)return;
+    void select(const assembly::AssemblyDocument& doc,WeldFace face,std::optional<workspace::WeldEdgeInput> edge,
+                LimitMode mode=LimitMode::TrimToPlane) {
+        if(entering_limit()) {
+            auto& target=pending.definition.end_faces[active-rows()];
+            if(target&&target->mode==LimitMode::PlaneStation&&mode==LimitMode::TrimToPlane)mode=target->mode;
+            target.emplace(face,mode);
+            inspected[active]=true;active=-1;refresh();return;
+        }
+        if(active<0||face.same_part(ref_at(active^1)))return;
         if(active>=2) {
-            if(face.occurrence!=ref_at(active%2).occurrence)return;
+            if(!face.same_part(ref_at(active%2)))return;
             ref_at(active)=std::move(face);inspected[active]=true;
             active=ref_at(active^1).key.empty()?(active^1):-1;
             refresh();return;
@@ -490,33 +540,51 @@ public:
             trial=*chosen;inputs={};
         }
         def.faces=std::move(trial.faces);edge_inputs=std::move(inputs);
-        if(def.is_flare()&&active==0)for(auto& pair:def.continuation)pair[0]=def.faces[0];
+        if((def.is_flare()||def.kind==Kind::SingleBevel)&&active==0)for(auto& pair:def.continuation)pair[0]=def.faces[0];
         inspected[active]=true;
         active=pending.definition.faces[1-active].key.empty()?1-active:-1;
         refresh();
     }
     void refresh() {
         bool complete=true;
-        for(int i=0;i<rows();++i) {
+        for(int i=0;i<2;++i) {
+            const auto& target=pending.definition.end_faces[i];
+            const QSignalBlocker block(trim[i]);
+            trim[i]->setVisible(target&&target->planar());
+            trim[i]->setChecked(target&&target->mode==LimitMode::TrimToPlane);
+        }
+        for(int i=0;i<total_rows();++i) {
             const auto& ref=ref_at(i);
-            if(ref.key.empty())complete=false;
+            if(i<rows()&&ref.key.empty())complete=false;
             const bool exists=!ref.key.empty();
             auto* cell=static_cast<ui::ReferenceCellItem*>(faces_->item(i,2));
-            if(exists){cell->set_reference(QString::fromStdString(ref.occurrence+":"+ref.owner+":"+ref.key));cell->setText(label(ref));}
+            if(exists){cell->set_reference(QString::fromStdString(ref.occurrence+":"+ref.pattern_path+":"+ref.owner+":"+ref.key));cell->setText(label(ref));}
             else {
                 cell->clear_reference();
                 cell->setText(!pending.definition.is_flare()?tr("Vyberte plochu…"):
                     i==0&&pending.definition.kind==Kind::FlareBevel?tr("Select end face…"):tr("Select outside radius…"));
             }
+            if(i>=rows()) {
+                const auto prompt=i==rows()?tr("Start limit"):tr("End limit");
+                const auto& limit=pending.definition.end_faces[i-rows()];
+                auto text=tr("Select a face, edge or vertex…");
+                if(limit) {
+                    text=cell->text();
+                    if(!limit->planar())text=text.section(" / ",0,0)+" / "+
+                        (limit->mode==LimitMode::Edge?tr("Hrana"):tr("Vrchol"));
+                }
+                cell->setText(prompt+"  ·  "+text);
+                cell->setToolTip(cell->text());
+            }
             cell->set_active_input(i==active);cell->set_inspected(inspected[i]);
             // An added segment must remain removable even while its
             // radius is pending and its inherited plane row is hidden.
-            ui::set_reference_row_populated(arrows_[i],exists||(i>=2&&pending.definition.is_flare()));
+            ui::set_reference_row_populated(arrows_[i],exists||(i>=2&&i<rows()&&(pending.definition.is_flare()||pending.definition.kind==Kind::SingleBevel)));
             const QSignalBlocker block(eyes_[i]);
             eyes_[i]->setEnabled(exists);eyes_[i]->setChecked(inspected[i]);
         }
-        add_pair->setEnabled(complete&&rows()<2000);
-        around->setEnabled(complete);
+        add_pair->setEnabled(complete&&rows()<(pending.definition.kind==Kind::SingleBevel?4:2000));
+        around->setEnabled(complete&&!limits->isChecked());
         faces_->viewport()->update();notify();
     }
     QLabel* status{};
@@ -537,7 +605,7 @@ private:
             if(d.is_seam()&&d.seam_sketch.empty())throw std::invalid_argument("Select one continuous unbranched path of lines or circular arcs in the contact plane.");
             if(!d.resistance()&&d.density_kg_m3<=0)throw std::invalid_argument("Choose a weld material with a positive density.");
             for(const auto& pair:d.continuation)
-                for(unsigned i=0;i<2;++i)if(pair[i].key.empty()||pair[i].occurrence!=d.faces[i].occurrence)
+                for(unsigned i=0;i<2;++i)if(pair[i].key.empty()||!pair[i].same_part(d.faces[i]))
                     throw std::invalid_argument("Select consecutive weld faces without gaps or branches.");
             commit();return true;
         }catch(const std::exception& e){status->setText(tr(e.what()));return false;}
@@ -582,8 +650,9 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
     tree_->setProperty("commandSelectionActive",true);
     dialog->label=[this,doc_id,path](const WeldFace& ref) {
         const auto* part=workspace_.open_assembly(doc_id)->session.document().find_occurrence(ref.occurrence);
-        const kernel::FaceReference face{ref.owner,ref.key,path.child(ref.occurrence).encoded()};
-        return QString::fromStdString(part?part->name:ref.occurrence)+" / "+
+        const kernel::FaceReference face{ref.owner,ref.key,path.child(ref.occurrence).encoded()+ref.pattern_path};
+        const auto* member=part?assembly::weld_pattern_member(*part,ref.pattern_path):nullptr;
+        return QString::fromStdString(member?member->name:part?part->name:ref.occurrence)+" / "+
             reference_display_label(face,viewer_->mesh().original_references).value_or(tr("Plocha"));
     };
     dialog->commit=[this,doc_id,path,dialog,id] {
@@ -629,15 +698,26 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
     };
     const auto reference=[this,path,doc_id,dialog](const viewer::ViewerCandidate& c)->std::optional<WeldFace>{
         const bool edge=c.kind==viewer::CandidateKind::Edge&&dialog->accepts_edges();
-        if(dialog->active<0||(!edge&&c.kind!=viewer::CandidateKind::Face)||c.geometry!=viewer::CandidateGeometry::Display||
+        const bool limit=dialog->entering_limit()&&(c.kind==viewer::CandidateKind::Vertex||c.kind==viewer::CandidateKind::Edge);
+        if(dialog->active<0||(!edge&&!limit&&c.kind!=viewer::CandidateKind::Face)||c.geometry!=viewer::CandidateGeometry::Display||
            c.owner_id.empty()||c.semantic_key.empty()||c.instance_path.empty())return {};
-        const auto full=assembly::InstancePath::decode(c.instance_path);
-        if(full.parent().value_or(assembly::InstancePath{})!=path||full.occurrence_ids.empty())return {};
-        const auto* part=workspace_.open_assembly(doc_id)->session.document().find_occurrence(full.occurrence_ids.back());
-        if(!part||assembly::is_skeleton(*part)||part->source_kind!=assembly::ComponentSourceKind::Part||
-           part->occurrence_id==dialog->ref_at(dialog->active^1).occurrence||
-           (dialog->rows()>2&&part->occurrence_id!=dialog->ref_at(dialog->active<2?dialog->active+2:dialog->active%2).occurrence))return {};
-        return WeldFace{part->occurrence_id,part->source_document_id,c.owner_id,c.semantic_key};
+        auto full=assembly::InstancePath::decode(c.instance_path);
+        auto& ids=full.occurrence_ids;
+        const auto n=path.occurrence_ids.size();
+        if(ids.size()<=n||!std::equal(path.occurrence_ids.begin(),path.occurrence_ids.end(),ids.begin()))return {};
+        const auto* part=workspace_.open_assembly(doc_id)->session.document().find_occurrence(ids[n]);
+        if(!part||assembly::is_skeleton(*part))return {};
+        ids.erase(ids.begin(),ids.begin()+n+1);
+        WeldFace f{part->occurrence_id,part->source_document_id,c.owner_id,c.semantic_key,full.encoded()};
+        if(!ids.empty()) {
+            const auto* member=assembly::weld_pattern_member(*part,f.pattern_path);
+            if(!member)return {};
+            f.document=member->source_document_id;
+        } else if(part->source_kind!=assembly::ComponentSourceKind::Part)return {};
+        if(dialog->entering_limit())return f;
+        if(f.same_part(dialog->ref_at(dialog->active^1))||
+           (dialog->rows()>2&&!f.same_part(dialog->ref_at(dialog->active<2?dialog->active+2:dialog->active%2))))return {};
+        return f;
     };
     dialog->perimeter=[this,dialog,doc_id] {
         try {
@@ -650,7 +730,8 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
     dialog->changed=[this,dialog,reference,path,doc_id,guide=w.route,previous=w.definition,
                      resolve=!w.calculated(),reason=QString{}]() mutable {
         using Pick=viewer::CandidateKind;
-        if(dialog->accepts_edges())viewer_->set_selection_contract({Pick::Edge,Pick::Face});
+        if(dialog->entering_limit())viewer_->set_selection_contract({Pick::Vertex,Pick::Edge,Pick::Face});
+        else if(dialog->accepts_edges())viewer_->set_selection_contract({Pick::Edge,Pick::Face});
         else {
             viewer_->set_selection_contract({Pick::Face});
             // Only displayed faces are eligible. Use the indexed ray query
@@ -661,13 +742,27 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         viewer_->set_candidate_filter([reference](const auto& c){return reference(c).has_value();},false);
         const auto& d=dialog->pending.definition;
         std::vector<viewer::ViewerCandidate> selected;
+        std::vector<kernel::ViewerEdge> inspected_edges;
+        std::vector<kernel::Vec3> inspected_points;
         const auto& faces=viewer_->mesh().triangle_references;
-        for(int i=0;i<dialog->rows();++i)if(dialog->inspected[i]) {
+        for(int i=0;i<dialog->total_rows();++i)if(dialog->inspected[i]) {
             const auto& f=dialog->ref_at(i);
-            const auto instance=path.child(f.occurrence).encoded();
+            const auto instance=path.child(f.occurrence).encoded()+f.pattern_path;
             const auto matches=[&](const auto& ref){
                 return ref.instance_path==instance&&ref.owner_id==f.owner&&ref.semantic_key==f.key;
             };
+            if(i>=dialog->rows()) {
+                const auto& ref=d.end_faces[i-dialog->rows()];
+                if(!ref)continue;
+                if(ref->mode==LimitMode::Vertex) {
+                    for(const auto& v:viewer_->mesh().points)if(matches(v.reference))inspected_points.push_back(v.position);
+                    continue;
+                }
+                if(ref->mode==LimitMode::Edge) {
+                    for(const auto& e:viewer_->mesh().edges)if(matches(e.reference))inspected_edges.push_back(e);
+                    continue;
+                }
+            }
             auto& index=dialog->triangle_hint[i];
             if(index>=faces.size()||!matches(faces[index])) {
                 const auto hit=std::ranges::find_if(faces,matches);
@@ -679,7 +774,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
             c.geometry_index=index;selected.push_back(std::move(c));
         }
         viewer_->set_inspected_faces(std::move(selected));
-        if(resolve||(d.is_seam()&&(d.seam_sketch!=previous.seam_sketch||d.size!=previous.size))||previous.faces!=d.faces||previous.kind!=d.kind||previous.continuation!=d.continuation||
+        if(resolve||(d.is_seam()&&(d.seam_sketch!=previous.seam_sketch||d.size!=previous.size))||previous.end_faces!=d.end_faces||previous.faces!=d.faces||previous.kind!=d.kind||previous.continuation!=d.continuation||
            previous.to_rim!=d.to_rim||previous.blend!=d.blend||(d.is_flare()&&previous.opposite!=d.opposite)) {
             resolve=false;previous=d;guide.reset();reason.clear();
             if(!d.faces[0].key.empty()&&!d.faces[1].key.empty()) {
@@ -688,17 +783,20 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
             }
         }
         auto message=reason;
-        if(guide&&(d.is_flare()||d.is_groove()||(d.kind==Kind::Butt&&d.to_rim))) {
+        if(guide&&(d.is_flare()||d.is_groove()||guide->radii[1]>0||(d.kind==Kind::Butt&&d.to_rim))) {
             const auto report=[&](const assembly::WeldRoute& segment) {
                 QString info=tr("Root gap: %1 mm").arg(QLocale().toString(segment.gap,'f',3));
                 if((d.is_flare()||d.is_groove())&&d.to_rim)info+="  "+tr("Depth: %1 mm").arg(QLocale().toString(segment.limit,'f',3));
                 return info;
             };
             message=report(*guide);
+            if(d.kind==Kind::SingleBevel&&workspace::weld_both_sides(*guide))message=tr("Both sides")+"  "+message;
             for(const auto& leg:guide->following)message+="  ·  "+report(leg);
         }
         if(guide&&guide->closed)message=tr("Closed weld path");
-        if(guide&&d.kind==Kind::Fillet&&!guide->following.empty()&&!guide->closed)message=workspace::weld_both_sides(*guide)?tr("Both sides"):tr("Open weld path");
+        if(guide&&d.kind==Kind::Fillet&&!guide->following.empty()&&!guide->closed)message=workspace::weld_both_sides(*guide)?tr("Both sides")+(message.isEmpty()?QString{}:"  "+message):tr("Open weld path");
+        if(guide&&d.limited())message+="  "+tr("Run: %1 of %2 mm").arg(
+            QLocale().toString(workspace::weld_path_length(*guide),'f',3),QLocale().toString(guide->span,'f',3));
         if(!d.is_spot()&&!d.full){
             const double span=guide?workspace::weld_path_length(*guide):0.;
             const auto mm=[](double n){return QLocale().toString(n,'f',3);};
@@ -725,6 +823,8 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         }
         if(!path.occurrence_ids.empty())for(auto& edge:edges)for(auto& p:edge.points)
             p=workspace_.occurrence_point_to_scene(workspace_.displayed_document_id(),path,p);
+        for(auto& edge:inspected_edges)edges.push_back(std::move(edge));
+        viewer_->set_transient_points(std::move(inspected_points));
         viewer_->set_transient_edges(std::move(edges));
         std::vector<viewer::InteractiveLabel> labels;
         if(guide&&d.kind==Kind::Fillet&&!workspace::weld_both_sides(*guide)) {
@@ -756,11 +856,15 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
         const auto face=reference(c);
         if(!face)return;
         const auto& input=workspace_.open_assembly(doc_id)->session.document();
-        if(c.kind==viewer::CandidateKind::Edge) {
+        if(dialog->entering_limit()) {
+            dialog->triangle_hint[dialog->active]=c.geometry_index;
+            dialog->select(input,*face,{},c.kind==viewer::CandidateKind::Edge?LimitMode::Edge:
+                c.kind==viewer::CandidateKind::Vertex?LimitMode::Vertex:LimitMode::TrimToPlane);
+        } else if(c.kind==viewer::CandidateKind::Edge) {
             const auto edge=viewer_->candidate_edge(c);
             if(!edge)return;
             try{
-                auto sides=workspace::weld_edge_input(*input.find_occurrence(face->occurrence),*edge);
+                auto sides=workspace::weld_edge_input(input,*face,*edge);
                 auto first=sides.faces.front();
                 dialog->select(input,std::move(first),std::move(sides));
             }catch(const std::exception&){
@@ -776,7 +880,7 @@ void AssemblyWorkspaceWindow::show_assembly_weld_properties(const std::string& i
     connect(dialog,&QDialog::finished,this,[this,dialog,doc_id](int result) {
         dialog->changed={};feature_reference_pick_={};feature_reference_end_={};
         editing_weld_.clear();properties_dialog_=nullptr;properties_dialog_instance_path_.clear();
-        viewer_->set_interactive_labels({});viewer_->set_transient_edges({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
+        viewer_->set_interactive_labels({});viewer_->set_transient_edges({});viewer_->set_transient_points({});viewer_->set_candidate_filter({});viewer_->set_selection_contract({});
         viewer_->set_inspected_faces({});viewer_->clear_selection();tree_->setProperty("commandSelectionActive",false);
         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         if(result==QDialog::Accepted&&dialog->add_symbol->isChecked()&&workspace_.active_document_id()==doc_id){
@@ -849,8 +953,15 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
                 const auto candidates=view->selection_candidates_at(p);++samples;
                 for(const auto& item:candidates) {
                     const auto path=assembly::InstancePath::decode(item.instance_path);
-                    check(item.kind==viewer::CandidateKind::Face&&
-                          path.parent().value_or(assembly::InstancePath{}).encoded()==active,"Ineligible weld reference");
+                    const auto parent=assembly::InstancePath::decode(active);
+                    const auto n=parent.occurrence_ids.size();
+                    const auto& ids=path.occurrence_ids;
+                    check(item.kind==viewer::CandidateKind::Face&&ids.size()>n&&
+                          std::equal(parent.occurrence_ids.begin(),parent.occurrence_ids.end(),ids.begin()),"Ineligible weld reference");
+                    const auto* part=owner->session.document().find_occurrence(ids[n]);
+                    auto suffix=path;
+                    suffix.occurrence_ids.erase(suffix.occurrence_ids.begin(),suffix.occurrence_ids.begin()+n+1);
+                    check(part&&assembly::weld_source(owner->session.document(),*part,suffix.encoded()),"Unknown weld member");
                     hit=p;break;
                 }
             }
@@ -908,9 +1019,10 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     check(session.document().welds.empty(),"Symbol created a deposit");
     window.weld_action_->trigger();flush();
     dialog=current();check(dialog,"Cannot reopen after symbol");
-    const auto select=[&](int row,bool spot=false,bool edge=false){
-        const auto& part=model.components.at(row);
-        const auto path=assembly::InstancePath{{part.occurrence_id}}.encoded();
+    const auto select=[&](int row,bool spot=false,bool edge=false,int target=-1,double coordinate=5.){
+        const auto& part=model.components.at(target<0?row:target);
+        auto path=assembly::InstancePath{{part.occurrence_id}}.encoded();
+        if(part.derived_copy)path+=assembly::InstancePath{{part.nested_snapshot.at(0).occurrence_id}}.encoded();
         auto* view=window.viewer_;view->fit_all();flush();
         const auto& mesh=view->mesh();
         std::set<std::pair<std::string,std::string>> supports;
@@ -920,8 +1032,8 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
             bool planar=true;
             for(unsigned j=0;j<3;++j) {
                 const auto& p=mesh.vertices[mesh.triangles[3*i+j]];
-                if((row==0||spot)?std::abs(p.z)>1e-6:std::abs(p.y-5)>1e-6)planar=false;
-                if(row&&!spot&&p.y*mesh.vertices[mesh.triangles[3*i]].y<0)planar=false;
+                if(row>=2?std::abs(p.x-coordinate)>1e-6:(row==0||spot)?std::abs(p.z)>1e-6:std::abs(p.y-coordinate)>1e-6)planar=false;
+                if(row==1&&!spot&&p.y*mesh.vertices[mesh.triangles[3*i]].y<0)planar=false;
             }
             if(planar)supports.emplace(ref.owner_id,ref.semantic_key);
         }
@@ -951,7 +1063,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
             send(QEvent::MouseButtonPress,Qt::RightButton);send(QEvent::MouseButtonRelease,Qt::RightButton);
         }
         send(QEvent::MouseButtonPress,Qt::LeftButton);send(QEvent::MouseButtonRelease,Qt::LeftButton);
-        check(!dialog->pending.definition.faces[row].key.empty(),"Face not selected");
+        check(!dialog->ref_at(row).key.empty(),"Face not selected");
     };
     auto* kind=dialog->findChild<QComboBox*>("weldKind");
     check(!dialog->accepts_edges()&&dialog->allow_edges->isVisible(),"Fillet weld must start in face mode");
@@ -1388,6 +1500,100 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
               "Seam Cancel changed width");
     }
 #endif
+    model=assembly::AssemblyDocument::create_default();
+    add("WELD-PLATE2",{300,80,10},-5);add("WELD-RIB2",{300,10,40},20);
+    add("WELD-STOP",{200,30,30},80);
+    auto pattern=assembly::AssemblyDocument::create_part_occurrence("Pattern",model.components[1].source_document_id,{},{});
+    pattern.derived_copy=document::DerivedCopyParameters{{model.components[1].occurrence_id},{{},pattern.occurrence_id+":origin","origin:axis:z"}};
+    auto& line=pattern.derived_copy->pattern.emplace().linear[0];line.local_axis=1;line.count=2;line.spacing=20;
+    model.components.push_back(pattern);model.synchronize_history();model.calculate_derived_copies(kernel);
+    const auto bounded_file=directory/"WELD-LIMITS.asmz";
+    model.save(bounded_file);
+    check(window.open_document_path(QString::fromStdString(document::path_to_utf8(bounded_file))),"Cannot open limit fixture");flush();
+    auto& bounded=window.workspace_.open_assembly(model.document_id)->session;
+    window.weld_action_->trigger();flush();dialog=current();check(dialog,"No limit dialog");
+    select(0);select(1,false,false,3,25.);
+    check(!dialog->ref_at(1).pattern_path.empty(),"Pattern path dropped at pick");
+    const bool forwards=workspace::weld_guide(bounded.document(),dialog->pending.definition).tangent.x>0;
+    dialog->limits->click();flush();
+    auto* cells=dialog->findChild<QTableWidget*>("weldFaces");
+    check(cells->rowCount()==4&&dialog->active==2,"Limit entry did not start");
+    select(2,false,false,2,forwards?-100.:100.);
+    cells->cellClicked(3,2);select(3,false,false,2,forwards?100.:-100.);
+    dialog->findChild<QComboBox*>("weldMaterial")->setCurrentText("S235JR");
+    auto* clear=cells->cellWidget(3,1)->findChild<QPushButton*>();
+    clear->click();flush();
+    check(!dialog->inspected[3]&&dialog->active==3&&dialog->ref_at(3).key.empty()&&!dialog->ref_at(2).key.empty(),"Clear changed another limit");
+    select(3,false,false,2,forwards?100.:-100.);
+    ok();
+    check(!current()&&bounded.document().welds.size()==1,"Limited pattern weld rejected");
+    const auto limited=bounded.document().welds.front();
+    check(limited.calculated()&&std::abs(workspace::weld_path_length(*limited.route)-200.)<1e-6,"Incorrect trimmed run");
+    const auto rev=bounded.revision();
+    window.show_assembly_weld_properties(limited.id);flush();dialog=current();
+    check(dialog&&dialog->limits->isChecked()&&dialog->total_rows()==4,"Cannot inspect limits");
+    check(dialog->trim[0]->isVisible()&&dialog->trim[1]->isVisible(),"Missing plane clipping controls");
+    dialog->trim[1]->click();flush();
+    check(dialog->pending.definition.end_faces[1]->mode==LimitMode::PlaneStation&&
+          dialog->pending.definition.end_faces[0]->mode==LimitMode::TrimToPlane,"Plane switches not independent");
+    dialog->limits->click();dialog->reject();flush();
+    check(rev==bounded.revision()&&bounded.document().welds.front().definition==limited.definition,"Cancel changed weld limits");
+    window.show_assembly_weld_properties(limited.id);flush();ok();
+    check(!current()&&rev==bounded.revision(),"Unchanged weld limits created history");
+    const auto stop_path=assembly::InstancePath{{model.components[2].occurrence_id}}.encoded();
+    const auto stop_pick=[&](int side,bool vertex) {
+        auto* table=dialog->findChild<QTableWidget*>("weldFaces");
+        table->cellClicked(2+side,2);
+        const auto x=(forwards==(side==0))?-100.:100.;
+        const auto offer=[&](const auto& reference,std::size_t index) {
+            viewer::ViewerCandidate hit;
+            hit.kind=vertex?viewer::CandidateKind::Vertex:viewer::CandidateKind::Edge;
+            hit.geometry_index=index;hit.owner_id=reference.owner_id;
+            hit.semantic_key=reference.semantic_key;hit.instance_path=stop_path;
+            window.feature_reference_pick_(hit);flush();
+            check(dialog->active<0&&dialog->inspected[2+side]&&!dialog->trim[side]->isVisible(),"Limit replacement");
+        };
+        const auto& mesh=window.viewer_->mesh();
+        if(vertex) {
+            for(std::size_t i=0;i<mesh.points.size();++i) {
+                const auto& v=mesh.points[i];
+                if(v.reference.valid()&&v.reference.instance_path==stop_path&&std::abs(v.position.x-x)<1e-7)
+                    return offer(v.reference,i);
+            }
+        } else {
+            for(std::size_t i=0;i<mesh.edges.size();++i) {
+                const auto& e=mesh.edges[i];
+                if(e.reference.valid()&&e.reference.instance_path==stop_path&&e.points.size()>1&&
+                   std::abs(e.points.front().x-x)<1e-7&&std::abs(e.points.back().x-x)<1e-7)return offer(e.reference,i);
+            }
+        }
+        throw std::runtime_error("Missing native vertex or edge on the limiting Part");
+    };
+    for(const auto* language:{"en","de","fr","ru","it","pl","cs"}) {
+        QSettings cfg(languages.filePath("config.ini"),QSettings::IniFormat);
+        cfg.setValue("Application/Language",language);cfg.sync();
+        const auto settings=ApplicationSettings::load(languages.path());apply_application_translations(app,settings);
+        window.show_assembly_weld_properties(limited.id);flush();dialog=current();
+        check(dialog&&dialog->limits->text()==settings.qt_translations.value("Weld limits")&&
+            dialog->trim[0]->text()==settings.qt_translations.value("Trim start to face"),"Untranslated weld limits");
+        dialog->resize(dialog->width()+50,dialog->height()+120);flush();
+        if(!output.isEmpty())dialog->grab().save(output+"/weld-limits-"+language+".png");
+        dialog->reject();flush();
+    }
+    window.show_assembly_weld_properties(limited.id);flush();dialog=current();
+    stop_pick(0,true);stop_pick(1,false);
+    ok();
+    check(!current()&&bounded.document().welds.front().calculated()&&
+          bounded.document().welds.front().definition.end_faces[0]->mode==LimitMode::Vertex&&
+          bounded.document().welds.front().definition.end_faces[1]->mode==LimitMode::Edge,"Mixed weld limits rejected");
+    auto both=limited;both.definition.continuation.resize(1);both.definition.kind=Kind::SingleBevel;
+    both.definition.to_rim=true;both.definition.size=4;
+    assembly::WeldRoute front{{0,0,0},{1,0,0},{0,0,1},{0,1,0},20};
+    front.slopes[1]=1;front.limit=4;
+    auto back=front;back.start.y=-2;back.second.y=-1;back.limit=3;
+    front.following.push_back(back);both.route=front;
+    const auto mark_both=weld_symbol(window.application_settings_.resolved_paths.value("Symbols"),&both).symbol;
+    check(mark_both.variant.ends_with("/both_sides")&&mark_both.text_values.at("Other size")=="s3","Missing double bevel symbol");
     std::cout<<"Assembly weld UI passed\n";return 0;
 } catch(const std::exception& e){std::cerr<<"Assembly weld UI failed: "<<e.what()<<'\n';return 1;}
 }
