@@ -34,6 +34,12 @@ simple Hem option retain their own behavior.
 | 2 | Pre-hem | 135° turn |
 | 3 | Closed return | Parallel bearing, with a flat, wedge or rope nose |
 
+In Properties, click a section image or choose a stage from the list.
+The two controls share one draft. OK calculates the new shape and Cancel
+discards the draft. Clearing the edge keeps the skin selected. Clearing
+the skin clears both references. In View, double-click the displayed
+stage number and select the new stage to commit it in one step.
+
 Use the unitless Family Table parameter `parameter:hem_stage` for the
 three positions. The other dimensions are `thickness`, `hem_length`,
 `hem_clearance` and `hem_angle` (opening angle in degrees for state 1).

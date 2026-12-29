@@ -1506,7 +1506,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                         const auto anchor=edge.points[edge.points.size()/2];
                         kernel::ViewerDimension label;
                         label.reference={container->id,"parameter:hem_stage",{}};
-                        label.value=hem.stage;label.label_only=true;label.driving=false;label.unit_suffix="";
+                        label.value=hem.stage;label.label_only=true;label.driving=!container->value_locks.contains("hem_stage");label.unit_suffix="";
                         label.witness_first=label.witness_second=label.line_first=label.line_second=anchor;
                         label.label_position=kernel::Vec3{anchor.x+8,anchor.y+8,anchor.z};
                         label.display_text_override="["+std::to_string(hem.stage)+"]";

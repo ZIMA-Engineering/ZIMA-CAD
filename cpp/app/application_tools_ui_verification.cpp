@@ -323,10 +323,45 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
             auto unrelated=pick;unrelated.semantic_key="unrelated";
             check(!view->candidate_filter()(unrelated),"Unrelated edge was offered");
             dialog->set_edge({pick.owner_id,pick.semantic_key,{}});
+            const auto click_stage=[&](int n){
+                auto* sections=dialog->findChild<QWidget*>("panelHemSections");
+                auto* combo=dialog->findChild<QComboBox*>("panelHemStage");
+                check(sections&&combo&&sections->isVisible(),"Missing hem section selector");
+                QPointF at(sections->width()*(n-.5)/3.,sections->height()/2.);
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent mouse(type,at,sections->mapToGlobal(at),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(sections,&mouse);
+                }
+                flush();
+                check(combo->currentIndex()==n-1&&dialog->pending.surface_thicken.hem->stage==n&&
+                      dialog->findChild<QDoubleSpinBox*>("hem_angle")->isEnabled()==(n==1),
+                      "Section click did not synchronize the hem draft");
+            };
+            const auto clear_reference=[&](int index){
+                auto* refs=dialog->findChild<QTableWidget*>("panelHemReferences");
+                auto* remove=refs->cellWidget(index,1)->findChild<QPushButton*>();
+                check(remove&&remove->isVisible(),"Missing hem clear button");
+                remove->click();flush();
+                check(!remove->isVisible()&&!dialog->inspected(index)&&dialog->active_row()==index,
+                      "Clearing a hem reference did not restore entry");
+            };
+            clear_reference(1);
+            check(dialog->pending.surface_thicken.face.valid()&&dialog->inspected(0)&&
+                  !dialog->pending.surface_thicken.hem->edge.valid()&&view->candidate_filter()(pick),
+                  "Clearing the edge lost the skin or disabled re-entry");
+            dialog->set_edge({pick.owner_id,pick.semantic_key,{}});
+            clear_reference(0);
+            check(!dialog->pending.surface_thicken.face.valid()&&!dialog->pending.surface_thicken.hem->edge.valid()&&
+                  !dialog->inspected(1)&&!view->candidate_filter()(pick),"Clearing the skin retained its edge");
+            dialog->set_face({face->owner_id,face->semantic_key,{}});
+            dialog->set_edge({pick.owner_id,pick.semantic_key,{}});
+            click_stage(3);click_stage(2);click_stage(1);
             dialog->findChild<QDoubleSpinBox*>("hem_angle")->setValue(75.);
             dialog->findChild<QDoubleSpinBox*>("panelHemThickness")->setValue(.7);
             dialog->findChild<QComboBox*>("panelHemProfile")->setCurrentIndex(2);
-            dialog->findChild<QComboBox*>("panelHemStage")->setCurrentIndex(2);flush();
+            dialog->findChild<QComboBox*>("panelHemStage")->setCurrentIndex(1);flush();
+            click_stage(3);
             check(kernel::body_calculation_count.load()==calls,"Hem preview calculated a body");
             check(capture("panel-hem.png"),"Hem screenshot");
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
@@ -345,6 +380,37 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
                     d.label_only&&d.display_text_override=="[3]";
             }),"Hem stage label missing from View");
             check(capture("panel-hem-state.png"),"Hem inspection screenshot");
+            const auto select_in_view=[&](int from,int to){
+                view->fit_all();flush();
+                const auto& dimensions=view->mesh().dimensions;
+                const auto found=std::ranges::find_if(dimensions,[&](const auto& d){
+                    return d.reference.owner_id==draft.id&&d.reference.semantic_key=="parameter:hem_stage";
+                });
+                check(found!=dimensions.end()&&found->driving&&found->value==from,"Hem stage is not editable in View");
+                viewer::ViewerCandidate value;
+                value.kind=viewer::CandidateKind::Dimension;value.owner_id=draft.id;
+                value.semantic_key=found->reference.semantic_key;value.instance_path=found->reference.instance_path;
+                value.geometry_index=static_cast<std::size_t>(found-dimensions.begin());
+                const auto at=view->candidate_dimension_label_position(value);
+                check(at.has_value(),"Hem stage has no label position");
+                const auto start=kernel::body_calculation_count.load();
+                QMouseEvent mouse(QEvent::MouseButtonDblClick,QPointF(*at),QPointF(view->mapToGlobal(*at)),
+                                  Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&mouse);flush();
+                auto* select=view->findChild<QComboBox*>("inlineHemStageEdit");
+                check(select&&select->currentIndex()==from-1&&select->count()==3,"Missing hem stage editor in View");
+                check(kernel::body_calculation_count.load()==start,"Opening hem stage selector calculated a body");
+                if(to){
+                    select->setCurrentIndex(to-1);
+                    QMetaObject::invokeMethod(select,"activated",Qt::DirectConnection,Q_ARG(int,to-1));
+                }
+                select->hidePopup();flush();
+                check(std::ranges::any_of(view->mesh().dimensions,[&](const auto& d){
+                    return d.reference.owner_id==draft.id&&d.reference.semantic_key=="parameter:hem_stage"&&
+                        d.display_text_override=="["+std::to_string(to?to:from)+"]";
+                }),"View did not refresh the hem stage");
+            };
+            select_in_view(3,0);select_in_view(3,3);
             check(window.finish_parameter_dimensions(),"Cannot close panel hem inspection");flush();
             check(kernel::body_calculation_count.load()==saved_count,"Hem inspection calculated a body");
             window.findChild<QAction*>("undoAction")->trigger();flush();check(!row(),"Hem Undo");
@@ -355,6 +421,30 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
             const auto before=kernel::body_calculation_count.load();
             dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
             check(!editor()&&kernel::body_calculation_count.load()==before,"Unchanged hem recalculated");
+            window.show_tree_item_properties(row());flush();dialog=editor();
+            click_stage(2);clear_reference(0);dialog->reject();flush();
+            window.show_tree_item_properties(row());flush();dialog=editor();
+            check(dialog&&dialog->pending.surface_thicken.face.valid()&&dialog->pending.surface_thicken.hem->edge.valid()&&
+                  dialog->pending.surface_thicken.hem->stage==3,"Cancel changed hem references or stage");
+            click_stage(1);dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+            check(!editor(),"Could not open hem via the section image");
+            window.show_parameter_dimensions(draft.id);flush();
+            const auto open_vertices=view->mesh().vertices;
+            select_in_view(1,3);
+            check(view->mesh().vertices!=open_vertices,"Closing the hem did not change its geometry");
+            select_in_view(3,2);
+            check(window.finish_parameter_dimensions(),"Cannot finish hem inspection");flush();
+            window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+            const auto saved=document::PartDocument::load(other_path);
+            const auto* restored=saved.find_container(draft.id);
+            check(restored&&restored->surface_thicken.hem&&restored->surface_thicken.hem->stage==2&&
+                restored->surface_thicken.hem->opening==75.,"View stage or opening angle did not persist");
+            for(int expected:{3,1,3}){
+                window.findChild<QAction*>("undoAction")->trigger();flush();
+                window.show_tree_item_properties(row());flush();dialog=editor();
+                check(dialog&&dialog->pending.surface_thicken.hem->stage==expected,"Hem stage Undo mismatch");
+                dialog->reject();flush();
+            }
             window.findChild<QAction*>("undoAction")->trigger();flush();check(!row(),"Unchanged hem inserted history");
             modeling->trigger();flush();
         }

@@ -1,5 +1,7 @@
 #include <zima/document/sheet_revolution_direction.hpp>
 #include "../loft_dialog.hpp"
+#include "../panel_hem_dialog.hpp"
+#include <zima/workspace/surface_thicken_operations.hpp>
 #include <zima/workspace/loft_operations.hpp>
 #include <zima/workspace/mech_keyway_operations.hpp>
 #include <zima/workspace/mech_groove_operations.hpp>
@@ -104,6 +106,43 @@ void AssemblyWorkspaceWindow::edit_dimension_inline(
     const auto value = viewer_->candidate_dimension_value(candidate);
     const auto dimension = viewer_->dimension_source(candidate);
     if (!value||!dimension||dimension->reference.instance_path!=candidate.instance_path) return;
+    if(candidate.semantic_key=="parameter:hem_stage") {
+        const auto document_id=workspace_.active_document_id();
+        const auto editable=[this,document_id,owner=candidate.owner_id,path=candidate.instance_path]()
+            ->const document::HistoryContainer* {
+            if(properties_dialog_||workspace_.active_document_id()!=document_id||
+               workspace_.active_occurrence_path()!=path||!part_element_context_menu_enabled(owner)||
+               workspace_.part_read_only(document_id))return nullptr;
+            const auto* part=workspace_.open_part(document_id);
+            const auto* source=part?part->session.document().find_container(owner):nullptr;
+            if(!source||source->feature_kind!=document::FeatureKind::SurfaceThicken||
+               !source->surface_thicken.hem||source->value_locks.contains("hem_stage"))return nullptr;
+            return source;
+        };
+        const auto* source=editable();
+        if(!source)return;
+        if(!sketch_drag_dimension_id_.empty())end_sketch_dimension_drag();
+        auto* selector=new InlineThreadSizeEdit(viewer_);
+        selector->setObjectName("inlineHemStageEdit");
+        selector->addItems(panel_hem_stages());
+        selector->setCurrentIndex(source->surface_thicken.hem->stage-1);
+        const auto at=viewer_->candidate_dimension_label_position(candidate).value_or(viewer_->last_pointer_position());
+        selector->setFixedWidth(std::max(180,selector->sizeHint().width()));
+        selector->move(std::clamp(at.x(),0,std::max(0,viewer_->width()-selector->width())),
+                       std::clamp(at.y(),0,std::max(0,viewer_->height()-selector->sizeHint().height())));
+        connect(selector,&QComboBox::activated,this,[this,document_id,editable,owner=candidate.owner_id](int index){
+            try {
+                const auto* current=editable();
+                if(!current||index<0||index>=3||current->surface_thicken.hem->stage==index+1)return;
+                auto changed=*current;
+                changed.surface_thicken.hem->stage=index+1;
+                if(workspace::commit_surface_thicken(workspace_,kernel_,document_id,std::move(changed))){
+                    preserve_view_on_refresh_=true;refresh_tabs();show_parameter_dimensions(owner);
+                }
+            }catch(const std::exception& error){state_->setText(tr(error.what()));}
+        });
+        selector->open_after_release();return;
+    }
     if(candidate.semantic_key=="parameter:twist_direction") {
         if(candidate.instance_path!=workspace_.active_occurrence_path())return;
         auto* dialog=dynamic_cast<PrimitivePropertiesDialog*>(properties_dialog_);

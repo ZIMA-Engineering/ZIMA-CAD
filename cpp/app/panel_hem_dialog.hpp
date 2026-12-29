@@ -13,18 +13,46 @@
 #include <QFormLayout>
 #include <QComboBox>
 #include <QToolButton>
+#include <QPushButton>
 #include <QPainter>
 #include <QPainterPath>
+#include <QMouseEvent>
 #include <QSignalBlocker>
 
 namespace zima::app {
+inline QStringList panel_hem_stages() {
+    return {QObject::tr("1 · Open"),QObject::tr("2 · Pre-hem"),QObject::tr("3 · Closed")};
+}
+
 // Section-only draft. A change of stage never builds a temporary solid.
 class HemSections final:public QWidget {
 public:
-    HemSections(const document::SurfaceThickenParameters& input,QWidget* parent)
-        :QWidget(parent),input_(input) {setFixedHeight(118);}
+    HemSections(const document::SurfaceThickenParameters& input,QComboBox* stage,QWidget* parent)
+        :QWidget(parent),input_(input),stage_(stage) {
+        setObjectName("panelHemSections");
+        setFixedHeight(118);
+        setEnabled(stage_->isEnabled());
+        if(isEnabled())setCursor(Qt::PointingHandCursor);
+    }
 private:
     const document::SurfaceThickenParameters& input_;
+    QComboBox* stage_;
+    int pressed_=-1;
+    int section_at(QPointF p)const {
+        if(width()<84||!QRectF(rect()).contains(p))return -1;
+        return std::min(2,static_cast<int>(3.*p.x()/width()));
+    }
+    void mousePressEvent(QMouseEvent* event)override{
+        if(event->button()!=Qt::LeftButton)return QWidget::mousePressEvent(event);
+        pressed_=section_at(event->position());
+    }
+    void mouseReleaseEvent(QMouseEvent* event)override{
+        if(event->button()!=Qt::LeftButton)return QWidget::mouseReleaseEvent(event);
+        const int chosen=pressed_;
+        pressed_=-1;
+        if(chosen>=0&&stage_->isEnabled()&&chosen==section_at(event->position()))
+            stage_->setCurrentIndex(chosen);
+    }
     static QPainterPath outline(const std::vector<kernel::HemSpan>& spans) {
         QPainterPath path;
         path.moveTo(spans.front().first.x,-spans.front().first.y);
@@ -100,7 +128,17 @@ public:
             table_->setRowHeight(i,34);
             auto* number=new QTableWidgetItem(QString::number(i+1));number->setTextAlignment(Qt::AlignCenter);
             table_->setItem(i,0,number);
-            table_->setCellWidget(i,1,ui::build_reference_row_indicator({}));
+            auto* indicator=ui::build_reference_row_indicator([this,i]{
+                auto& input=pending.surface_thicken;
+                if(i==0){input.face={};inspect_[0]=false;}
+                // The rail is only defined on the selected skin.
+                input.hem->edge={};inspect_[1]=false;
+                active_=input.face.valid()?1:0;
+                notify();
+            });
+            if(auto* remove=indicator->findChild<QPushButton*>())
+                remove->setToolTip(i?tr("Odebrat vybranou hranu"):tr("Clear the selected face and its boundary edge"));
+            table_->setCellWidget(i,1,indicator);
             table_->setItem(i,2,new QTableWidgetItem(i?tr("Hrana"):tr("Plocha")));
             table_->setItem(i,3,new ui::ReferenceCellItem);
             eyes_[i]=ui::build_reference_inspection_button(false,false,[this,i](bool on){inspect_[i]=on;notify();});
@@ -116,9 +154,10 @@ public:
         profile->addItems({tr("Flat hem"),tr("Wedge hem"),tr("Rope hem")});
         profile->setCurrentIndex(static_cast<int>(hem.profile));form->addRow(tr("Hem section"),profile);
         auto* stage=new QComboBox(this);stage->setObjectName("panelHemStage");
-        stage->addItems({tr("1 · Open"),tr("2 · Pre-hem"),tr("3 · Closed")});
+        stage->addItems(panel_hem_stages());
+        stage->setEnabled(!pending.value_locks.contains("hem_stage"));
         stage->setCurrentIndex(hem.stage-1);form->addRow(tr("Hem stage"),stage);
-        preview_=new HemSections(input,this);
+        preview_=new HemSections(input,stage,this);
         const auto numeric=[&](const QString& text,const char* key,double& value,bool angle=false){
             auto* spin=new ui::UnitDoubleSpinBox(angle?ui::InputQuantity::Angle:ui::InputQuantity::Length,this);
             spin->setObjectName(key);spin->setRange(.001,angle?134.999:1.e9);
@@ -159,6 +198,7 @@ public:
     void refresh(){
         const auto& input=pending.surface_thicken;
         const auto show=[&](int i,const auto& reference){
+            ui::set_reference_row_populated(table_->cellWidget(i,1),reference.valid());
             auto* item=static_cast<ui::ReferenceCellItem*>(table_->item(i,3));
             if(reference.valid()){
                 item->set_reference(QString::fromStdString(reference.owner_id+":"+reference.semantic_key));

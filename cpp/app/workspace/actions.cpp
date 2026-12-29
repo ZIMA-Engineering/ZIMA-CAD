@@ -387,7 +387,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         });
         dialog->show();if(previous&&allowed(*previous))feature_reference_pick_(*previous);
     });
-    auto* dimension_frame=view->addAction(tr("Prostorový rám kót"));
+    auto* dimension_frame=view->addAction(tr("Prostorový rám"));
     dimension_frame->setObjectName("showDimensionFrameAction");dimension_frame->setCheckable(true);
     connect(dimension_frame,&QAction::toggled,this,[this](bool shown){if(viewer_)viewer_->set_dimension_frame_visible(shown);});
     standard_views_menu_ = view->addMenu(
