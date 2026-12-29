@@ -322,6 +322,10 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         auto* analysis=add_group(tr("Analysis"),"simulation-analysis","simulations",simulations);
         add_group(tr("Combined pressure loads"),"pressure-loads","cfd",analysis);
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
+        for(const auto& study:part->session.document().brake_studies){
+            auto* item=add_group(QString::fromStdString(study.name),"press-brake-study","cam",cam_group);
+            item->setData(0,Qt::UserRole,QString::fromStdString(study.id));
+        }
         std::vector<std::pair<QTreeWidgetItem*,QTreeWidgetItem*>> grouped;
         for(int i=0;i<root->childCount();++i) {
             auto* item=root->child(i);

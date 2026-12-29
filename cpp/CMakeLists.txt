@@ -386,11 +386,11 @@ target_link_libraries(zima_document_core
     PUBLIC zima_kernel_api zima_sketcher zima_transition_core zima_cam zima_mechanisms nlohmann_json::nlohmann_json
     PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd zima_simdjson)
 
-add_library(zima_cam modules/cam/src/program.cpp modules/cam/src/facing.cpp modules/cam/src/profile_milling.cpp modules/cam/src/serialization.cpp)
+add_library(zima_cam modules/cam/src/press_brake.cpp modules/cam/src/program.cpp modules/cam/src/facing.cpp modules/cam/src/profile_milling.cpp modules/cam/src/serialization.cpp)
 target_include_directories(zima_cam PUBLIC modules/cam/include)
 target_link_libraries(zima_cam PUBLIC zima_kernel_api nlohmann_json::nlohmann_json PRIVATE zima_sketcher)
-add_library(zima_cam_native modules/cam/src/native_sweep.cpp modules/cam/src/native_simulation.cpp)
-target_link_libraries(zima_cam_native PUBLIC zima_cam PRIVATE
+add_library(zima_cam_native modules/cam/src/press_brake_geometry.cpp modules/cam/src/native_sweep.cpp modules/cam/src/native_simulation.cpp)
+target_link_libraries(zima_cam_native PUBLIC zima_cam PRIVATE TKMesh
     TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKBool)
 
 add_library(zima_render modules/render/src/renderer.cpp)
@@ -540,6 +540,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/opening_operations.cpp
     modules/workspace/src/holes_operations.cpp
     modules/workspace/src/bend_operations.cpp
+    modules/workspace/src/press_brake_profile.cpp
     modules/workspace/src/sheet_profile_operations.cpp
     modules/workspace/src/sheet_transform_operations.cpp
     modules/workspace/src/mech_keyway_operations.cpp
@@ -575,6 +576,8 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/profile_targets.cpp
     modules/workspace/src/sweep_point_operations.cpp
     modules/workspace/src/sweep_operations.cpp)
+set_source_files_properties(modules/workspace/src/model_calculation.cpp PROPERTIES
+    COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
 target_include_directories(zima_workspace PUBLIC modules/workspace/include)
 target_link_libraries(zima_workspace PUBLIC
     zima_document_core zima_assembly zima_drawing zima_kernel_occt zima_interchange zima_measurement zima_symbols
@@ -902,7 +905,7 @@ add_executable(zima-cad-cpp
     app/controller_workspace.cpp app/controller_dialog.cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp app/wire_fem_workspace.cpp app/frame_layout_dialog.cpp app/component_set_dialog.cpp app/pipe_study.cpp
-    app/cam_body_command.cpp app/cam_body_ui_verification.cpp
+    app/cam_body_command.cpp app/cam_body_ui_verification.cpp app/press_brake_command.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
     app/linked_sketch_ui_verification.cpp
@@ -954,7 +957,7 @@ endif()
 
 target_include_directories(zima-cad-cpp PRIVATE app)
 target_link_libraries(zima-cad-cpp PRIVATE
-    zima_figures
+    zima_figures zima_cam_native TKBRep
     zima_assembly_motion_view
     zima_controller
     zima_update_ui zima_ai zima_dxf_preview
@@ -3465,6 +3468,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_cam_body_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/cam-body-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/press-brake-ui-contract")
+    add_test(NAME zima_cpp_press_brake_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/press-brake-ui-contract")
+    set_tests_properties(zima_cpp_press_brake_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1;ZIMA_VERIFY_PRESS_BRAKE_ONLY=1"
+        TIMEOUT 150 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/press-brake-ui-contract")
     add_test(NAME zima_airfoil_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_airfoil_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_AIRFOIL=1"
@@ -3954,6 +3963,11 @@ if(ZIMA_BUILD_TESTS)
     target_compile_options(zima_cpp_bending_tools_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_cpp_bending_tools_tests COMMAND zima_cpp_bending_tools_tests)
     set_tests_properties(zima_cpp_bending_tools_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." LABELS "mandatory;sheet-tools")
+    add_executable(zima_cpp_press_brake_tests tests/press_brake_tests.cpp)
+    target_link_libraries(zima_cpp_press_brake_tests PRIVATE zima_workspace zima_cam_native TKPrim TKBRep TKTopAlgo)
+    target_link_options(zima_cpp_press_brake_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/STACK:8388608>)
+    target_compile_options(zima_cpp_press_brake_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+    add_test(NAME zima_cpp_press_brake_tests COMMAND zima_cpp_press_brake_tests)
     add_executable(zima_cpp_sheet_profile_tests tests/sheet_profile_tests.cpp)
     add_executable(zima_cpp_mech_keyway_tests tests/mech_keyway_tests.cpp)
     add_executable(zima_cpp_mech_groove_tests tests/mech_groove_tests.cpp)

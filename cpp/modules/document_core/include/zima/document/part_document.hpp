@@ -9,6 +9,7 @@
 #include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
 #include <zima/document/cfd_study.hpp>
+#include <zima/document/press_brake_study.hpp>
 #include <zima/document/truss_definition.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
@@ -1154,6 +1155,7 @@ public:
         material_parameter_descriptions;
     zima::document::FamilyDocument family;
     std::vector<zima::document::CfdStudy> cfd_studies;
+    std::vector<BrakeStudy> brake_studies;
     TrussStudies sketch_trusses;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     // JSON-encoded array of custom named camera views saved from the

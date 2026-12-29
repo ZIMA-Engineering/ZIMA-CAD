@@ -10,6 +10,7 @@
 #include "global_settings_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/workspace/cam_operations.hpp>
+#include <zima/workspace/sheet_profile_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -19,6 +20,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QComboBox>
 #include <QLabel>
 #include <QScopedValueRollback>
 #include <QMouseEvent>
@@ -56,6 +58,180 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto library = paths.config / "lib/01-ZIMA-CAD/03-CAM";
         const auto locale_directory = QString::fromStdString(document::path_to_utf8(paths.config / "localization"));
         constexpr const char* languages[]{"cs", "en", "de", "fr", "ru", "it", "pl"};
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRESS_BRAKE_ONLY")){
+            auto doc=document::PartDocument::create_default();
+            document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Brake strip"));
+            doc.set_body_history(std::move(graph));
+            auto driver=sketcher::Sketch::create_default();
+            auto p=document::PartDocument::create_sheet_profile_container(driver.id);
+            driver.owner_container_id=p.id;driver.name=p.name;
+            p.sheet_profile.width.symmetric=true;p.sheet_profile.width.sides[0].length=45.;
+            p.sheet_profile.thickness=1.;p.sheet_profile.thickness_override=true;
+            static_cast<void>(driver.add_segment(0,0,35,0));
+            static_cast<void>(driver.add_arc(35,5,35,0,40,5));
+            static_cast<void>(driver.add_segment(40,5,40,150));
+            static_cast<void>(driver.add_arc(35,150,40,150,35,155));
+            static_cast<void>(driver.add_segment(35,155,0,155));
+            doc=workspace::prepare_sheet_profile(doc,p,driver).document;
+            kernel::OcctKernel engine;
+            const auto path=directory/"brake-strip.prtz";
+            doc.save(path,workspace::calculate_part_with_resolved_references(engine,doc));
+            window.resize(1600,1100);window.show();
+            check(window.open_document_path(QString::fromStdString(document::path_to_utf8(path))),"Brake test Part did not open");
+            flush();window.activate_body({});flush();
+            auto& session=window.workspace_.open_part(doc.document_id)->session;
+            const auto find=[&](const QString& kind)->QTreeWidgetItem*{
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it)if((*it)->data(0,Qt::UserRole+3)==kind)return *it;
+                return nullptr;
+            };
+            auto* cam=find("part-cam-group");check(cam,"CAM group missing");
+            window.activate_assembly_group(cam);flush();
+            const auto revision=session.revision();
+            auto* action=window.findChild<QAction*>("createBrakeAction");check(action&&action->isEnabled(),"Brake creation is unavailable");
+            action->trigger();flush();
+            auto* dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+            check(dialog&&dialog->objectName()=="pressBrakeDialog"&&dialog->parentWidget()==&window&&
+                  (dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Internal brake window missing");
+            auto* table=dialog->findChild<QTableWidget*>("brakeOrder");
+            check(table&&table->rowCount()==2,"Two native bends not found");
+            QTemporaryDir temporary;
+            for(const auto* language:languages){
+                QSettings cfg(temporary.filePath("config.ini"),QSettings::IniFormat);
+                cfg.setValue("Application/Language",language);cfg.setValue("Paths/Localization",locale_directory);cfg.sync();
+                auto settings=ApplicationSettings::load(temporary.path());apply_application_translations(application,settings);flush();
+                check(dialog->windowTitle()==settings.qt_translations.value("Press brake")&&
+                    table->horizontalHeaderItem(3)->text()==settings.qt_translations.value("Lock step")&&
+                    dialog->findChild<QComboBox*>("brakeSpeed")->toolTip()==settings.qt_translations.value("Playback speed")&&
+                    dialog->findChild<QCheckBox*>("brakeShowPunch")->text()==settings.qt_translations.value("Punch"),
+                    "Brake translation failed");
+            }
+            auto* lock=qobject_cast<QCheckBox*>(table->cellWidget(0,3));check(lock,"Lock input missing");lock->click();
+            auto* calculate=dialog->findChild<QPushButton*>("brakeCalculate");
+            auto* timeline=dialog->findChild<QSlider*>("brakeTimeline");
+            check(calculate&&timeline&&!timeline->isEnabled(),"Unverified sequence playable");
+            click(calculate,calculate->rect().center());
+            QElapsedTimer elapsed;elapsed.start();
+            while(!timeline->isEnabled()&&elapsed.elapsed()<70000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                QThread::msleep(20);flush();
+            }
+            if(!timeline->isEnabled())std::cerr<<dialog->findChild<QLabel*>("brakeStatus")->text().toStdString()<<std::endl;
+            check(timeline->isEnabled(),"U sequence failed");
+            auto* view=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
+            check(view&&view->isVisible(),"Missing 3D player");
+            auto* speed=dialog->findChild<QComboBox*>("brakeSpeed");
+            check(speed&&speed->isEnabled()&&speed->currentData().toDouble()==1.,"Unexpected playback speed");
+            const auto view_start=view->camera_state();
+            const auto has_owner=[](const viewer::MeshView* mesh,const std::string& id){
+                const auto& refs=mesh->mesh().triangle_references;
+                for(std::size_t n=0;n<refs.size();++n)if(refs[n].owner_id==id)return true;
+                return false;
+            };
+            check(has_owner(view,"bend")&&has_owner(view,"ram")&&has_owner(view,"bed"),"Missing active bend or tools");
+            auto* punch=dialog->findChild<QCheckBox*>("brakeShowPunch");
+            auto* die=dialog->findChild<QCheckBox*>("brakeShowDie");
+            punch->click();die->click();flush();
+            check(!has_owner(view,"ram")&&!has_owner(view,"bed")&&has_owner(view,"bend")&&
+                  view->camera_state()==view_start&&timeline->isEnabled(),"Hiding tools changed the plan or view");
+            punch->click();die->click();flush();
+            check(view_start[0]>.97f&&std::abs(view_start[3])<.05f,"Unexpected brake camera orientation");
+            auto* next=dialog->findChild<QPushButton*>("brakeNext");click(next,next->rect().center());
+            check(timeline->value()==500,"Next bend did not seek");
+            dialog->findChild<QAction*>("brakePlayAction")->trigger();QThread::msleep(70);flush();
+            const auto before_speed=timeline->value();
+            speed->setCurrentIndex(4);flush();
+            check(timeline->value()>=before_speed&&speed->currentData().toDouble()==4.,"Changing speed rewound playback");
+            QThread::msleep(135);flush();
+            check(timeline->value()>=before_speed+35,"Playback speed was ignored");
+            speed->setCurrentIndex(2);
+            dialog->findChild<QAction*>("brakePauseAction")->trigger();check(timeline->value()>500,"Playback did not advance");
+            timeline->setValue(750);flush();
+            check(view->camera_state()==view_start,"Scrubbing moved the camera");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                QSettings cfg(temporary.filePath("config.ini"),QSettings::IniFormat);
+                cfg.setValue("Application/Language","cs");cfg.sync();
+                auto settings=ApplicationSettings::load(temporary.path());
+                apply_application_translations(application,settings);flush();
+                dialog->resize(1160,722);flush();
+                for(int pos:{100,250,750,850}){
+                    timeline->setValue(pos);flush();
+                    const auto file=directory/("brake-"+std::to_string(pos)+".png");
+                    check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Brake capture failed");
+                }
+            }
+            check(session.revision()==revision,"Preview modified Part");
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(session.document().brake_studies.size()==1,"Study not saved");
+            const auto stored=session.document().brake_studies;
+            check(stored.front().order[0].locked,"Fixed bend lost");
+            auto* study=find("press-brake-study");
+            check(study&&study->parent()==find("part-cam-group"),"Study is outside CAM");
+            const auto saved=directory/"brake-study.prtz";
+            session.document().save(saved,session.calculated_boundaries());check(document::PartDocument::load(saved).brake_studies==stored,"Study reopening failed");
+            const auto after=session.revision();
+            window.tree_->itemDoubleClicked(study,0);flush();
+            dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+            check(dialog&&!dialog->findChild<QSlider*>("brakeTimeline")->isEnabled(),"Reopened study reused stale result");
+            dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+            check(session.revision()==after,"Unchanged OK modified study");
+            window.show_press_brake(stored.front().id);flush();
+            dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+            auto* clearance=dialog->findChild<QDoubleSpinBox*>("brakeGap");
+            clearance->setValue(70.);
+            dialog->findChild<QPushButton*>("brakeCalculate")->click();elapsed.restart();
+            while(elapsed.elapsed()<30000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                QThread::msleep(20);flush();
+            }
+            auto* example=dialog->findChild<QLabel*>("brakePhase");
+            check(!dialog->findChild<QSlider*>("brakeTimeline")->isEnabled()&&
+                  example->text().contains("°")&&!example->text().contains('%'),"Rejected stroke not identified");
+            clearance->setValue(.05);flush();
+            check(example->text().isEmpty(),"Old collision survived a clearance change");
+            dialog->findChild<QDoubleSpinBox*>("brakeNose")->setValue(2.);
+            dialog->reject();flush();
+            check(session.document().brake_studies==stored&&session.revision()==after,"Cancel changed study");
+            window.undo_action_->trigger();flush();check(session.document().brake_studies.empty(),"Brake Undo failed");
+            window.redo_action_->trigger();flush();check(session.document().brake_studies==stored,"Brake Redo failed");
+            window.show_press_brake(stored.front().id,true);flush();
+            check(!find("press-brake-study")&&session.document().brake_studies.empty(),"Brake removal failed");
+            const auto demo=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_DEMO");
+            if(!demo.isEmpty()){
+                check(window.open_document_path(demo),"Could not open 3D tool test Part");flush();
+                const auto* part=window.workspace_.open_part(window.workspace_.active_document_id());
+                check(part&&part->session.document().brake_studies.size()==2,"Expected two 3D studies");
+                const auto rows=part->session.document().brake_studies;
+                for(int i=0;i<2;++i){
+                    window.show_press_brake(rows[i].id);flush();
+                    dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                    check(dialog&&dialog->objectName()=="pressBrakeDialog","Missing 3D study dialog");
+                    auto* calculate=dialog->findChild<QPushButton*>("brakeCalculate");
+                    check(calculate&&calculate->isEnabled(),"Could not calculate 3D study");
+                    calculate->click();elapsed.restart();
+                    while(elapsed.elapsed()<70000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                        QThread::msleep(20);flush();
+                    }
+                    auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
+                    if(!i)slider->setValue(500);
+                    dialog->resize(1160,722);flush();
+                    const auto label=dialog->findChild<QLabel*>("brakePhase")->text();
+                    std::cout<<"3D test "<<i<<" "<<label.toStdString()<<std::endl;
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                        const auto file=directory/("brake-3d-"+std::to_string(i)+".png");
+                        check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"3D capture failed");
+                    }
+                    check(i?(!slider->isEnabled()&&label.contains("Stop")):slider->isEnabled(),"3D tool check failed");
+                    if(i){
+                        auto* blocked=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
+                        const auto rejected=blocked->mesh().triangles.size();
+                        check(has_owner(blocked,"collision")&&blocked->transient_points().size()==1,"Collision not marked");
+                        dialog->findChild<QCheckBox*>("brakeShowFrame")->click();flush();
+                        check(blocked->mesh().triangles.size()<rejected&&has_owner(blocked,"collision")&&
+                              blocked->transient_points().size()==1&&!slider->isEnabled(),"Hiding the press frame removed collision evidence");
+                    }
+                    dialog->reject();flush();
+                }
+            }
+            std::cout<<"Press brake checks passed "<<checks<<"\n";return 0;
+        }
         auto doc=document::PartDocument::create_default();auto stock_feature=test::rectangular_feature(doc,{20,10,6});
         auto target_feature=test::rectangular_feature(doc,{20,10,4});auto fixture_feature=test::rectangular_feature(doc,{30,14,2});doc.history={stock_feature,target_feature,fixture_feature};
         document::BodyHistoryGraph graph;const auto stock=graph.create_body("Authored stock");graph.insert({document::PartHistoryKind::Feature,stock_feature.id});

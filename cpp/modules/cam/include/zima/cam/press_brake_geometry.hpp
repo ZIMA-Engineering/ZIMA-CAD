@@ -1,0 +1,40 @@
+#pragma once
+#include <zima/cam/press_brake.hpp>
+#include <TopoDS_Shape.hxx>
+
+namespace zima::cam::brake {
+struct Solid {
+    std::string id;
+    TopoDS_Shape shape;
+};
+struct Tooling {
+    // All coordinates refer to the open die surface or the punch tip plane.
+    // Fixtures are loaded as full solids, with no axial extrusion assumption.
+    std::vector<Solid> ram,bed;
+    // Optional full work tools in the same machine coordinates. Verify the
+    // working profile before treating any portion as a permitted contact.
+    std::optional<Solid> punch,die;
+    double height_mm{60.},die_half_width_mm{20.},included_rad{1.3962634015954636};
+};
+struct Geometry {
+    std::vector<Solid> sheet,ram,bed;
+};
+[[nodiscard]] Geometry geometry(const Strip&,const Setup&,const Tooling&,const Placement&);
+// Straight axial feed from -Z and withdrawal back to -Z are checked in
+// addition to the forming stroke. Reorientation outside the tool envelope
+// assumes free space. No transfer or grip model is inferred.
+struct ToolMeshes {
+    kernel::ViewerMesh ram,bed,frame;
+    // Exact axial limit of the tooling in machine coordinates.
+    double minimum_z{};
+};
+[[nodiscard]] ToolMeshes preview_tooling(const Strip&,const Setup&,const Tooling&);
+struct Limits {
+    double gap_mm{.05};
+    double tolerance_mm{1.e-6};
+    unsigned subdivisions{14};
+    std::function<bool()> stop;
+};
+[[nodiscard]] Trial verify_stroke(const Strip&,const std::vector<double>& before,
+    const Operation&,const Setup&,const Tooling&,const Limits&,bool forward);
+}

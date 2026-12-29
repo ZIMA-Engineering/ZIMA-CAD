@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="76")return 99; // CAM press brake studies.
         if(outer_version=="75")return 98; // Panel hems and sheet panels.
         if(outer_version=="74")return 97; // Point trajectories in Modeling Features.
         if(outer_version=="73")return 96; // Native stock in an editable Body.
@@ -34,11 +35,13 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>98)
+        if(version<82||version>99)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if(source_version<99&&source.contains("brake_studies")&&!source.at("brake_studies").empty())
+            throw std::invalid_argument("Invalid press brake study.");
         // 97 -> 98. Older Parts have no face-driven panel hems. All existing
         // surface offsets remain ordinary thickenings, including symmetric ones.
         // The native readers supply nullopt and false respectively.
@@ -90,6 +93,8 @@ struct PartFormatConversion {
         return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
+        // 98 -> 99. Never infer a manufacturing order from construction history.
+        if(source_version<99)converted.brake_studies.clear();
         if(source_version<98)for(auto& row:converted.history) {
             row.surface_thicken.hem.reset();
             row.surface_thicken.sheet_panel=false;

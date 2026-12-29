@@ -795,7 +795,14 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         }
         if(empty_fem||empty_render||empty_cam) {
             add_command(selection_action_);
-            if(empty_cam)add_create_cam();
+            if(empty_cam){
+                add_create_cam();
+                auto* brake=new QAction(resource_icon("cam"),tr("Press brake"),tools_toolbar_);
+                brake->setObjectName("createBrakeAction");
+                brake->setEnabled(!properties_dialog_&&workspace_.active_document_id()==workspace_.displayed_document_id());
+                connect(brake,&QAction::triggered,this,[this]{show_press_brake();});
+                add_command(brake);
+            }
             else if(empty_fem)add_create_fem();
             else add_create_render();
             return;

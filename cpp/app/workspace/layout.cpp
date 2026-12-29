@@ -2932,6 +2932,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint);action->setProperty("mechanismMember",role=="mechanism-anchor"?item->data(0,Qt::UserRole):QVariant{});action->trigger();}return;
             }
+            if(role=="press-brake-study"){
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())
+                    show_press_brake(owner);
+                return;
+            }
             if(role=="cfd-study") {open_cfd_study(item);return;}
             if(role=="document-cfd"||role=="assembly-model-group"||role=="assembly-mechanisms-group") {
                 activate_assembly_group(item);return;
@@ -3132,6 +3137,16 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 return;
             }
+            if(item&&item->data(0,Qt::UserRole+3)=="press-brake-study"){
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||
+                   item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id())return;
+                const auto study=item->data(0,Qt::UserRole).toString().toStdString();
+                QMenu menu(this);
+                menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                if(auto* chosen=exec_tree_menu(menu,item,position))show_press_brake(study,chosen==remove);
+                return;
+            }
             if(item&&item->data(0,Qt::UserRole+3)=="cfd-study") {
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
                 QMenu menu(this);
@@ -3324,9 +3339,12 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* activate=group_activation(menu);
                 auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create solid FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
+                auto* brake=cam?menu.addAction(resource_icon("cam"),tr("Press brake")):nullptr;
+                if(brake)brake->setObjectName("createBrakeFromGroupAction");
                 auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Create member FEM"));
                 auto* selected=exec_tree_menu(menu,item,position);
                 if(selected==activate)activate_assembly_group(item);
+                else if(brake&&selected==brake)show_press_brake();
                 else if(truss && selected==truss)WireFemWorkspace::start(*this);
                 else if(selected==create) {
                     activate_body({});
