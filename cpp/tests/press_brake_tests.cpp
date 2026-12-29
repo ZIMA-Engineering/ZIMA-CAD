@@ -40,12 +40,49 @@ void motion_checks(){
     const Setup set{"punch","die",16.,.5,2.,35.};
     const Operation op{"bend",0,false};
     const auto initial=part.fractions(false);
+    // A previous turn puts the rear lip at 60 degrees. At 120 degrees
+    // first contact moves from the lip corner inside the outer bend arc.
+    for(const double turn:{std::numbers::pi/3.,2.*std::numbers::pi/3.}){
+        auto folded=part;folded.width_mm=80.;
+        folded.bands.push_back({"rear",4.4*turn,turn,4.});
+        folded.bands.push_back({"lip",18.});
+        auto state=folded.fractions(false);state[3]=1.;
+        const auto stop=locate_backgauge(folded,state,op,set);
+        const double x=32.+2.2*angle;
+        near(stop.x,x+(turn<angle?5.*std::sin(turn)+18.*std::cos(turn):5.));
+        near(stop.y,turn<angle?5.-5.*std::cos(turn)+18.*std::sin(turn):5.);
+        near(stop.offset_z,28.);
+        near(stop.position(.5),stop.x);near(stop.position(0.),stop.position(1.));
+        near(locate_backgauge(folded,state,{"bend",0,true},set).x,x);
+    }
     const auto at=[&](double f){return stroke(part,initial,op,set,Phase::Bend,f);};
     Tooling tools;
     const auto inspect=[&](bool forward){
         return verify_stroke(part,initial,op,set,tools,{},forward);
     };
     for(bool forward:{false,true})require(inspect(forward).verdict==Verdict::Clear,"Unobstructed L did not clear");
+    {
+        tools.backgauge=prototype_gauge;
+        require(inspect(true).verdict==Verdict::Blocked,"Narrow blank accepted two wide stops");
+        auto wide=part;wide.width_mm=80.;
+        const auto g=locate_backgauge(wide,initial,op,set);
+        near(g.y,.5);near(g.offset_z,28.);
+        near(prototype_gauge.pitch(44.),20.);near(prototype_gauge.pitch(1000.),900.);
+        auto alternate=prototype_gauge;alternate.bar_width=8.;alternate.max_pitch=50.;
+        near(locate_backgauge(wide,initial,op,set,alternate).offset_z,25.);
+        const auto blocks=g.blocks(g.x);
+        near(blocks[0].low.z,-36.);near(blocks[1].high.z,36.);
+        near(blocks[1].high.x,blocks[2].low.x);near(blocks[2].low.z,-500.);
+        const auto run=[&]{return verify_stroke(wide,initial,op,set,tools,{},true).verdict;};
+        require(run()==Verdict::Clear,"Mechanical gauge rejected flat blank");
+        tools.backgauge->max_x=g.park_x-1.;
+        require(run()==Verdict::Blocked,"Gauge retracted past travel limit");
+        tools.backgauge=prototype_gauge;
+        // Outside the workpiece, between the two extreme beam positions.
+        tools.bed={{"fixture",BRepPrimAPI_MakeBox(gp_Pnt(150.,1.,200.),2.,2.,2.).Shape()}};
+        require(run()==Verdict::Blocked,"Missed obstruction in carrier sweep");
+        tools={};
+    }
     // Interference confined to the last 0.2 mm of material in Z, midway
     // through forming. The same geometry beyond the end must not collide.
     const auto p=at(.5).stations[0].frame(.05).origin;

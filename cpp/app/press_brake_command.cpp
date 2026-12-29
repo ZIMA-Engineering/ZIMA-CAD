@@ -9,6 +9,9 @@
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/workspace/calculated_body_source.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/workspace/press_brake_station.hpp>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QCheckBox>
 #include <QQuaternion>
 #include <QComboBox>
@@ -43,12 +46,11 @@ struct Work {
 };
 Station standard_station(double width){
     const auto id=kernel::make_stable_id();
-    return {id,{{id+"-P","ideal-punch","",-.5*width,width,false}},
-               {{id+"-V","ideal-die","",-.5*width,width,false}},16.,.5,1.,35.};
+    return {id,{{id+"-P","slim-punch","",-.5*width,width,false}},
+               {{id+"-V","die-78","",-.5*width,width,false}},16.,.5,1.,35.};
 }
-pb::Setup setup(const Station& s){
-    return {s.punches.front().id,s.dies.front().id,s.support_span_mm,s.shoulder_mm,s.nose_mm,s.lift_mm};
-}
+namespace stock=workspace::brake_station;
+using stock::setup;
 pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vector<ToolSource>& solids,
                       const pb::Strip& strip,const std::string& machine){
     const auto resolve=[&](const std::string& ref,const std::string& standard)->std::optional<pb::Solid>{
@@ -59,11 +61,18 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
         return pb::Solid{it->id,kernel::read_calculated_body_shape(it->snapshot.get())};
     };
     pb::Tooling tools;
+    if(machine==pb::prototype_id)tools.backgauge=pb::prototype_gauge;
     tools.die_half_width_mm=std::max(20.,set.opening_mm*.5+10.);
     tools.height_mm=std::max(60.,set.opening_mm);
-    tools.punch=resolve(station.punches.front().source,"ideal-punch");
-    tools.die=resolve(station.dies.front().source,"ideal-die");
-    if(!machine.empty()){
+    tools.slim_punch=station.punches.front().source=="slim-punch";
+    tools.die78=station.dies.front().source=="die-78";
+    if(!tools.slim_punch)tools.punch=resolve(station.punches.front().source,"ideal-punch");
+    if(!tools.die78)tools.die=resolve(station.dies.front().source,"ideal-die");
+    if(stock::segmented(station.punches)){
+        tools.layout=stock::read(station.punches).value();
+        for(const auto& item:station.punches)tools.segment_ids.push_back(item.id);
+    }
+    if(!machine.empty()&&machine!=pb::prototype_id){
         if(machine==station.punches.front().source||machine==station.dies.front().source)
             throw std::invalid_argument("Invalid press brake setup.");
         tools.bed.push_back(resolve(machine,"").value());
@@ -71,8 +80,8 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
     return tools;
 }
 bool supported(const Station& s){
-    return s.punches.size()==1&&s.dies.size()==1&&(s.punches[0].source=="ideal-punch"||s.punches[0].source.starts_with("body:"))&&
-        (s.dies[0].source=="ideal-die"||s.dies[0].source.starts_with("body:"))&&s.punches[0].variant.empty()&&s.dies[0].variant.empty()&&
+    return !s.punches.empty()&&stock::read(s.punches)&&s.dies.size()==1&&(s.punches[0].source=="slim-punch"||s.punches[0].source=="ideal-punch"||s.punches[0].source.starts_with("body:"))&&
+        (s.dies[0].source=="die-78"||s.dies[0].source=="ideal-die"||s.dies[0].source.starts_with("body:"))&&s.dies[0].variant.empty()&&
         !s.punches[0].reverse&&!s.dies[0].reverse;
 }
 // Only the player uses triangles. It takes the same pose used for collision
@@ -80,6 +89,28 @@ bool supported(const Station& s){
 struct Visibility {
     bool punch,die,frame;
 };
+// The gauge follows its own timed phase with the blank fully seated
+// and the ram up. The flat front faces touch the support plane at X.
+void draw_gauge(kernel::ViewerMesh& mesh,const pb::Backgauge& gauge,double x){
+    for(const auto& block:gauge.blocks(x)){
+        const auto z=.5*(block.low.z+block.high.z);
+        const auto box=[&](double x0,double x1,double bottom,double top,double half){
+            std::array<kernel::Vec3,8> corners;
+            unsigned n=0;
+            for(double end:{z-half,z+half})for(double y:{bottom,top})for(double along:{x0,x1})
+                corners[n++]={along,y,end};
+            constexpr unsigned faces[][4]={{0,2,3,1},{4,5,7,6},{0,1,5,4},{2,6,7,3},{0,4,6,2},{1,3,7,5}};
+            for(auto& q:faces){
+                // Keep face normals separate at the sharp edges of the bars.
+                const auto base=static_cast<std::uint32_t>(mesh.vertices.size());
+                for(auto j:q)mesh.vertices.push_back(corners[j]);
+                for(auto i:{0,1,2,0,2,3})mesh.triangles.push_back(base+i);
+                for(int i=0;i<2;++i)mesh.triangle_references.push_back({"gauge",std::to_string(base),{}});
+            }
+        };
+        box(block.low.x,block.high.x,block.low.y,block.high.y,.5*(block.high.z-block.low.z));
+    }
+}
 kernel::ViewerMesh scene(const pb::Strip& strip,const pb::Placement& p,const pb::ToolMeshes& tools,
                          const std::string& bend,Visibility visible,const pb::Witness* contact=nullptr){
     kernel::ViewerMesh mesh;
@@ -103,9 +134,10 @@ kernel::ViewerMesh scene(const pb::Strip& strip,const pb::Placement& p,const pb:
     }
     if(visible.frame)append(tools.frame,0.);
     if(visible.punch)append(tools.ram,p.punch_y);
-    const double g=strip.gauge_mm*.5,w=strip.width_mm*.5;
+    const double g=strip.gauge_mm*.5;
     for(std::size_t n=0;n<p.stations.size();++n){
         const auto& row=p.stations[n];
+        const double w=.5*(strip.square_box&&n==0?strip.bands[0].developed_mm:strip.width_mm);
         const auto segments=std::max(1,static_cast<int>(std::ceil(std::abs(row.turn)*36.)));
         const auto face=[&](unsigned a,unsigned b,unsigned c,unsigned d,unsigned side){
             mesh.triangles.insert(mesh.triangles.end(),{a,b,c,a,c,d});
@@ -114,11 +146,11 @@ kernel::ViewerMesh scene(const pb::Strip& strip,const pb::Placement& p,const pb:
             for(int i=0;i<2;++i)mesh.triangle_references.push_back({owner,key,{}});
         };
         for(int i=0;i<=segments;++i){
-            const auto f=row.frame(double(i)/segments);
+            const auto at=[&](double d,double z){return p.point(n,double(i)/segments,d,z);};
             const auto k=static_cast<std::uint32_t>(mesh.vertices.size());
-            mesh.vertices.insert(mesh.vertices.end(),{f.at(0.,-g,-w),f.at(0.,g,-w),f.at(0.,g,w),f.at(0.,-g,w)});
-            if(i==0&&n==0)face(k,k+3,k+2,k+1,4);
-            if(i==segments&&n+1==p.stations.size())face(k,k+1,k+2,k+3,5);
+            mesh.vertices.insert(mesh.vertices.end(),{at(-g,-w),at(g,-w),at(g,w),at(-g,w)});
+            if(i==0&&(n==0||strip.square_box))face(k,k+3,k+2,k+1,4);
+            if(i==segments&&(n+1==p.stations.size()||strip.square_box))face(k,k+1,k+2,k+3,5);
             if(i)for(unsigned j=0;j<4;++j){
                 const auto next=(j+1)%4;
                 face(k-4+j,k-4+next,k+next,k+j,j);
@@ -140,6 +172,12 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     Visibility visibility()const{return {show_punch_->isChecked(),show_die_->isChecked(),show_frame_->isChecked()};}
     std::function<bool(const Study&)> commit_;
     QLineEdit* name_{};
+    QComboBox* segments_{};
+    QDoubleSpinBox* space_{};
+    QCheckBox* single_{};
+    QPushButton* copy_{};
+    std::vector<pb::Backgauge> stops_;
+    double until_{1.};
     QComboBox *body_{},*station_{};
     QDoubleSpinBox *span_{},*shoulder_{},*nose_{},*lift_{},*gap_{};
     QLabel *message_{},*phase_{},*note_{};
@@ -168,7 +206,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         if(filling_)return;
         if(work_)work_->stop=true;
         work_.reset();poll_.stop();tick_.stop();plan_.clear();meshes_.clear();
-        obstruction_.reset();
+        obstruction_.reset();stops_.clear();
         view_->set_mesh({});phase_->clear();
         report("Check the bend order before playback.");
         run_->setText(tr("Calculate"));
@@ -177,7 +215,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     }
     void transport(bool enabled){
         for(auto* a:{play_,pause_,stop_})a->setEnabled(enabled);
-        timeline_->setEnabled(enabled);
+        timeline_->setEnabled(enabled);copy_->setEnabled(enabled);single_->setEnabled(enabled);
+        copy_->setToolTip(enabled?sequence():QString());
         speed_->setEnabled(enabled);
         for(auto* b:{next_,prev_})b->setEnabled(enabled);
         if(!enabled){timeline_->setValue(0);time_->clear();}
@@ -217,20 +256,108 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             connect(lock,&QCheckBox::toggled,this,[this,i](bool on){draft_.order[i].locked=on;invalidate();});
         }
     }
+    bool prototype()const{return draft_.machine==pb::prototype_id;}
+    QString mm(double x)const{return locale().toString(std::abs(x)<.00005?0.:x,'f',4)+" mm";}
+    QString layout_text(const pb::PunchLayout& layout)const{
+        if(layout.stock.empty())return tr("One piece")+" · "+mm(strip().width_mm);
+        QStringList items;
+        for(std::size_t n=0;n<layout.stock.size();++n){
+            if(n==layout.split&&layout.gap_mm>0.)items<<"["+locale().toString(layout.gap_mm,'g',8)+"]";
+            const auto& piece=pb::punch_stock[layout.stock[n]];
+            const std::string_view type=piece.type;
+            items<<QString::number(piece.length_mm)+(type=="left"?" L":type=="right"?" R":"");
+        }
+        return items.join(" + ")+" = "+locale().toString(layout.span(),'g',8)+" mm";
+    }
+    void show_layout(const Station& s){
+        const QSignalBlocker block(space_);
+        const auto row=stock::read(s.punches).value();
+        segments_->clear();
+        const bool available=s.punches.front().source=="slim-punch";
+        segments_->setEnabled(available);
+        segments_->addItem(available?layout_text(row):QString("—"),-5);
+        segments_->setToolTip(segments_->currentText());
+        const auto suggestion=pb::suggest_punch(strip().width_mm);
+        if(!suggestion.stock.empty()&&suggestion.gap_mm<25.)
+            segments_->addItem(tr("Automatic")+" · "+layout_text(suggestion),-1);
+        if(!row.stock.empty()){
+            segments_->addItem(tr("Remove last segment"),-2);
+            segments_->addItem(tr("One piece")+" · "+mm(strip().width_mm),-3);
+        }
+        for(std::size_t n=0;n<pb::punch_stock.size();++n){
+            // Offer the second 25 only once the first one has been used.
+            if(n==3&&std::ranges::find(row.stock,2)==row.stock.end())continue;
+            auto next=row;
+            next.stock.push_back(n);
+            if(!next.valid())continue;
+            const auto& item=pb::punch_stock[n];
+            const std::string_view type=item.type;
+            segments_->addItem("+ "+QString::number(item.length_mm)+" mm"+
+                (type=="left"?" · "+tr("Left corner"):type=="right"?" · "+tr("Right corner"):""),int(n));
+        }
+        space_->setMaximum(pb::prototype_width_mm-(row.span()-row.gap_mm));
+        space_->setValue(row.gap_mm);
+        space_->setEnabled(row.stock.size()>1);
+    }
+    void change_layout(int action){
+        if(filling_||station_->currentIndex()<0||action==-5)return;
+        auto& s=draft_.stations.at(station_->currentIndex());
+        auto layout=stock::read(s.punches).value();
+        if(action==-1)layout=pb::suggest_punch(strip().width_mm);
+        else if(action==-2&&!layout.stock.empty())layout.stock.pop_back();
+        else if(action==-3)layout={};
+        else if(action==-4)layout.gap_mm=space_->value();
+        else if(action>=0)layout.stock.push_back(action);
+        layout.centre_gap();
+        stock::arrange(s.punches,layout,strip().width_mm);
+        invalidate();show_layout(s);
+    }
+    QString sequence()const{
+        QStringList rows{name_->text()+" · "+machine_->currentText(),note_->text()};
+        QStringList header{"#",tr("Bend angle"),tr("Reverse direction"),tr("Tool"),tr("Punch"),tr("Punch segments"),
+            tr("Punch radius"),tr("V die"),tr("Shoulder spacing"),tr("Shoulder radius"),tr("Ram lift")};
+        if(prototype())header<<tr("Backgauge")+" X"<<tr("Contact height")+" Y"<<"±Z";
+        rows<<header.join('\t');
+        const auto tool_name=[](const QComboBox* box,const auto& tool){
+            return box->itemText(box->findData(QString::fromStdString(tool.source)));
+        };
+        for(std::size_t i=0;i<plan_.size();++i){
+            const auto& op=plan_[i];
+            const auto& station=draft_.stations.at(op.setup);
+            const auto& punch=station.punches.front();
+            const auto& die=station.dies.front();
+            QStringList row{QString::number(i+1),bend_name(strip().index(op.bend)),op.reversed?tr("Reverse direction"):"—",
+                tooling_name(int(op.setup)),tool_name(upper_,punch),
+                punch.source.starts_with("body:")?"—":layout_text(*stock::read(station.punches)),mm(station.nose_mm),
+                tool_name(lower_,die)+(die.source.starts_with("body:")?"":" · "+mm(die.length_mm)),
+                mm(station.support_span_mm),mm(station.shoulder_mm),mm(station.lift_mm)};
+            if(prototype())row<<mm(stops_[i].x)<<mm(stops_[i].y)<<mm(stops_[i].offset_z);
+            rows<<row.join('\t');
+        }
+        return rows.join('\n');
+    }
     void select_station(int i){
         if(i<0)return;
         filling_=true;
         const auto& s=draft_.stations.at(i);
         for(auto* box:{upper_,lower_}){
             const auto& ref=box==upper_?s.punches[0].source:s.dies[0].source;
-            box->clear();box->addItem(tr("Default"),box==upper_?"ideal-punch":"ideal-die");
-            for(const auto& item:solids_)if(item.id!=draft_.body_id)
+            box->clear();
+            if(box==upper_){
+                box->addItem(tr("Straight 78° · 12 mm"),"slim-punch");
+                box->addItem(tr("Full wedge 80°"),"ideal-punch");
+            }else{
+                box->addItem(tr("V 78° · H 90 mm"),"die-78");
+                box->addItem(tr("V 80°"),"ideal-die");
+            }
+            for(const auto& item:solids_)if(item.id!=draft_.body_id&&(!prototype()||ref=="body:"+item.id))
                 box->addItem(item.name,QString::fromStdString("body:"+item.id));
             box->setCurrentIndex(box->findData(QString::fromStdString(ref)));
             box->setPlaceholderText(tr("Missing tool body"));
         }
         span_->setValue(s.support_span_mm);shoulder_->setValue(s.shoulder_mm);
         nose_->setValue(s.nose_mm);lift_->setValue(s.lift_mm);
+        show_layout(s);
         remove_->setEnabled(draft_.stations.size()>1);
         filling_=false;
     }
@@ -240,23 +367,32 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         for(int j=0;j<int(draft_.stations.size());++j)station_->addItem(tooling_name(j));
         station_->setCurrentIndex(at);select_station(at);populate_order();
     }
+    void update_note(){
+        show_frame_->setText(prototype()?tr("Backgauge"):tr("Fixed press frame"));
+        if(prototype()){
+            note_->setText(tr("1000 mm die. [ ] marks a punch gap. Automatic backgauge spacing. Frame, force and forming across gaps are not checked."));
+            return;
+        }
+        note_->setText(body_->currentIndex()>=0&&strip().square_box?
+            tr("Boxes require built-in tools without a frame. Force and springback are not calculated."):
+            tr("Only selected geometry is checked. Force and springback are not calculated."));
+    }
     void source_changed(){
-        invalidate();
+        invalidate();update_note();
         run_->setEnabled(body_->currentIndex()>=0);
         if(body_->currentIndex()<0){
-            report("Select an unmodified sheet profile with straight bends.");
+            report("Select a sheet profile or a square box with four centred bends.");
             populate_order();return;
         }
         draft_.body_id=strip().body_id;
         machine_->clear();machine_->addItem(tr("Tools only"),QString());
+        machine_->addItem(tr("Prototype 1000"),pb::prototype_id);
         for(const auto& item:solids_)if(item.id!=draft_.body_id)
             machine_->addItem(item.name,QString::fromStdString("body:"+item.id));
         machine_->setCurrentIndex(draft_.machine.empty()?0:machine_->findData(QString::fromStdString(draft_.machine)));
         machine_->setPlaceholderText(tr("Missing machine body"));
         if(draft_.stations.empty())draft_.stations.push_back(standard_station(strip().width_mm));
-        for(auto& station:draft_.stations)for(auto* tool:{&station.punches.front(),&station.dies.front()}){
-            tool->start_mm=-.5*strip().width_mm;tool->length_mm=strip().width_mm;
-        }
+        for(auto& station:draft_.stations)stock::fit(station,strip().width_mm,prototype());
         std::vector<document::BrakeStep> order;
         for(const auto& b:strip().bands)if(b.turn_rad!=0.)
             order.push_back({b.id,draft_.stations.front().id});
@@ -271,6 +407,27 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     void calculate(){
         if(work_){invalidate();return;}
         invalidate();
+        if(prototype()&&std::ranges::any_of(draft_.stations,[](const auto& s){
+            return s.punches.front().source.starts_with("body:")||s.dies.front().source.starts_with("body:");
+        })){
+            report("Select built-in tools for Prototype 1000.");return;
+        }
+        if(prototype()&&strip().width_mm>pb::prototype_width_mm){
+            report("Bend length exceeds 1000 mm.");return;
+        }
+        if(prototype()&&pb::prototype_gauge.pitch(strip().width_mm)<=0.){
+            report("The bend is too short for both backgauge stops.");return;
+        }
+        for(const auto& s:draft_.stations)if(stock::segmented(s.punches)&&
+            std::abs(stock::read(s.punches)->span()-strip().width_mm)>1.e-7){
+            report("Match the punch span including the gap to the bend length.");return;
+        }
+        if(strip().square_box&&((!draft_.machine.empty()&&!prototype())||std::ranges::any_of(draft_.stations,[](const auto& s){
+            return s.punches.front().source.starts_with("body:")||s.dies.front().source.starts_with("body:");
+        }))){
+            report("Boxes require built-in tools without a frame. Force and springback are not calculated.");
+            return;
+        }
         pb::Search options;
         for(const auto& s:draft_.stations)options.setups.push_back(setup(s));
         for(const auto& step:draft_.order){
@@ -332,6 +489,13 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             draft_.order[i]={op.bend,draft_.stations[op.setup].id,op.reversed,draft_.order[i].locked};
         }
         populate_order();
+        if(prototype()){
+            auto state=strip().fractions(false);
+            for(const auto& op:plan_){
+                stops_.push_back(pb::locate_backgauge(strip(),state,op,setup(draft_.stations.at(op.setup))));
+                state[strip().index(op.bend)]=1.;
+            }
+        }
         report("Stroke and axial withdrawal checked. Free space outside the tools is assumed.");
         transport(true);show_frame(0.,true);
     }
@@ -348,7 +512,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         show_obstruction();
     }
     void place_axially(pb::Placement& p,const pb::ToolMeshes& mesh,pb::Phase phase)const{
-        if(phase!=pb::Phase::Insert&&phase!=pb::Phase::Withdraw)return;
+        if(strip().square_box||(phase!=pb::Phase::Insert&&phase!=pb::Phase::Withdraw))return;
         const double nominal=1.05*strip().width_mm;
         const double length=std::max(nominal,strip().width_mm*.55-mesh.minimum_z+draft_.clearance_mm);
         for(auto& row:p.stations)row.start.origin.z*=length/nominal;
@@ -368,7 +532,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         const auto& contact=obstruction_->contact;
         const auto& s=draft_.stations.at(op.setup);
         auto label=[&](const std::string& id){
-            if(id==s.punches.front().id)return tr("Punch");
+            if(auto it=std::ranges::find(s.punches,id,&document::BrakeTool::id);it!=s.punches.end())
+                return tr("Punch")+" "+QString::number(1+(it-s.punches.begin()));
             if(id==s.dies.front().id)return tr("V die");
             if(auto it=std::ranges::find(solids_,id,&ToolSource::id);it!=solids_.end())return it->name;
             return tr("Sheet region %1").arg(strip().index(id)+1);
@@ -386,13 +551,28 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         for(const auto& op:plan_){
             const auto s=setup(draft_.stations.at(op.setup));
             const auto& mesh=meshes_.at(op.setup);
+            if(prototype()){
+                const auto& g=stops_.at(&op-plan_.data());
+                for(double x:{g.x,g.park_x})for(const auto& block:g.blocks(x))
+                    for(double u:{block.low.x,block.high.x})for(double v:{block.low.y,block.high.y})
+                        for(double w:{block.low.z,block.high.z})points.push_back({u,v,w});
+            }
             points.insert(points.end(),mesh.bed.vertices.begin(),mesh.bed.vertices.end());
             points.insert(points.end(),mesh.frame.vertices.begin(),mesh.frame.vertices.end());
             for(auto q:mesh.ram.vertices){q.y+=s.lift_mm+strip().gauge_mm;points.push_back(q);}
             for(int step=0;step<=8;++step){
                 const auto p=pb::stroke(strip(),state,op,s,pb::Phase::Bend,step/8.);
-                for(const auto& row:p.stations)for(double u:{0.,.5,1.})
-                    for(double z:{-.5,.5})points.push_back(row.frame(u).at(0.,0.,strip().width_mm*z));
+                for(std::size_t n=0;n<p.stations.size();++n)for(double u:{0.,.5,1.}){
+                    const double width=strip().square_box&&n==0?strip().bands[0].developed_mm:strip().width_mm;
+                    for(double z:{-.5,.5}){
+                        auto q=p.point(n,u,0.,width*z);
+                        points.push_back(q);
+                        if(strip().square_box&&(step==0||step==8)){
+                            q.z-=p.travel_mm;
+                            points.push_back(q);
+                        }
+                    }
+                }
             }
             state[strip().index(op.bend)]=1.;
         }
@@ -401,18 +581,36 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             low.x=std::min(low.x,q.x);low.y=std::min(low.y,q.y);low.z=std::min(low.z,q.z);
             high.x=std::max(high.x,q.x);high.y=std::max(high.y,q.y);high.z=std::max(high.z,q.z);
         }
+
         const double x=(low.x+high.x)*.5,y=(low.y+high.y)*.5,z=(low.z+high.z)*.5;
         const double aspect=double(view_->width())/std::max(1,view_->height());
+        if(strip().square_box){
+            // Include the complete axial travel in the same fixed camera.
+            const auto rotation=initial_rotation();
+            QVector3D lo(1.e20f,1.e20f,1.e20f),hi=-lo;
+            for(const auto& q:points){
+                const auto r=rotation.rotatedVector(QVector3D(q.x,q.y,q.z));
+                for(int k=0;k<3;++k){lo[k]=std::min(lo[k],r[k]);hi[k]=std::max(hi[k],r[k]);}
+            }
+            const auto centre=rotation.conjugated().rotatedVector(.5f*(lo+hi));
+            const double radius=.5*std::max((hi.x()-lo.x())/std::max(1.,aspect),
+                                           (hi.y()-lo.y())*std::min(1.,aspect));
+            view_->fit_points({{centre.x(),centre.y()-radius,centre.z()},{centre.x(),centre.y()+radius,centre.z()}});
+            orient();return;
+        }
         const double span=std::max({(high.x-low.x)/std::max(1.,aspect),high.y-low.y,high.z-low.z});
         view_->fit_points({{x,y-.5*span,z},{x,y+.5*span,z}});
         orient();
+    }
+    QQuaternion initial_rotation()const{
+        return QQuaternion::fromAxisAndAngle(1,0,0,strip().square_box?22.F:10.F)*
+               QQuaternion::fromAxisAndAngle(0,1,0,prototype()?35.F:strip().square_box?-35.F:-18.F);
     }
     void orient(){
         // Machine Y is vertical. Set the initial orientation synchronously,
         // keeping subsequent user navigation intact while scrubbing.
         auto camera=view_->camera_state();
-        const auto rotation=QQuaternion::fromAxisAndAngle(1,0,0,10.F)*
-                            QQuaternion::fromAxisAndAngle(0,1,0,-18.F);
+        const auto rotation=initial_rotation();
         camera[0]=rotation.scalar();camera[1]=rotation.x();
         camera[2]=rotation.y();camera[3]=rotation.z();
         view_->set_camera_state(camera);
@@ -422,7 +620,9 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         cursor_=std::clamp(cursor,0.,1.);
         const auto pos=cursor_*plan_.size();
         const auto i=std::min(static_cast<std::size_t>(pos),plan_.size()-1);
-        const auto fraction=(pos-i)*5.;
+        const auto local=pos-i;
+        const bool gauging=prototype()&&local>=.16&&local<.36;
+        const auto fraction=!prototype()?local*5.:local<.16?local/.16:gauging?1.:1.+(local-.36)/.16;
         const auto section=std::min(4,static_cast<int>(fraction));
         static constexpr auto phases=std::array{pb::Phase::Insert,pb::Phase::Approach,pb::Phase::Bend,pb::Phase::Retract,pb::Phase::Withdraw};
         auto state=strip().fractions(false);
@@ -434,11 +634,17 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             auto placed=p;
             const auto& mesh=meshes_.at(op.setup);
             place_axially(placed,mesh,phases[section]);
-            view_->set_mesh(scene(strip(),placed,mesh,op.bend,visibility()),false);
+            auto frame=scene(strip(),placed,mesh,op.bend,visibility());
+            if(prototype()&&show_frame_->isChecked()){
+                const auto& gauge=stops_.at(i);
+                draw_gauge(frame,gauge,gauging?gauge.position(std::clamp((local-.16)/.2,0.,1.)):gauge.park_x);
+            }
+            view_->set_mesh(std::move(frame),false);
             if(fit)frame_sequence();
             const auto angle=std::abs(p.stations[strip().index(op.bend)].turn)*180./std::numbers::pi;
             phase_->setText(QString("%1 / %2   ·   %3   ·   %4°   ·   %5").arg(i+1).arg(plan_.size())
-                .arg(phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
+                .arg(gauging?tr("Backgauge"):phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
+            if(prototype())phase_->setText(phase_->text()+" · X "+mm(stops_[i].x)+" · Y "+mm(stops_[i].y));
         }catch(...){invalidate();report("Invalid press brake setup.");return;}
         if(cursor_>=1.)tick_.stop();
         if(order_->currentRow()!=int(i))order_->setCurrentCell(int(i),0);
@@ -449,12 +655,16 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         set_internal_title(tr("Press brake"));
         for(const auto& [label,key]:labels_)label->setText(tr(key));
         order_->setHorizontalHeaderLabels({tr("Bend angle"),tr("Tool"),tr("Reverse direction"),tr("Lock step")});
-        for(auto* box:{upper_,lower_,machine_})box->setToolTip(tr("3D body in mm. Z follows the bend. Center the working profile at X = 0, Y = 0 and the width at Z = 0."));
-        note_->setText(tr("80° working profiles. Only selected geometry is checked. Force and springback are not calculated."));
+        upper_->setToolTip(tr("XY section. Punch tip at the origin, body towards +Y. Centre the length on Z = 0."));
+        lower_->setToolTip(tr("XY section. Origin on the V centreline at the shoulder tops, body towards −Y. Centre the length on Z = 0."));
+        single_->setText(tr("One bend"));
+        copy_->setText(tr("Copy sequence"));
+        machine_->setToolTip(tr("3D body in mm. Z follows the bend. Center the working profile at X = 0, Y = 0 and the width at Z = 0."));
+        update_note();
         add_->setText(tr("Přidat"));remove_->setText(tr("Odstranit"));
         prev_->setText(tr("Previous bend"));next_->setText(tr("Next bend"));
         speed_->setToolTip(tr("Playback speed"));speed_->setAccessibleName(tr("Playback speed"));
-        show_punch_->setText(tr("Punch"));show_die_->setText(tr("V die"));show_frame_->setText(tr("Fixed press frame"));
+        show_punch_->setText(tr("Punch"));show_die_->setText(tr("V die"));
         run_->setText(work_?tr("Stop"):tr("Calculate"));
         play_->setText(tr("Start playback"));pause_->setText(tr("Pause playback"));stop_->setText(tr("Stop playback"));
     }
@@ -462,11 +672,13 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         PropertiesSubWindow::changeEvent(e);
         if(e->type()==QEvent::LanguageChange&&note_){
             retranslate();station_list(station_->currentIndex());
-            if(machine_->count())machine_->setItemText(0,tr("Tools only"));
+            if(machine_->count()){
+                machine_->setItemText(0,tr("Tools only"));machine_->setItemText(1,tr("Prototype 1000"));
+            }
             machine_->setPlaceholderText(tr("Missing machine body"));
             if(status_key_)report(status_key_);
             if(obstruction_)show_obstruction();
-            else if(!plan_.empty())show_frame(cursor_);
+            else if(!plan_.empty()){show_frame(cursor_);copy_->setToolTip(sequence());}
         }
     }
     bool submit()override{
@@ -494,8 +706,13 @@ public:
         body_=new QComboBox(this);body_->setObjectName("brakeSource");field("Těleso",body_);
         for(const auto& item:sources_)body_->addItem(item.name,QString::fromStdString(item.strip.body_id));
         body_->setCurrentIndex(body_->findData(QString::fromStdString(draft_.body_id)));
-        machine_=new QComboBox(this);machine_->setObjectName("brakeFrame");field("Fixed press frame",machine_);
-        connect(machine_,&QComboBox::activated,this,[this]{draft_.machine=machine_->currentData().toString().toStdString();invalidate();});
+        machine_=new QComboBox(this);machine_->setObjectName("brakeFrame");field("Machine",machine_);
+        connect(machine_,&QComboBox::activated,this,[this]{
+            if(body_->currentIndex()<0)return;
+            draft_.machine=machine_->currentData().toString().toStdString();
+            for(auto& s:draft_.stations)stock::fit(s,strip().width_mm,prototype());
+            invalidate();select_station(station_->currentIndex());update_note();
+        });
         auto* row=new QHBoxLayout;left->addLayout(row);
         station_=new QComboBox(this);row->addWidget(station_,1);
         add_=new QPushButton(this);remove_=new QPushButton(this);
@@ -507,14 +724,22 @@ public:
             connect(box,&QComboBox::activated,this,[this,box]{
                 if(filling_||station_->currentIndex()<0)return;
                 auto& s=draft_.stations.at(station_->currentIndex());
-                auto& tool=box==upper_?s.punches.front():s.dies.front();
-                tool.source=box->currentData().toString().toStdString();invalidate();
+                const auto ref=box->currentData().toString().toStdString();
+                if(box==upper_&&s.punches.front().source!=ref)stock::arrange(s.punches,{},strip().width_mm);
+                (box==upper_?s.punches.front():s.dies.front()).source=ref;
+                stock::fit(s,strip().width_mm,prototype());invalidate();show_layout(s);
             });
         }
         auto number=[&](const char* label,const char* key,double minimum){
             auto* box=new QDoubleSpinBox(this);box->setObjectName(key);box->setDecimals(4);box->setRange(minimum,10000.);box->setSuffix(" mm");
             box->setKeyboardTracking(false);field(label,box);return box;
         };
+        segments_=new QComboBox(this);segments_->setObjectName("brakeSegments");
+        segments_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        segments_->setMinimumContentsLength(22);field("Punch segments",segments_);
+        space_=number("Segment gap","brakeSpace",0.);
+        connect(segments_,&QComboBox::activated,this,[this](int n){change_layout(segments_->itemData(n).toInt());});
+        connect(space_,&QDoubleSpinBox::valueChanged,this,[this]{change_layout(-4);});
         span_=number("Shoulder spacing","brakeSpan",.01);
         shoulder_=number("Shoulder radius","brakeShoulder",0.);
         nose_=number("Punch radius","brakeNose",0.);
@@ -534,6 +759,7 @@ public:
         connect(add_,&QPushButton::clicked,this,[this]{
             if(body_->currentIndex()<0)return;
             invalidate();draft_.stations.push_back(standard_station(strip().width_mm));
+            stock::fit(draft_.stations.back(),strip().width_mm,prototype());
             station_list(int(draft_.stations.size())-1);
         });
         connect(remove_,&QPushButton::clicked,this,[this]{
@@ -553,7 +779,7 @@ public:
         view_->set_selection_contract({});view_->set_display_mode(viewer::DisplayMode::Shaded);
         view_->set_body_surface_styles(kernel::SurfaceStyle{"#45BCD7"},{},
             {{"\x1f" "ram",kernel::SurfaceStyle{"#F4AB50"}},{"\x1f" "bed",kernel::SurfaceStyle{"#8899B1"}},
-             {"\x1f" "frame",kernel::SurfaceStyle{"#97A792"}},{"\x1f" "bend",kernel::SurfaceStyle{"#A5F45D"}},
+             {"\x1f" "gauge",kernel::SurfaceStyle{"#45DDAC"}},{"\x1f" "frame",kernel::SurfaceStyle{"#97A792"}},{"\x1f" "bend",kernel::SurfaceStyle{"#A5F45D"}},
              {"\x1f" "collision",kernel::SurfaceStyle{"#F24846"}}});
         right->addWidget(view_,1);
         phase_=new QLabel(this);phase_->setTextFormat(Qt::PlainText);phase_->setWordWrap(true);phase_->setObjectName("brakePhase");right->addWidget(phase_);
@@ -563,7 +789,7 @@ public:
             display->addWidget(control);
             connect(control,&QCheckBox::toggled,this,[this]{
                 if(obstruction_)display_obstruction(false);
-                else if(!plan_.empty())show_frame(cursor_);
+                else if(!plan_.empty()){show_frame(cursor_);copy_->setToolTip(sequence());}
             });
             return control;
         };
@@ -579,6 +805,14 @@ public:
         prev_=new QPushButton(this);next_=new QPushButton(this);
         prev_->setObjectName("brakePrevious");next_->setObjectName("brakeNext");
         steps->addWidget(prev_);steps->addWidget(next_);
+        single_=new QCheckBox(this);single_->setObjectName("brakeSingle");steps->addWidget(single_);
+        copy_=new QPushButton(this);copy_->setObjectName("brakeCopy");steps->addWidget(copy_);
+        connect(copy_,&QPushButton::clicked,this,[this]{QGuiApplication::clipboard()->setText(sequence());});
+        connect(single_,&QCheckBox::toggled,this,[this]{tick_.stop();});
+        connect(order_->verticalHeader(),&QHeaderView::sectionClicked,this,[this](int n){
+            if(plan_.empty()||n<0||std::size_t(n)>=plan_.size())return;
+            tick_.stop();show_frame(double(n)/plan_.size());
+        });
         add_playback(this,right,"brake",true);
         message_=new QLabel(this);message_->setWordWrap(true);message_->setObjectName("brakeStatus");
         content_layout()->addWidget(message_);
@@ -588,10 +822,18 @@ public:
         connect(body_,&QComboBox::currentIndexChanged,this,&BrakeDialog::source_changed);
         connect(play_,&QAction::triggered,this,[this]{
             if(plan_.empty())return;
-            from_=cursor_>=1.?0.:cursor_;clock_.start();tick_.start(33);show_frame(from_);
+            from_=cursor_>=1.?0.:cursor_;until_=1.;
+            if(single_->isChecked()){
+                const auto index=std::clamp(order_->currentRow(),0,int(plan_.size())-1);
+                from_=double(index)/plan_.size();until_=double(index+1)/plan_.size();
+            }
+            clock_.start();tick_.start(33);show_frame(from_);
         });
         connect(&tick_,&QTimer::timeout,this,[this]{
-            if(!plan_.empty())show_frame(from_+clock_.elapsed()*speed_->currentData().toDouble()/(5000.*plan_.size()));
+            if(plan_.empty())return;
+            const auto time=from_+clock_.elapsed()*speed_->currentData().toDouble()/(5000.*plan_.size());
+            if(time>=until_)tick_.stop();
+            show_frame(std::min(time,until_<1.?until_-1.e-8/plan_.size():1.));
         });
         connect(pause_,&QAction::triggered,this,[this]{tick_.stop();show_frame(cursor_);});
         connect(stop_,&QAction::triggered,this,[this]{tick_.stop();show_frame(0.);});
@@ -656,7 +898,7 @@ void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove
     }
     const auto revision=part->session.revision();
     const auto identity=part->runtime_identity;
-    const bool editable=(initial.machine.empty()||initial.machine.starts_with("body:"))&&std::ranges::all_of(initial.stations,supported);
+    const bool editable=(initial.machine.empty()||initial.machine==pb::prototype_id||initial.machine.starts_with("body:"))&&std::ranges::all_of(initial.stations,supported);
     if(!editable)sources.clear();
     auto* dialog=new BrakeDialog(std::move(initial),std::move(sources),std::move(solids),
         [this,owner,revision,identity](const Study& study){

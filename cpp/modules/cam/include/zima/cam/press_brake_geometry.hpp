@@ -15,6 +15,11 @@ struct Tooling {
     // working profile before treating any portion as a permitted contact.
     std::optional<Solid> punch,die;
     double height_mm{60.},die_half_width_mm{20.},included_rad{1.3962634015954636};
+    // Limit only the shank. The legacy tool has uninterrupted flanks.
+    bool slim_punch{},die78{};
+    PunchLayout layout;
+    std::vector<std::string> segment_ids;
+    std::optional<BackgaugeSpec> backgauge;
 };
 struct Geometry {
     std::vector<Solid> sheet,ram,bed;

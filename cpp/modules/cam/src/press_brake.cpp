@@ -20,8 +20,122 @@ double sinc(double a){
 }
 void validate_setup(const Setup& s){
     if(s.punch.empty()||s.die.empty()||!positive(s.opening_mm)||!nonnegative(s.shoulder_mm)||
-       !nonnegative(s.nose_mm)||!positive(s.lift_mm))throw std::invalid_argument("Invalid press brake setup.");
+       !nonnegative(s.nose_mm)||!positive(s.lift_mm)||!nonnegative(s.die_length_mm))throw std::invalid_argument("Invalid press brake setup.");
 }
+}
+double PunchLayout::span()const{
+    double total=gap_mm;
+    for(auto i:stock)total+=punch_stock.at(i).length_mm;
+    return total;
+}
+bool PunchLayout::valid()const{
+    if(stock.empty()||!nonnegative(gap_mm)||split>=stock.size()||(gap_mm>0.&&split==0))return false;
+    std::array<bool,punch_stock.size()> used{};
+    for(std::size_t n=0;n<stock.size();++n){
+        const auto i=stock[n];
+        if(i>=used.size()||used[i]||(i==0&&stock.size()!=1)||(i==1&&n!=0)||
+           (i==used.size()-1&&n+1!=stock.size()))return false;
+        used[i]=true;
+    }
+    return span()<=prototype_width_mm;
+}
+void PunchLayout::centre_gap(){
+    split=0;
+    if(stock.size()<2){gap_mm=0.;return;}
+    const double length=span()-gap_mm;
+    double left=0.,best=length;
+    for(std::size_t i=1;i<stock.size();++i){
+        left+=punch_stock.at(stock[i-1]).length_mm;
+        const double delta=std::abs(2.*left-length);
+        if(delta<best){split=i;best=delta;}
+    }
+}
+PunchLayout suggest_punch(double width){
+    // Each bit represents a real piece, including the two separate 25s.
+    // Corners require explicit selection of handedness and relief.
+    if(!positive(width)||width>prototype_width_mm)return {};
+    if(width==508.)return {{0}};
+    PunchLayout best;
+    double covered=0.;
+    for(unsigned mask=1;mask<(1u<<8);++mask){
+        PunchLayout row;
+        for(unsigned j=0;j<8;++j)if(mask&(1u<<j))row.stock.push_back(j+2);
+        const auto length=row.span();
+        if(length>width||length<covered||(length==covered&&row.stock.size()>=best.stock.size()))continue;
+        if(length<width&&row.stock.size()<2)continue;
+        row.gap_mm=width-length;
+        row.centre_gap();
+        best=std::move(row);covered=length;
+    }
+    return best;
+}
+double BackgaugeSpec::pitch(double width)const{
+    const double limit=std::min({width-2.*end_margin-bar_width,max_pitch,beam_width-bar_width});
+    return positive(width)&&positive(bar_width)&&nonnegative(end_margin)&&positive(min_pitch)&&
+           positive(max_pitch)&&positive(beam_width)&&limit>=std::max(min_pitch,bar_width)?limit:0.;
+}
+std::array<GaugeBlock,3> Backgauge::blocks(double nose)const{
+    const auto& s=spec;
+    const double bottom=std::max(std::min(y,.1),y-.5*s.bar_height);
+    const double back=nose+s.bar_length;
+    const auto bar=[&](double z){
+        return GaugeBlock{{nose,bottom,z-.5*s.bar_width},{back,bottom+s.bar_height,z+.5*s.bar_width}};
+    };
+    return {bar(-offset_z),bar(offset_z),GaugeBlock{{back,bottom,-.5*s.beam_width},
+            {back+s.beam_depth,bottom+s.beam_height,.5*s.beam_width}}};
+}
+double Backgauge::position(double t)const{
+    fraction(t);
+    const double u=std::min(1.,std::min(t,1.-t)*2.5);
+    return std::lerp(park_x,x,u*u*(3.-2.*u));
+}
+Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
+                           const Operation& op,const Setup& setup,const BackgaugeSpec& spec){
+    // Only the longitudinal section intersects the two finger tracks.
+    if(part.square_box){
+        const auto section=box_section(part,state,op);
+        auto stops=locate_backgauge(section.route,section.state,op,setup,spec);
+        // During the stroke an upright transverse wing rotates with the base.
+        double height=0.;
+        for(auto i:{section.far_bend,section.near_bend})
+            if(state.at(i)>0.)height=std::max(height,part.bands[i].inside_mm+
+                part.gauge_mm+part.bands[i+1].developed_mm);
+        stops.park_x+=height;
+        return stops;
+    }
+    const auto p=stroke(part,state,op,setup,Phase::Approach,0.);
+    if(!positive(spec.bar_length)||!positive(spec.bar_height)||!positive(spec.beam_height)||
+       !positive(spec.beam_depth)||!positive(spec.park_margin)||!positive(spec.max_x))
+        throw std::invalid_argument("Invalid backgauge dimensions.");
+    Backgauge gauge{spec,0.,0.,.5*spec.pitch(part.width_mm),0.};
+    const double half=.5*part.gauge_mm;
+    double reach=part.gauge_mm;
+    for(std::size_t i=0;i<part.bands.size();++i){
+        const auto& row=p.stations[i];
+        const auto& band=part.bands[i];
+        reach+=std::max(band.developed_mm,(band.inside_mm+half)*std::abs(band.turn_rad));
+        const auto inspect=[&](double u){
+            const auto f=row.frame(u);
+            for(double d:{-half,0.,half}){
+                const auto q=f.at(0.,d);
+                if(q.x>gauge.x+1.e-10||(std::abs(q.x-gauge.x)<=1.e-10&&
+                    std::abs(q.y-half)<std::abs(gauge.y-half))){
+                    gauge.x=q.x;gauge.y=q.y;
+                }
+            }
+        };
+        // Include both skins and both ends of inclined walls. A circular
+        // skin can also have a supporting vertical tangent in its interior.
+        inspect(0.);inspect(1.);
+        if(row.turn!=0.){
+            const auto lo=std::min(row.start.heading,row.start.heading+row.turn);
+            const auto hi=lo+std::abs(row.turn);
+            const auto a=.5*pi+pi*std::ceil((lo-.5*pi)/pi);
+            if(a>lo&&a<hi)inspect((a-row.start.heading)/row.turn);
+        }
+    }
+    gauge.park_x=std::max(reach,gauge.x)+spec.park_margin;
+    return gauge;
 }
 void Strip::validate()const {
     if(!positive(gauge_mm)||!positive(width_mm)||bands.size()<3||body_id.empty())
@@ -41,6 +155,13 @@ void Strip::validate()const {
             has_bend=true;
         }
         curved=b.turn_rad!=0.;
+    }
+    if(square_box){
+        if(bands.size()!=9||bands.front().developed_mm<=width_mm)
+            throw std::invalid_argument("Invalid square box base.");
+        for(std::size_t n=1;n<9;n+=2)
+            if(std::abs(bands[n].turn_rad-pi*.5)>1.e-12)
+                throw std::invalid_argument("Expected four right angle bends.");
     }
     if(!has_bend)throw std::invalid_argument("The strip has no bends.");
 }
@@ -68,7 +189,7 @@ Frame Station::frame(double u)const{
     return {start.at(d*std::cos(half),d*std::sin(half)),start.heading+2.*half};
 }
 std::vector<Station> pose(const Strip& strip,const std::vector<double>& fractions){
-    if(fractions.size()!=strip.bands.size())throw std::invalid_argument("Invalid bend state.");
+    if(strip.square_box||fractions.size()!=strip.bands.size())throw std::invalid_argument("Invalid bend state.");
     std::vector<Station> result;
     result.reserve(strip.bands.size());
     Frame f{};
@@ -86,9 +207,77 @@ std::vector<Station> pose(const Strip& strip,const std::vector<double>& fraction
     }
     return result;
 }
+kernel::Vec3 BandAxes::map(kernel::Vec3 p)const{
+    return {origin.x+along.x*p.x+up.x*p.y+axis.x*p.z,
+            origin.y+along.y*p.x+up.y*p.y+axis.y*p.z,
+            origin.z+along.z*p.x+up.z*p.y+axis.z*p.z};
+}
+kernel::Vec3 Placement::point(std::size_t n,double u,double depth,double axial)const{
+    const auto p=stations.at(n).frame(u).at(0.,depth,axial);
+    return axes.empty()?p:axes.at(n).map(p);
+}
+BoxSection box_section(const Strip& part,const std::vector<double>& before,const Operation& step){
+    part.validate();
+    const auto i=part.index(step.bend);
+    if(!part.square_box||i%2!=1||before.size()!=part.bands.size()||before[i]!=0.)
+        throw std::invalid_argument("Invalid box stroke.");
+    for(std::size_t j=0;j<before.size();++j)
+        if(before[j]!=0.&&(j%2!=1||before[j]!=1.))throw std::invalid_argument("Invalid box bend state.");
+    const auto opposite=(i+4)%8;
+    BoxSection out;
+    out.indices={opposite+1,opposite,0,i,i+1};
+    out.route.body_id=part.body_id;
+    out.route.gauge_mm=part.gauge_mm;
+    out.route.width_mm=part.width_mm;
+    for(auto j:out.indices){
+        out.route.bands.push_back(part.bands[j]);
+        out.state.push_back(before[j]);
+    }
+    out.far_bend=(i+(step.reversed?2:6))%8;
+    out.near_bend=(i+(step.reversed?6:2))%8;
+    // Leave the entire blank clear of the tool end, even when the
+    // transverse flap is still flat and projects by its full allowance.
+    const auto& b=part.bands[out.far_bend];
+    out.travel_mm=.5*(part.bands[0].developed_mm+part.width_mm)
+        +std::max(b.developed_mm+part.bands[out.far_bend+1].developed_mm,b.inside_mm+part.gauge_mm)
+        +.05*part.width_mm;
+    return out;
+}
+namespace {
+Placement box_stroke(const Strip& part,const std::vector<double>& before,const Operation& step,
+                     const Setup& setup,Phase phase,double t){
+    const auto section=box_section(part,before,step);
+    const auto core=stroke(section.route,section.state,step,setup,phase,t);
+    Placement p;
+    p.punch_y=core.punch_y;p.shoulder_run=core.shoulder_run;p.supported=core.supported;
+    p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-part.width_mm);
+    p.stations.resize(9);p.axes.resize(9);
+    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw?t:0.);
+    for(std::size_t j=0;j<section.indices.size();++j){
+        auto& row=p.stations[section.indices[j]];
+        row=core.stations[j];row.start.origin.z=z;
+    }
+    const auto mid=p.stations.front().frame(.5);
+    const auto feed=step.reversed?-1.:1.;
+    const double vx=-feed*std::sin(mid.heading),vy=feed*std::cos(mid.heading);
+    for(auto n:{section.far_bend,section.near_bend}){
+        const auto sign=n==section.far_bend?1.:-1.;
+        const auto& b=part.bands[n];
+        auto& axes=p.axes[n];
+        axes.origin=mid.origin;axes.origin.z+=sign*.5*part.bands[0].developed_mm;
+        axes.along={0.,0.,sign};axes.up={vx,vy,0.};axes.axis={-sign*vy,sign*vx,0.};
+        p.axes[n+1]=axes;
+        p.stations[n]={{},before[n]==0.?b.developed_mm:b.turn_rad*(b.inside_mm+.5*part.gauge_mm),
+                       before[n]*b.turn_rad};
+        p.stations[n+1]={p.stations[n].frame(1.),part.bands[n+1].developed_mm,0.};
+    }
+    return p;
+}
+}
 Placement stroke(const Strip& strip,const std::vector<double>& before,const Operation& step,
                  const Setup& setup,Phase phase,double t){
     fraction(t);validate_setup(setup);
+    if(strip.square_box)return box_stroke(strip,before,step,setup,phase,t);
     const auto i=strip.index(step.bend);
     const auto& bend=strip.bands[i];
     if(!i||i+1>=strip.bands.size()||bend.turn_rad==0.||before.size()!=strip.bands.size()||before[i]!=0.)

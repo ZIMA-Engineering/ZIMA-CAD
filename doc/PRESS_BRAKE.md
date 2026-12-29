@@ -1,14 +1,15 @@
 # Press brake studies in Part CAM
 
-The first implementation addresses one open sheet profile with rectangular
-walls, constant thickness and width, and cylindrical bends. It is a geometric
-study of a specified setup. A successful search does not certify production
+A study accepts an open Sheet Profile with rectangular walls, constant
+thickness and width, and cylindrical bends. It also accepts square boxes
+under the constraints below. The simulation checks a specific geometric
+setup. A successful search does not certify production
 feasibility. It does not evaluate load, material limits, springback, clamping,
 handling or machine safety.
 
 ## Workflow
 
-1. Open a Part with a calculated Sheet Profile. Activate CAM in the Tree and
+1. Open a Part with a calculated Sheet Profile or box. Activate CAM and
    select Press brake, or create a study from the CAM context menu.
 2. Select the profile Body and, optionally, a stationary press frame. Each
    tooling station has a punch, a V die, the distance between shoulder
@@ -40,8 +41,14 @@ The origin is on the centre plane of the tool. Y is up, X is transverse to
 the bend, and Z follows the bend. The open die shoulders and the unshifted
 punch tip are at Y = 0. Centre the workpiece and working width at Z = 0.
 The ram moves the punch in Y. Loading and unloading use the negative Z side.
-The built-in tools have 80-degree included angles. The minimum clearance
-applies outside the working contacts.
+New stations use a 78-degree straight punch with a 12 mm shank and a
+78-degree V die 90 mm high. The original 80-degree full wedge and die
+remain available and existing station references retain their meaning.
+The [Precitools LVD product range](https://www.press-brake-tools.com/cz/nastroje-ohranovaci-lisy-lvd.htm)
+lists 78-degree straight punches and dies with this height. The shank
+width and simplified sections are development assumptions. These profiles
+have no manufacturer certification or holder geometry. The minimum
+clearance applies outside the working contacts.
 
 Choose a separate calculated solid Body in the same Part for a custom punch,
 die or stationary frame. References retain Body IDs. At calculation time
@@ -53,13 +60,135 @@ analytical contact rule. All protrusions and the frame are checked as 3D
 obstacles. Reliefs and end details may vary along Z. A missing contact region
 or an inconclusive Boolean operation leaves the study unverified.
 
+## Prototype 1000
+
+Select Prototype 1000 under Machine to use a centred 1000 mm die and two
+mechanical stops on one moving beam. The press is a dimensional preset. It includes
+no real machine frame, tool holder or force limit. Existing tooling-only
+studies retain their original die length. In the XY cross section the
+unshifted punch extends towards positive Y. The die extends towards negative
+Y, with the origin between the shoulders above the groove floor.
+
+For the slim punch, choose Punch segments to append pieces in increasing Z
+order, remove the last piece, return to a single piece, or select Automatic.
+One alternative is a fixed 508 mm punch. The segmented set uses separate
+25 mm pieces, one each of 30, 35, 40, 45, 50 and 100 mm, and two handed
+100 mm end pieces. The prototype end recess is 20 mm deep along Z and
+extends from Y = 12 to 48 mm. These are sample recesses. The lengths follow
+the linked catalogue. Each station is an alternative setup.
+
+Automatic enumerates ordinary pieces without replacement. It prefers
+the greatest covered length within the bend and then the fewest pieces.
+A proposed gap is shown in brackets and requires explicit selection.
+Suggestions with gaps of 25 mm or more are omitted. The user can set
+one gap at the joint nearest the centre. This is a geometric arrangement,
+not a recommendation for acceptable spacing. Before calculation the outer
+span must equal the bend length. Tool solids stay separate. A 116 mm
+example uses 50 + [1] + 40 + 25 mm. Compatibility uses the existing
+station, segment, position and machine fields of the study.
+
+After insertion the two fingers approach from positive X, pause at contact
+and retract before ram motion. The example uses two 16 × 6 × 76 mm flat bars
+on a 1000 × 20 × 24 mm beam (Z × Y × X). These are simulation dimensions
+chosen for the prototype. Each bar needs 4 mm of edge margin. The solver
+uses the largest symmetric pitch that fits the current support width and
+the beam, within a 20 to 900 mm pitch range. A 116 mm bend puts the centres
+at Z = ±46 mm. Below 44 mm the prototype cannot place both bars. Other
+machine presets can supply different dimensions and travel limits with
+`BackgaugeSpec`. A user-editable gauge catalogue is still future work.
+
+For the supported blanks, both tracks intersect the same longitudinal
+section. Its maximum X is taken over both skins, wall endpoints and internal
+vertical tangents on circular bends, including previously formed bends and
+the chosen feed orientation. A square cut can contact at mid-thickness.
+The gauge retracts beyond a conservative material reach with a 35 mm
+margin. The prototype rejects positions beyond X = 600 mm. During gauging
+the sheet is stationary and the ram is raised. The collision check sweeps
+the complete rectangular bars and beam against the tooling. The same
+blocks drive the display. Hiding them does not disable the calculation.
+Actual drives, clamps, setup changes and machine frames remain outside
+the prototype model.
+
+Select a row and enable One bend to stop after that operation. Copy sequence
+puts a tab-separated setup report on the clipboard, including X from the die
+axis, contact Y from the die crown and the two Z positions on the prototype.
+Only calculated plans can be copied. Straight axial loading now accounts
+for the full die length. Rotational removal is outside this calculation.
+
+## Planned use of several presses and controller output
+
+The current study covers the full sequence on one machine. A tooling
+station change stays on that machine. The clipboard report and the
+single-bend player do not transfer a workpiece between studies.
+
+A future route should assign contiguous ranges of manufacturing steps
+to separate studies. For a route ordered 4, 3, 2, 1, press A could own
+steps 1–2 (bends 4 and 3) and press B steps 3–4 (bends 2 and 1). Each
+study needs its own press, tools, stops and feed orientation. Preserve
+stable source and bend identities across changes to the displayed order.
+
+- Start each range from the verified output of its predecessor. Carry the
+  actual formed geometry and its reference frame, including all prior bends.
+  Allow a new loading orientation and check withdrawal and re-entry for
+  the two setups separately. Flag unverified handling between machines.
+- Reject missing, duplicated or overlapping steps in a complete route.
+  A partial study can report only its own scope. Changing the source,
+  sequence, tools or incoming state invalidates affected downstream results.
+- Derive the future operator PDF and controller-specific programs from the
+  same verified steps. Include machine identity, controller and postprocessor
+  versions, units, datum, tool layout, gauge contacts and axis settings.
+  Require a matching validated postprocessor and machine-specific checks
+  before producing a program. Keep machine transfer and execution separate.
+  The current geometric model exports no executable machine instructions.
+- Test a two-press split against the same uninterrupted reference sequence.
+  Compare the handoff shape and final shape, recheck second-stage collisions
+  with formed walls, and cover source edits, save/reopen and Undo/Redo.
+  Agree any required native document changes before implementing persistence.
+
+## Four-wall box
+
+Create one square Flat and attach one centred 90-degree Bend to each
+side. Each Bend carries a rectangular Flat of the same width. All bends
+must turn towards the same side, have equal working spans and leave a
+positive end setback greater than the required clearance. The bottom
+profile and bend attachments determine the axes. All nine regions keep
+their native IDs. Additional cuts, hems, modified corners, uncentred bends,
+arbitrary 3D tools and press frames are excluded for boxes.
+
+For each candidate the active and opposite sides define the forming
+section. The remaining sides travel with the base. Their setbacks keep
+them outside the working span throughout the stroke. When loading or
+withdrawing along negative Z, the far side must cross the punch. Its
+projection along the stroke of the sheet is a complete rectangle for each
+flat or quarter cylinder. Test each projected region against the lifted
+punch and recover the actual axial position of any witness. The V shoulders
+support sliding along the base. Inter-operation handling outside the tools
+is assumed clear and is omitted from the timeline.
+
+Run `zima_cpp_press_brake_box_tests` to build a 120 mm square base, 1 mm
+gauge, 2 mm inside radii, 116 mm centered tools and four 22 mm straight
+walls. The outside height is 25 mm. With 16 mm shoulder spacing, a 2 mm
+punch nose and 0.05 mm clearance, 35 mm lift admits all four bends.
+At 27 mm lift the final withdrawal hits the punch between clear endpoints.
+At 18 mm the last insertion already fails. The test checks the actual
+3D overlap in the rejected pose, the two endpoints, generated material
+volumes and cold regeneration. Pass a new output file path as its only
+argument to retain both tooling-only studies. Append `prototype` as a
+second argument for the long die, mechanical gauge and 50 + [1] + 40 + 25 mm
+punch configuration. Set `ZIMA_VERIFY_BRAKE_BOX` to this Part for the
+additional GUI contract. With the prototype fixture, set
+`ZIMA_VERIFY_BRAKE_CAPTURE=1` for screenshots and the tab-separated
+report. Add `ZIMA_VERIFY_BRAKE_FRAMES=1` for the continuous playback
+sequence and `ZIMA_VERIFY_BRAKE_DETAIL=1` for close views of the first
+and last bends.
+
 ## Calculation
 
 - The workspace adapter follows the authored Sheet Profile route and its
   child Flat and Bend identities. It rejects unsupported downstream features,
   varying widths, corrected end sections, unrecognized bends and incomplete
-  history. Separate branches, hems, cutouts, converted STEP parts and box
-  corners are outside this first profile model.
+  history. The separate box adapter accepts only the four branches above.
+  Hems, cutouts and converted STEP parts remain outside these models.
 - Each moving band keeps its developed neutral length. For nonzero turn the
   neutral radius equals that length divided by the absolute turn in radians.
   The mid-surface follows at the material offset of the final bend. At zero
@@ -75,7 +204,7 @@ or an inconclusive Boolean operation leaves the study unverified.
   subdivision against conservative displacement bounds. An inconclusive
   interval cannot count as clear. Axial transfer uses the swept prisms of
   the sheet bands. For a uniform prismatic tool the fully engaged position
-  covers every axial overlap. No freely moving grippers, back-gauge paths or
+  covers every axial overlap. No freely moving grippers, arbitrary gauge paths or
   obstacle-free transfers between different machines are inferred.
 - Search runs on private input snapshots. Playback uses the computed pose
   and cached tool meshes in a dedicated view. It never writes geometry to
@@ -102,6 +231,10 @@ factory FORM and localization suites.
   withdrawal, a mid-stroke obstruction confined to one end, a relieved punch
   and a missing punch tip. Both the active profile and a rolled-back profile
   were checked with a later tool Body present.
+- The mechanical gauge test covers bar pitch, narrow supports, a second
+  set of machine dimensions, travel limits, an intermediate beam obstruction,
+  an inclined lip and contact inside a circular bend. The box test checks
+  both feed orientations and the verified and rejected withdrawal cases.
 - The GUI test creates a calculated U profile, edits it through the CAM tree,
   checks playback, speed changes, independent tool visibility, a rejected
   stroke, Cancel, unchanged OK, deletion, saving, reopening and Undo/Redo.
@@ -120,5 +253,5 @@ factory FORM and localization suites.
   only. Its pre-version-9 files were rejected by both runtimes, so this check
   establishes no conversion or downstream geometry result for those files.
 - This is a Windows development check. Linux execution, shop-floor testing,
-  segmented tool assembly, independent back-gauge travel and a shared
+  arbitrary segmented profiles, independently driven fingers and a shared
   machine catalogue remain unverified or outside the current implementation.

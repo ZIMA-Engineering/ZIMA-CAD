@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/kernel/geometry_kernel.hpp>
+#include <array>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -22,6 +23,9 @@ struct Strip {
     std::string body_id;
     double gauge_mm{},width_mm{};
     std::vector<Band> bands;
+    // A square blank has the base followed by four (bend, wall) pairs
+    // around its perimeter. width_mm is their common centred working span.
+    bool square_box{};
     void validate()const;
     [[nodiscard]] std::size_t index(const std::string& id)const;
     [[nodiscard]] std::vector<double> fractions(bool formed)const;
@@ -42,8 +46,31 @@ struct Setup {
     std::string punch,die;
     double opening_mm{},shoulder_mm{},nose_mm{};
     double lift_mm{}; // clearance above sheet at open ram
+    // Zero retains the original centred die cut to the bend length.
+    double die_length_mm{};
     bool operator==(const Setup&)const=default;
 };
+inline constexpr double prototype_width_mm=1000.;
+inline constexpr auto prototype_id="prototype-1000";
+struct PunchBlank {
+    double length_mm;
+    const char* type;
+};
+// Fixed piece and segmented set are alternatives. Left is at negative Z.
+inline constexpr std::array<PunchBlank,11> punch_stock{{
+    {508.,"fixed"},{100.,"left"},{25.,"plain"},{25.,"plain"},{30.,"plain"},
+    {35.,"plain"},{40.,"plain"},{45.,"plain"},{50.,"plain"},{100.,"plain"},{100.,"right"}
+}};
+struct PunchLayout {
+    std::vector<std::size_t> stock;
+    double gap_mm{};
+    std::size_t split{}; // gap before this piece
+    bool operator==(const PunchLayout&)const=default;
+    [[nodiscard]] double span()const;
+    [[nodiscard]] bool valid()const;
+    void centre_gap();
+};
+[[nodiscard]] PunchLayout suggest_punch(double width);
 struct Operation {
     std::string bend;
     std::size_t setup{};
@@ -51,11 +78,47 @@ struct Operation {
     bool operator==(const Operation&)const=default;
 };
 enum class Phase { Approach, Bend, Retract, Insert, Withdraw };
+struct BandAxes {
+    kernel::Vec3 origin,along{1.,0.,0.},up{0.,1.,0.},axis{0.,0.,1.};
+    [[nodiscard]] kernel::Vec3 map(kernel::Vec3 p)const;
+};
 struct Placement {
     std::vector<Station> stations;
     double punch_y{},shoulder_run{};
     bool supported{};
+    // Empty for the ordinary planar route. Perpendicular wings are defined
+    // in the moving base frame, including their true thickness and span.
+    std::vector<BandAxes> axes;
+    double travel_mm{};
+    [[nodiscard]] kernel::Vec3 point(std::size_t n,double u,double depth,double axial)const;
 };
+// Machine-specific geometry. Dimensions in millimetres. A common carrier
+// has one X and one height, with two independently positionable Z slides.
+struct BackgaugeSpec {
+    double bar_width,bar_height,bar_length,end_margin,min_pitch,max_pitch;
+    double beam_width,beam_depth,beam_height,park_margin,max_x;
+    [[nodiscard]] double pitch(double support_width)const;
+};
+inline constexpr BackgaugeSpec prototype_gauge{16.,6.,76.,4.,20.,900.,prototype_width_mm,24.,20.,35.,600.};
+struct GaugeBlock {kernel::Vec3 low,high;};
+struct Backgauge {
+    BackgaugeSpec spec;
+    double x{},y{},offset_z{},park_x{};
+    [[nodiscard]] std::array<GaugeBlock,3> blocks(double nose_x)const;
+    [[nodiscard]] double position(double progress)const;
+};
+// Two fingers on symmetric Z tracks. X is the exact rear support plane
+// of the stationary blank before the ram moves.
+[[nodiscard]] Backgauge locate_backgauge(const Strip&,const std::vector<double>&,
+                                         const Operation&,const Setup&,const BackgaugeSpec& =prototype_gauge);
+struct BoxSection {
+    Strip route;
+    std::vector<double> state;
+    std::array<std::size_t,5> indices;
+    std::size_t far_bend{},near_bend{};
+    double travel_mm{};
+};
+[[nodiscard]] BoxSection box_section(const Strip&,const std::vector<double>&,const Operation&);
 // Feed is X, vertical is Y, tooling is parallel to Z. The die crown is Y=0.
 // A left/right reversal rotates the entire workpiece, including its axial ends.
 [[nodiscard]] Placement stroke(const Strip&,const std::vector<double>& before,

@@ -102,12 +102,14 @@ void fit_work_tool(std::vector<Solid>& group,const Solid& input,
     if(TopExp_Explorer(extra,TopAbs_SOLID).More())group.push_back({input.id,std::move(extra)});
 }
 Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
-    const double a=half_pi-.5*tools.included_rad;
+    const double a=half_pi-.5*(tools.die78?78.*std::numbers::pi/180.:tools.included_rad);
+    const double tip=half_pi-.5*(tools.slim_punch?78.*std::numbers::pi/180.:tools.included_rad);
+    const double die_height=tools.die78?90.:tools.height_mm;
     const auto h=tools.height_mm,w=tools.die_half_width_mm,d=s.opening_mm*.5;
     const auto nose=s.nose_mm,shoulder=s.shoulder_mm;
     const auto width=strip.width_mm;
-    if(!(a>0.&&a<half_pi&&h>nose&&w>d&&d>shoulder*std::sin(a)&&
-         h>d*std::tan(a)-shoulder*(1./std::cos(a)-1.)))
+    if(!(a>0.&&a<half_pi&&tip>0.&&tip<half_pi&&h>nose&&w>d&&d>shoulder*std::sin(a)&&
+         die_height>d*std::tan(a)-shoulder*(1./std::cos(a)-1.)))
         throw std::invalid_argument("Invalid press brake setup.");
     double z0=-.5*width,z1=.5*width;
     for(const auto* item:{&tools.punch,&tools.die})if(*item){
@@ -119,29 +121,68 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     }
     const auto point=[&](double x,double y){return gp_Pnt(x,y,z0);};
     const auto round=[&](double t){return point(nose*std::sin(t),nose*(1.-std::cos(t)));};
-    const double reach=nose*std::sin(a)+(h-nose*(1.-std::cos(a)))/std::tan(a);
-    Section punch(point(-reach,h));
-    punch.line(round(-a));
-    if(nose>0.)punch.arc(round(0.),round(a));
-    punch.line(point(reach,h));
+    const double reach=nose*std::sin(tip)+(h-nose*(1.-std::cos(tip)))/std::tan(tip);
+    const auto shank=tools.slim_punch?6.:reach;
+    if(tools.slim_punch&&(tools.punch||shank<=nose*std::sin(tip)||shank>=reach))
+        throw std::invalid_argument("Invalid press brake setup.");
+    const auto join=nose*(1.-std::cos(tip))+(shank-nose*std::sin(tip))*std::tan(tip);
+    Section punch(point(-shank,h));
+    if(tools.slim_punch)punch.line(point(-shank,join));
+    punch.line(round(-tip));
+    if(nose>0.)punch.arc(round(0.),round(tip));
+    if(tools.slim_punch)punch.line(point(shank,join));
+    punch.line(point(shank,h));
     const auto lip=[&](double sign,double t){
         return point(sign*(d-shoulder*std::sin(t)),shoulder*(std::cos(t)-1.));
     };
-    Section die(point(-w,-h));
+    if(tools.die78&&tools.die)throw std::invalid_argument("Invalid press brake setup.");
+    Section die(point(-w,-die_height));
     die.line(point(-w,0.));die.line(lip(-1.,0.));
     if(shoulder>0.)die.arc(lip(-1.,a*.5),lip(-1.,a));
     die.line(point(0.,-d*std::tan(a)+shoulder*(1./std::cos(a)-1.)));
     die.line(lip(1.,a));
     if(shoulder>0.)die.arc(lip(1.,a*.5),lip(1.,0.));
-    die.line(point(w,0.));die.line(point(w,-h));
+    die.line(point(w,0.));die.line(point(w,-die_height));
     Geometry g;
-    g.ram.push_back({s.punch,punch.extrude(tools.punch?z1-z0:width)});
-    g.bed.push_back({s.die,die.extrude(tools.die?z1-z0:width)});
-    if(z0!=-.5*width){
-        gp_Trsf center;center.SetTranslation(gp_Vec(0.,0.,-.5*width-z0));
-        if(!tools.punch)g.ram.front().shape.Move(TopLoc_Location(center));
-        if(!tools.die)g.bed.front().shape.Move(TopLoc_Location(center));
+    const auto die_length=s.die_length_mm==0.?width:s.die_length_mm;
+    if(!std::isfinite(die_length)||die_length<width||(tools.die&&s.die_length_mm!=0.))
+        throw std::invalid_argument("Invalid press brake setup.");
+    const auto at_z=[&](TopoDS_Shape shape,double start){
+        if(z0!=start){
+            gp_Trsf move;move.SetTranslation(gp_Vec(0.,0.,start-z0));
+            shape.Move(TopLoc_Location(move));
+        }
+        return shape;
+    };
+    if(tools.layout.stock.empty()){
+        g.ram.push_back({s.punch,tools.punch?punch.extrude(z1-z0):at_z(punch.extrude(width),-.5*width)});
+    }else{
+        const auto& layout=tools.layout;
+        if(!tools.slim_punch||!layout.valid()||tools.segment_ids.size()!=layout.stock.size()||
+           std::abs(layout.span()-width)>1.e-7)
+            throw std::invalid_argument("Invalid press brake setup.");
+        punch.line(punch.first);
+        const auto profile=BRepBuilderAPI_MakeFace(punch.wire.Wire(),true).Face();
+        double z=-.5*layout.span();
+        for(std::size_t n=0;n<layout.stock.size();++n){
+            if(n==layout.split)z+=layout.gap_mm;
+            const auto& piece=punch_stock[layout.stock[n]];
+            const auto length=piece.length_mm;
+            auto shape=at_z(BRepPrimAPI_MakePrism(profile,gp_Vec(0.,0.,length),true).Shape(),z);
+            // Prototype end window. Preserve the full nose and the shank
+            // above the opening. The centre of each piece is unrelieved.
+            const std::string_view type=piece.type;
+            if(type=="left"||type=="right"){
+                const auto cut=type=="left"?z-1.:z+length-20.;
+                if(join>=12.)throw std::invalid_argument("Invalid press brake setup.");
+                shape=combine<BRepAlgoAPI_Cut>(shape,
+                    BRepPrimAPI_MakeBox(gp_Pnt(-7.,12.,cut),14.,36.,21.).Shape());
+            }
+            g.ram.push_back({tools.segment_ids[n],std::move(shape)});
+            z+=length;
+        }
     }
+    g.bed.push_back({s.die,tools.die?die.extrude(z1-z0):at_z(die.extrude(die_length),-.5*die_length)});
     const auto region=[&](double x0,double x1,double bottom,double top){
         return BRepPrimAPI_MakeBox(gp_Pnt(x0,bottom,-width*.5),x1-x0,top-bottom,width).Shape();
     };
@@ -161,8 +202,19 @@ Geometry compose(const Strip& strip,const Placement& p,Geometry g){
     gp_Trsf move;
     move.SetTranslation(gp_Vec(0.,p.punch_y,0.));
     for(auto& s:g.ram)s.shape=s.shape.Moved(TopLoc_Location(move));
-    for(std::size_t n=0;n<p.stations.size();++n)
-        g.sheet.push_back({strip.bands.at(n).id,band_solid(p.stations[n],strip.width_mm,strip.gauge_mm)});
+    for(std::size_t n=0;n<p.stations.size();++n){
+        const double width=strip.square_box&&n==0?strip.bands[0].developed_mm:strip.width_mm;
+        auto solid=band_solid(p.stations[n],width,strip.gauge_mm);
+        if(!p.axes.empty()){
+            const auto& a=p.axes.at(n);
+            gp_Trsf transform;
+            transform.SetValues(a.along.x,a.up.x,a.axis.x,a.origin.x,
+                                a.along.y,a.up.y,a.axis.y,a.origin.y,
+                                a.along.z,a.up.z,a.axis.z,a.origin.z);
+            solid.Move(TopLoc_Location(transform));
+        }
+        g.sheet.push_back({strip.bands.at(n).id,std::move(solid)});
+    }
     return g;
 }
 }
@@ -259,8 +311,35 @@ struct Interval {
         hit=Witness{a.solid.id,b.solid.id,phase,t,angle,tip,{p.X(),p.Y(),p.Z()}};
     }
 };
+// The blank is stationary during gauging. The front faces are bounded by
+// its exact support plane. During the stroke and axial exchange, park beyond
+// the full material reach. Only the raised tools can obstruct the gauge
+// sweep. Tool X extents stay fixed throughout the subsequent ram motion.
+Trial check_gauge(const Backgauge& stops,const Geometry& base,double tip,const Limits& limits){
+    if(stops.offset_z<=0.||stops.park_x>stops.spec.max_x)return {Verdict::Blocked};
+    const double gap=limits.gap_mm+limits.tolerance_mm;
+    if(stops.spec.park_margin<=gap)return {};
+    gp_Trsf lift;lift.SetTranslation(gp_Vec(0.,tip,0.));
+    Interval test{limits,Phase::Approach,0.,0.,tip};
+    for(const auto& block:stops.blocks(stops.x)){
+        const auto a=block.low,b=block.high;
+        Solid swept{"gauge",BRepPrimAPI_MakeBox(gp_Pnt(a.x,a.y,a.z),
+            b.x-a.x+stops.park_x-stops.x,b.y-a.y,b.z-a.z).Shape()};
+        const Object travel(swept);
+        for(const auto& item:base.bed)test.pair(travel,Object(item),0.);
+        for(const auto& item:base.ram){
+            Solid raised{item.id,item.shape.Moved(TopLoc_Location(lift))};
+            const Object ram(raised);
+            if(ram.bounds.CornerMax().X()+gap>=stops.park_x)return {};
+            test.pair(travel,ram,0.);
+        }
+        if(test.hit)return {Verdict::Blocked};
+    }
+    return {test.refine?Verdict::Unknown:Verdict::Clear};
+}
 Trial check_motion(const Strip& strip,const std::vector<double>& before,const Operation& op,
-                   const Setup& setup,const Tooling& tools,const Limits& limits,bool forward){
+                   const Setup& setup,const Tooling& tools,const Limits& limits,bool forward,
+                   const std::optional<Backgauge>& stops){
     strip.validate();
     const auto index=strip.index(op.bend);
     const auto& active=strip.bands[index];
@@ -270,9 +349,15 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     if(!std::isfinite(limits.gap_mm)||limits.gap_mm<0.||!std::isfinite(limits.tolerance_mm)||
        limits.tolerance_mm<1.e-7||limits.subdivisions>24||half<=0.||!index||
        index+1>=strip.bands.size()||before.size()!=strip.bands.size())return {};
-    if(half>half_pi-.5*tools.included_rad||setup.nose_mm>active.inside_mm)
+    const double punch_angle=tools.slim_punch?78.*std::numbers::pi/180.:tools.included_rad;
+    const double die_angle=tools.die78?78.*std::numbers::pi/180.:tools.included_rad;
+    if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm)
         return {Verdict::Blocked};
     const auto baseline=tooling(strip,setup,tools);
+    if(stops){
+        auto gauge=check_gauge(*stops,baseline,setup.lift_mm+strip.gauge_mm,limits);
+        if(gauge.verdict!=Verdict::Clear)return gauge;
+    }
     const auto curved=2.*half*(active.inside_mm+.5*strip.gauge_mm);
     const double change=std::abs(curved-active.developed_mm);
     const double longest=std::max(curved,active.developed_mm);
@@ -329,7 +414,8 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
             // have analytic working contact. Additional solids are never
             // exempt, even if they belong to the same tool assembly.
             const auto first=i+1>=index&&i<=index+1?1u:0u;
-            for(std::size_t j=first;j<ram.size();++j)
+            const auto skip=first?std::max<std::size_t>(1,tools.layout.stock.size()):0;
+            for(std::size_t j=skip;j<ram.size();++j)
                 test.pair(sheet[i],ram[j],width*(forming?speed[i]:ram_travel));
             for(std::size_t j=first;j<bed.size();++j)
                 test.pair(sheet[i],bed[j],forming?width*(speed[i]+drop_speed):0.);
@@ -389,10 +475,83 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     }
     return {Verdict::Clear};
 }
+
+// With centred, equal-width tooling the two end flaps stay beyond the
+// tool ends throughout forming. In the base frame every flap remains in
+// its own exterior half-space. Perpendicular flaps are separated by at
+// least the end setback, even while the active arc changes radius.
+Trial check_box(const Strip& part,const std::vector<double>& before,const Operation& op,
+                const Setup& setup,const Tooling& tools,const Limits& limits,bool forward){
+    const auto section=box_section(part,before,op);
+    const double inset=.5*(part.bands.front().developed_mm-part.width_mm);
+    if(tools.punch||tools.die||!tools.ram.empty()||!tools.bed.empty()||
+       inset<=limits.gap_mm+limits.tolerance_mm||.05*part.width_mm<=limits.gap_mm+limits.tolerance_mm)
+        return {};
+    std::optional<Backgauge> stops;
+    if(tools.backgauge)stops=locate_backgauge(part,before,op,setup,*tools.backgauge);
+    const auto main=check_motion(section.route,section.state,op,setup,tools,limits,forward,stops);
+    if(main.verdict!=Verdict::Clear)return main;
+
+    // A longer die remains below the same support tangent.
+    // During axial exchange only the far end crosses the tools. Projection
+    // onto XY is exact for each full-width straight or quarter-circle band:
+    // its local height covers a complete interval. The V supports the
+    // underside of the base. Every projection is above that same support
+    // tangent, so the end can slide across the die without penetration.
+    const auto i=section.far_bend;
+    const auto& bend=part.bands[i];
+    const auto half=.5*part.gauge_mm;
+    const auto radius=bend.inside_mm+half;
+    const auto formed=before[i]!=0.;
+    const auto baseline=tooling(part,setup,tools);
+    for(auto phase:{Phase::Insert,Phase::Withdraw}){
+        if(limits.stop&&limits.stop())return {};
+        const auto p=stroke(part,before,op,setup,phase,phase==Phase::Insert?1.:0.);
+        const auto& axes=p.axes[i];
+        const auto& wall=part.bands[i+1];
+        const auto mid=p.stations[0].frame(.5);
+        gp_Trsf lift;lift.SetTranslation(gp_Vec(0.,p.punch_y,0.));
+        for(const auto& piece:baseline.ram){
+            Solid raised{piece.id,piece.shape.Moved(TopLoc_Location(lift))};
+            const Object punch(raised);
+            for(auto j:{i,i+1}){
+                const auto low=formed&&j==i+1?radius:-half;
+                const auto high=!formed?half:j==i?radius:radius+wall.developed_mm;
+                const auto centre=mid.at(-.5*part.width_mm,0.);
+                const auto shift=.5*(low+high);
+                Station band{{{centre.x+axes.up.x*shift,centre.y+axes.up.y*shift,0.},mid.heading},part.width_mm,0.};
+                Solid sweep{part.bands[j].id,band_solid(band,part.width_mm,high-low)};
+                Interval test{limits,phase,0.,p.stations[part.index(op.bend)].turn,p.punch_y};
+                test.pair(Object(sweep),punch,0.);
+                if(test.hit){
+                    // Recover a real point on the moving flap at this segment's midspan.
+                    // The arc at a given height intersects the outer cylinder.
+                    auto& w=*test.hit;
+                    const double y=std::clamp((w.location.x-mid.origin.x)*axes.up.x+
+                                              (w.location.y-mid.origin.y)*axes.up.y,low,high);
+                    const double outer=radius+half;
+                    const double offset=!formed?(j==i?.5*bend.developed_mm:bend.developed_mm+.5*wall.developed_mm)
+                        :j==i?std::sqrt(std::max(0.,outer*outer-(radius-y)*(radius-y))):radius;
+                    w.location.z=.5*(punch.bounds.CornerMin().Z()+punch.bounds.CornerMax().Z());
+                    const double u=(axes.origin.z+offset-w.location.z)/p.travel_mm;
+                    w.fraction=phase==Phase::Insert?1.-u:u;
+                    return {Verdict::Blocked,w};
+                }
+                if(test.refine)return {};
+            }
+        }
+    }
+    return {Verdict::Clear};
+}
 }
 Trial verify_stroke(const Strip& strip,const std::vector<double>& before,const Operation& op,
                     const Setup& s,const Tooling& tools,const Limits& limits,bool forward){
-    try{return check_motion(strip,before,op,s,tools,limits,forward);}
+    try{
+        if(strip.square_box)return check_box(strip,before,op,s,tools,limits,forward);
+        std::optional<Backgauge> stops;
+        if(tools.backgauge)stops=locate_backgauge(strip,before,op,s,*tools.backgauge);
+        return check_motion(strip,before,op,s,tools,limits,forward,stops);
+    }
     catch(const Standard_Failure&){return {};}
     catch(const std::exception&){return {};}
 }
