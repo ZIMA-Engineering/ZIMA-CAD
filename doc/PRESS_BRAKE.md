@@ -10,7 +10,10 @@ handling or machine safety.
 ## Workflow
 
 1. Open a Part with a calculated Sheet Profile or box. Activate CAM and
-   select Press brake, or create a study from the CAM context menu.
+   select Create press brake study below Create CAM, or right-click CAM
+   in the Part tree and choose the same command. A punch above a V die
+   identifies the study in the toolbar, the menu and the tree. Sheet from
+   Body is currently unsupported.
 2. Select the profile Body and, optionally, a stationary press frame. Each
    tooling station has a punch, a V die, the distance between shoulder
    centres, both working radii and an open ram lift. Add other stations to

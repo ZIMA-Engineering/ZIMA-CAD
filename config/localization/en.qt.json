@@ -410,6 +410,8 @@
   "Retract": "Retract",
   "Withdrawal": "Withdrawal",
   "Straight 78° · 12 mm": "Straight 78° · 12 mm",
+  "Create press brake study": "Create press brake study",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.",
   "The bend is too short for both backgauge stops.": "The bend is too short for both backgauge stops.",
   "Select built-in tools for Prototype 1000.": "Select built-in tools for Prototype 1000.",
   "Prototype 1000": "Prototype 1000",

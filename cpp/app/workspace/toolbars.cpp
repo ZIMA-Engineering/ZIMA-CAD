@@ -797,10 +797,16 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
             add_command(selection_action_);
             if(empty_cam){
                 add_create_cam();
-                auto* brake=new QAction(resource_icon("cam"),tr("Press brake"),tools_toolbar_);
-                brake->setObjectName("createBrakeAction");
-                brake->setEnabled(!properties_dialog_&&workspace_.active_document_id()==workspace_.displayed_document_id());
-                connect(brake,&QAction::triggered,this,[this]{show_press_brake();});
+                auto* brake=findChild<QAction*>("createBrakeAction");
+                if(!brake){
+                    brake=new QAction(resource_icon("press-brake"),QString(),this);
+                    brake->setObjectName("createBrakeAction");
+                    connect(brake,&QAction::triggered,this,[this]{show_press_brake();});
+                }
+                brake->setText(tr("Create press brake study"));
+                brake->setEnabled(!properties_dialog_&&!tree_edit_dialog_&&!section_dialog_&&
+                    workspace_.active_document_id()==workspace_.displayed_document_id()&&
+                    workspace_.open_part(workspace_.active_document_id()));
                 add_command(brake);
             }
             else if(empty_fem)add_create_fem();

@@ -410,6 +410,8 @@
   "Retract": "Отвод ползуна",
   "Withdrawal": "Извлечение",
   "Straight 78° · 12 mm": "Прямой 78° · 12 мм",
+  "Create press brake study": "Создать исследование гибки",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Нет подходящей заготовки. Выберите листовой профиль или квадратный короб с четырьмя гибами по центру сторон. Функция «Лист из тела» пока не поддерживается.",
   "The bend is too short for both backgauge stops.": "Линия гиба слишком короткая для двух задних упоров.",
   "Select built-in tools for Prototype 1000.": "Выберите встроенные инструменты для прототипа 1000.",
   "Prototype 1000": "Прототип 1000",

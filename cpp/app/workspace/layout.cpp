@@ -3339,8 +3339,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* activate=group_activation(menu);
                 auto* create=menu.addAction(resource_icon(cam?"cam":"fem"),cam?tr("Create CAM"):tr("Create solid FEM"));
                 create->setObjectName(cam?"createCamFromGroupAction":"createFemFromGroupAction");
-                auto* brake=cam?menu.addAction(resource_icon("cam"),tr("Press brake")):nullptr;
-                if(brake)brake->setObjectName("createBrakeFromGroupAction");
+                auto* brake=cam?menu.addAction(resource_icon("press-brake"),tr("Create press brake study")):nullptr;
+                if(brake){
+                    brake->setObjectName("createBrakeFromGroupAction");
+                    brake->setEnabled(!tree_edit_dialog_&&!workspace_.part_read_only(workspace_.active_document_id()));
+                }
                 auto* truss=cam?nullptr:menu.addAction(resource_icon("fem"),tr("Create member FEM"));
                 auto* selected=exec_tree_menu(menu,item,position);
                 if(selected==activate)activate_assembly_group(item);

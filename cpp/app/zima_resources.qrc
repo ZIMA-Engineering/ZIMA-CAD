@@ -205,6 +205,7 @@
     <file alias="icons/fem-pressure.svg">../../resources/icons/fem-pressure.svg</file>
     <file alias="icons/fem-heat.svg">../../resources/icons/fem-heat.svg</file>
     <file alias="icons/cam.svg">../../resources/icons/cam.svg</file>
+    <file alias="icons/press-brake.svg">../../resources/icons/press-brake.svg</file>
     <file alias="icons/simulations.svg">../../resources/icons/simulations.svg</file>
     <file alias="icons/fem.svg">../../resources/icons/fem.svg</file>
     <file alias="icons/sketch-equations.svg">../../resources/icons/sketch-equations.svg</file>

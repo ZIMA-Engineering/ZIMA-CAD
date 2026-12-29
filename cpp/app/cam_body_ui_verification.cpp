@@ -29,6 +29,7 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QToolButton>
+#include <QToolBar>
 #include <QElapsedTimer>
 #include <QThread>
 #include <QFileDialog>
@@ -90,7 +91,13 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             window.activate_assembly_group(cam);flush();
             const auto revision=session.revision();
             auto* action=window.findChild<QAction*>("createBrakeAction");check(action&&action->isEnabled(),"Brake creation is unavailable");
-            action->trigger();flush();
+            auto* brake_button=qobject_cast<QToolButton*>(window.tools_toolbar_->widgetForAction(action));
+            check(brake_button&&brake_button->isVisible(),"Press brake button missing from CAM");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                const auto snapshot=directory/"cam-toolbar.png";
+                check(window.tools_toolbar_->grab().save(QString::fromStdString(document::path_to_utf8(snapshot))),"Toolbar capture failed");
+            }
+            click(brake_button,brake_button->rect().center());
             auto* dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
             check(dialog&&dialog->objectName()=="pressBrakeDialog"&&dialog->parentWidget()==&window&&
                   (dialog->windowFlags()&Qt::WindowType_Mask)==Qt::SubWindow,"Internal brake window missing");
@@ -101,7 +108,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 QSettings cfg(temporary.filePath("config.ini"),QSettings::IniFormat);
                 cfg.setValue("Application/Language",language);cfg.setValue("Paths/Localization",locale_directory);cfg.sync();
                 auto settings=ApplicationSettings::load(temporary.path());apply_application_translations(application,settings);flush();
-                check(dialog->windowTitle()==settings.qt_translations.value("Press brake")&&
+                window.rebuild_application_toolbar();
+                check(action->text()==settings.qt_translations.value("Create press brake study")&&
+                    window.findChildren<QAction*>("createBrakeAction").size()==1&&
+                    dialog->windowTitle()==settings.qt_translations.value("Press brake")&&
                     dialog->findChild<QComboBox*>("brakeFrame")->itemText(1)==settings.qt_translations.value("Prototype 1000")&&
                     dialog->findChild<QCheckBox*>("brakeSingle")->text()==settings.qt_translations.value("One bend")&&
                     dialog->findChild<QPushButton*>("brakeCopy")->text()==settings.qt_translations.value("Copy sequence")&&

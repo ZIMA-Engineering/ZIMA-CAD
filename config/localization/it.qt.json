@@ -410,6 +410,8 @@
   "Retract": "Risalita",
   "Withdrawal": "Estrazione",
   "Straight 78° · 12 mm": "Diritto 78° · 12 mm",
+  "Create press brake study": "Crea studio di piegatura",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Nessuna lamiera compatibile. Usare un profilo di lamiera o una scatola quadrata con quattro pieghe centrate. Foglio da Corpo non è ancora supportato.",
   "The bend is too short for both backgauge stops.": "La piega è troppo corta per entrambi i riscontri posteriori.",
   "Select built-in tools for Prototype 1000.": "Selezionare utensili integrati per il prototipo 1000.",
   "Prototype 1000": "Prototipo 1000",

@@ -410,6 +410,8 @@
   "Retract": "Powrót belki",
   "Withdrawal": "Wyjmowanie",
   "Straight 78° · 12 mm": "Prosty 78° · 12 mm",
+  "Create press brake study": "Utwórz analizę gięcia",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Brak odpowiedniego arkusza. Użyj profilu blachy lub kwadratowego pudełka z czterema wyśrodkowanymi gięciami. Arkusz z bryły nie jest jeszcze obsługiwany.",
   "The bend is too short for both backgauge stops.": "Gięcie jest za krótkie dla obu zderzaków tylnych.",
   "Select built-in tools for Prototype 1000.": "Wybierz wbudowane narzędzia dla prototypu 1000.",
   "Prototype 1000": "Prototyp 1000",

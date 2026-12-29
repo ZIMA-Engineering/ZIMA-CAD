@@ -410,6 +410,8 @@
   "Retract": "Remontée",
   "Withdrawal": "Extraction",
   "Straight 78° · 12 mm": "Droit 78° · 12 mm",
+  "Create press brake study": "Créer une étude de pliage",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Aucune tôle compatible. Utilisez un profil de tôle ou une boîte carrée à quatre plis centrés. Tôle depuis un corps n’est pas encore pris en charge.",
   "The bend is too short for both backgauge stops.": "Le pli est trop court pour les deux butées arrière.",
   "Select built-in tools for Prototype 1000.": "Sélectionnez les outils intégrés du prototype 1000.",
   "Prototype 1000": "Prototype 1000",

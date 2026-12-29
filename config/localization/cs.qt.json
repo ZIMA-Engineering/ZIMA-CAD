@@ -410,6 +410,8 @@
   "Retract": "Návrat beranu",
   "Withdrawal": "Vyjmutí",
   "Straight 78° · 12 mm": "Přímý 78° · 12 mm",
+  "Create press brake study": "Vytvořit ohraňování",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Chybí vhodný plech. Použijte plechový profil nebo čtvercovou krabici se čtyřmi vystředěnými ohyby. Plech z tělesa zatím nelze použít.",
   "The bend is too short for both backgauge stops.": "Ohyb je příliš krátký pro oba zadní dorazy.",
   "Select built-in tools for Prototype 1000.": "Pro Prototyp 1000 vyberte vestavěné nástroje.",
   "Prototype 1000": "Prototyp 1000",

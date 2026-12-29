@@ -264,6 +264,13 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
             check(found,"Active Part mode has no independent Tree group");
             QList<QAction*> expected_commands{command};
             if(button==window.fem_mode_button_)expected_commands.append(member_fem);
+            if(button==window.cam_mode_button_){
+                auto* brake=window.findChild<QAction*>("createBrakeAction");
+                check(brake&&!brake->icon().pixmap(24).isNull()&&
+                      brake->icon().pixmap(24).toImage()!=command->icon().pixmap(24).toImage(),
+                      "Press brake must have a distinct toolbar icon");
+                expected_commands.append(brake);
+            }
             const auto toolbar=window.tools_toolbar_->actions();
             for(auto* action:expected_commands)
                 check(toolbar.count(action)==1&&action->isEnabled(),"Empty Part mode creation command missing or duplicated");
@@ -275,6 +282,12 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
               window.tools_toolbar_->actions().contains(window.cfd_mode_button_->defaultAction()),"Part simulation commands missing");
         empty_mode(window.fem_mode_button_,window.create_fem_action_);
         empty_mode(window.cam_mode_button_,window.create_cam_action_);
+        create_from_group("part-cam-group","createBrakeFromGroupAction");
+        check(window.properties_dialog_->objectName()=="pressBrakeDialog"&&
+              !window.properties_dialog_->findChild<QPushButton*>("brakeCalculate")->isEnabled()&&
+              !window.properties_dialog_->findChild<QLabel*>("brakeStatus")->text().isEmpty(),
+              "Press brake creation on an unsupported Part must explain the input requirement");
+        window.properties_dialog_->reject();flush();
         empty_mode(window.render_mode_button_,create);
         window.modeling_mode_button_->click();flush();check_body_commands();
         check(session.revision()==revision&&kernel::body_calculation_count.load()==calls_before_modes,"Empty Part modes edited or rebuilt geometry");

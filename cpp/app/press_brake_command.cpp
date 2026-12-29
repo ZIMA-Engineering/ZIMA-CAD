@@ -381,7 +381,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         invalidate();update_note();
         run_->setEnabled(body_->currentIndex()>=0);
         if(body_->currentIndex()<0){
-            report("Select a sheet profile or a square box with four centred bends.");
+            if(sources_.empty())report("No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.");
+            else report("Select a sheet profile or a square box with four centred bends.");
             populate_order();return;
         }
         draft_.body_id=strip().body_id;

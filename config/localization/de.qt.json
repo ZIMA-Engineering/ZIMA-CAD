@@ -410,6 +410,8 @@
   "Retract": "Rückhub",
   "Withdrawal": "Entnahme",
   "Straight 78° · 12 mm": "Gerade 78° · 12 mm",
+  "Create press brake study": "Abkantstudie erstellen",
+  "No compatible sheet. Use a Sheet Profile or a square box with four centred bends. Sheet from Body is not supported yet.": "Kein geeignetes Blech. Verwenden Sie ein Blechprofil oder einen quadratischen Kasten mit vier mittigen Biegungen. Blech aus Körper wird noch nicht unterstützt.",
   "The bend is too short for both backgauge stops.": "Die Biegung ist zu kurz für beide Hinteranschläge.",
   "Select built-in tools for Prototype 1000.": "Für Prototyp 1000 integrierte Werkzeuge wählen.",
   "Prototype 1000": "Prototyp 1000",
