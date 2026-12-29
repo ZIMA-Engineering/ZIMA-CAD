@@ -53,6 +53,7 @@
 #include "assembly_navigation_ui_verification.hpp"
 #include "gui_verification.hpp"
 #include <zima/document/file_path.hpp>
+#include <zima/document/metadata.hpp>
 #include <zima/document/placement_orientation.hpp>
 #include <zima/document/component_source.hpp>
 #include <zima/document/bend.hpp>
@@ -357,6 +358,18 @@ int verify_history_tree_drag(QApplication& application,const std::filesystem::pa
     return 0;
 }
 
+// Family Table is edited on the original. Preserve the member tab so
+// the tests can also check synchronization by stable document ID.
+static bool select_family_test_tab(QTabBar* tabs,const std::string& id,const auto& flush) {
+    if(!tabs)return false;
+    for(int i=0;i<tabs->count();++i)if(tabs->tabData(i).toString().toStdString()==id) {
+        tabs->setCurrentIndex(i);
+        flush();
+        return tabs->tabData(tabs->currentIndex()).toString().toStdString()==id;
+    }
+    return false;
+}
+
 int verify_family_rename(QApplication& application,zima::app::AssemblyWorkspaceWindow& window) {
     using namespace zima;
     const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
@@ -380,12 +393,14 @@ int verify_family_rename(QApplication& application,zima::app::AssemblyWorkspaceW
         rename->findChild<QLineEdit*>("renameDocumentName")->setText("FROM_TAB");
         rename->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         if(!verify(!window.findChild<QDialog*>("renameDocumentDialog")&&run("document.family.get").at("table").at("instances")[0].at("name")=="FROM_TAB","Tab rename did not update its owner table"))return 1;
-        window.findChild<QAction*>("familyTableAction")->trigger();flush();
-        auto* family=window.findChild<QDialog*>("familyTableDialog");auto* table=family->findChild<QTableWidget*>("familyTableTable");
-        if(!verify(table->item(1,1)->text()=="FROM_TAB","Family GUI did not display the tab rename"))return 1;
-        table->item(1,1)->setText("FROM_TABle");family->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
         auto* tabs=window.findChild<QTabBar*>("documentTabs");
-        if(!verify(tabs->tabText(tabs->currentIndex())=="FROM_TABle"&&run("context").at("active_document")==member&&
+        if(!verify(select_family_test_tab(tabs,owner,flush),"Cannot activate the original for Family rename"))return 1;
+        window.findChild<QAction*>("familyTableAction")->trigger();flush();
+        auto* family=window.findChild<QDialog*>("familyTableDialog");
+        auto* table=family?family->findChild<QTableWidget*>("familyTableTable"):nullptr;
+        if(!verify(table&&table->item(1,1)&&table->item(1,1)->text()=="FROM_TAB","Family GUI did not display the tab rename"))return 1;
+        table->item(1,1)->setText("FROM_TABle");family->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+        if(!verify(select_family_test_tab(tabs,member,flush)&&tabs->tabText(tabs->currentIndex())=="FROM_TABle"&&run("context").at("active_document")==member&&
             run("document.family.get").at("table").at("instances")[0].at("id")==row_id,"Table rename replaced the open instance or failed to update its tab"))return 1;
         const auto after=run("documents");
         for(const auto& before:source_path)for(const auto& item:after)if(item.at("id")==before.at("id"))
@@ -572,12 +587,16 @@ int verify_family_table(QApplication& application,zima::app::AssemblyWorkspaceWi
         if(!verify(persisted==drawing_source_table&&persisted.instances.front().labels.at("en")=="Long block"&&
             persisted.instances.front().labels.at("cs")=="Dlouhy blok"&&!persisted.instances.front().shared_name,
             "GUI Family labels did not survive native save/reopen"))return 1;
+        if(!verify(select_family_test_tab(window.findChild<QTabBar*>("documentTabs"),part.document_id,flush)&&action->isEnabled(),
+                "Cannot activate the original for Family labels"))return 1;
         action->trigger();flush();dialog=dynamic_cast<app::FamilyTableDialog*>(window.findChild<QDialog*>("familyTableDialog"));
-        table=dialog->findChild<QTableWidget*>("familyTableTable");
+        table=dialog?dialog->findChild<QTableWidget*>("familyTableTable"):nullptr;
+        if(!verify(table&&table->item(1,3),"Cannot edit the saved Family label"))return 1;
         table->item(1,3)->setText("Cancelled");dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
         auto after=window.execute_console_command("document.family.get");
         if(!verify(after.ok&&after.data.at("table")==stored_table.data.at("table"),"Family localization Cancel changed stored data"))return 1;
         action->trigger();flush();dialog=dynamic_cast<app::FamilyTableDialog*>(window.findChild<QDialog*>("familyTableDialog"));
+        if(!verify(dialog,"Cannot reopen Family Table after cancelling the label edit"))return 1;
         dialog->findChild<QComboBox*>("familyLabelLanguage")->setCurrentText("en");
         dialog->findChild<QTableWidget*>("familyTableTable")->item(1,3)->setText("Long confirmed");
         mouse(view,QEvent::MouseButtonDblClick,QPointF(30,30),Qt::MiddleButton);

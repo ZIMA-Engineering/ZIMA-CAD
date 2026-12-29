@@ -76,7 +76,7 @@ void AssemblyWorkspaceWindow::update_document_area_visibility() {
     if (centralWidget() != nullptr) centralWidget()->update();
     const bool writable=has_document&&!workspace_.part_read_only(workspace_.active_document_id());
     save_action_->setEnabled(writable||render);
-    save_as_action_->setEnabled(writable||render);
+    save_as_action_->setEnabled(has_document||render);
     close_document_action_->setEnabled(has_document||web||files||preview||render);
     regenerate_document_action_->setVisible(has_document);
     regenerate_document_action_->setEnabled(writable);
@@ -540,7 +540,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         tools_toolbar_->addAction(selection_action_);
         if(!is_part_family_member(workspace_,workspace_.active_document_id())&&
            !confirmation_part->session.document().family_table.empty())tools_toolbar_->addAction(family_table_action_);
-        for(auto* action:{save_action_,save_as_action_,regenerate_document_action_,import_action_,parameters_action_,
+        for(auto* action:{save_action_,regenerate_document_action_,import_action_,parameters_action_,
                          material_action_,relations_action_,file_settings_action_,undo_action_,redo_action_})
             if(action)action->setEnabled(false);
         if(command_insert_menu_)command_insert_menu_->setEnabled(false);

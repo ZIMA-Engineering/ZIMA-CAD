@@ -342,10 +342,16 @@ std::vector<std::filesystem::path> Workspace::save_copy(
     return write_copy(*this,document_id,requested_target,drawing_search_directory,overwrite_library,false);
 }
 
+void copy_catalogue_model(const Workspace& live,const std::string& id,const fs::path& target) {
+    if(live.open_assembly(id)) (void)write_copy(live,id,target,{},false,true);
+    else copy_component_part(live,id,target);
+}
+
 void copy_component_part(const Workspace& live,const std::string& id,const fs::path& target) {
     const auto* source=live.open_part(id);
-    if(!source||source->native_drawing_template||source->symbol_definition||
-        !source->session.document().family.parent_id.empty())
+    // An evaluated member already holds its own history and dimensions. Copy
+    // that document, never its owner. The copy identity clears its parent link.
+    if(!source||source->native_drawing_template||source->symbol_definition)
         throw std::invalid_argument("Invalid component source.");
     (void)write_copy(live,id,target,{},false,true);
 }

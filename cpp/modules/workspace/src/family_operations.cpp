@@ -1085,7 +1085,10 @@ std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kerne
         if(const auto found=family.evaluated.find(row->id);found!=family.evaluated.end())next=assembly::AssemblyDocument::from_serialized(*found->second);
         else {
             next=member(source->session.document(),table,*row);evaluate_assembly(next,nullptr,kernel,live);
-            family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized());source->session.update_family_evaluated(std::move(family));
+            const bool keep_clean=live.part_read_only(id)&&!source->session.is_dirty();
+            family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized());
+            source->session.update_family_evaluated(std::move(family));
+            if(keep_clean)source->session.mark_saved();
         }
         next.hydrate_sources(path,native_source_resolver(live));
         live.add_assembly(std::move(next),path);

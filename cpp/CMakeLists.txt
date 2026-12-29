@@ -455,6 +455,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/general_surface_operations.cpp
     modules/workspace/src/loft_operations.cpp
     modules/workspace/src/document_copy.cpp
+    modules/workspace/src/catalogue_copy.cpp
     modules/workspace/src/document_operations.cpp
     modules/workspace/src/save_properties.cpp
     modules/workspace/src/file_removal_operations.cpp
@@ -758,7 +759,7 @@ if(ZIMA_BUILD_TESTS)
     set_target_properties(zima_file_manager_ui_tests PROPERTIES AUTOMOC ON AUTORCC ON)
     target_include_directories(zima_file_manager_ui_tests PRIVATE app)
     find_package(Qt6 REQUIRED COMPONENTS Test)
-    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui zima_manufacturer_package Qt6::Network OpenSSL::Crypto Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
+    target_link_libraries(zima_file_manager_ui_tests PRIVATE zima_ui zima_relation_program zima_manufacturer_package Qt6::Network OpenSSL::Crypto Qt6::Widgets Qt6::Svg Qt6::WebEngineWidgets Qt6::Test)
     target_compile_options(zima_file_manager_ui_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
     add_test(NAME zima_file_manager_ui COMMAND zima_file_manager_ui_tests)
     add_test(NAME zima_directory_scripts_ui COMMAND zima_file_manager_ui_tests --directory-scripts)
@@ -3467,7 +3468,9 @@ if(ZIMA_BUILD_TESTS)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/family-table-ui-contract")
     add_test(NAME zima_cpp_family_table_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/family-table-ui-contract")
-    add_test(NAME zima_cpp_family_labels_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/family-labels-ui-contract")
+    add_test(NAME zima_cpp_family_labels_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/family-labels-ui-contract")
     add_test(NAME zima_cpp_native_title_block_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_native_title_block_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_NATIVE_TITLE_BLOCK_ONLY=1"
@@ -3540,7 +3543,9 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_selection_filter_ui_contract PROPERTIES
         ENVIRONMENT "ZIMA_VERIFY_SELECTION_FILTER_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
-    add_test(NAME zima_cpp_family_rename_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/family-rename-ui-contract")
+    add_test(NAME zima_cpp_family_rename_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/family-rename-ui-contract")
     set_tests_properties(zima_cpp_family_rename_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FAMILY_RENAME_ONLY=1"
         TIMEOUT 120 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")

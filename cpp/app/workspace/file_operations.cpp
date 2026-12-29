@@ -2,6 +2,7 @@
 #include <QElapsedTimer>
 #include <cstdio>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/component_copy.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
 #include "../cad_rain.hpp"
@@ -430,8 +431,8 @@ void AssemblyWorkspaceWindow::save_active_document() {
 }
 
 void AssemblyWorkspaceWindow::save_active_document_as() {
-    if(workspace_.part_read_only(workspace_.active_document_id()))return;
-    persist_sketch_views();
+    const bool catalogue=workspace_.part_read_only(workspace_.active_document_id());
+    if(!catalogue)persist_sketch_views();
     if(workspace::is_symbol_document(workspace_,workspace_.active_document_id())){save_symbol_document(true);return;}
     if(template_sketch()||(workspace_.open_part(workspace_.active_document_id())&&workspace_.open_part(workspace_.active_document_id())->native_drawing_template)){save_template_document(true);return;}
     const std::string document_id = workspace_.active_document_id();
@@ -492,12 +493,24 @@ void AssemblyWorkspaceWindow::save_active_document_as() {
             tr("Cílový soubor již používá jiný otevřený dokument."));
         return;
     }
+    // The part library policy also protects the directory from an Assembly
+    // Save As. Check the destination before staging anything.
+    const auto directory=QString::fromStdU16String(target.parent_path().u16string());
+    if((suffix=="prtz"||suffix=="asmz")&&
+       !file_manager_can_write(application_settings_,directory,directory)) {
+        QMessageBox::warning(this,tr("Uložení kopie se nezdařilo"),tr("The destination is read-only or protected."));
+        return;
+    }
     begin_status_operation(tr("Připravuji kopii dokumentu a výkresu…"));
     try {
         auto snapshot = workspace_;
         const auto files = run_background_task(
-            [snapshot = std::move(snapshot), document_id, target,
+            [snapshot = std::move(snapshot), document_id, target, catalogue,
              search_directory = working_directory_] {
+                if(catalogue) {
+                    workspace::copy_catalogue_model(snapshot,document_id,target);
+                    return std::vector<std::filesystem::path>{target};
+                }
                 return snapshot.save_copy(document_id, target, search_directory);
             });
         if (!target.parent_path().empty()) change_working_directory(target.parent_path());
@@ -573,6 +586,11 @@ AssemblyWorkspaceWindow::active_document_file_path() const {
 void AssemblyWorkspaceWindow::refresh_delete_file_actions() {
     const auto target = active_document_file_path();
     const bool has_saved_document = target.has_value() && std::filesystem::is_regular_file(*target);
+    if(workspace_.part_read_only(workspace_.active_document_id())) {
+        rename_document_action_->setEnabled(false);
+        delete_current_file_action_->setEnabled(false);
+        return;
+    }
     const auto active=workspace_.active_document_id();
     const auto* drawing=workspace_.open_drawing(workspace_.displayed_document_id());
     rename_document_action_->setEnabled((drawing&&!drawing->path.empty()&&std::filesystem::is_regular_file(drawing->path))||
@@ -668,6 +686,7 @@ void AssemblyWorkspaceWindow::rename_document_file(std::string document_id) {
     if (!native_file_operation_ready()) return;
     const auto id = document_id.empty()?(workspace_.open_drawing(workspace_.displayed_document_id())?
         workspace_.displayed_document_id():workspace_.active_document_id()):document_id;
+    if(workspace_.part_read_only(id))return;
     const bool family_instance=!id.empty()&&workspace::family_owner(workspace_,id)!=id;
     const auto* selected=workspace_.find(id);
     const auto target=selected?std::visit([](const auto& value)->std::optional<std::filesystem::path> {

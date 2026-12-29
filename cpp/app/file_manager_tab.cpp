@@ -1,4 +1,7 @@
 #include "file_manager_tab.hpp"
+#include <zima/document/catalogue.hpp>
+#include <zima/document/relation_program.hpp>
+#include <cmath>
 #include "pdm_lab.hpp"
 #include "column_filter_header.hpp"
 #include "../common/part_library_roots.hpp"
@@ -1520,7 +1523,7 @@ protected:
             if(preview_requested)preview_requested(index);
             event->accept();return;
         }
-        if(event->button()==Qt::LeftButton&&index.column()==0&&item){
+        if(event->button()==Qt::LeftButton&&index.column()==0&&item&&!item->parent()){
             QStyleOptionViewItem option;initViewItemOption(&option);option.rect=visualRect(index);option.features|=QStyleOptionViewItem::HasCheckIndicator|QStyleOptionViewItem::HasDecoration|QStyleOptionViewItem::HasDisplay;option.checkState=item->checkState(0);option.icon=item->icon(0);option.decorationSize=iconSize();option.text=item->text(0);
             const auto geometry=file_entry_geometry(option,index,this);
             if(style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator,&geometry.content,this).contains(event->position().toPoint())){consume_checkbox_release_=true;event->accept();return;}
@@ -1530,11 +1533,11 @@ protected:
     void mousePressEvent(QMouseEvent* event)override{
         if(event->button()==Qt::LeftButton)consume_checkbox_release_=false;
         const auto index=indexAt(event->position().toPoint());auto* item=itemFromIndex(index);
-        if(event->button()==Qt::LeftButton&&index.column()==0&&item&&item->isSelected()&&selectedItems().size()>1){
+        if(event->button()==Qt::LeftButton&&index.column()==0&&item&&!item->parent()&&item->isSelected()&&selectedItems().size()>1){
             QStyleOptionViewItem option;initViewItemOption(&option);option.rect=visualRect(index);option.features|=QStyleOptionViewItem::HasCheckIndicator|QStyleOptionViewItem::HasDecoration|QStyleOptionViewItem::HasDisplay;option.checkState=item->checkState(0);option.icon=item->icon(0);option.decorationSize=iconSize();option.text=item->text(0);
             const auto geometry=file_entry_geometry(option,index,this);
             if(style()->subElementRect(QStyle::SE_ItemViewItemCheckIndicator,&geometry.content,this).contains(event->position().toPoint())){
-                const auto checked=item->checkState(0)==Qt::Checked?Qt::Unchecked:Qt::Checked;QSignalBlocker block(this);for(auto* selected:selectedItems())selected->setCheckState(0,checked);consume_checkbox_release_=true;event->accept();return;
+                const auto checked=item->checkState(0)==Qt::Checked?Qt::Unchecked:Qt::Checked;QSignalBlocker block(this);for(auto* selected:selectedItems())if(!selected->parent())selected->setCheckState(0,checked);consume_checkbox_release_=true;event->accept();return;
             }
         }
         QTreeWidget::mousePressEvent(event);
@@ -1954,6 +1957,10 @@ static const FileManagerSource* file_manager_source_policy(const ApplicationSett
         if(!root.isEmpty()&&path_belongs_to(path,root)&&root.size()>length){length=root.size();policy=&source;}
     }
     return policy;
+}
+namespace {
+constexpr int familyRowRole=Qt::UserRole+31;
+constexpr int familyOwnerRole=Qt::UserRole+32;
 }
 static PartLibraryRoots part_roots(const ApplicationSettings& settings) {
     PartLibraryRoots roots;
@@ -2567,13 +2574,47 @@ void FileManagerTab::build_ui(){
     connect(files_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item,int column){
         if(column!=0&&purpose_==Purpose::Browse)return;
         const auto path=item->data(0,Qt::UserRole).toString();
-        open_entry(path);
+        activate_choice(item,false);
         if(purpose_!=Purpose::Browse&&accepts_component(path)&&component_file_activated)
             component_file_activated(selected_component_file());
     });
     auto* include_status=new QLabel(files_page);include_status->setObjectName("fileManagerIncludeStatus");include_status->setTextFormat(Qt::PlainText);include_status->setWordWrap(true);include_status->hide();files_layout->addWidget(include_status);files_layout->addWidget(files_,1);
     auto* actions=new QHBoxLayout;
     filters_=new QToolButton(files_page);filters_->setObjectName("fileManagerFilters");filters_->setText(tr("Filters…"));filters_->setIcon(resource_icon("filter"));filters_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);filters_->setCheckable(true);filters_->setStyleSheet(command_button_style());actions->addWidget(filters_);connect(filters_,&QToolButton::clicked,this,&FileManagerTab::edit_filters);
+    variants_=new QToolButton(files_page);
+    variants_->setObjectName("fileManagerVariants");
+    variants_->setCheckable(true);
+    variants_->setStyleSheet(command_button_style());
+    variants_->setText(tr("Collapse variants"));
+    variants_->hide();
+    actions->addWidget(variants_);
+    connect(variants_,&QToolButton::toggled,this,[this](bool collapsed) {
+        variants_->setText(collapsed?tr("Expand variants"):tr("Collapse variants"));
+        if(collapsed&&files_->currentItem()&&files_->currentItem()->parent())
+            files_->setCurrentItem(files_->currentItem()->parent());
+        if(collapsed)files_->collapseAll();else files_->expandAll();
+    });
+    configuration_=new QWidget(files_page);
+    configuration_->setObjectName("fileManagerConfiguration");
+    configuration_->hide();
+    auto* configLayout=new QHBoxLayout(configuration_);
+    configLayout->setContentsMargins(0,0,0,0);
+    inputs_=new QHBoxLayout;
+    configLayout->addLayout(inputs_);
+    configLayout->addStretch();
+    auto* openChoice=new QPushButton(resource_icon("open"),tr("Otevřít"),configuration_);
+    openChoice->setObjectName("fileManagerOpenChoice");
+    auto* copyChoice=new QPushButton(resource_icon("file-copy"),tr("Copy selected model"),configuration_);
+    copyChoice->setObjectName("fileManagerCopyChoice");
+    configLayout->addWidget(openChoice);
+    configLayout->addWidget(copyChoice);
+    files_layout->addWidget(configuration_);
+    connect(files_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){configure_selection(item);});
+    connect(files_,&QTreeWidget::itemCollapsed,this,[this](QTreeWidgetItem* parent){
+        if(files_->currentItem()&&files_->currentItem()->parent()==parent)files_->setCurrentItem(parent);
+    });
+    connect(openChoice,&QPushButton::clicked,this,[this]{activate_choice(files_->currentItem(),false);});
+    connect(copyChoice,&QPushButton::clicked,this,[this]{activate_choice(files_->currentItem(),true);});
     for(const auto* extension:{"toolz","prtz","asmz","drwz","dxf","pdf","matz","frmz","tblz","symz"}){
         const QString type=QString::fromLatin1(extension);
         auto* button=new QToolButton(files_page);
@@ -2637,7 +2678,7 @@ void FileManagerTab::build_ui(){
     };
     connect(files_,&QTreeWidget::itemChanged,this,[this](QTreeWidgetItem* item,int column){
         if(refreshing_files_||column!=0||!item->isSelected())return;QSignalBlocker block(files_);
-        for(auto* selected:files_->selectedItems())selected->setCheckState(0,item->checkState(0));
+        for(auto* selected:files_->selectedItems())if(!selected->parent())selected->setCheckState(0,item->checkState(0));
     });
     auto* layout_timer=new QTimer(this);layout_timer->setSingleShot(true);layout_timer->setInterval(250);
     connect(files_->header(),&QHeaderView::sectionMoved,layout_timer,qOverload<>(&QTimer::start));
@@ -2685,7 +2726,16 @@ void FileManagerTab::build_ui(){
         });
         files_->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(files_,&QWidget::customContextMenuRequested,this,[this,can_batch_rename](const QPoint& point){
-            const auto* item=files_->itemAt(point);
+            auto* item=files_->itemAt(point);
+            if(item&&item->parent()&&item->data(0,familyRowRole).isValid()) {
+                files_->setCurrentItem(item);
+                QMenu menu(this);
+                auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
+                auto* copy=menu.addAction(resource_icon("file-copy"),tr("Kopírovat do pracovního adresáře"));
+                const auto* picked=menu.exec(files_->viewport()->mapToGlobal(point));
+                if(picked==open||picked==copy)activate_choice(files_->currentItem(),picked==copy);
+                return;
+            }
             const QString path=item?item->data(0,Qt::UserRole).toString():current_directory_;
             const QFileInfo file(path);
             if(file.isDir()){
@@ -2708,7 +2758,7 @@ void FileManagerTab::build_ui(){
                 auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
                 open->setObjectName("fileManagerOpenFile");
                 open->setEnabled(static_cast<bool>(open_file_requested));
-                connect(open,&QAction::triggered,this,[this,path]{open_entry(path);});
+                connect(open,&QAction::triggered,this,[this,item]{activate_choice(item,false);});
                 menu.addSeparator();
             }
             const bool batch=checked.contains(path) && can_batch_rename(checked);
@@ -3553,9 +3603,148 @@ void FileManagerTab::refresh_overview(bool local){
 
 }
 
+
+void FileManagerTab::add_variants(QTreeWidgetItem* parent,const FileManagerNativeParameters& data) {
+    if(purpose_!=Purpose::Browse||!catalogue_requested||data.document.isEmpty())return;
+    parent->setData(0,familyOwnerRole,data.document);
+    if(data.variants.isEmpty())return;
+    files_->setRootIsDecorated(true);
+    variants_->show();
+    parent->setToolTip(0,tr("Original with all variants"));
+    for(const auto& entry:data.variants) {
+        auto* child=new QTreeWidgetItem(parent);
+        child->setFlags(Qt::ItemIsSelectable|Qt::ItemIsEnabled);
+        // A virtual row has no file path or checkbox. File operations must
+        // never mistake a selected member for the file containing the table.
+        child->setData(0,familyRowRole,entry.id);
+        child->setData(0,Qt::UserRole+33,entry.name);
+        child->setText(0,entry.label.isEmpty()?entry.name:entry.label);
+        child->setToolTip(0,parent->text(0)+" / "+entry.name);
+        child->setIcon(0,parent->icon(0));
+        child->setText(2,tr("Variant"));
+    }
+    parent->setExpanded(!variants_->isChecked());
+}
+
+void FileManagerTab::configure_selection(QTreeWidgetItem* selected) {
+    configuration_->hide();
+    while(auto* item=inputs_->takeAt(0)) {
+        // Return on an input can publish a model and refresh this same tab.
+        // Keep its event receiver alive until the key event returns.
+        auto* field=item->widget();
+        field->hide();
+        field->setObjectName(QString{});
+        field->deleteLater();
+        delete item;
+    }
+    if(!selected||refreshing_files_||!catalogue_requested)return;
+    const auto* original=selected->parent()?selected->parent():selected;
+    const auto path=original->data(0,Qt::UserRole).toString();
+    const auto it=native_parameter_cache_.constFind(path);
+    if(it==native_parameter_cache_.cend()||!original->data(0,familyOwnerRole).isValid())return;
+    const auto& data=it->second;
+    auto* open=configuration_->findChild<QPushButton*>("fileManagerOpenChoice");
+    open->setText(tr("Otevřít"));
+    const auto updateOpen=[this,open]{
+        bool changed=false;
+        for(int i=0;i<inputs_->count();++i) {
+            auto* field=inputs_->itemAt(i)->widget();
+            if(!field->property("catalogueParameter").isValid())continue;
+            const auto* edit=qobject_cast<QLineEdit*>(field);
+            const auto raw=edit?edit->text():qobject_cast<QComboBox*>(field)->currentData().toString();
+            if(QString(raw).replace(',','.').toDouble()!=field->property("catalogueInitial").toDouble())changed=true;
+        }
+        open->setText(changed?tr("Copy and open"):tr("Otevřít"));
+    };
+    try {
+        for(const auto& input:document::catalogue_inputs(data.relations.toStdString())) {
+            const auto key=QString::fromStdString(input.name);
+            if(!data.values.contains(key))continue;
+            const auto value=data.values.value(key);
+            const auto labels=data.labels.value(key);
+            auto text=labels.value(settings_.language,labels.value("",key));
+            if(text.isEmpty())text=key;
+            auto* title=new QLabel(text,configuration_);
+            title->setTextFormat(Qt::PlainText);
+            inputs_->addWidget(title);
+            QWidget* field{};
+            if(!input.choices.empty()) {
+                auto* menu=new QComboBox(configuration_);
+                bool ok=false;
+                const double current=value.toDouble(&ok);
+                int active=-1;
+                for(double number:input.choices) {
+                    if(ok&&number==current)active=menu->count();
+                    menu->addItem(QLocale().toString(number,'g',15),QString::number(number,'g',17));
+                }
+                menu->setCurrentIndex(active);
+                field=menu;
+            } else {
+                auto* edit=new QLineEdit(value,configuration_);
+                edit->setMaximumWidth(130);
+                connect(edit,&QLineEdit::returnPressed,this,[this]{activate_choice(files_->currentItem(),false);});
+                field=edit;
+            }
+            field->setObjectName("fileManagerInput_"+key);
+            field->setProperty("catalogueParameter",key);
+            field->setProperty("catalogueInitial",value);
+            inputs_->addWidget(field);
+            if(auto* edit=qobject_cast<QLineEdit*>(field))connect(edit,&QLineEdit::textChanged,this,updateOpen);
+            else connect(qobject_cast<QComboBox*>(field),&QComboBox::currentIndexChanged,this,updateOpen);
+            QStringList hints;
+            if(input.minimum)hints<<(input.minimum_exclusive?QStringLiteral("> "):QStringLiteral("≥ "))+QLocale().toString(*input.minimum);
+            if(input.maximum)hints<<(input.maximum_exclusive?QStringLiteral("< "):QStringLiteral("≤ "))+QLocale().toString(*input.maximum);
+            if(input.increment)hints<<tr("Step %1").arg(QLocale().toString(*input.increment));
+            const auto unit=input.angle?data.angle_unit:data.length_unit;
+            auto* limits=new QLabel((unit+"  "+hints.join(", ")).trimmed(),configuration_);
+            limits->setTextFormat(Qt::PlainText);
+            inputs_->addWidget(limits);
+        }
+    } catch(const document::RelationError& error) {
+        // A broken definition can still be opened for repair.
+        auto* info=new QLabel(QString::fromUtf8(error.what()),configuration_);
+        info->setTextFormat(Qt::PlainText);
+        inputs_->addWidget(info);
+    }
+    if(selected->parent()||selected->childCount()||inputs_->count()||path.endsWith(".asmz",Qt::CaseInsensitive))
+        configuration_->show();
+}
+
+void FileManagerTab::activate_choice(QTreeWidgetItem* item,bool copy) {
+    if(!item)return;
+    auto* original=item->parent()?item->parent():item;
+    const auto path=original->data(0,Qt::UserRole).toString();
+    const auto owner=original->data(0,familyOwnerRole).toString();
+    if(owner.isEmpty()||!catalogue_requested||purpose_!=Purpose::Browse) {
+        if(!copy)open_entry(path);
+        return;
+    }
+    FileManagerChoice choice{owner,item->data(0,familyRowRole).toString(),{},item->data(0,Qt::UserRole+33).toString()};
+    if(files_->currentItem()==item)for(int i=0;i<inputs_->count();++i) {
+        auto* field=inputs_->itemAt(i)->widget();
+        const auto key=field->property("catalogueParameter").toString();
+        if(key.isEmpty())continue;
+        const auto* edit=qobject_cast<QLineEdit*>(field);
+        const auto raw=edit?edit->text():qobject_cast<QComboBox*>(field)->currentData().toString();
+        bool valid=false;
+        const double number=QString(raw).replace(',','.').toDouble(&valid);
+        if(!valid||!std::isfinite(number)) {
+            field->setFocus();
+            QMessageBox::warning(this,tr("Správce souborů"),tr("Enter a valid number for %1.").arg(key));
+            return;
+        }
+        bool known=false;
+        const auto initial=field->property("catalogueInitial").toString().toDouble(&known);
+        if(!known||initial!=number)choice.inputs[key]=QString::number(number,'g',17);
+    }
+    catalogue_requested(path,choice,copy);
+}
+
 void FileManagerTab::refresh_files(){
     LoadingState::Scope loading(*loading_);
     if(files_->columnCount()>=4)save_column_layout();
+    configuration_->hide();variants_->hide();files_->setRootIsDecorated(false);
+    files_->setExpandsOnDoubleClick(false);
     refreshing_files_=true;select_component_file({});files_->clear();QSettings metadata(metadata_path(current_directory_),QSettings::IniFormat);const int version=metadata.value("Directory/Version",2).toInt();
     QStringList parameters=metadata_parameter_ids(metadata);for(auto& value:parameters)value=value.trimmed();parameters.removeDuplicates();
     const auto parameter_sources=directory_includes(current_directory_,"Directory/IncludeParameters");
@@ -3674,6 +3863,7 @@ void FileManagerTab::refresh_files(){
                 const auto labels=native->labels.value(native_parameter);for(auto it=labels.cbegin();it!=labels.cend();++it){const QString label_key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(it.key().isEmpty()?QString{}:QLatin1Char('/')+it.key());if(!existing_labels.contains(label_key))mirror_updates.insert(label_key,it.value());}
             }
         }metadata.endGroup();
+        if(native!=native_parameters.cend())add_variants(item,*native);
         if(native!=native_parameters.cend()&&editable&&!native->unsaved&&!parameters.isEmpty()){mirror_updates.insert(QStringLiteral("Files/%1/Provider").arg(id),"zima-cad");mirror_updates.insert(QStringLiteral("Files/%1/Path").arg(id),info.fileName());mirror_updates.insert(QStringLiteral("Files/%1/ModifiedUtc").arg(id),info.lastModified().toUTC().toString(Qt::ISODateWithMs));}
     }
     if (mirror_allowed&&!mirror_updates.isEmpty()) {
@@ -3810,6 +4000,7 @@ void FileManagerTab::apply_file_filters() {
           external_groups_.value(family.isEmpty()?external_group(suffix):family)->isChecked();
     }
     if(purpose_!=Purpose::Browse&&!info.isDir())visible=visible&&accepts_component(info.absoluteFilePath());
+    const bool type_visible=visible;
     for (int column = 0; visible && column < files_->columnCount(); ++column) {
       const QString filter = header->filter(column).trimmed();
       if (!filter.isEmpty() &&
@@ -3818,6 +4009,21 @@ void FileManagerTab::apply_file_filters() {
         break;
       }
     }
+    const auto name_filter=header->filter(0).trimmed();
+    bool matched=false;
+    for(int k=0;k<item->childCount();++k) {
+        auto* child=item->child(k);
+        bool show=type_visible&&(visible||child->text(0).contains(name_filter,Qt::CaseInsensitive));
+        for(int column=1;show&&!visible&&column<files_->columnCount();++column) {
+            const auto term=header->filter(column).trimmed();
+            show=term.isEmpty()||item->text(column).contains(term,Qt::CaseInsensitive)||
+                child->text(column).contains(term,Qt::CaseInsensitive);
+        }
+        child->setHidden(!show);
+        matched|=show;
+    }
+    if(!name_filter.isEmpty()&&matched&&!visible)item->setExpanded(true);
+    visible|=matched;
     item->setHidden(!visible);
     if(!visible&&item->data(0,Qt::UserRole).toString()==selected_component_)select_component_file({});
   }
@@ -3965,6 +4171,10 @@ void FileManagerTab::update_actions() {
   copy_->setToolTip(destination_writable ? QDir::toNativeSeparators(working_directory_) :
       tr("The destination is read-only or protected."));
   if (writable) move_->setToolTip(copy_->toolTip());
+  if(auto* model=configuration_->findChild<QPushButton*>("fileManagerCopyChoice")) {
+      model->setEnabled(destination_writable);
+      model->setToolTip(copy_->toolTip());
+  }
 }
 static QStringList clipboard_file_paths(){
     const auto* mime=QApplication::clipboard()->mimeData();
@@ -4498,6 +4708,17 @@ QStringList FileManagerTab::selected_paths()const{QStringList paths;for(int i=0;
 void FileManagerTab::copy_selected(bool move){
     const auto paths=selected_paths();
     if(paths.isEmpty()){QMessageBox::information(this,tr("Správce souborů"),tr("Nejprve zaškrtněte soubory nebo adresáře."));return;}
+    // A single assembly needs its source documents even when the file
+    // filter hides them. A batch or a move keeps the ordinary file semantics.
+    if(!move&&catalogue_requested&&paths.size()==1&&paths.first().endsWith(".asmz",Qt::CaseInsensitive)) {
+        for(int i=0;i<files_->topLevelItemCount();++i) {
+            auto* item=files_->topLevelItem(i);
+            if(item->data(0,Qt::UserRole).toString()==paths.first()&&item->data(0,familyOwnerRole).isValid()) {
+                activate_choice(item,true);
+                return;
+            }
+        }
+    }
     copy_paths(paths,working_directory_,move,false);
 }
 

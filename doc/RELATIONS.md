@@ -33,6 +33,40 @@ Change ANGLE from 90 to 45 in the top-level parameters. Regenerate the top Assem
 
 Regenerate stages the reachable input graph, merges equal requests and calculates leaves before their owners. A conflicting open parent, incompatible input, failed requirement, indirect cycle, unsupported dependency or local writer blocks publication. The command modifies the shared source documents in memory. Review and save the changed documents individually. A closed unrelated Assembly cannot assert a competing request during this check. Opening a tab or saving alone never propagates the driver. Undo and Redo coordinate the affected sessions and check their revisions.
 
+## Choosing a configuration in Files
+
+Files lists the original Part or Assembly and the rows of its Family Table.
+Expand or collapse a single file with its arrow, or use **Collapse variants**
+and **Expand variants** for the whole list. A row is a selection in the
+original file. It has no separate file to rename or delete. A double click
+opens the selected row. **Save As** creates an independent model of that row.
+Select the original before copying to keep the entire table.
+
+Selecting a file or row also exposes its declared length and angle inputs.
+For example, define an independent numeric parameter `STROKE` in a cylinder
+Assembly. In a document using millimetres, the following allows a stroke of
+at least 20 mm in 1 mm steps.
+
+```text
+input(STROKE, length)
+require(STROKE >= 20)
+require(on_step(STROKE, 1, 20))
+```
+
+For a discrete list use `require(one_of(STROKE, 20, 50, 100))` instead of
+the last two lines. Files can display literal choices directly. The ordinary
+Relations evaluator checks the complete program, including conditional and
+calculated requirements, when creating a configured copy.
+
+**Copy and open** calculates the new values in a private copy and opens
+the result in the working directory. **Copy to working directory** leaves
+the Files tab active. Choose a writable project directory first. The copy
+receives a unique name. Assembly copies include separate component files in
+subdirectories even if a filter hides the Parts. Repeated occurrences of the
+same source share a copy. Keep the directory together when moving the model.
+Normal **Save As** of an Assembly keeps its existing component references.
+A protected library source remains read-only in both workflows.
+
 ## Routing ports
 
 In a Part or Assembly, open **Relations → Routing port → New routing port**.

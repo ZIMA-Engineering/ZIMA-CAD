@@ -24,6 +24,8 @@ class QSortFilterProxyModel;
 class QStackedWidget;
 class QTreeView;
 class QTreeWidget;
+class QTreeWidgetItem;
+class QHBoxLayout;
 class QWebEngineView;
 class QWebEnginePage;
 class QWebEngineProfile;
@@ -34,6 +36,14 @@ std::function<std::string(const std::filesystem::path&)> part_library_policy(con
 bool file_manager_can_write(const ApplicationSettings&,const QString& working,
                             const QString& directory,bool parameter_edit=false);
 
+struct FileManagerVariant {
+    QString id, name, label;
+};
+struct FileManagerChoice {
+    QString document, row;
+    QMap<QString,QString> inputs;
+    QString row_name;
+};
 struct FileManagerNativeParameters {
     QStringList order;
     QMap<QString,QString> values;
@@ -42,6 +52,8 @@ struct FileManagerNativeParameters {
     QMap<QString,QMap<QString,QString>> localized_values;
     QString error;
     bool unsaved{};
+    QString document, relations, length_unit, angle_unit;
+    QList<FileManagerVariant> variants;
 };
 
 class FileManagerTab final : public QWidget {
@@ -56,6 +68,7 @@ public:
     ~FileManagerTab() override;
 
     std::function<void(const QString&)> open_file_requested;
+    std::function<void(const QString&,const FileManagerChoice&,bool)> catalogue_requested;
     std::function<void(const QString&)> preview_file_requested;
     std::function<void(const QString&)> new_tab_requested;
     std::function<void()> settings_requested;
@@ -163,6 +176,12 @@ private:
     QPushButton* move_{};
     QPushButton* remove_{};
     QToolButton* filters_{};
+    QToolButton* variants_{};
+    QWidget* configuration_{};
+    QHBoxLayout* inputs_{};
+    void configure_selection(QTreeWidgetItem*);
+    void activate_choice(QTreeWidgetItem*,bool copy);
+    void add_variants(QTreeWidgetItem*,const FileManagerNativeParameters&);
     void edit_filters();
     void add_file_type_filter(const QString& path);
     QMap<QString,QToolButton*> type_filters_;

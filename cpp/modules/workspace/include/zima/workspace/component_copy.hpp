@@ -3,7 +3,8 @@
 #include <zima/workspace/workspace.hpp>
 
 namespace zima::workspace {
-// Insert Component can read a protected source, but can only create a new
+// Save As and Insert Component can read a protected source, but only create a new
 // independent Part in a writable location. Never publish related drawings.
+void copy_catalogue_model(const Workspace& live,const std::string& id,const std::filesystem::path& target);
 void copy_component_part(const Workspace& live,const std::string& id,const std::filesystem::path& target);
 }

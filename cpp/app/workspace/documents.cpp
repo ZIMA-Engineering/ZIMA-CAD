@@ -420,7 +420,8 @@ void AssemblyWorkspaceWindow::open_document() {
     static_cast<void>(open_document_path(path,true));
 }
 
-bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose_family) {
+bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose_family,
+        std::optional<std::pair<std::string,std::string>> family_selection) {
     if(section_dialog_||(choose_family&&properties_dialog_))return false;
     if(path.endsWith(".dxf",Qt::CaseInsensitive)||path.endsWith(".dwg",Qt::CaseInsensitive))return open_dxf_tab(path);
     if(path.endsWith(".pdf",Qt::CaseInsensitive)||path.endsWith(".glb",Qt::CaseInsensitive))return open_model_preview(path);
@@ -436,6 +437,17 @@ bool AssemblyWorkspaceWindow::open_document_path(const QString& path,bool choose
         workspace_.reserve_file(opened_path);
         std::string id,member;
         const auto choose=[&](const auto* definition) {
+            if(definition&&family_selection) {
+                const auto& [owner,row_id]=*family_selection;
+                if(owner!=definition->document_id)
+                    throw std::invalid_argument(tr("Family variant no longer exists.").toStdString());
+                if(row_id.empty())return true; // Explicitly open the original.
+                const auto table=document::parse_family_table(definition->family_table);
+                const auto row=std::ranges::find(table.instances,row_id,&document::FamilyInstance::id);
+                if(row==table.instances.end())throw std::invalid_argument(tr("Family variant no longer exists.").toStdString());
+                member=row->name;
+                return true;
+            }
             if(!choose_family||!definition||
                !(path.endsWith(".prtz",Qt::CaseInsensitive)||path.endsWith(".asmz",Qt::CaseInsensitive))||
                definition->family_table.empty())return true;

@@ -114,7 +114,8 @@ public:
     struct RestartState { QString working_directory; QString settings_directory; QStringList documents; };
     [[nodiscard]] const std::optional<RestartState>& restart_state() const { return restart_state_; }
     [[nodiscard]] zima::commands::Result execute_console_command(const QString& text);
-    [[nodiscard]] bool open_document_path(const QString& path, bool choose_family = false);
+    [[nodiscard]] bool open_document_path(const QString& path, bool choose_family = false,
+        std::optional<std::pair<std::string,std::string>> family_selection = {});
     FileManagerTab* open_file_manager(const QString& initial_path={});
     void offer_system_setup();
     [[nodiscard]] controller::InputService* controller_input_for_test()const{return controller_input_;}

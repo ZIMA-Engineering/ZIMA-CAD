@@ -128,6 +128,11 @@ Stamp stamp(const fs::path& path) {
 
 }
 struct FileRenameJob::Impl {
+    std::function<std::string(const fs::path&)> write_error;
+    void check_library(const fs::path& path) const {
+        if(write_error)if(const auto error=write_error(path);!error.empty())
+            throw FileRenameError("protected_dependency",error.c_str());
+    }
     BatchRenameRequest batch;
     std::set<fs::path, DestinationOrder> moving;
     void require_writable(const fs::path& p) const {
@@ -250,6 +255,7 @@ FileRenameJob prepare_document_file_rename(const Workspace& live, const std::str
         std::ranges::any_of(filename, [](unsigned char c) { return c < 32; }))
         throw FileRenameError("invalid_filename", "Enter a filename without directories or forbidden characters.");
     auto impl = std::make_unique<FileRenameJob::Impl>();
+    impl->write_error=live.part_write_error;
     impl->id = id; impl->open = receipts(live);
     static_cast<void>(working_directory);
     impl->from = std::visit([](const auto& value) { return normalized_path(value.path); }, *state);
@@ -265,6 +271,8 @@ FileRenameJob prepare_document_file_rename(const Workspace& live, const std::str
         name = fs::u8path(document::path_to_utf8(name.stem()) + "_skeleton" + document::path_to_utf8(name.extension()));
     if(normalize_name)name=fs::u8path(normalize_name(document::path_to_utf8(name)));
     impl->to = impl->from.parent_path() / name;
+    impl->check_library(impl->from);
+    impl->check_library(impl->to);
     if(const auto* drawing=live.open_drawing(id);drawing&&impl->to!=impl->from&&
             !drawing->document().source_document_id.empty()) {
         const auto& source=drawing->document();
@@ -301,6 +309,7 @@ FileRenameJob prepare_batch_file_rename(const Workspace& live, BatchRenameReques
     if (request.root.empty() || !request.writable || request.files.empty())
         throw FileRenameError("invalid_batch", "Incomplete rename request.");
     auto impl = std::make_unique<FileRenameJob::Impl>();
+    impl->write_error=live.part_write_error;
     impl->open = receipts(live);
     impl->batch = std::move(request);
     impl->token = document::PartDocument::create_default().document_id;
@@ -450,6 +459,8 @@ void FileRenameJob::prepare_files(bool preview_only) {
         if (stamp(input) != before) throw FileRenameError("stale_file", "A native rename input changed during staging.");
         job.observed.push_back(before);
         if (!changed && target == input) continue;
+        job.check_library(input);
+        job.check_library(target);
         if (!job.batch.root.empty()) {
             job.require_writable(input);
             if (fs::hard_link_count(input) != 1)
@@ -477,7 +488,13 @@ FileRenameResult FileRenameJob::commit(Workspace& live) {
     if (receipts(live) != job.open)
         return fail("stale_document", "Open documents changed before native file rename.", job.from);
     if (job.from == job.to) { job.finished = true; return result; }
-    for(const auto& file:job.files) {live.reserve_file(file.source);live.reserve_file(file.target);}
+    for(const auto& file:job.files) {
+        if(live.part_write_error)for(const auto& path:{file.source,file.target})
+            if(const auto error=live.part_write_error(path);!error.empty())
+                return fail("protected_dependency",error,path);
+        live.reserve_file(file.source);
+        live.reserve_file(file.target);
+    }
     try {
         for (const auto& before : job.observed)
             if (stamp(before.path) != before)

@@ -1,4 +1,5 @@
 #include <zima/document/metadata.hpp>
+#include <zima/document/catalogue.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/document/part_format_conversion.hpp>
 #include <algorithm>
@@ -25,19 +26,24 @@ void key(const std::string& value) {
         throw std::invalid_argument("Metadata keys contain a reserved native file separator.");
 }
 }
-UserParameterData read_native_user_parameters(const std::filesystem::path& path) {
+static UserParameterData read_parameters(const std::filesystem::path& path,CatalogueMetadata* catalogue) {
     std::ifstream input(path,std::ios::binary);
     if(!input)throw std::runtime_error("Cannot open document: "+path.string());
     std::map<std::string,std::map<std::string,std::string>> sections;
     std::string section,line;bool line_started=false,keep=false;
+    const auto wanted=[&] {
+        return section=="Document"||section=="UserParameters"||section=="UserParameterLabels"||
+               section=="UserParameterValues"||(catalogue&&(section=="Relations"||section=="DocumentUnits"));
+    };
     const auto consume=[&] {
         auto text=trim_parameter_line(std::move(line));line.clear();line_started=false;
         if(text.empty()||text.front()=='#'||text.front()==';')return;
         if(text.front()=='['&&text.back()==']'){section=trim_parameter_line(text.substr(1,text.size()-2));return;}
-        if(section!="Document"&&section!="UserParameters"&&section!="UserParameterLabels"&&section!="UserParameterValues")return;
+        if(!wanted())return;
         const auto separator=text.find('=');if(separator==std::string::npos)throw std::runtime_error("Invalid INI document line");
         const auto key=trim_parameter_line(text.substr(0,separator));
-        if(section=="Document"&&key!="format_version"&&key!="type")return;
+        if(section=="Document"&&key!="format_version"&&key!="type"&&
+            !(catalogue&&(key=="family_table"||key=="document_id")))return;
         sections[section][key]=trim_parameter_line(text.substr(separator+1));
     };
     std::array<char,65536> buffer;
@@ -48,14 +54,20 @@ UserParameterData read_native_user_parameters(const std::filesystem::path& path)
             const auto length=end?static_cast<std::size_t>(end-start):count-offset;
             if(!line_started){
                 const auto first=std::string_view(start,length).find_first_not_of(" \t\r");
-                if(first!=std::string_view::npos){line_started=true;keep=start[first]=='['||section=="Document"||section=="UserParameters"||section=="UserParameterLabels"||section=="UserParameterValues";}
+                if(first!=std::string_view::npos){line_started=true;keep=start[first]=='['||wanted();}
             }
             if(keep){
                 // Document/cache lines can contain hundreds of MB. Only their
                 // short header keys are inspected; parameter values stay exact.
                 const bool bounded=section=="Document"||(!line.empty()&&line.front()=='[')||!line_started;
-                if(bounded){if(line.size()<4096)line.append(start,std::min(length,4096-line.size()));}
-                else line.append(start,length);
+                if(bounded){
+                    const auto take=std::min(length,line.size()<4096?4096-line.size():std::size_t{});
+                    line.append(start,take);
+                    // Only the authored table may exceed the header limit.
+                    // In particular, never copy the evaluated family cache.
+                    if(catalogue&&take<length&&section=="Document"&&line.starts_with("family_table="))
+                        line.append(start+take,length-take);
+                } else line.append(start,length);
             }
             offset+=length+(end?1:0);if(end){if(keep)consume();else{line.clear();line_started=false;}keep=false;}
         }
@@ -83,7 +95,20 @@ UserParameterData read_native_user_parameters(const std::filesystem::path& path)
     for(const auto& [key,value]:sections["UserParameterLabels"]){const auto separator=key.rfind('\\');result.labels[separator==std::string::npos?key:key.substr(0,separator)][separator==std::string::npos?std::string{}:key.substr(separator+1)]=value;}
     const auto values=sections["UserParameterValues"].find("Data");
     if(values!=sections["UserParameterValues"].end())result.values=nlohmann::json::parse(values->second).get<decltype(result.values)>();
-    normalize_user_parameters(result);return result;
+    normalize_user_parameters(result);
+    if(catalogue) {
+        auto& doc=sections["Document"];
+        *catalogue={doc["document_id"],std::move(doc["family_table"]),{},std::move(sections["DocumentUnits"])};
+        const auto& text=sections["Relations"]["Data"];
+        if(!text.empty())catalogue->relations=nlohmann::json::parse(text).get<std::string>();
+    }
+    return result;
+}
+UserParameterData read_native_user_parameters(const std::filesystem::path& path) {
+    return read_parameters(path,nullptr);
+}
+UserParameterData read_catalogue_parameters(const std::filesystem::path& path,CatalogueMetadata& out) {
+    return read_parameters(path,&out);
 }
 void validate_native_metadata_text(const std::string& text) {
     if(text.size()>65536 || text.find('\0')!=std::string::npos)

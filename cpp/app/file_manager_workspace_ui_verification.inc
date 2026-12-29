@@ -178,12 +178,24 @@ int verify_file_manager_workspace(QApplication& application) {
             check(fixture.isValid(),"Cannot create performance fixture");
             const QString copied=fixture.filePath(QFileInfo(performance_source).fileName());check(QFile::copy(performance_source,copied),"Cannot isolate performance document");
             QSettings config(fixture.filePath("config.ini"),QSettings::IniFormat);config.setValue("Paths/WorkingDirectory",fixture.path());config.sync();
+            // Columns are explicitly configured per directory. The old
+            // benchmark assumed the mirrored list was inferred on first open.
+            const auto baseline=zima::document::read_native_user_parameters(std::filesystem::path(copied.toStdU16String()));
+            QStringList columns;
+            for(const auto& key:baseline.order)columns.push_back(QString::fromStdString(key));
+            check(QDir().mkpath(fixture.filePath("0000-index")),"Cannot create metadata fixture");
+            {
+                QSettings schema(fixture.filePath("0000-index/metadata.ini"),QSettings::IniFormat);
+                schema.setValue("Directory/Version",3);
+                schema.setValue("Directory/Parameters",columns.join(','));
+                schema.sync();
+            }
             zima::app::AssemblyWorkspaceWindow host(fixture.path(),fixture.path());host.resize(1366,768);host.show();flush();
             QElapsedTimer timer;timer.start();host.findChild<QAction*>("newFileManagerTabAction")->trigger();flush();const auto first_ms=timer.elapsed();
             auto* stack=host.findChild<QStackedWidget*>("fileManagerStack");auto* manager=dynamic_cast<zima::app::FileManagerTab*>(stack->currentWidget());check(manager,"Performance File Manager missing");
             timer.restart();const auto parameters=manager->native_parameters_requested(copied);const auto read_ms=timer.elapsed();check(parameters.error.isEmpty()&&!parameters.order.isEmpty(),"Performance metadata read failed");
             QSettings mirror(fixture.filePath("0000-index/metadata.ini"),QSettings::IniFormat);const auto stem=QFileInfo(copied).completeBaseName();
-            check(mirror.value("Directory/Version").toInt()==3&&mirror.value("Directory/Parameters").toString().split(',').size()==parameters.order.size()&&mirror.value("Files/"+stem+"/Provider").toString()=="zima-cad","Saved native parameters are not discoverable by independent metadata readers");
+            check(mirror.value("Directory/Version").toInt()==3&&mirror.value("Directory/Parameters").toString().split(',')==parameters.order&&parameters.order==columns&&mirror.value("Files/"+stem+"/Provider").toString()=="zima-cad","Saved native parameters are not discoverable by independent metadata readers");
             for(auto it=parameters.values.cbegin();it!=parameters.values.cend();++it)check(mirror.value("Parts/"+stem+QLatin1Char('/')+it.key()).toString()==it.value(),"Saved shared native parameter was not mirrored");
             for(auto it=parameters.localized_values.cbegin();it!=parameters.localized_values.cend();++it)for(auto language=it->cbegin();language!=it->cend();++language)check(mirror.value("Parts/"+stem+QLatin1Char('/')+it.key()+(language.key().isEmpty()?QString{}:QLatin1Char('/')+language.key())).toString()==language.value(),"Saved localized native parameter was not mirrored");
             if(qEnvironmentVariableIsSet("ZIMA_FILE_MANAGER_COMPARE_FULL_METADATA")){
@@ -196,6 +208,89 @@ int verify_file_manager_workspace(QApplication& application) {
             timer.restart();manager->navigate(fixture.path(),false);flush();const auto warm_ms=timer.elapsed();
             std::cout<<"FILE_MANAGER_PERFORMANCE bytes="<<QFileInfo(copied).size()<<" first_ms="<<first_ms<<" native_read_ms="<<read_ms<<" warm_ms="<<warm_ms<<" parameters="<<parameters.order.size()<<'\n';
             host.close();return 0;
+        }
+        // Exercise the real metadata provider, protected library policy,
+        // stable Family selection and the same Save As action as the toolbar.
+        const auto example=QDir::current().filePath(QStringLiteral(
+            "config/lib/02-ENGINEERING-TABLES/12-PIPES-VALVES/01-HEATING/04-GASKETS/GSK-EN1514-1-IBC-PN16-generated.prtz"));
+        if(QFileInfo::exists(example)) {
+            QTemporaryDir fixture(QDir::current().filePath("catalogue-ui-XXXXXX"));
+            check(fixture.isValid(),"Cannot create catalogue fixture");
+            const auto library=fixture.filePath("library");
+            const auto project=fixture.filePath("project");
+            check(QDir().mkpath(library)&&QDir().mkpath(project),"Cannot create private catalogue folders");
+            const auto source=QDir(library).filePath("gasket-generated.prtz");
+            check(QFile::copy(example,source),"Cannot isolate catalogue model");
+            const auto bytes=[](const QString& name){
+                QFile file(name);
+                if(!file.open(QIODevice::ReadOnly))throw std::runtime_error("Cannot read isolated file");
+                return file.readAll();
+            };
+            const auto initial=bytes(source);
+            QSettings options(QDir(project).filePath("config.ini"),QSettings::IniFormat);
+            options.setValue("Paths/WorkingDirectory",project);
+            options.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(QJsonArray{
+                QJsonObject{{"id","private"},{"name","Private"},{"path",library},{"readOnly",true},{"partLibrary",true}}
+            }).toJson(QJsonDocument::Compact)));
+            options.sync();
+            zima::app::AssemblyWorkspaceWindow host(project,project);
+            host.setAttribute(Qt::WA_DontShowOnScreen);
+            host.resize(1366,800);host.show();flush();
+            QElapsedTimer timer;timer.start();
+            auto* manager=host.open_file_manager(library);flush();
+            const auto first=timer.elapsed();
+            check(manager,"Library did not open");
+            auto* tree=manager->findChild<QTreeWidget*>("fileManagerFiles");
+            const auto rows=[&]() -> QTreeWidgetItem* {
+                for(int i=0;i<tree->topLevelItemCount();++i)
+                    if(auto* item=tree->topLevelItem(i);item->data(0,Qt::UserRole).toString()==source)return item;
+                return nullptr;
+            };
+            check(tree&&rows()&&rows()->childCount()==19,"Real catalogue rows missing");
+            timer.restart();manager->navigate(library,false);flush();
+            const auto warm=timer.elapsed();
+            auto* selected=rows()->child(2);
+            const auto rowName=selected->text(0);
+            tree->setCurrentItem(selected);
+            auto* input=manager->findChild<QLineEdit*>("fileManagerInput_INSTALLED");
+            auto* copy=manager->findChild<QPushButton*>("fileManagerCopyChoice");
+            check(input&&copy&&copy->isEnabled(),"Library input or copy command missing");
+            input->setText("3,5");
+            timer.restart();copy->click();flush();
+            const auto elapsed=timer.elapsed();
+            const auto files=QDir(project).entryList({"*.prtz"},QDir::Files);
+            check(files.size()==1,"Configured project model was not published");
+            const auto load=[](const QString& path){return zima::document::PartDocument::load(std::filesystem::path(path.toStdU16String()));};
+            const auto configured=load(QDir(project).filePath(files.front()));
+            check(std::stod(configured.user_parameters.at("INSTALLED"))==3.5&&
+                  zima::document::parse_family_table(configured.family_table).instances.empty(),"Catalogue project copy is incorrect");
+            auto* original=rows();
+            check(original&&original->childCount()==19,"Copy hid the Family");
+            auto* member=original->child(2);
+            check(member->text(0)==rowName,"Member order changed");
+            tree->setCurrentItem(member);
+            manager->findChild<QPushButton*>("fileManagerOpenChoice")->click();flush();
+            auto* tabs=host.findChild<QTabBar*>("documentTabs");
+            auto* saveAs=host.findChild<QAction*>("saveDocumentAsAction");
+            check(tabs&&tabs->tabData(tabs->currentIndex()).toString().contains(":family:")&&saveAs&&saveAs->isEnabled()&&
+                !host.findChild<QAction*>("saveDocumentAction")->isEnabled(),"Wrong tab or read-only commands for a library member");
+            const auto destination=QDir(project).filePath("snapshot.prtz");
+            QTimer choose;choose.setInterval(30);
+            QObject::connect(&choose,&QTimer::timeout,&host,[&]{
+                auto* dialog=qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+                if(!dialog)return;
+                choose.stop();
+                dialog->setDirectory(project);
+                dialog->selectFile(destination);
+                if(auto* name=dialog->findChild<QLineEdit*>("fileNameEdit"))name->setText(destination);
+                QMetaObject::invokeMethod(dialog,"accept",Qt::DirectConnection);
+            });
+            choose.start();saveAs->trigger();choose.stop();flush();
+            const auto standalone=load(destination);
+            check(standalone.family.parent_id.empty()&&zima::document::parse_family_table(standalone.family_table).instances.empty()&&
+                std::stod(standalone.user_parameters.at("INSTALLED"))==2&&bytes(source)==initial,"Save As changed the library or kept siblings");
+            std::cout<<"Catalogue workspace: 19 rows, first_ms="<<first<<" warm_ms="<<warm<<" copy_ms="<<elapsed<<"\n";
+            host.close();flush();
         }
         QTemporaryDir directory(QDir::current().filePath(
             QStringLiteral("file-manager-workspace-XXXXXX")));

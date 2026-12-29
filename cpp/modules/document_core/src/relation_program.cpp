@@ -1,4 +1,5 @@
 #include <zima/document/relation_program.hpp>
+#include <zima/document/catalogue.hpp>
 #include <zima/document/relation_function.hpp>
 #include <algorithm>
 #include <charconv>
@@ -300,7 +301,7 @@ struct RelationProgramData {
     std::string source;
 };
 
-RelationProgram::RelationProgram(const std::string& source) {
+static std::shared_ptr<const RelationProgramData> parse_program(const std::string& source) {
     if(source.size()>1024*1024||source.find('\0')!=std::string::npos)throw RelationError(1,1,"Invalid relation source size or content.");
     auto data=std::make_shared<RelationProgramData>();data->source=source;
     struct Block { int id{},branch{};bool otherwise{};std::vector<Node> conditions; };
@@ -401,7 +402,59 @@ RelationProgram::RelationProgram(const std::string& source) {
         data->assignments.push_back(std::move(assignment));
     }
     if(!blocks.empty())throw RelationError(line,1,"Missing endif.");
-    data_=std::move(data);
+    return data;
+}
+
+RelationProgram::RelationProgram(const std::string& source):data_(parse_program(source)) {}
+
+std::vector<CatalogueInput> catalogue_inputs(const std::string& source) {
+    std::vector<CatalogueInput> inputs;
+    if(source.find("input")==std::string::npos)return inputs;
+    const auto program=parse_program(source);
+    std::map<std::string,std::size_t> index;
+    for(const auto& link:program->components)if(link.occurrence.empty()) {
+        index.emplace(link.input,inputs.size());
+        inputs.push_back({link.input,link.units[1]!=0});
+    }
+    const auto literal=[](const Node& n)->std::optional<double> {
+        const bool sign=n->op=="unary-"||n->op=="unary+";
+        const auto& v=sign?n->args.front():n;
+        if(v->op!="literal"||!std::holds_alternative<double>(v->value.data))return {};
+        return std::get<double>(v->value.data)*(n->op=="unary-"?-1.:1.);
+    };
+    const auto collect=[&](const auto& self,const Node& n)->void {
+        if(n->op=="and"){for(const auto& arg:n->args)self(self,arg);return;}
+        if(n->args.size()<2||n->args.front()->op!="name")return;
+        const auto found=index.find(std::get<std::string>(n->args.front()->value.data));
+        if(found==index.end())return;
+        auto& item=inputs[found->second];
+        const auto value=literal(n->args[1]);
+        if(!value)return;
+        if(n->op=="call:one_of") {
+            std::vector<double> choices;
+            for(std::size_t i=1;i<n->args.size();++i) {
+                const auto option=literal(n->args[i]);
+                if(!option)return; // Dynamic choices require full evaluation.
+                if(std::ranges::find(choices,*option)==choices.end())choices.push_back(*option);
+            }
+            if(item.choices.empty())item.choices=std::move(choices);
+        } else if(n->op=="call:on_step"&&*value>0) {
+            const auto origin=n->args.size()==3?literal(n->args[2]):std::optional<double>{0};
+            if(origin){item.increment=value;item.origin=origin;}
+        } else if(n->op==">="||n->op==">") {
+            if(!item.minimum||*value>*item.minimum) {
+                item.minimum=value;
+                item.minimum_exclusive=n->op==">";
+            } else if(*value==*item.minimum&&n->op==">")item.minimum_exclusive=true;
+        } else if(n->op=="<="||n->op=="<") {
+            if(!item.maximum||*value<*item.maximum) {
+                item.maximum=value;
+                item.maximum_exclusive=n->op=="<";
+            } else if(*value==*item.maximum&&n->op=="<")item.maximum_exclusive=true;
+        }
+    };
+    for(const auto& rule:program->requirements)if(rule.guards.empty())collect(collect,rule.condition);
+    return inputs;
 }
 
 RelationProgram RelationProgram::without_missing_dimensions(const RelationInputs& inputs,std::vector<RelationError>* skipped) const {

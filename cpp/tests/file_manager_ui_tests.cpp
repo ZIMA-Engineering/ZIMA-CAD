@@ -87,6 +87,79 @@ public:
 };
 void check(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void touch(const QString& path){QFile file(path);check(file.open(QIODevice::WriteOnly),"Cannot create synthetic file");file.write("synthetic");}
+void verify_catalogue_rows(QApplication& application) {
+    using namespace zima::app;
+    QTemporaryDir fixture;
+    check(fixture.isValid(),"Cannot create virtual rows fixture");
+    const auto source=fixture.filePath("Cylinder.asmz");
+    touch(source);
+    ApplicationSettings settings;
+    settings.file_manager.default_view="files";
+    FileManagerTab manager(settings,fixture.path());
+    manager.resize(1200,700);manager.show();
+    int reads=0,opens=0;
+    bool copied{};
+    FileManagerChoice choice;
+    manager.native_parameters_requested=[&](const QString&) {
+        ++reads;
+        FileManagerNativeParameters sample;
+        sample.document="cylinder";
+        sample.variants={{"ID-A","old","A"},{"ID-B","other","B"}};
+        sample.values={{"S","25"},{"SIZE","50"}};
+        sample.relations="input(S, length)\nrequire(S >= 20)\nrequire(on_step(S,1,20))\n"
+            "input(SIZE, length)\nrequire(one_of(SIZE,20,50,100))";
+        sample.length_unit="mm";
+        return sample;
+    };
+    manager.catalogue_requested=[&](const QString& path,const FileManagerChoice& picked,bool copy) {
+        check(path==source,"Wrong catalogue source");
+        ++opens;choice=picked;copied=copy;
+    };
+    manager.refresh_contents();application.processEvents();
+    auto* tree=manager.findChild<QTreeWidget*>("fileManagerFiles");
+    check(tree&&tree->topLevelItemCount()==1,"Missing row source");
+    auto* generic=tree->topLevelItem(0);
+    auto* toggle=manager.findChild<QToolButton*>("fileManagerVariants");
+    check(generic->childCount()==2&&generic->isExpanded()&&toggle&&toggle->isVisible(),"Missing default variants");
+    toggle->click();check(!generic->isExpanded(),"Collapse failed");
+    toggle->click();check(generic->isExpanded()&&reads==1,"Unexpected re-read");
+    auto* variant=generic->child(1);
+    check(!variant->data(0,Qt::UserRole).isValid()&&!(variant->flags()&Qt::ItemIsUserCheckable),"Virtual row is a file");
+    auto pos=tree->visualItemRect(variant).center();
+    pos.setX(tree->columnViewportPosition(0)+64);
+    QTest::mouseClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,pos);
+    QTest::mouseDClick(tree->viewport(),Qt::LeftButton,Qt::NoModifier,pos);
+    check(opens==1&&!copied&&choice.row=="ID-B"&&choice.inputs.isEmpty(),"Double click lost row identity");
+    auto* field=manager.findChild<QLineEdit*>("fileManagerInput_S");
+    auto* list=manager.findChild<QComboBox*>("fileManagerInput_SIZE");
+    check(field&&list&&list->count()==3&&list->currentData().toString()=="50","Missing constraints");
+    field->setText("237,0");list->setCurrentIndex(0);
+    manager.findChild<QPushButton*>("fileManagerCopyChoice")->click();
+    check(opens==2&&copied&&choice.document=="cylinder"&&choice.row=="ID-B"&&choice.row_name=="other"&&
+        choice.inputs.value("S")=="237"&&choice.inputs.value("SIZE")=="20","Wrong project copy");
+    tree->setCurrentItem(generic);
+    manager.findChild<QPushButton*>("fileManagerOpenChoice")->click();
+    check(opens==3&&!copied&&choice.row.isEmpty()&&choice.inputs.isEmpty(),"Stale configuration on parent");
+    QTemporaryDir preferences;
+    check(preferences.isValid(),"Missing catalogue language fixture");
+    for(const auto* language:{"cs","en","de","fr","ru","it","pl"}) {
+        QSettings ini(preferences.filePath("config.ini"),QSettings::IniFormat);
+        ini.setValue("Application/Language",language);
+        ini.setValue("Paths/Localization",QDir::current().filePath("config/localization"));
+        ini.sync();
+        const auto localized=ApplicationSettings::load(preferences.path());
+        check(localized.language==language,"Catalogue language ignored");
+        apply_application_translations(application,localized);
+        toggle->click();
+        check(toggle->text()==localized.qt_translations.value("Expand variants"),"Untranslated expand button");
+        toggle->click();
+        check(toggle->text()==localized.qt_translations.value("Collapse variants"),"Untranslated collapse button");
+        manager.findChild<QLineEdit*>("fileManagerInput_S")->setText("237");
+        check(manager.findChild<QPushButton*>("fileManagerOpenChoice")->text()==localized.qt_translations.value("Copy and open"),
+            "Configured opening action untranslated");
+        manager.findChild<QLineEdit*>("fileManagerInput_S")->setText("25");
+    }
+}
 void verify_directory_loading(QApplication& application) {
     QTemporaryDir fixture;check(fixture.isValid(),"Cannot create loading fixture");
     QDir().mkpath(fixture.filePath("empty"));touch(fixture.filePath("part.prtz"));
@@ -2622,7 +2695,7 @@ int main(int argc,char** argv){
     try{
         if(argc==2&&std::string(argv[1])=="--directory-scripts"){verify_directory_scripts(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--figure-library"){verify_figure_library(application);return 0;}
-        if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);return 0;}
+        if(argc==2&&std::string(argv[1])=="--directory-loading") {verify_directory_loading(application);verify_catalogue_rows(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--metadata-protection") {verify_metadata_protection(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--component-picker") {verify_component_file_dialog(application);return 0;}
         if(argc==2&&std::string(argv[1])=="--factory-stock-materials") {verify_factory_stock_materials(application);return 0;}

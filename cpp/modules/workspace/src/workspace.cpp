@@ -432,8 +432,11 @@ bool Workspace::remove(const std::string& document_id,
 
 bool Workspace::part_read_only(const std::string& id) const {
     if(!part_write_error)return false;
-    const auto* part=open_part(id);
-    return part&&!part->path.empty()&&!part_write_error(part->path).empty();
+    const auto* state=find(id);
+    if(!state||std::holds_alternative<DrawingState>(*state))return false;
+    return std::visit([&](const auto& model){
+        return !model.path.empty()&&!part_write_error(model.path).empty();
+    },*state);
 }
 
 void Workspace::require_part_write(const std::string& id,const std::filesystem::path& target) const {
@@ -442,6 +445,7 @@ void Workspace::require_part_write(const std::string& id,const std::filesystem::
         if(!file.empty())if(auto reason=part_write_error(file);!reason.empty())throw std::invalid_argument(reason);
     };
     if(const auto* part=open_part(id))check(part->path);
+    else if(const auto* assembly=open_assembly(id))check(assembly->path);
     check(target);
 }
 
@@ -455,7 +459,7 @@ DocumentState* Workspace::find(const std::string& document_id) {
         part->session.commit_interceptor=[this,id=document_id](auto& next,auto& calculated){require_part_write(id);return commit_family_part(*this,id,next,calculated);};
         part->session.metadata_commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_part_metadata(*this,id,next);};
     }
-    else if(auto* assembly=std::get_if<AssemblyState>(&*found))assembly->session.commit_interceptor=[this,id=document_id](auto& next){return commit_family_assembly(*this,id,next);};
+    else if(auto* assembly=std::get_if<AssemblyState>(&*found))assembly->session.commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_assembly(*this,id,next);};
     return &*found;
 }
 

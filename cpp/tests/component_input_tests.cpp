@@ -1,4 +1,10 @@
 #include <zima/workspace/component_inputs.hpp>
+#include <zima/workspace/catalogue_copy.hpp>
+#include <zima/workspace/component_copy.hpp>
+#include <zima/workspace/file_removal_operations.hpp>
+#include <zima/workspace/file_rename_operations.hpp>
+#include <zima/document/catalogue.hpp>
+#include <zima/document/metadata.hpp>
 #include <zima/workspace/routing_ports.hpp>
 #include <zima/workspace/pipe_route.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
@@ -191,6 +197,80 @@ void routing_ports(const fs::path& directory) {
     std::cout<<"Part and assembly port geometry, occurrence paths, regeneration and native round trips passed\n";
 }
 
+// A catalogue cylinder exposes one length and drives two independent
+// immediate sources. Test this without any assembly-specific catalogue API.
+void cylinder_catalogue(const fs::path& directory) {
+    fs::create_directories(directory);
+    workspace::Workspace author;
+    kernel::OcctKernel kernel;
+    const auto parameter=[](auto& doc) {
+        doc.user_parameters["STROKE"]=doc.user_parameter_values["STROKE"][""]="20";
+        doc.user_parameter_order.push_back("STROKE");
+    };
+    std::vector<std::string> ids;
+    for(bool rod:{false,true}) {
+        auto part=document::PartDocument::create_default();
+        const auto id=part.document_id;
+        ids.push_back(id);
+        part.name=rod?"Rod":"Barrel";
+        const auto path=directory/(part.name+".prtz");
+        parameter(part);
+        document::BodyHistoryGraph graph;
+        (void)graph.create_body(part.name);
+        part.set_body_history(graph);
+        author.add_part(std::move(part),{},path);
+        auto sketch=sketcher::Sketch::create_default();
+        (void)sketch.add_circle(0,0,rod?6:20);
+        if(!rod)(void)sketch.add_circle(0,0,16);
+        auto feature=document::PartDocument::create_feature_container(sketch.id);
+        feature.feature.sides[0].length=rod?70:50;
+        workspace::commit_profile(author,kernel,id,feature,workspace::ProfileEditMode::Create,sketch);
+        const auto& session=author.open_part(id)->session;
+        const auto name=session.document().dimension_identifiers.identifier(feature.id,"parameter:side0_length");
+        check(!name.empty());
+        const auto local="input(STROKE, length)\n"+name+" = STROKE + "+(rod?"50":"30")+"\n";
+        check(workspace::set_model_relations(author,id,local));
+        session.document().save(path,session.calculated_boundaries());
+    }
+    auto cylinder=assembly::AssemblyDocument::create_default();
+    const auto id=cylinder.document_id;
+    parameter(cylinder);
+    cylinder.name="Cylinder";
+    const auto source=directory/"Cylinder.asmz";
+    author.add_assembly(std::move(cylinder),source);
+    std::string rules="input(STROKE, length)\nrequire(STROKE >= 20)\nrequire(on_step(STROKE, 1, 20))\n";
+    for(const auto& part:ids) {
+        const auto occurrence=author.insert_open_part(id,part,part==ids.front()?"Barrel":"Rod");
+        rules+="drive(\""+occurrence+"\", STROKE, length, STROKE)\n";
+    }
+    check(workspace::set_model_relations(author,id,rules));
+    workspace::regenerate_assembly(author,kernel,id);
+    author.open_assembly(id)->session.document().save(source);
+    for(const std::string value:{"19","237.5","237"}) {
+        const auto project=directory/value;
+        fs::create_directory(project);
+        const auto file=project/"Cylinder.asmz";
+        bool accepted=true;
+        try{workspace::stage_catalogue_copy({},kernel,source,{id,{},{{"STROKE",value}}},file);}
+        catch(const std::exception&){if(value=="237")throw;accepted=false;}
+        check(accepted==(value=="237"));
+        if(!accepted)continue;
+        const auto result=assembly::AssemblyDocument::load(file);
+        check(result.components.size()==2&&result.document_id!=id&&result.components[0].source_path!=result.components[1].source_path);
+        for(int i=0;i<2;++i) {
+            const auto& member=result.components.at(i);
+            check(!member.source_missing&&member.source_document_id!=ids.at(i));
+            std::vector<kernel::BodyResult> boundaries;
+            const auto part=document::PartDocument::load(project/member.source_path,&boundaries);
+            check(part.document_id==member.source_document_id&&std::stod(part.user_parameters.at("STROKE"))==237);
+            const auto expected=std::numbers::pi*(i?36:400-256)*(i?287:267);
+            check(!boundaries.empty()&&std::abs(test::measured_volume(kernel,boundaries.back())-expected)<expected*1.e-6);
+            const auto original=document::PartDocument::load(directory/(i?"Rod.prtz":"Barrel.prtz"));
+            check(original.document_id==ids.at(i)&&original.user_parameters.at("STROKE")=="20");
+        }
+    }
+}
+
 void elbow(const fs::path& directory) {
     fs::create_directories(directory);
     const auto parameter=[](auto& doc,const std::string& name) {
@@ -255,6 +335,54 @@ void elbow(const fs::path& directory) {
     live.open_assembly(s)->session.document().save(directory/"Fitting.asmz");
     live.open_assembly(t)->session.document().save(directory/"Route.asmz");
     verify(live,90);
+    {
+        const auto stage=directory/"staging";
+        fs::create_directory(stage);
+        document::CatalogueMetadata meta;
+        const auto data=document::read_catalogue_parameters(directory/"Fitting.asmz",meta);
+        check(meta.document_id==s&&meta.relations==forward&&data.flat.at("BEND")=="90");
+        workspace::stage_catalogue_copy({},kernel,directory/"Fitting.asmz",
+            {s,{},{{"BEND","45"}}},stage/"test.asmz");
+        const auto published=directory/"Project";
+        fs::rename(stage,published);
+        const auto copy=assembly::AssemblyDocument::load(published/"test.asmz");
+        check(copy.document_id!=s&&std::stod(copy.user_parameters.at("BEND"))==45);
+        const auto& component=copy.components.at(0);
+        const auto child=fs::canonical(published/component.source_path);
+        check(child.string().starts_with(published.string())&&!component.source_missing);
+        std::vector<kernel::BodyResult> boundaries;
+        const auto detached=document::PartDocument::load(child,&boundaries);
+        check(detached.document_id==component.source_document_id&&detached.document_id!=p);
+        check(std::stod(detached.user_parameters.at("TURN"))==45);
+        const double expected=std::numbers::pi*(100-64)*50*std::numbers::pi/4;
+        check(!boundaries.empty()&&std::abs(test::measured_volume(kernel,boundaries.back())-expected)<expected*1.e-6);
+        check(std::stod(document::PartDocument::load(directory/"Elbow.prtz").user_parameters.at("TURN"))==90);
+        fs::create_directory(stage);
+        workspace::stage_catalogue_copy(live,kernel,directory/"Route.asmz",{t,{},{}},stage/"Nested.asmz");
+        const auto nestedCopy=assembly::AssemblyDocument::load(stage/"Nested.asmz");
+        const auto inner=assembly::AssemblyDocument::load(stage/nestedCopy.components.at(0).source_path);
+        check(inner.document_id!=s&&inner.document_id==nestedCopy.components.at(0).source_document_id);
+        check(inner.components.at(0).source_document_id!=p&&!inner.components.at(0).source_missing);
+        workspace::Workspace library=live;
+        library.part_write_error=[directory](const fs::path& path)->std::string{
+            return path.parent_path()==directory?"Read only":"";};
+        for(const auto& model:{p,s}) {
+            const auto part=model==p;
+            const auto name=part?"save.prtz":"save.asmz";
+            check(library.part_read_only(model));
+            try{(void)workspace::prepare_document_file_removal(library,model,true);check(false);}
+            catch(const workspace::FileRemovalError& e){check(e.code=="read_only");}
+            try{(void)workspace::prepare_document_file_rename(library,model,name,directory,{});check(false);}
+            catch(const workspace::FileRenameError& e){check(e.code=="protected_dependency");}
+            reject([&]{(void)workspace::prepare_document_save(library,model,directory/name);});
+            reject([&]{workspace::copy_catalogue_model(library,model,directory/name);});
+            check(!fs::exists(directory/name));
+            workspace::copy_catalogue_model(library,model,published/name);
+            if(part)check(document::PartDocument::load(published/name).document_id!=p);
+            else check(assembly::AssemblyDocument::load(published/name).document_id!=s);
+        }
+        verify(live,90);
+    }
     double previous=90;
     for(int angle:{60,45,120,60}) {
         auto& root=live.open_assembly(t)->session;
@@ -315,7 +443,7 @@ void elbow(const fs::path& directory) {
 int main(int argc,char** argv) {
     try {run();
         const auto path=argc>1?std::filesystem::absolute(argv[1]):std::filesystem::temp_directory_path()/zima::kernel::make_stable_id();
-        elbow(path);routing_ports(path);
+        elbow(path);routing_ports(path);cylinder_catalogue(path/"Cylinder");
         if(argc==1)std::filesystem::remove_all(path);
         std::cout<<"Component angle drafts and rejection checks passed\n";
         return 0;

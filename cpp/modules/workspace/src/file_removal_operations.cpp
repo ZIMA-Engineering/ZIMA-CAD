@@ -21,6 +21,7 @@ FileRemovalPlan prepare_document_file_removal(
     const Workspace& live, const std::string& id, bool discard) {
     const auto* state = live.find(id);
     if (!state) throw FileRemovalError("document_not_found", "The document is not open.");
+    if(live.part_read_only(id))throw FileRemovalError("read_only","Read only");
     FileRemovalPlan plan;
     plan.id_ = id;
     std::visit([&](const auto& value) {
@@ -48,6 +49,7 @@ FileRemovalResult remove_document_file(Workspace& live, const FileRemovalPlan& p
         result.failed_path = path; result.code = code; result.message = std::move(message);
         return result;
     };
+    if(live.part_read_only(plan.id_))return fail(plan.path_,"read_only","Read only");
     const auto* state = live.find(plan.id_);
     if (!state || !std::visit([&](const auto& value) {
             return !value.path.empty() && fs::absolute(value.path).lexically_normal() == plan.path_ &&

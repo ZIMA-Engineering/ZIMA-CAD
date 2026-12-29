@@ -45,7 +45,8 @@ public:
         return locked;
     }
     bool protects(const std::filesystem::path& file) const {
-        if(file.empty()||QString::fromStdU16String(file.extension().u16string()).compare(".prtz",Qt::CaseInsensitive))return false;
+        const auto extension=QString::fromStdU16String(file.extension().u16string()).toLower();
+        if(extension!=".prtz"&&extension!=".asmz")return false;
         return locked(canonical(QString::fromStdU16String(file.u16string())));
     }
 };

@@ -1,4 +1,8 @@
 #include "profile_solid_fixture.hpp"
+#include <zima/workspace/catalogue_copy.hpp>
+#include <zima/workspace/component_copy.hpp>
+#include <zima/document/catalogue.hpp>
+#include <zima/document/metadata.hpp>
 #include "body_measurement_fixture.hpp"
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/drawing/balloon.hpp>
@@ -31,6 +35,58 @@ using namespace zima;
 namespace fs=std::filesystem;
 namespace {
 void require(bool condition,const char* text){if(!condition)throw std::runtime_error(text);}
+void catalogue_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    const auto list=document::catalogue_inputs("input(S, length)\nrequire(one_of(S,20,50,100))");
+    require(list.size()==1&&list.front().choices==std::vector<double>{20,50,100},"Catalogue list missing");
+    const auto range=document::catalogue_inputs("input(S, length)\nrequire(S >= 20 and S <= 500)\nrequire(on_step(S,1,20))");
+    require(range.size()==1&&range[0].minimum==20&&range[0].maximum==500&&
+        range[0].increment==1&&range[0].origin==20,"Catalogue range missing");
+    const auto root=fs::absolute("config/lib/02-ENGINEERING-TABLES/12-PIPES-VALVES/01-HEATING");
+    for(bool elbow:{true,false}) {
+        const auto source=root/(elbow?"02-ELBOWS/ELB-EN10253-1-3D-generated.prtz":
+            "04-GASKETS/GSK-EN1514-1-IBC-PN16-generated.prtz");
+        const auto base=directory/(elbow?"elbow":"gasket");
+        fs::create_directory(base);
+        const auto stamp=fs::last_write_time(source);
+        document::CatalogueMetadata metadata;
+        const auto params=document::read_catalogue_parameters(source,metadata);
+        const auto table=document::parse_family_table(metadata.family_table);
+        require(table.instances.size()==(elbow?27:19)&&metadata.units.at("Length")=="mm","Truncated catalogue");
+        const auto hints=document::catalogue_inputs(metadata.relations);
+        const std::string key=elbow?"TURN":"INSTALLED";
+        require(hints.size()==1&&hints[0].name==key&&hints[0].angle==elbow,"Catalogue input missing");
+        require(hints[0].minimum==0&&hints[0].minimum_exclusive&&
+                (!elbow||(hints[0].maximum==180&&hints[0].maximum_exclusive)),"Strict catalogue limits missing");
+        const auto& row=table.instances.at(2);
+        const auto make=[&](const std::string& name,const std::string& value) {
+            const auto temp=base/name;
+            fs::create_directory(temp);
+            const auto out=temp/"part.prtz";
+            workspace::Workspace protectedSource;
+            protectedSource.part_write_error=[root](const fs::path& path)->std::string{
+                return path.string().starts_with(root.string())?"Protected":"";};
+            workspace::stage_catalogue_copy(protectedSource,kernel,source,
+                {metadata.document_id,row.id,{{key,value}}},out);
+            return document::PartDocument::load(out);
+        };
+        bool rejected=false;
+        try{(void)make("rejected",elbow?"180":"0");}
+        catch(const std::exception&){rejected=true;}
+        require(rejected,"Invalid dimension accepted");
+        const auto part=make("project",elbow?"45":"3.5");
+        require(part.document_id!=metadata.document_id&&part.family.parent_id.empty()&&
+            document::parse_family_table(part.family_table).instances.empty(),"Standalone variant still linked");
+        require(std::abs(std::stod(part.user_parameters.at(key))-(elbow?45.:3.5))<1e-8&&
+                std::abs(std::stod(part.user_parameters.at("PIPE_OD"))-33.7)<1e-8,"Configured size missing");
+        const auto full=base/"full";
+        fs::create_directory(full);
+        workspace::stage_catalogue_copy({},kernel,source,{metadata.document_id,{},{}},full/"original.prtz");
+        require(document::parse_family_table(document::PartDocument::load(full/"original.prtz").family_table)==table,
+            "Original lost Family rows");
+        require(fs::last_write_time(source)==stamp&&document::read_native_user_parameters(source).flat==params.flat,
+            "Original changed");
+    }
+}
 void fastener_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     constexpr auto file="SHCS-ISO4762-generated.prtz";
     const auto path=directory/file;
@@ -1243,4 +1299,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);panel_hem_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){catalogue_test(kernel,dir);fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);panel_hem_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

@@ -23,6 +23,9 @@
 #include <zima/document/file_path.hpp>
 #include <zima/document/part_document.hpp>
 #include <zima/document/metadata.hpp>
+#include <zima/document/catalogue.hpp>
+#include <zima/document/engineering_metadata.hpp>
+#include <zima/workspace/catalogue_copy.hpp>
 #include <zima/document/material_library.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -125,6 +128,21 @@ template<class Document> FileManagerNativeParameters parameters_from(const Docum
     for(const auto& [parameter,labels]:document.user_parameter_labels){QMap<QString,QString> localized;for(const auto& [language,label]:labels)localized.insert(QString::fromStdString(language),QString::fromStdString(label));result.labels.insert(QString::fromStdString(parameter),std::move(localized));}
     for(const auto& [parameter,values]:document.user_parameter_values){QMap<QString,QString> localized;for(const auto& [language,value]:values)localized.insert(QString::fromStdString(language),QString::fromStdString(value));const QString key=QString::fromStdString(parameter);result.localized_values.insert(key,std::move(localized));if(!result.order.contains(key))result.order.push_back(key);}
     return result;
+}
+void add_catalogue(FileManagerNativeParameters& data,const std::string& id,
+        const std::string& family,const std::string& relations,
+        const std::map<std::string,std::string>& units,const QString& language,bool assembly) {
+    if(!family.empty()) {
+        for(const auto& row:document::parse_family_table(family).instances) {
+            data.variants.push_back({QString::fromStdString(row.id),QString::fromStdString(row.name),
+                QString::fromStdString(row.display_name(language.toStdString()))});
+        }
+    }
+    if(!assembly&&data.variants.isEmpty()&&relations.empty())return;
+    data.document=QString::fromStdString(id);
+    data.relations=QString::fromStdString(relations);
+    if(units.contains("Length"))data.length_unit=QString::fromStdString(units.at("Length"));
+    if(units.contains("Angle"))data.angle_unit=QString::fromStdString(units.at("Angle"));
 }
 void set_parameter_value(document::UserParameterData& data,const QString& parameter,const QString& value,const QString& language){
     const std::string name=parameter.toStdString();auto& values=data.values[name];
@@ -350,6 +368,71 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         show_global_settings();
         if(auto* dialog=dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_))dialog->show_file_manager();
     };
+    page->catalogue_requested=[this,page](const QString& path,const FileManagerChoice& choice,bool copy) {
+        if(active_file_manager_!=page||properties_dialog_||!active_sketch_id_.empty()||section_dialog_)return;
+        if(!copy&&choice.inputs.isEmpty()) {
+            static_cast<void>(open_document_path(path,true,std::pair{choice.document.toStdString(),choice.row.toStdString()}));
+            return;
+        }
+        // A configured model is a project copy, including all of its component
+        // files. Keep staging on the same volume so publication is one rename.
+        const auto working=QString::fromStdU16String(working_directory_.u16string());
+        const auto canWrite=[&]{
+            return file_manager_can_write(application_settings_,working,working)&&
+                working_directory_==native_path(working);
+        };
+        if(!canWrite()) {
+            report_operation_error(tr("Uložení kopie se nezdařilo"),tr("The destination is read-only or protected."));
+            return;
+        }
+        const QFileInfo original(path);
+        const auto suffix=original.suffix().toLower();
+        const bool assembly=suffix=="asmz";
+        auto stem=original.completeBaseName();
+        if(!choice.row.isEmpty()) {
+            if(stem.endsWith("-generated",Qt::CaseInsensitive))stem.chop(10);
+            if(choice.row_name.startsWith(stem,Qt::CaseInsensitive))stem=choice.row_name;
+            else stem+="-"+choice.row_name;
+        }
+        workspace::CatalogueSelection selection{choice.document.toStdString(),choice.row.toStdString(),{}};
+        for(auto it=choice.inputs.cbegin();it!=choice.inputs.cend();++it) {
+            selection.inputs[it.key().toStdString()]=it.value().toStdString();
+            stem+="-"+it.key()+"-"+it.value();
+        }
+        stem=application_settings_.document_naming.normalize(stem);
+        stem.replace(QRegularExpression(QStringLiteral(R"([^\p{L}\p{N}_.+-])"),
+            QRegularExpression::UseUnicodePropertiesOption),"_");
+        if(stem.isEmpty()||stem=="."||stem=="..")stem="model";
+        QString destination,file;
+        for(int i=1;;++i) {
+            const QString name=i==1?stem:stem+"-"+QString::number(i);
+            file=name+"."+suffix;
+            destination=QDir(working).filePath(assembly?name:file);
+            if(!QFileInfo::exists(destination)&&!QFileInfo(destination).isSymLink())break;
+        }
+        const auto finalPath=assembly?QDir(destination).filePath(file):destination;
+        begin_status_operation(tr("Pracuji…"));
+        try {
+            QTemporaryDir temp(QDir(working).filePath(".zc-copy-XXXXXX"));
+            if(!temp.isValid())throw std::runtime_error(temp.errorString().toStdString());
+            const auto staged=temp.filePath(file);
+            run_background_task([snapshot=workspace_,source=native_path(path),selection,target=native_path(staged)]()mutable{
+                kernel::OcctKernel calculator;
+                workspace::stage_catalogue_copy(std::move(snapshot),calculator,source,selection,target);
+                return true;
+            });
+            if(!canWrite()||QFileInfo::exists(destination)||workspace_.document_id_for_path(native_path(finalPath))||
+               !(assembly?QDir().rename(temp.path(),destination):QFile::rename(staged,destination)))
+                throw std::runtime_error("The destination is read-only or protected.");
+            if(assembly)temp.setAutoRemove(false);
+            finish_status_operation(QDir::toNativeSeparators(finalPath),true);
+            for(const auto& [key,manager]:file_manager_tabs_)manager->refresh_contents();
+            if(!copy)static_cast<void>(open_document_path(finalPath));
+        } catch(const std::exception& error) {
+            finish_status_operation(tr("Uložení kopie se nezdařilo"),false);
+            report_operation_error(tr("Uložení kopie se nezdařilo"),QObject::tr(error.what()));
+        }
+    };
     page->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
     page->native_parameters_revision_requested=[this](const QString& path){
         const auto requested=std::filesystem::absolute(native_path(path)).lexically_normal();
@@ -545,14 +628,25 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
         for(const auto& state:workspace_.documents()){
             const auto found=std::visit([&](const auto& value)->std::optional<FileManagerNativeParameters>{
                 if(value.path.empty()||std::filesystem::absolute(value.path).lexically_normal()!=requested)return std::nullopt;
-                if constexpr(requires{value.session;}){auto data=parameters_from(value.session.document());data.unsaved=value.session.is_dirty();return data;}
+                if constexpr(requires{value.session;}) {
+                    const auto& doc=value.session.document();
+                    if(!doc.family.parent_id.empty())return std::nullopt;
+                    auto data=parameters_from(doc);
+                    data.unsaved=value.session.is_dirty();
+                    if constexpr(requires{doc.family_table;doc.relations;doc.document_units;}) {
+                        const auto suffix=QFileInfo(path).suffix().toLower();
+                        if(suffix=="prtz"||suffix=="asmz")add_catalogue(data,doc.document_id,
+                            doc.family_table,doc.relations,doc.document_units,application_settings_.language,suffix=="asmz");
+                    }
+                    return data;
+                }
                 else return std::nullopt;
             },state);if(found)return *found;
         }
         const QString suffix=QFileInfo(path).suffix().toLower();
         // Open documents above stay authoritative on the GUI thread. Disk-only
         // metadata reads own their path and may keep the loading indicator alive.
-        return ui::run_background_task([requested,suffix]{
+        return ui::run_background_task([requested,suffix,language=application_settings_.language]{
         FileManagerNativeParameters result;
         if(suffix=="matz") {
             const auto material=document::load_material_library(requested);
@@ -576,14 +670,19 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
             return result;
         }
         if(QStringList{"toolz","prtz","asmz","frmz","tblz","symz"}.contains(suffix)){
-            const auto data=document::read_native_user_parameters(requested);
+            document::CatalogueMetadata options;
+            const auto data=suffix=="prtz"||suffix=="asmz"
+                ?document::read_catalogue_parameters(requested,options)
+                :document::read_native_user_parameters(requested);
             struct ParameterInspection {
                 const decltype(data.flat)& user_parameters;
                 const decltype(data.order)& user_parameter_order;
                 const decltype(data.labels)& user_parameter_labels;
                 const decltype(data.values)& user_parameter_values;
             };
-            return parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
+            result=parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
+            if(!options.document_id.empty())add_catalogue(result,options.document_id,options.family_table,
+                options.relations,options.units,language,suffix=="asmz");
         }
         return result;
         });
