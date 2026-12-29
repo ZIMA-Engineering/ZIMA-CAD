@@ -1335,7 +1335,7 @@
   "The FEM constraints leave rigid-body motion.": "Die FEM-Lagerungen lassen Starrkörperbewegungen zu.",
   "The FEM constraints leave rigid-body motion or the calculation did not converge.": "Die FEM-Lagerungen lassen Starrkörperbewegungen zu oder die Berechnung ist nicht konvergiert.",
   "Otáčet kolem kurzoru": "Um den Cursor drehen",
-  "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu": "Um die Position beim Drücken der mittleren Maustaste in der aktuellen Ansichtstiefe drehen",
+  "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka": "Um den Modellpunkt unter dem Mauszeiger beim Drücken der mittleren Maustaste drehen",
   "Named views require a name, a rotation quaternion, zoom, pan, reference scale and center offset.": "Benannte Ansichten benötigen einen Namen, ein Rotationsquaternion, Zoom, Verschiebung, Referenzmaßstab und Mittelpunktversatz.",
   "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.": "Die Umrisse in den Profilebenen zeigen Dicke und Seite näherungsweise. Die endgültige Dicke wird senkrecht zur Übergangsfläche berechnet.",
   "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …": "Wählen Sie in der Ansicht den ersten Punkt und dann einen benachbarten Punkt für die Richtung. Die Profile werden mit 1 → 1, 2 → 2, … verbunden.",

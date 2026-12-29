@@ -1306,9 +1306,10 @@ public:
             }
         }
         if(const auto id=balloon_reference_view();!id.empty()&&sheet_)for(const auto& view:sheet_->views)if(view.id==id){
+            if(view.crop&&!drawing_render::crop_screen_path(view,raw_view_origin(view),canvas_zoom()*view.scale).contains(point))continue;
             const double scale=canvas_zoom()*view.scale;
             drawing::MeasurementPickRequest request;request.mode=int(drawing::DimensionAttachmentKind::CurvePoint);
-            request.curve_contacts=true;
+            request.curve_contacts=true;request.balloon_contacts=true;
             for(auto candidate:measurement_pickers_[view.id].candidates(view,measurement_point(view,point),8/scale,request))if(drawing::balloon_bom_row(*sheet_,view,candidate.attachment.reference)){
                 candidate.distance*=scale;candidates.push_back({view.id,std::move(candidate)});
             }
@@ -1738,7 +1739,7 @@ protected:
         if(dimension_command_||balloon_command_||balloon_drag_original_||symbol_editor_){
             const auto highlight=[&](const drawing::DrawingView& view,const kernel::EdgeReference& ref,QColor color,bool points=true){
                 painter.save();painter.setPen(QPen(color,2));painter.setBrush(Qt::NoBrush);
-                for(const auto& curve:drawing::measurement_reference_geometry(view,ref)){QPolygonF line;for(const auto& p:curve)line<<view_screen_point(view,p);painter.drawPolyline(line);}
+                for(const auto& curve:(balloon_command_||balloon_drag_original_)?measurement_pickers_[view.id].balloon_geometry(view,ref):drawing::measurement_reference_geometry(view,ref)){QPolygonF line;for(const auto& p:curve)line<<view_screen_point(view,p);painter.drawPolyline(line);}
                 if(view.measurement_geometry)for(const auto& p:view.measurement_geometry->points)if(points&&p.source==ref&&!drawing::break_hidden(view,{kernel::dimension_dot(p.position,view.camera.horizontal),kernel::dimension_dot(p.position,view.camera.vertical)}))painter.drawEllipse(view_screen_point(view,{kernel::dimension_dot(p.position,view.camera.horizontal),kernel::dimension_dot(p.position,view.camera.vertical)}),4,4);
                 painter.restore();
             };

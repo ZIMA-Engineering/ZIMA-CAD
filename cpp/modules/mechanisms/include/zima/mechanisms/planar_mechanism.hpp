@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -52,6 +53,14 @@ struct PlanarBranch {
     BodyPoint third;
 };
 
+// The support anchor coincides with the point in the construction pose.
+// Projection onto the motion plane leaves zero, one or two scalar equations.
+struct PlanarPointSupport {
+    BodyPoint anchor,point;
+    std::vector<Point2> normals;
+    std::function<bool(Point2)> within_trim;
+};
+
 struct PlanarDefinition {
     std::vector<PlanarBody> bodies;
     std::vector<PlanarJoint> joints;
@@ -60,6 +69,7 @@ struct PlanarDefinition {
     double length_scale{100}; // explicit normalization, mm
     double position_tolerance{1e-8}; // original, unscaled equations, mm
     double angle_tolerance{1e-10}; // radians
+    std::vector<PlanarPointSupport> contacts;
 };
 
 enum class MotionStatus {

@@ -1320,7 +1320,54 @@ struct PickDepth {
         return false;
     }
 };
+// A projected silhouette can coincide with a real smooth edge of a rounded
+// tube. Use it as visibility evidence only. Both ends must match, including
+// depth when available. The authored curve still owns the contact and its ID.
+struct BalloonOutlines {
+    struct Segment {Point2 a,b;double za,zb;bool depth;};
+    std::multimap<double,Segment> segments;
+    static constexpr double epsilon=1.e-7;
+    static Segment segment(const ProjectedEdge& e,std::size_t i) {
+        const bool z=e.vertex_depths.size()==e.points.size();
+        return {e.points[i-1],e.points[i],z?e.vertex_depths[i-1]:0.,z?e.vertex_depths[i]:0.,z};
+    }
+    static double index(const Segment& s){return (s.a.x+s.b.x)*.5+(s.a.y+s.b.y)*.25;}
+    void collect(const DrawingView& view){
+        for(const auto& e:view.projected_edges)if(e.silhouette&&!e.hatch&&!e.thread&&drawing_edge_visible(view,e))
+            for(std::size_t i=1;i<e.points.size();++i){
+                const auto s=segment(e,i);segments.emplace(index(s),s);
+            }
+    }
+    bool matches(const Segment& s)const{
+        const auto x=index(s);
+        for(auto it=segments.lower_bound(x-2*epsilon);it!=segments.end()&&it->first<=x+2*epsilon;++it){
+            const auto& t=it->second;
+            if(t.depth!=s.depth)continue;
+            if(length(sub(s.a,t.a))<=epsilon&&length(sub(s.b,t.b))<=epsilon&&
+               std::abs(s.za-t.za)<=epsilon&&std::abs(s.zb-t.zb)<=epsilon)return true;
+            if(length(sub(s.a,t.b))<=epsilon&&length(sub(s.b,t.a))<=epsilon&&
+               std::abs(s.za-t.zb)<=epsilon&&std::abs(s.zb-t.za)<=epsilon)return true;
+        }
+        return false;
+    }
+    void append(const DrawingView& view,const ProjectedEdge& e,std::vector<std::vector<Point2>>& out)const{
+        if(!e.tangent||e.hidden||e.hatch||e.silhouette||!e.source.valid()||drawing_edge_visible(view,e))return;
+        std::vector<Point2> run;
+        const auto finish=[&]{
+            if(run.empty())return;
+            for(auto& line:break_fragments(view,run))out.push_back(std::move(line));
+            run.clear();
+        };
+        for(std::size_t i=1;i<e.points.size();++i){
+            if(!matches(segment(e,i))){finish();continue;}
+            if(run.empty())run.push_back(e.points[i-1]);
+            run.push_back(e.points[i]);
+        }
+        finish();
+    }
+};
 struct PickPreparation {
+    bool balloon_contacts{};
     DrawingView input;
     std::vector<ProjectedMeasurementCurve> curves;
     PickSources sources;
@@ -1385,7 +1432,9 @@ struct PickPreparation {
     }
     PickPreparation(const PickPreparation&)=delete;
     PickPreparation& operator=(const PickPreparation&)=delete;
-    explicit PickPreparation(const DrawingView& view):input(view),curves(projected_measurement_curves(view)),depth(view) {
+    explicit PickPreparation(const DrawingView& view,bool balloons=false):balloon_contacts(balloons),input(view),curves(projected_measurement_curves(view)),depth(view) {
+        BalloonOutlines outlines;
+        if(balloons&&view.tangent_edge_style==TangentEdgeStyle::Hidden)outlines.collect(input);
         const auto& points=input.measurement_geometry->points;
         sources.reserve(curves.size()+points.size());
         for(const auto& curve:curves)sources.try_emplace(PickKey(curve.source),PickSource{&curve,nullptr,false,{}});
@@ -1430,6 +1479,7 @@ struct PickPreparation {
             displayed.push_back(curve.axis||group.displayed);
             fragments.push_back(reference_geometry(view,curve.source,group.edges,
                 axes==source_axes.end()?no_axes:axes->second));
+            if(!outlines.segments.empty())for(const auto* edge:group.edges)outlines.append(input,*edge,fragments.back());
             PickBounds box;
             for(const auto& fragment:fragments.back())for(auto p:fragment)box.include(p);
             for(auto p:curve.points)box.include(p);
@@ -1559,7 +1609,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
     for (const auto index : nearby) {
         const auto& curve=curves[index];
         const bool cylinder_support=curve.source.semantic_key.starts_with(detail::cylinder_diameter_prefix);
-        if(cylinder_support&&!(request.circles_only&&request.cylinder_diameters)&&
+        if(cylinder_support&&!request.balloon_contacts&&!(request.circles_only&&request.cylinder_diameters)&&
             (request.circles_only||request.intersection_first.valid()||
              !(request.lines_only||request.mode<0||request.mode==int(DimensionAttachmentKind::Line))))continue;
         const bool cross_stroke=measurement_axis_cross_stroke(curve.source).has_value();
@@ -1695,7 +1745,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             continue;
         }
         a.parameter = parameter_at(curve, cursor);
-        if(request.curve_contacts&&!cylinder_support) {
+        if(request.curve_contacts&&(!cylinder_support||request.balloon_contacts)) {
             a.parameter=contact_parameter(curve,cursor);
             a.kind=DimensionAttachmentKind::CurvePoint;
             add_candidate(a,point_at(curve,a.parameter),distance);
@@ -1716,16 +1766,24 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
 struct MeasurementPicker::Data : PickPreparation {
     using PickPreparation::PickPreparation;
 };
-void MeasurementPicker::prepare(const DrawingView& view) {
-    if(!data_||!data_->matches(view))data_=std::make_shared<Data>(view);
+void MeasurementPicker::prepare(const DrawingView& view,bool balloons) {
+    if(!data_||data_->balloon_contacts!=balloons||!data_->matches(view))data_=std::make_shared<Data>(view,balloons);
+}
+std::vector<std::vector<Point2>> MeasurementPicker::balloon_geometry(
+        const DrawingView& view,const kernel::EdgeReference& ref) {
+    prepare(view,true);
+    const auto found=data_->sources.find(PickKey(ref));
+    if(found==data_->sources.end()||!found->second.curve)return {};
+    return data_->fragments[found->second.curve-data_->curves.data()];
 }
 std::vector<MeasurementCandidate> MeasurementPicker::candidates(const DrawingView& view,Point2 cursor,
                                                                double tolerance,const MeasurementPickRequest& request) {
-    prepare(view);
+    prepare(view,request.balloon_contacts);
     return measurement_candidates_impl(view,cursor,tolerance,request,data_.get());
 }
 std::vector<MeasurementCandidate> measurement_candidates(const DrawingView& view,Point2 cursor,
                                                         double tolerance,const MeasurementPickRequest& request) {
+    if(request.balloon_contacts)return MeasurementPicker{}.candidates(view,cursor,tolerance,request);
     return measurement_candidates_impl(view,cursor,tolerance,request,nullptr);
 }
 bool measurement_candidate_precedes(const MeasurementCandidate& a,const MeasurementCandidate& b) {

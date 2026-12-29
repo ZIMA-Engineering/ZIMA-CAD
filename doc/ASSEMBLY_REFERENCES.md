@@ -37,11 +37,29 @@ point and X/Y axes. The exact owner and occurrence are saved; a Body Origin is n
 replaced by the document Origin. Individual planes, axes and points remain
 manually selectable.
 
-Geometry determines mate type: point–point, axis–axis, face–face, sphere–plane or cylinder–plane. Faces also
-allow an angle mate. Axes offer coaxiality only; Axis Angle was removed. The menu
-prevents types incompatible with the geometry. Changing reference kind clears an
-incompatible opposite side. On opening, the dialog also normalizes an incorrect
-type in a pending row; only **OK** saves that change.
+Component Properties accepts up to four pairs. After completing a pair, the
+dialog offers the next row while the component still has a degree of freedom.
+Existing pairs remain editable when the placement is fully constrained.
+
+A point, including an Origin point, can coincide with another point or lie on
+a straight edge, straight sketch segment, datum axis or planar material face.
+Select the references in either order. The edge and segment stop at their
+endpoints. A datum axis extends in both directions. A face includes its boundary
+and excludes the interior of holes. A single contact leaves orientation free.
+Three points on three faces can therefore leave room for a fourth constraint.
+
+Mechanisms retain these contacts when evaluating motion. A point on a guide
+can slide while its component rotates about the point. Motion outside the
+trimmed support is rejected. Tests of individual poses do not establish
+clearance during an arbitrary rotation between poses. Keep the original
+assembly if it must remain editable in a version without these combinations
+or the fourth row.
+
+Other pairings include axis–axis, face–face, sphere–plane and cylinder–plane.
+Faces also allow an angle mate. The menu prevents types incompatible with the
+geometry. Changing reference kind clears an incompatible opposite side.
+Opening Properties normalizes an incorrect type in the draft. Only **OK**
+saves that change.
 
 During component placement, pick a straight original edge in the View as
 either side of a coaxial mate. Two edges align their supporting lines.

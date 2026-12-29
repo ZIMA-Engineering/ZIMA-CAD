@@ -180,7 +180,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     auto* cursor_orbit_action=make_action(tr("Otáčet kolem kurzoru"),"view-orbit-cursor");
     cursor_orbit_action->setObjectName("cursorOrbitAction");
     cursor_orbit_action->setCheckable(true);
-    cursor_orbit_action->setToolTip(tr("Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu"));
+    cursor_orbit_action->setToolTip(tr("Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka"));
     connect(cursor_orbit_action,&QAction::toggled,this,[this](bool enabled){if(viewer_)viewer_->set_cursor_orbit_enabled(enabled);});
     connect(fit_view_action_, &QAction::triggered, this, [this] {
         if(auto* f=dynamic_cast<FigureTab*>(active_preview_.data())){f->fit();return;}

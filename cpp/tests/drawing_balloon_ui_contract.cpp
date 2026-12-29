@@ -71,9 +71,13 @@ int verify_drawing_balloon_ui(){using namespace zima;using namespace drawing;try
     auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());check(menu,"Balloon context menu missing");
     QAction* properties{};for(auto* a:menu->actions())if(a->objectName()=="drawingBalloonPropertiesAction")properties=a;
     check(properties,"Balloon properties context action missing");properties->trigger();menu->close();flush();check(dialog()&&dialog()->selected_id()==id,"Context did not open the same balloon dialog");
-    auto* references=dialog()->findChild<QTableWidget*>("drawingBalloonReferences");pick(references->viewport(),references->visualItemRect(references->item(1,0)).center());
+    auto* references=dialog()->findChild<QTableWidget*>("drawingBalloonReferences");pick(references->viewport(),references->visualItemRect(references->item(1,1)).center());
     check(dialog()->entering()&&references->selectionMode()==QAbstractItemView::NoSelection,"Attachment did not own shared reference input");
     pick(canvas,point(10,0));check(dialog()->selected_balloon()->item_number==1&&stored()[0].item_number==2,"Properties reattachment is not transient");
+    auto* clear_position=references->cellWidget(2,0)->findChild<QPushButton*>();
+    check(clear_position&&clear_position->isVisible(),"Position replacement is unavailable");
+    clear_position->click();flush();pick(canvas,point(5,32));
+    check(dialog()->selected_id()==id&&!dialog()->placing()&&dialog()->selected_balloon()->position!=stored()[0].position,"Balloon replacement changed identity or retained old position");
     dialog()->reject();flush();check(stored()[0].item_number==2,"Cancel committed replacement");
     choose();dialog()->findChild<QPushButton*>("drawingBalloonEraseAll")->click();dialog()->buttons()->button(QDialogButtonBox::Ok)->click();flush();
     check(std::ranges::none_of(stored(),[](const auto& b){return b.visible;}),"Erase all did not hide selected view balloons");

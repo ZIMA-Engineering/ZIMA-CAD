@@ -37,8 +37,9 @@ public:
         }
     }
     [[nodiscard]] assembly::MateReferenceKind kind(const viewer::ViewerCandidate& candidate) const {
-        if(candidate.kind==viewer::CandidateKind::Vertex)return assembly::MateReferenceKind::Point;
-        if(candidate.kind==viewer::CandidateKind::Axis||candidate.kind==viewer::CandidateKind::Edge)
+        if(candidate.kind==viewer::CandidateKind::Vertex||candidate.kind==viewer::CandidateKind::SketchPoint)return assembly::MateReferenceKind::Point;
+        if(candidate.kind==viewer::CandidateKind::Axis||candidate.kind==viewer::CandidateKind::Edge||
+                candidate.kind==viewer::CandidateKind::SketchSegment)
             return assembly::MateReferenceKind::Axis;
         if(candidate.kind==viewer::CandidateKind::Face)
             if(const auto found=faces_.find({candidate.instance_path,candidate.owner_id,candidate.semantic_key});found!=faces_.end())

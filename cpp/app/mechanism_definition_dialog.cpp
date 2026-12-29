@@ -499,7 +499,7 @@ void MechanismDefinitionDialog::refresh() {
         adopted_->setItem(row,0,new QTableWidgetItem(source?reference_label(source->component_reference)+" → "+reference_label(source->target_reference):tr("Missing assembly placement constraint")));
         auto* choice=new QComboBox(this);choice->addItem(source?tr("Keep construction constraint"):tr("Remove unresolved connection"),0);
         if(source&&!source->lower_limit&&!source->upper_limit&&source->offset==0) {
-            if((!spatial&&source->mate_type==MateKind::PointCoincident)||source->mate_type==MateKind::AxisCoincident)choice->addItem(tr("Revolute joint"),1);
+            if((!spatial&&source->mate_type==MateKind::PointCoincident&&!assembly::point_support_pair(source->component_reference.kind,source->target_reference.kind))||source->mate_type==MateKind::AxisCoincident)choice->addItem(tr("Revolute joint"),1);
             if(source->mate_type==MateKind::AxisCoincident)choice->addItem(tr("Sliding joint"),2);
         }
         if(source&&!source->lower_limit&&!source->upper_limit)choice->addItem(tr("Release for this mechanism"),3);

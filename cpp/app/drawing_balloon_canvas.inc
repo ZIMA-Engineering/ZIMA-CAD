@@ -46,8 +46,10 @@ private:
     bool balloon_press(QMouseEvent* event){
         if(!balloon_command_)return false;
         if(balloon_command_->choosing_view()) {
+            offer_balloon_views(event->position());
             if(!balloon_views_.empty())balloon_command_->select_view(balloon_views_[balloon_view_index_]);
         }else if(balloon_command_->entering()) {
+            offer_measurements(event->position());
             if(!measurement_offered_.empty()){const auto candidate=measurement_offered_[measurement_index_];balloon_command_->accept_candidate(candidate.view,candidate.candidate);}
         }else if(balloon_command_->placing()) {
             for(const auto& v:sheet_->views)if(v.id==balloon_command_->view_id()){auto p=measurement_point(v,event->position());balloon_command_->position(snap_annotation_point(v,{p.x*v.scale,p.y*v.scale}),true);clear_annotation_snap();}
@@ -99,7 +101,7 @@ private:
     bool balloon_escape(){
         if(balloon_drag_original_){if(auto* b=editable_balloon(balloon_drag_original_->id))*b=*balloon_drag_original_;balloon_drag_original_.reset();measurement_offered_.clear();if(balloon_command_)balloon_command_->changed();update();return true;}
         if(!balloon_command_)return false;
-        if(balloon_command_->entering()||balloon_command_->choosing_view())balloon_command_->end_entry();else balloon_command_->reject();return true;
+        if(balloon_command_->entering()||balloon_command_->choosing_view()||balloon_command_->placing())balloon_command_->end_entry();else balloon_command_->reject();return true;
     }
     void erase_balloon(const std::string& id){
         if(!sheet_)return;workspace::erase_drawing_balloon(*sheet_,id);selected_annotation_.reset();hovered_annotation_.reset();offered_annotations_.clear();

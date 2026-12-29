@@ -620,6 +620,14 @@ static std::vector<PickCandidate> ray_hits(
     return unique_faces;
 }
 
+std::optional<double> visible_surface_depth(const kernel::ViewerMesh& mesh,
+        const Vec3& origin,const Vec3& direction,const PickingIndex* index,
+        const ReferencePickQuery& query) {
+    const auto hits=visible_surface_candidates(mesh,origin,direction,index,query);
+    if(hits.empty())return {};
+    return hits.front().distance;
+}
+
 std::vector<PickCandidate> ordered_ray_candidates(
     const kernel::ViewerMesh& mesh, const Vec3& origin, const Vec3& direction,
     bool include_occurrence_surfaces, const PickingIndex* index, std::string_view occurrence_prefix) {

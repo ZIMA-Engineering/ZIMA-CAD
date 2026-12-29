@@ -1,4 +1,5 @@
 #include <IntCurvesFace_ShapeIntersector.hxx>
+#include <zima/kernel/rolled_face_mesh.hpp>
 #include <zima/kernel/surface_wrap.hpp>
 #include <zima/kernel/figure_mesh.hpp>
 #include <zima/kernel/iges_import.hpp>
@@ -7694,6 +7695,7 @@ BodyResult make_result(
         const auto group=std::make_shared<const std::string>(compact_topology_token(encoded_topology_reference_set(parents)));
         for(const auto member:component)continuation_groups[member]=group;
     }
+    bool has_rolled_faces=false;
     double face_measurement_seconds=0.;
     for (TopExp_Explorer explorer(shape, TopAbs_FACE); explorer.More(); explorer.Next()) {
         const TopoDS_Face face = TopoDS::Face(explorer.Current());
@@ -7772,6 +7774,7 @@ BodyResult make_result(
                 reference.contour_surface:reference.surface;
             target=std::make_shared<const SurfaceGeometry>(geometry);
         }
+        has_rolled_faces|=presentation::rolled_surface(reference.contour_surface.get());
         const bool publish_face=!dependency_edges_only;
         const std::uint32_t base = publish_face
             ?static_cast<std::uint32_t>(result.mesh.vertices.size()):0;
@@ -7839,6 +7842,7 @@ BodyResult make_result(
             }
         }
     }
+    if(has_rolled_faces)presentation::refine_rolled_faces(result.mesh,linear_deflection);
     profile("face packets");
     EdgeSupportSurfaces edge_supports;
     if(profile_calc)std::fprintf(stderr,"Kernel face measurements: %.6f s\n",face_measurement_seconds);

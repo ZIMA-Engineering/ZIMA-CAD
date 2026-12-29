@@ -182,6 +182,7 @@ MotionResult TransmissionMechanism::move_joint(std::size_t input_joint,double in
             ?d.bodies[j.child].construction:trial_poses_[j.parent]*displacement(j,delta)*relative_[i];
         if(!trial_poses_[j.child].valid()){result.status=MotionStatus::InputTooLarge;return result;}
     }
+    if(!d.contacts_satisfied(poses_,trial_poses_))return {MotionStatus::LimitReached};
     coordinates_.swap(trial_coordinates_);poses_.swap(trial_poses_);result.steps=1;return result;
 }
 

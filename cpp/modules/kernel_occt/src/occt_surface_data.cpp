@@ -1,6 +1,11 @@
 #include <zima/kernel/occt_surface_data.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/kernel/panel_surface.hpp>
+#include <zima/kernel/plane_contact.hpp>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepClass_FaceClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
 #include <zima/kernel/occt_curve_data.hpp>
 #include <BRep_Tool.hxx>
 #include <BRepTools.hxx>
@@ -16,6 +21,9 @@
 #include <GeomConvert.hxx>
 #include <Geom2d_BSplineCurve.hxx>
 #include <Geom2d_TrimmedCurve.hxx>
+#include <Geom2d_Line.hxx>
+#include <Geom2dAPI_InterCurveCurve.hxx>
+#include <algorithm>
 #include <Geom2dConvert.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -152,6 +160,74 @@ std::shared_ptr<const ExactSurfaceGeometry> capture_exact_surface_geometry(const
 }
 
 namespace zima::kernel {
+PlaneContact plane_contact(const BodySnapshot& body,const FaceReference& reference) {
+    // Restore the identity-bound face once per system, outside the iterations.
+    // The local frame and all inner wires belong to that same native face.
+    try {
+        const auto topology=read_calculated_body_topology(body.get(),{reference});
+        const auto& row=topology.referenced_shapes.at(0);
+        if(row.size()!=1 || row.front().ShapeType()!=TopAbs_FACE)return {};
+        const auto face=TopoDS::Face(row.front());
+        const BRepAdaptor_Surface surface(face);
+        if(surface.GetType()!=GeomAbs_Plane || !TopExp_Explorer(face,TopAbs_WIRE).More())return {};
+        const auto plane=surface.Plane();
+        auto nearest=[face,plane](Vec3 p)->Vec3 {
+            try {
+                const gp_Pnt point(p.x,p.y,p.z);
+                const auto normal=gp_Vec(plane.Axis().Direction());
+                const auto foot=point.Translated(-normal*gp_Vec(plane.Location(),point).Dot(normal));
+                const auto state=BRepClass_FaceClassifier(face,foot,1.e-8).State();
+                if(state==TopAbs_IN || state==TopAbs_ON)return vector(foot);
+                BRepExtrema_DistShapeShape nearest(BRepBuilderAPI_MakeVertex(foot).Vertex(),face,1.e-9);
+                if(nearest.IsDone() && nearest.NbSolution()>0)return vector(nearest.PointOnShape2(1));
+            } catch(const Standard_Failure&) {}
+            throw std::runtime_error("Cannot project point onto trimmed planar face");
+        };
+        // Split a straight drag at every trim crossing. A destination on
+        // the far side of a hole must not make the intervening gap passable.
+        auto travel=[face,plane](Vec3 start,Vec3 end) {
+            try {
+                const auto uv=[&](Vec3 p) {
+                    const gp_Vec v(plane.Location(),gp_Pnt(p.x,p.y,p.z));
+                    return gp_Pnt2d(v.Dot(gp_Vec(plane.XAxis().Direction())),v.Dot(gp_Vec(plane.YAxis().Direction())));
+                };
+                const auto p=uv(start),q=uv(end);
+                const auto distance=p.Distance(q);
+                if(distance<=1.e-9)return 1.;
+                const Handle(Geom2d_Curve) path=new Geom2d_TrimmedCurve(
+                    new Geom2d_Line(p,gp_Dir2d(gp_Vec2d(p,q))),0.,distance);
+                std::vector<double> stations{0.,distance};
+                for(TopExp_Explorer it(face,TopAbs_EDGE);it.More();it.Next()) {
+                    double a,b;
+                    const auto boundary=BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()),face,a,b);
+                    if(boundary.IsNull())return 0.;
+                    Geom2dAPI_InterCurveCurve intersections(path,new Geom2d_TrimmedCurve(boundary,a,b),1.e-9);
+                    const auto& exact=intersections.Intersector();
+                    if(!exact.IsDone())return 0.;
+                    for(int i=1;i<=exact.NbPoints();++i)stations.push_back(exact.Point(i).ParamOnFirst());
+                    for(int i=1;i<=exact.NbSegments();++i) {
+                        const auto& segment=exact.Segment(i);
+                        if(segment.HasFirstPoint())stations.push_back(segment.FirstPoint().ParamOnFirst());
+                        if(segment.HasLastPoint())stations.push_back(segment.LastPoint().ParamOnFirst());
+                    }
+                }
+                std::ranges::sort(stations);
+                for(std::size_t i=1;i<stations.size();++i) {
+                    const auto mid=.5*(stations[i-1]+stations[i]);
+                    const auto state=BRepClass_FaceClassifier(face,path->Value(mid),1.e-8).State();
+                    if(state!=TopAbs_IN&&state!=TopAbs_ON)return std::clamp(stations[i-1]/distance,0.,1.);
+                }
+                return 1.;
+            }catch(const Standard_Failure&){return 0.;}
+        };
+        return {std::move(nearest),std::move(travel)};
+    } catch(const Standard_Failure&) {
+        return {};
+    } catch(const std::invalid_argument&) {
+        return {};
+    }
+}
+
 std::shared_ptr<const ExactSurfaceGeometry> resolve_panel_surface(
         const BodyResult& body,const FaceReference& reference) {
     constexpr auto missing="Select a face with an exact surface and trim loops.";

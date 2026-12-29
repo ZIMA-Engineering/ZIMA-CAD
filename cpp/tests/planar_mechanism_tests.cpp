@@ -68,6 +68,24 @@ double check_four_bar(const PlanarMechanism& m,int branch,double scale,double ro
 }
 
 void primitives() {
+    {
+        // A crank pin is guided on a horizontal slot. A prismatic joint
+        // alone would incorrectly prevent the connecting rod from rotating.
+        PlanarDefinition d;
+        d.bodies={{"base",{},true},{"crank",{},false},{"rod",{{1.,0.},0.},false}};
+        d.joints={{"drive",JointKind::Revolute,{0,{}},{1,{}}},
+                  {"pin",JointKind::Revolute,{1,{1.,0.}},{2,{}}}};
+        d.contacts.push_back({{0,{3.,0.}},{2,{2.,0.}},{{0.,1.}},
+            [](Point2 delta){return delta[0]>=-.2;}});
+        PlanarMechanism slot(std::move(d));
+        require(slot.move_to(.3).valid(),"Guided rod cannot rotate");
+        const auto pin=slot.poses()[2].point({2.,0.});
+        near(pin[1],0.,1.e-8,"Pin left the slot axis");
+        near(pin[0],std::cos(.3)+std::sqrt(4.-std::pow(std::sin(.3),2)),1.e-8,"Wrong contact branch");
+        const auto accepted=slot.poses();
+        require(slot.move_to(.7).status==MotionStatus::LimitReached&&slot.poses()==accepted,"Slot limit published a failed pose");
+        require(slot.move_to(0.).valid(),"Slot could not back away from its limit");
+    }
     PlanarDefinition d;d.bodies={{"ground",{{12,-30},.8},true},{"lever",{{12,-30},1.1},false}};
     d.joints={{"pivot",JointKind::Revolute,{0,{}},{1,{}}}};
     PlanarMechanism lever(d);

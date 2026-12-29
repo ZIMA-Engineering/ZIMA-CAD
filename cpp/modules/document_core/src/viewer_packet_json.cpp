@@ -1,4 +1,5 @@
 #include <zima/document/streamed_viewer_packet.hpp>
+#include <zima/kernel/rolled_face_mesh.hpp>
 #include <zima/kernel/bspline_json.hpp>
 #include <zima/kernel/axis_display.hpp>
 #include <zima/kernel/exact_surface_json.hpp>
@@ -1437,6 +1438,11 @@ zima::kernel::BodyResult load_body_result(const nlohmann::json& source,
         if(result.mesh.triangles.size()%3!=0||
             result.mesh.triangle_references.size()!=result.mesh.triangles.size()/3)
             throw std::runtime_error("Viewer triangle references are not aligned");
+
+        // Older saved viewers can contain diagonals bridging an entire rolled corner.
+        if(std::ranges::any_of(face_references,[](const auto& face){
+                return zima::kernel::presentation::rolled_surface(face.contour_surface.get());}))
+            zima::kernel::presentation::refine_rolled_faces(result.mesh,.1);
 
         std::vector<zima::kernel::EdgeReference> edge_references;
         for(const auto& reference:resolve_cache_array(source.at("edge_references"),shared_arrays)) {

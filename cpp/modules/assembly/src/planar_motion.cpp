@@ -1,4 +1,5 @@
 #include <zima/assembly/planar_motion.hpp>
+#include <zima/assembly/point_support.hpp>
 #include <zima/assembly/mechanism_readiness.hpp>
 #include <zima/kernel/inertia.hpp>
 #include <cmath>
@@ -168,6 +169,26 @@ PreparedPlanarMotion::PreparedPlanarMotion(const AssemblySession& session,const 
             // owns motion. Keep checking the bearing and all other mates.
             if(row.mate_type==MateKind::GearTeeth)continue;
             if(released.contains({member.occurrence_id,row.id})||consumed.contains({member.occurrence_id,row.id}))continue;
+            if(row.mate_type==MateKind::PointCoincident&&point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+                const auto c=resolve_point_support(geometry,row);
+                if(!c)fail(MotionPreparationIssue::MissingReference,row.id);
+                if(norm(c->error(c->point))>position_tolerance)fail(MotionPreparationIssue::InvalidFrame,row.id);
+                const auto support_body=body_index(c->inverse?row.component_reference:row.target_reference);
+                const auto point_body=body_index(c->inverse?row.target_reference:row.component_reference);
+                const auto angle=definition.bodies[support_body].construction.angle;
+                mechanisms::PlanarPointSupport contact{local_point(support_body,c->point),local_point(point_body,c->point)};
+                const auto x=dot(c->direction,x_axis_),y=dot(c->direction,y_axis_),len=std::hypot(x,y);
+                if(!c->planar&&std::abs(dot(normal_,c->direction))>angle_tolerance)
+                    contact.normals={{1.,0.},{0.,1.}};
+                else if(len>angle_tolerance)
+                    contact.normals.push_back(rotate(c->planar?Point2{x/len,y/len}:Point2{-y/len,x/len},-angle));
+                if(c->project)contact.within_trim=[c=*c,angle,u=x_axis_,v=y_axis_](Point2 delta) {
+                    const auto d=rotate(delta,angle);
+                    return norm(c.error(add(c.point,add(scale(u,d[0]),scale(v,d[1])))))<=position_tolerance;
+                };
+                definition.contacts.push_back(std::move(contact));
+                continue;
+            }
             if(row.mate_type!=MateKind::PlaneCoincident||row.lower_limit||row.upper_limit)
                 fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
             const auto a=geometry.resolve_plane(row.component_reference),b=geometry.resolve_plane(row.target_reference);

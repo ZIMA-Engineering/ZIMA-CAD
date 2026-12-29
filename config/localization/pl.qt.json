@@ -1335,7 +1335,7 @@
   "The FEM constraints leave rigid-body motion.": "Więzy MES pozostawiają sztywny ruch bryły.",
   "The FEM constraints leave rigid-body motion or the calculation did not converge.": "Więzy MES pozostawiają sztywny ruch bryły lub obliczenia nie zbiegły się.",
   "Otáčet kolem kurzoru": "Orbit wokół kursora",
-  "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu": "Orbit wokół przycisku środkowego naciśnij pozycję na bieżącej głębokości widoku",
+  "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka": "Obracaj wokół punktu modelu pod kursorem w chwili naciśnięcia środkowego przycisku myszy",
   "Named views require a name, a rotation quaternion, zoom, pan, reference scale and center offset.": "Nazwany widok wymaga nazwy, Quaternion rotacyjny, zoom, Pan, skala odniesienia i środkowe przesunięcie.",
   "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.": "Wykresy w płaszczyznach profilu wskazują na grubość i jej bok. Grubość końcową oblicza się normalnie do powierzchni wyciągnięcie po profilach.",
   "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …": "W widoku, wybierz pierwszy punkt, a następnie sąsiadujący punkt ustawić kierunek. Profile połączyć 1 → 1, 2 → 2, Superior…",

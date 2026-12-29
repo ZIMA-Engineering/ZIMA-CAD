@@ -1,5 +1,7 @@
 #include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/assembly/edge_axis.hpp>
+#include <zima/kernel/plane_contact.hpp>
+#include <zima/assembly/point_support.hpp>
 #include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/cfd_study_storage.hpp>
 #include "scene_validation.hpp"
@@ -729,6 +731,8 @@ struct PlacementEquation {
     double value{};
     bool moving_plane{};
     bool cylinder_contact{};
+    std::function<Vec3(const PlacementPose&,Vec3,bool)> contact_error;
+    std::function<double(Vec3)> travel;
 };
 struct PlacementSystem { std::vector<PlacementEquation> constraints; double scale{1.0}; bool unresolved_contact{}; };
 Vec3 subtract(Vec3 a,Vec3 b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
@@ -988,6 +992,89 @@ bool has_gear_mate(const PartOccurrence& part) {
     return std::ranges::any_of(part.placement_references,[](const auto& r){return r.mate_type==MateKind::GearTeeth;});
 }
 
+// Every projector works in the support's original world frame. Motion of
+// the support instead of the point is handled by the inverse rigid transform.
+std::optional<PointSupport> point_support_in_scene(const AssemblyDocument& document,const kernel::ViewerMesh& scene,
+        const ComponentPlacementReference& row) {
+    if(row.mate_type!=MateKind::PointCoincident || !point_support_pair(row.component_reference.kind,row.target_reference.kind) ||
+            row.offset!=0. || row.lower_limit || row.upper_limit)return {};
+    const bool inverse=row.component_reference.kind!=MateReferenceKind::Point;
+    const auto& support=inverse?row.component_reference:row.target_reference;
+    const auto point=resolve_point_in_scene(inverse?row.target_reference:row.component_reference,scene);
+    if(point.status!=MateStatus::Valid)return {};
+    Vec3 origin{},direction{};
+    std::function<Vec3(Vec3)> project;
+    std::function<double(Vec3,Vec3)> travel;
+    std::optional<double> segment_length;
+    if(support.kind==MateReferenceKind::Face) {
+        const auto plane=resolve_plane_in_scene(support,scene);
+        const auto& path=support.instance_path.occurrence_ids;
+        if(plane.status!=MateStatus::Valid || path.empty())return {};
+        const auto* part=document.find_occurrence(path.front());
+        if(!part || part->source_missing || part->suppressed)return {};
+        const auto frame=placement_pose(part->placement);
+        auto local=support.instance_path;
+        local.occurrence_ids.erase(local.occurrence_ids.begin());
+        const auto contact=kernel::plane_contact(part->calculated_source,
+            {support.owner_id,support.semantic_key,local.encoded()});
+        if(!contact.nearest)return {};
+        origin=plane.plane.point;
+        direction=plane.plane.normal;
+        travel=[frame,limit=contact.travel_fraction](Vec3 a,Vec3 b) {
+            return limit(unrotate(frame.rotation,subtract(a,frame.position)),unrotate(frame.rotation,subtract(b,frame.position)));
+        };
+        project=[frame,contact=contact.nearest](Vec3 p) {
+            const auto local=unrotate(frame.rotation,subtract(p,frame.position));
+            return add(frame.position,multiply(frame.rotation,contact(local)));
+        };
+    } else {
+        const auto line=resolve_axis_in_scene(support,scene);
+        if(line.status!=MateStatus::Valid)return {};
+        origin=line.axis.point;
+        const auto magnitude=length(line.axis.direction);
+        if(!std::isfinite(magnitude)||magnitude<1.e-12)return {};
+        direction=scaled(line.axis.direction,1./magnitude);
+        const auto matches=[&](const auto& value) {
+            const auto& id=value.reference;
+            return id.instance_path==support.instance_path.encoded() && id.owner_id==support.owner_id &&
+                id.semantic_key==support.semantic_key;
+        };
+        // Datum axes are infinite. A line used as a coaxial reference
+        // remains a finite segment when paired with a point.
+        if(!std::ranges::any_of(scene.original_references.axes,matches)) {
+            const auto& edges=scene.original_references.edges;
+            const auto it=std::ranges::find_if(edges,matches);
+            if(it==edges.end()||!edge_axis(*it))return {};
+            const auto& ends=it->exact_spline?it->exact_spline->poles:it->points;
+            const auto span=length(subtract(ends.back(),ends.front()));
+            segment_length=span;
+            project=[origin,direction,span](Vec3 p) {
+                return add(origin,scaled(direction,std::clamp(dot(subtract(p,origin),direction),0.,span)));
+            };
+        }
+    }
+    const bool planar=support.kind==MateReferenceKind::Face;
+    return PointSupport{point.point,origin,direction,planar,inverse,std::move(project),segment_length,std::move(travel)};
+}
+
+bool prepare_point_support(const AssemblyDocument& document,const kernel::ViewerMesh& scene,
+        const ComponentPlacementReference& row,const PlacementPose& initial,
+        PlacementEquation& equation,Vec3& moving_point) {
+    auto resolved=point_support_in_scene(document,scene,row);
+    if(!resolved)return false;
+    moving_point=resolved->inverse?resolved->origin:resolved->point;
+    equation.target_point=resolved->inverse?resolved->point:resolved->origin;
+    if(resolved->travel)equation.travel=[limit=resolved->travel,p=resolved->point,reverse=resolved->inverse](Vec3 delta) {
+        return limit(p,reverse?subtract(p,delta):add(p,delta));
+    };
+    equation.contact_error=[c=std::move(*resolved),initial](const PlacementPose& pose,Vec3 delta,bool bounded) {
+        const auto offset=c.inverse?multiply(initial.rotation,unrotate(pose.rotation,scaled(delta,-1.))):delta;
+        const auto error=c.error(add(c.origin,offset),bounded);
+        return c.inverse?scaled(multiply(pose.rotation,unrotate(initial.rotation,error)),-1.):error;
+    };
+    return true;
+}
+
 PlacementSystem make_placement_system(const AssemblyDocument& document,const PartOccurrence& component) {
     PlacementSystem system;
     if(component.placement_references.empty()) return system;
@@ -1000,7 +1087,11 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
         PlacementEquation equation;equation.kind=row.mate_type;equation.value=row.offset;
         if(!std::isfinite(row.offset)) throw std::runtime_error("Hodnota vazby musí být konečné číslo.");
         Vec3 moving_point{},moving_direction{};
-        if(row.mate_type==MateKind::PointCoincident) {
+        if(row.mate_type==MateKind::PointCoincident && point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+            if(!prepare_point_support(document,reference_scene,row,pose,equation,moving_point)) {
+                system.unresolved_contact=true;continue;
+            }
+        } else if(row.mate_type==MateKind::PointCoincident) {
             const auto moving=resolve_point_in_scene(row.component_reference,reference_scene),target=resolve_point_in_scene(row.target_reference,reference_scene);
             if(moving.status!=MateStatus::Valid || target.status!=MateStatus::Valid) {
                 system.unresolved_contact=true;continue;
@@ -1063,14 +1154,15 @@ PlacementSystem make_placement_system(const AssemblyDocument& document,const Par
     }
     return system;
 }
-std::vector<double> placement_residuals(const PlacementSystem& system,const PlacementPose& pose,bool angles=true) {
+std::vector<double> placement_residuals(const PlacementSystem& system,const PlacementPose& pose,bool angles=true,bool bounded=true) {
     std::vector<double> values;
     const auto vector=[&](Vec3 v){values.insert(values.end(),{v.x,v.y,v.z});};
     for(const auto& equation:system.constraints) {
         if(!angles && equation.kind==MateKind::PlaneAngle)continue;
         const auto direction=multiply(pose.rotation,equation.direction);
         const auto delta=subtract(add(pose.position,multiply(pose.rotation,equation.point)),equation.target_point);
-        if(equation.kind==MateKind::PointCoincident) vector(scaled(delta,1/system.scale));
+        if(equation.contact_error)vector(scaled(equation.contact_error(pose,delta,bounded),1/system.scale));
+        else if(equation.kind==MateKind::PointCoincident) vector(scaled(delta,1/system.scale));
         else if(equation.kind==MateKind::Tangent) {
             values.push_back(((equation.moving_plane?-dot(delta,direction):dot(delta,equation.target_direction))-equation.value)/system.scale);
             if(equation.cylinder_contact)values.push_back(dot(direction,equation.target_direction));
@@ -1088,13 +1180,13 @@ std::vector<double> placement_residuals(const PlacementSystem& system,const Plac
     }
     return values;
 }
-Jacobian placement_jacobian(const PlacementSystem& system,const PlacementPose& pose,bool angles=true) {
-    Jacobian result(placement_residuals(system,pose,angles).size());
+Jacobian placement_jacobian(const PlacementSystem& system,const PlacementPose& pose,bool angles=true,bool bounded=true) {
+    Jacobian result(placement_residuals(system,pose,angles,bounded).size());
     constexpr double step=1e-6;
     for(int column=0;column<6;++column) {
         Motion motion{};motion[column]=1;
-        const auto plus=placement_residuals(system,step_pose(pose,motion,step,system.scale),angles);
-        const auto minus=placement_residuals(system,step_pose(pose,motion,-step,system.scale),angles);
+        const auto plus=placement_residuals(system,step_pose(pose,motion,step,system.scale),angles,bounded);
+        const auto minus=placement_residuals(system,step_pose(pose,motion,-step,system.scale),angles,bounded);
         for(std::size_t row=0;row<result.size();++row)result[row][column]=(plus[row]-minus[row])/(2*step);
     }
     return result;
@@ -1143,6 +1235,17 @@ ComponentPlacement solve_placement(const PlacementSystem& system,const PartOccur
     auto pose=placement_pose(component.placement);
     const auto cost=[](const std::vector<double>& residual){double sum{};for(double x:residual)sum+=x*x;return sum;};
     bool changed=false;
+    // A single point contact does not prescribe orientation. Apply its
+    // minimum translation and leave all three angular coordinates intact.
+    if(system.constraints.size()==1 && system.constraints.front().contact_error) {
+        const auto& eq=system.constraints.front();
+        const auto delta=subtract(add(pose.position,multiply(pose.rotation,eq.point)),eq.target_point);
+        const auto correction=eq.contact_error(pose,delta,true);
+        if(length(correction)>1.e-9) {
+            pose.position=subtract(pose.position,correction);
+            changed=true;
+        }
+    }
     double damping=1e-6;
     for(int iteration=0;iteration<100;++iteration) {
         const auto residual=placement_residuals(system,pose);
@@ -1182,7 +1285,7 @@ ComponentPlacement solve_placement(const PlacementSystem& system,const PartOccur
                     // origin can worsen a coincident point enough to hide the
                     // angular improvement. Also explore around each authored
                     // point contact, accepting only a lower full-system cost.
-                    for(const auto& equation:system.constraints)if(equation.kind==MateKind::PointCoincident) {
+                    for(const auto& equation:system.constraints)if(equation.kind==MateKind::PointCoincident && !equation.contact_error) {
                         auto pivoted=next;
                         pivoted.position=subtract(equation.target_point,multiply(next.rotation,equation.point));
                         const double pivot_cost=cost(placement_residuals(system,pivoted));
@@ -1824,7 +1927,31 @@ kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
     // retains the complete equations. This also prevents handle queries from
     // recursively generating their own annotation scene.
     for(auto& component:selected.components)component.placement_references.clear();
-    if(!document.cuts.empty())return selected.build_drawing_scene();
+    const auto scene=[&] {
+        auto result=selected.build_drawing_scene();
+        // A standalone layout sketch may not have any material result.
+        // Resolve its authored entities in their own current sketch frame.
+        for(const auto& sketch:document.sketches) {
+            if(sketch.suppressed || !std::ranges::any_of(references,[&](const auto& r) {
+                return r.target_reference.instance_path.occurrence_ids.empty() &&
+                    r.target_reference.owner_id==sketch.id;
+            }))continue;
+            if(const auto* feature=document.find_sketch_container(sketch.owner_container_id);
+                    feature && feature->suppressed)continue;
+            auto geometry=sketch.placement_reference_geometry();
+            const auto merge=[](auto& into,auto& from) {
+                for(auto& value:from)if(!std::ranges::any_of(into,[&](const auto& other) {
+                    return other.reference.instance_path.empty() &&
+                        other.reference.owner_id==value.reference.owner_id &&
+                        other.reference.semantic_key==value.reference.semantic_key;
+                }))into.push_back(std::move(value));
+            };
+            merge(result.original_references.edges,geometry.edges);
+            merge(result.original_references.points,geometry.points);
+        }
+        return result;
+    };
+    if(!document.cuts.empty())return scene();
     std::map<std::string,std::vector<document::ConstructionReference>> requested;
     const auto collect=[&](const MateReference& reference) {
         auto path=reference.instance_path;
@@ -1851,7 +1978,7 @@ kernel::ViewerMesh placement_reference_scene(const AssemblyDocument& document,
             input.mesh.original_references=selected_occurrence_references(component,found->second);
         component.calculated_source=std::move(input);
     }
-    return selected.build_drawing_scene();
+    return scene();
 }
 }
 
@@ -2037,6 +2164,18 @@ double AssemblyDocument::project_angular_drag_value(
     const auto cursor=subtract(add(ray_origin,scaled(ray_direction,parameter)),center);
     if(length(cursor)<=1e-12)throw std::invalid_argument("Assembly angular drag cursor is undefined");
     return std::atan2(dot(normal,cross(reference_direction,cursor)),dot(reference_direction,cursor))*180/std::numbers::pi;
+}
+
+kernel::Vec3 PointSupport::error(kernel::Vec3 p,bool bounded) const {
+    if(bounded&&project)return subtract(p,project(p));
+    const auto offset=subtract(p,origin);
+    const auto along=scaled(direction,dot(direction,offset));
+    return planar?along:subtract(offset,along);
+}
+
+std::optional<PointSupport> resolve_point_support(const AssemblyDocument& document,
+        const ComponentPlacementReference& row) {
+    return point_support_in_scene(document,placement_reference_scene(document,{row}),row);
 }
 
 PlaneResolution AssemblyDocument::resolve_plane(
@@ -2640,7 +2779,10 @@ zima::kernel::Vec3 AssemblyDocument::component_drag_translation(
     if (!component) throw std::invalid_argument("Assembly occurrence does not exist");
     if (component->grounded || has_gear_mate(*component)) return {};
     const auto system = make_placement_system(*this, *component);
-    auto jacobian = placement_jacobian(system, placement_pose(component->placement));
+    if(system.unresolved_contact)return {};
+    const auto pose=placement_pose(component->placement);
+    // Stops are unilateral. At an endpoint the user can still drag back.
+    auto jacobian = placement_jacobian(system,pose,true,false);
     // An origin handle requests translation. Rotational freedoms remain for
     // their angle controls; dragging must never rotate a seated component.
     for (int i=3;i<6;++i) { Motion row{}; row[i]=1; jacobian.push_back(row); }
@@ -2651,7 +2793,24 @@ zima::kernel::Vec3 AssemblyDocument::component_drag_translation(
         const double amount = motion_dot(requested,motion);
         for (int i=0;i<3;++i) projected[i] += amount*motion[i];
     }
-    return {projected[0],projected[1],projected[2]};
+    const Vec3 motion{projected[0],projected[1],projected[2]};
+    const auto admissible=[&](Vec3 shift) {
+        for(const auto& eq:system.constraints)if(eq.contact_error) {
+            const auto start=add(pose.position,multiply(pose.rotation,eq.point));
+            if(length(eq.contact_error(pose,subtract(add(start,shift),eq.target_point),true))>1.e-8)return false;
+        }
+        return true;
+    };
+    double fraction=1.;
+    for(const auto& eq:system.constraints)if(eq.travel)fraction=std::min(fraction,eq.travel(motion));
+    if(admissible(scaled(motion,fraction)))return scaled(motion,fraction);
+    // Keep coordinate locks and other mates intact even at a trim corner.
+    double lo=0.,hi=fraction;
+    for(int i=0;i<48;++i) {
+        const double mid=(lo+hi)*.5;
+        if(admissible(scaled(motion,mid)))lo=mid;else hi=mid;
+    }
+    return scaled(motion,lo);
 }
 
 int AssemblyDocument::remaining_degrees_of_freedom(const std::string& occurrence_id) const {
@@ -2693,7 +2852,7 @@ ComponentConstraintState AssemblyDocument::component_constraint_state(const std:
     const auto system = make_placement_system(*this, *component);
     if (system.constraints.empty()) return {};
     const auto pose = placement_pose(component->placement);
-    const auto basis = nullspace(placement_jacobian(system, pose));
+    const auto basis = nullspace(placement_jacobian(system, pose,true,false));
     ComponentConstraintState state;
     state.remaining_dof = static_cast<int>(basis.size());
     state.coordinate_free.fill(false);
@@ -3820,7 +3979,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
                 component.placement_references.push_back(
                     load_placement_reference(reference_json,conversion.source_version));
             }
-            if (component.placement_references.size() > 3) {
+            if (component.placement_references.size() > max_component_mates) {
                 throw std::runtime_error(
                     "Assembly component placement reference row limit exceeded");
             }

@@ -105,8 +105,14 @@ enum class MateReferenceKind { Face, Axis, Point, CylinderFace, SphereFace };
     return (is_round_surface_reference(a) && b == MateReferenceKind::Face) ||
         (is_round_surface_reference(b) && a == MateReferenceKind::Face);
 }
+inline constexpr std::size_t max_component_mates=4;
+[[nodiscard]] constexpr bool point_support_pair(MateReferenceKind a, MateReferenceKind b) {
+    using K=MateReferenceKind;
+    return (a==K::Point && (b==K::Face || b==K::Axis)) ||
+           (b==K::Point && (a==K::Face || a==K::Axis));
+}
 [[nodiscard]] constexpr bool compatible_reference_kinds(MateReferenceKind a, MateReferenceKind b) {
-    return a == b || (is_axis_reference(a) && is_axis_reference(b)) || round_plane_pair(a,b);
+    return a == b || (is_axis_reference(a) && is_axis_reference(b)) || round_plane_pair(a,b) || point_support_pair(a,b);
 }
 enum class MateKind {
     PlaneCoincident, AxisCoincident, PointCoincident, PlaneAngle, Tangent, GearTeeth
@@ -328,8 +334,7 @@ struct PartOccurrence {
     zima::kernel::BodySnapshot calculated_source;
     std::vector<OccurrenceSnapshot> nested_snapshot;
     // Placement references entered directly in this component's own
-    // Properties dialog (Python-style embedded reference table), capped at 3
-    // rows like Python's _retained_mate_rows(value[:3]). Populated rows
+    // Properties dialog. Populated rows
     // drive calculate_placement_references()'s ComponentPlacement solve.
     std::vector<ComponentPlacementReference> placement_references;
     // Source colour captured when the component is inserted or explicitly

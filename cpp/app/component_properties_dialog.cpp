@@ -77,6 +77,11 @@ void match_reference_type(zima::assembly::ComponentPlacementReference& row) {
     using namespace zima::assembly;
     if(row.mate_type==MateKind::GearTeeth)return;
     if(!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty() &&
+            point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+        row.mate_type=MateKind::PointCoincident;row.flip=false;row.offset=0.;row.offset_locked=true;
+        row.lower_limit.reset();row.upper_limit.reset();return;
+    }
+    if(!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty() &&
         round_plane_pair(row.component_reference.kind,row.target_reference.kind)) {
         if(row.mate_type!=MateKind::Tangent)row.flip=false;
         row.mate_type=MateKind::Tangent;row.offset=0;row.offset_locked=true;
@@ -297,7 +302,7 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     content_layout()->addLayout(form);
 
     // Embedded placement reference table -- Python reference design
-    // (AssemblyComponentPropertiesDialog): up to 3 rows entered directly in
+    // (AssemblyComponentPropertiesDialog): up to four rows entered directly in
     // THIS dialog rather than via separate Mate commands + a "Vazby" tree
     // branch. Columns: [indicator, component reference, target reference,
     // mate type, offset/angle, flip].
@@ -341,7 +346,7 @@ ComponentPropertiesDialog::ComponentPropertiesDialog(
     placement_table_->verticalHeader()->setDefaultSectionSize(34);
     placement_table_->verticalHeader()->setMinimumSectionSize(34);
     placement_table_->setFixedHeight(
-        placement_table_->horizontalHeader()->sizeHint().height() + 3 * 34 +
+        placement_table_->horizontalHeader()->sizeHint().height() + int(assembly::max_component_mates) * 34 +
         placement_table_->frameWidth() * 2);
     zima::ui::install_reference_cell_delegate(placement_table_);
     content_layout()->addWidget(placement_table_);
@@ -442,6 +447,11 @@ void ComponentPropertiesDialog::set_solved_placement(
         field->setEnabled(state.coordinate_free[i]);
     }
     freedom_->setText(tr("Zbývající stupně volnosti: %1").arg(state.remaining_dof));
+    if(fully_constrained_!=(state.remaining_dof==0)) {
+        fully_constrained_=state.remaining_dof==0;
+        if(active_reference_index_&&!accepts_reference_row(*active_reference_index_))active_reference_index_.reset();
+        refresh_placement_table();
+    }
 }
 
 void ComponentPropertiesDialog::set_placement_error(const QString& message) {
@@ -723,7 +733,7 @@ bool ComponentPropertiesDialog::set_placement_reference(
     std::size_t index, bool component_side,
     zima::assembly::MateReference reference, const QString& label,
     std::optional<bool> initial_flip) {
-    if (index >= 3) return false;
+    if (!accepts_reference_row(index)) return false;
     const bool tooth=reference.kind==assembly::MateReferenceKind::Face&&assembly::is_tooth_flank_key(reference.semantic_key);
     const bool gear_row=index<placement_references_.size()&&placement_references_[index].mate_type==assembly::MateKind::GearTeeth;
     if(tooth&&!gear_row) {
@@ -760,7 +770,7 @@ bool ComponentPropertiesDialog::set_placement_reference(
         row.lower_limit.reset();row.upper_limit.reset();
     } else {
         match_reference_type(row);
-        if (initial_flip && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
+        if (initial_flip && row.mate_type!=assembly::MateKind::PointCoincident && row.mate_type != zima::assembly::MateKind::PlaneAngle) row.flip = *initial_flip;
     }
     const bool complete=!row.component_reference.owner_id.empty() && !row.target_reference.owner_id.empty();
     if(complete&&!tooth) {
@@ -780,7 +790,7 @@ bool ComponentPropertiesDialog::set_placement_reference(
 
 void ComponentPropertiesDialog::set_placement_references(
     std::vector<zima::assembly::ComponentPlacementReference> references) {
-    if (references.size() > 3) return;
+    if (references.size() > assembly::max_component_mates) return;
     for (auto& row : references) match_reference_type(row);
     placement_references_ = std::move(references);
     capture_reference_value_.fill(false);
@@ -943,10 +953,8 @@ void ComponentPropertiesDialog::refresh_placement_table() {
     component_inspection_buttons_.fill(nullptr);
     target_inspection_buttons_.fill(nullptr);
     placement_table_->setRowCount(0);
-    // Offer one more empty row than currently populated, capped at 3 rows,
-    // matching Python's _retained_mate_rows(value[:3]) row cap.
-    const std::size_t visible = std::min<std::size_t>(3,
-        placement_references_.size() + 1);
+    const auto visible=placement_references_.size()+
+        std::size_t(accepts_reference_row(placement_references_.size()));
     for (std::size_t index = 0; index < visible; ++index) {
         placement_table_->insertRow(static_cast<int>(index));
         const bool populated = index < placement_references_.size();
@@ -994,7 +1002,10 @@ void ComponentPropertiesDialog::refresh_placement_table() {
 
         const bool teeth=row.mate_type==assembly::MateKind::GearTeeth;
         auto* mate_type = new QComboBox(placement_table_);
-        if(teeth)mate_type->addItem(tr(mate_type_label(row.mate_type)),static_cast<int>(row.mate_type));
+        const bool point_support=populated && !row.component_reference.owner_id.empty() &&
+            !row.target_reference.owner_id.empty() &&
+            assembly::point_support_pair(row.component_reference.kind,row.target_reference.kind);
+        if(teeth||point_support)mate_type->addItem(tr(mate_type_label(row.mate_type)),static_cast<int>(row.mate_type));
         else
         for (const auto kind : {zima::assembly::MateKind::PlaneCoincident,
                 zima::assembly::MateKind::AxisCoincident,
@@ -1013,11 +1024,11 @@ void ComponentPropertiesDialog::refresh_placement_table() {
             static_cast<int>(row.mate_type)));
         const auto& direction_source=row.component_reference.owner_id.empty()
             ?row.target_reference:row.component_reference;
-        if(!teeth&&(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face)) {
+        if(!teeth&&!point_support&&(direction_source.owner_id.empty() || direction_source.kind==zima::assembly::MateReferenceKind::Face)) {
             mate_type->addItem(tr("Směr"),direction_type);
             if(direction_reference(row))mate_type->setCurrentIndex(mate_type->findData(direction_type));
         }
-        mate_type->setEnabled(populated&&!teeth);
+        mate_type->setEnabled(populated&&!teeth&&!point_support);
         mate_type_combos_[index] = mate_type;
         placement_table_->setCellWidget(static_cast<int>(index), 3, mate_type);
         connect(mate_type, &QComboBox::currentIndexChanged, this,
@@ -1087,7 +1098,7 @@ void ComponentPropertiesDialog::refresh_placement_table() {
         // coincident or angle -- all of them resolve a direction/normal);
         // PointCoincident carries the field but it is always a no-op there,
         // matching ConstructionReference::flip's semantics.
-        const bool flip_enabled = populated && !teeth && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
+        const bool flip_enabled = populated && !teeth && !point_support && (tangent || (row.component_reference.kind!=zima::assembly::MateReferenceKind::SphereFace && row.target_reference.kind!=zima::assembly::MateReferenceKind::SphereFace));
         auto* flip_button = zima::ui::build_reference_row_flip_button(
             flip_enabled, row.flip,
             [this, index](bool value) {

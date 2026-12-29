@@ -80,13 +80,10 @@ struct Segment {
 };
 
 Blend identify(const Segment& s,const TopoDS_Face& support,const BRepAdaptor_Curve& c,bool reversed){
-    const BRepAdaptor_Surface surface(support);
-    if(surface.GetType()!=GeomAbs_BSplineSurface||std::abs(s.tangent.Dot(s.last_tangent))>1.e-10)
+    if(!is_blend_path_support(support)||std::abs(s.tangent.Dot(s.last_tangent))>1.e-10)
         throw std::invalid_argument(route_error);
-    auto surf=surface.BSpline();
+    auto surf=BRepAdaptor_Surface(support).BSpline();
     const int n=surf->UDegree();
-    if((n!=4&&n!=6&&n!=8)||surf->VDegree()!=1||surf->NbUPoles()!=n+1||surf->NbVPoles()!=2||
-       surf->IsURational()||surf->IsVRational())throw std::invalid_argument(route_error);
     const auto delta=gp_Vec(s.start,s.end);
     Blend rail{unsigned(n/2),delta.Dot(s.tangent),s.start,s.tangent,s.last_tangent};
     if(rail.setback<=1.e-7||std::abs(rail.t0.Dot(s.b))>1.e-10||std::abs(rail.t1.Dot(s.b))>1.e-10)
@@ -494,6 +491,14 @@ OcctPlanarEdgeFilletResult occt_variable_fillet(const TopoDS_Shape& input,
         double r0,double r1,double tolerance) {
     return path_cut(input,edges,start,r0,r1,tolerance);
 }
+bool is_blend_path_support(const TopoDS_Face& face) {
+    const BRepAdaptor_Surface surface(face);
+    if(surface.GetType()!=GeomAbs_BSplineSurface)return false;
+    const auto n=surface.UDegree();
+    return (n==4||n==6||n==8)&&surface.VDegree()==1&&surface.NbUPoles()==n+1&&surface.NbVPoles()==2&&
+        !surface.IsURational()&&!surface.IsVRational();
+}
+
 std::optional<OcctPlanarEdgeChamferResult> blend_path_chamfer(
         const TopoDS_Shape& input,std::span<const OcctPlanarEdgeChamferSelection> selected,
         OcctPlanarEdgeChamferMode mode,double a,double other,double tol,

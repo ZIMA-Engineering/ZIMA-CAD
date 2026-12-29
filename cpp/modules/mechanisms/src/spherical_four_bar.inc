@@ -171,6 +171,7 @@ MotionResult TransmissionMechanism::move_spherical(std::size_t driver,double inp
             if(!finite(rel.translation)||result.position_error>d.position_tolerance||result.angle_error>tol)
                 return {MotionStatus::NoConvergence};
         }
+        if(!d.contacts_satisfied(poses_,trial_poses_))return {MotionStatus::LimitReached};
     }
     coordinates_.swap(trial_coordinates_);poses_.swap(trial_poses_);result.steps=count;
     return result;

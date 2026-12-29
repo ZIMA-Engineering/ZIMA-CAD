@@ -99,8 +99,16 @@ PlanarMechanism::PlanarMechanism(PlanarDefinition definition) : definition_(std:
             joint.axis[0]/=size;joint.axis[1]/=size;
         }
     }
-    for(std::size_t pass=0;pass<d.bodies.size();++pass)for(const auto& j:d.joints)
-        if(reached[j.first.body]||reached[j.second.body])reached[j.first.body]=reached[j.second.body]=true;
+    for(const auto& c:d.contacts) {
+        if(!valid_point(c.anchor)||!valid_point(c.point)||c.anchor.body==c.point.body||
+                std::ranges::any_of(c.normals,[](Point2 n){return !finite(n)||std::abs(length(n)-1.)>1.e-9;}))
+            throw std::invalid_argument("Invalid planar point support");
+    }
+    const auto connect=[&](std::size_t a,std::size_t b){if(reached[a]||reached[b])reached[a]=reached[b]=true;};
+    for(std::size_t pass=0;pass<d.bodies.size();++pass) {
+        for(const auto& j:d.joints)connect(j.first.body,j.second.body);
+        for(const auto& c:d.contacts)if(!c.normals.empty())connect(c.anchor.body,c.point.body);
+    }
     if(std::ranges::any_of(reached,[](bool r){return !r;}))throw std::invalid_argument("Mechanism must be connected to ground");
     for(const auto& branch:d.branches) {
         if(!valid_point(branch.first)||!valid_point(branch.second)||!valid_point(branch.third))throw std::invalid_argument("Invalid branch anchors");
@@ -127,7 +135,8 @@ double PlanarMechanism::coordinate(const std::vector<PlanarPose>& poses, std::si
 double PlanarMechanism::coordinate(std::size_t joint) const {return coordinate(poses_,joint);}
 
 void PlanarMechanism::evaluate(const std::vector<PlanarPose>& poses,double input,Evaluation& out) const {
-    const auto& d=definition_;const auto rows=d.joints.size()*2+1;
+    const auto& d=definition_;auto rows=d.joints.size()*2+1;
+    for(const auto& c:d.contacts)rows+=c.normals.size();
     out.residual.assign(rows,0.);out.jacobian.assign(rows*variables_,0.);
     out.position_error=out.angle_error=0.;
     const auto entry=[&](std::size_t row,std::size_t body,Point2 translation,double rotation) {
@@ -167,9 +176,29 @@ void PlanarMechanism::evaluate(const std::vector<PlanarPose>& poses,double input
             }else axial(row,rotate(j.axis,a.angle),input);
         }
     }
+    auto row=d.joints.size()*2;
+    for(const auto& contact:d.contacts) {
+        const auto first=contact.anchor.body,second=contact.point.body;
+        const auto& a=poses[first];const auto& b=poses[second];
+        const auto delta=minus(b.point(contact.point.local),a.point(contact.anchor.local));
+        const auto da=perpendicular(rotate(contact.anchor.local,a.angle));
+        const auto db=perpendicular(rotate(contact.point.local,b.angle));
+        for(auto n:contact.normals) {
+            n=rotate(n,a.angle);
+            position(row,dot(n,delta));
+            entry(row,first,{-n[0],-n[1]},(dot(perpendicular(n),delta)-dot(n,da))/d.length_scale);
+            entry(row,second,n,dot(n,db)/d.length_scale);
+            ++row;
+        }
+    }
 }
 
 MotionStatus PlanarMechanism::admissible(const std::vector<PlanarPose>& poses) const {
+    for(const auto& c:definition_.contacts)if(c.within_trim) {
+        const auto& a=poses[c.anchor.body];
+        const auto delta=minus(poses[c.point.body].point(c.point.local),a.point(c.anchor.local));
+        if(!c.within_trim(rotate(delta,-a.angle)))return MotionStatus::LimitReached;
+    }
     for(const auto& p:poses)if(!finite(p.origin)||!std::isfinite(p.angle))return MotionStatus::InvalidInput;
     for(std::size_t i=0;i<definition_.joints.size();++i) {
         const auto& j=definition_.joints[i];const auto value=coordinate(poses,i);

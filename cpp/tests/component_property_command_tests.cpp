@@ -202,6 +202,85 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     set(second,{{"placement_references",Json::array()},{"placement",{{"rotation_x_deg",0},{"rotation_y_deg",0},{"rotation_z_deg",0}}}});
     const auto z_min_key=test::profile_key(live.open_part(source)->session.document(),box,"z_min");
     const auto z_max_key=test::profile_key(live.open_part(source)->session.document(),box,"z_max");
+    {
+        const auto calls=kernel::body_calculation_count.load();
+        const auto& part=live.open_part(source)->session.document();
+        const auto key=[&](const std::string& selector){return test::profile_key(part,box,selector);};
+        const auto mixed=[&](Json point,Json support,const char* kind) {
+            point["kind"]="point";support["kind"]=kind;
+            return Json{{"kind","point_coincident"},{"component",point},{"target",support}};
+        };
+        const auto zero=ref(second,source+":origin","origin:point");
+        const auto& session=live.open_assembly(id)->session;
+        const auto apply=[&](const Json& r){set(second,{{"placement_references",Json::array({r})}});};
+        const auto reset=[&](double x,double y,double z){
+            set(second,{{"placement_references",Json::array()}});
+            set(second,{{"placement",{{"x_mm",x},{"y_mm",y},{"z_mm",z}}}});
+        };
+        reset(53,12,39);
+        const auto axis_contact=mixed(zero,ref(first,source+":origin","origin:axis:x"),"axis");
+        apply(axis_contact);
+        near(current(second).placement.x,53);near(current(second).placement.y,11);near(current(second).placement.z,12);
+        require(session.document().remaining_degrees_of_freedom(second)==4,"Point on axis should permit sliding and three rotations");
+        near(session.document().component_drag_translation(second,{300,100,0}).x,300);
+        const auto edge=key("edge:x_min:y_min:z_max--x_max:y_min:z_max");
+        apply(mixed(zero,ref(first,box,edge),"axis"));
+        near(current(second).placement.x,15);near(current(second).placement.y,1);near(current(second).placement.z,27);
+        near(session.document().component_drag_translation(second,{32,0,0}).x,0);
+        near(session.document().component_drag_translation(second,{-32,4,0}).x,-10);
+        near(session.document().component_drag_translation(second,{-2,0,0}).x,-2);
+        auto reverse=mixed(ref(first,source+":origin","origin:point"),ref(second,box,edge),"axis");
+        std::swap(reverse["component"],reverse["target"]);apply(reverse);
+        near(current(second).placement.y,21);near(current(second).placement.z,-3);
+        reset(29,13,38);
+        const auto face=mixed(zero,ref(first,box,z_max_key),"face");
+        apply(face);
+        near(current(second).placement.x,15);near(current(second).placement.y,13);near(current(second).placement.z,27);
+        require(session.document().remaining_degrees_of_freedom(second)==5,"Planar stop prevented inward motion");
+        near(session.document().component_drag_translation(second,{-2,0,6}).x,-2);
+        near(session.document().component_drag_translation(second,{0,20,6}).y,8);
+        auto sketch_doc=session.document();
+        auto sketch=sketcher::Sketch::create_default();
+        const auto segment=sketch.add_segment(2.,2.,8.,2.);
+        sketch_doc.insert_sketch(sketch);
+        auto* moving=sketch_doc.find_occurrence(second);
+        auto& support=moving->placement_references.front().target_reference;
+        support={assembly::MateReferenceKind::Axis,{},sketch.id,"segment:"+segment};
+        sketch_doc.calculate_placement_references();
+        moving=sketch_doc.find_occurrence(second);
+        require(moving->placement_valid,"Sketch segment contact unresolved");
+        near(moving->placement.x,8);near(moving->placement.y,2);near(moving->placement.z,0);
+        const auto retained=moving->placement;
+        moving->placement_references.front().target_reference.semantic_key="segment:missing";
+        sketch_doc.calculate_placement_references();
+        moving=sketch_doc.find_occurrence(second);
+        require(!moving->placement_valid&&moving->placement==retained,"Lost segment moved the component");
+        reset(10,11,12);
+        const auto vertex=[&](const std::string& location){return ref(second,box,key("vertex:"+location));};
+        auto contacts=Json::array({
+            mixed(vertex("x_min:y_max:z_max"),ref(first,box,key("x_min")),"face"),
+            mixed(vertex("x_min:y_min:z_max"),ref(first,box,key("y_min")),"face"),
+            mixed(vertex("x_max:y_min:z_min"),ref(first,box,z_min_key),"face")});
+        set(second,{{"placement_references",contacts}});
+        require(session.document().remaining_degrees_of_freedom(second)==3,"Three independent point-plane constraints should leave three freedoms");
+        const auto corner=key("vertex:x_min:y_min:z_min");
+        contacts.push_back(mixed(ref(second,box,corner),ref(first,box,corner),"point"));
+        set(second,{{"placement_references",contacts}});
+        const auto complete=current(second).placement_references;
+        require(complete.size()==4&&session.document().remaining_degrees_of_freedom(second)==0,"Fourth contact did not finish placement");
+        const auto file=dir/"four-contacts.asmz";
+        session.document().save(file);
+        auto reopened=assembly::AssemblyDocument::load(file);
+        reopened.calculate_placement_references();
+        require(reopened.find_occurrence(second)->placement_valid&&reopened.find_occurrence(second)->placement_references==complete&&
+            reopened.remaining_degrees_of_freedom(second)==0,"Four contact placement was lost on reload");
+        run(host,"undo");require(current(second).placement_references.size()==3,"Fourth row Undo failed");
+        run(host,"redo");require(current(second).placement_references==complete,"Fourth row Redo failed");
+        auto impossible=face;impossible["target"]["key"]=z_min_key;
+        rejected({{"placement_references",Json::array({face,impossible})}});
+        reset(10,11,12);
+        require(kernel::body_calculation_count.load()==calls,"Point support edit recalculated material");
+    }
     Json faces={{"kind","plane_coincident"},{"component",ref(second,box,z_min_key)},{"target",ref(first,box,z_max_key)},{"offset",3},{"flip",true}};
     set(second,{{"placement_references",Json::array({faces})}});near(current(second).placement.z,45);
     const auto rows=get(second).at("placement_references");set(second,{{"placement_references",rows}});
@@ -232,7 +311,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     broken=faces;broken["target"]["kind"]="axis";rejected({{"placement_references",Json::array({broken})}},"invalid_reference");
     broken=axis;broken["offset"]=1;rejected({{"placement_references",Json::array({broken})}},"invalid_arguments");
     broken=faces;broken["flip"]="true";rejected({{"placement_references",Json::array({broken})}},"invalid_arguments");
-    rejected({{"placement_references",Json::array({faces,faces,faces,faces})}},"invalid_arguments");
+    rejected({{"placement_references",Json::array({faces,faces,faces,faces,faces})}},"invalid_arguments");
     rejected({{"placement_references",Json::array({faces,row("plane_coincident","origin:plane:xy",0)})}});
     for(const auto& values:{Json{{"x_mm",1000001}},Json{{"rotation_x_deg",181}},Json{{"x_mm","1"}},Json{{"unknown",0}},Json::object()})rejected({{"placement",values}});
     rejected({{"name","   "}});rejected({{"visible","yes"}});rejected(Json::object());

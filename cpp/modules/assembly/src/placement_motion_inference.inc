@@ -32,10 +32,16 @@ std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion
         if(d.bodies[child].grounded)continue;
         const auto& part=*geometry.find_occurrence(id);const auto& relaxed=*mobility.find_occurrence(id);
         const ComponentPlacementReference *bearing=nullptr,*point=nullptr,*coordinate=nullptr,*linear=nullptr;
+        std::optional<PointSupport> guide;
         for(const auto& row:part.placement_references) {
             if(body(row.component_reference)!=child)fail(MotionPreparationIssue::InvalidDefinition,row.id);
             if(row.mate_type==MateKind::AxisCoincident&&!bearing)bearing=&row;
-            if(row.mate_type==MateKind::PointCoincident&&!point)point=&row;
+            if(row.mate_type==MateKind::PointCoincident) {
+                if(point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+                    const auto contact=retain_point_support(d,geometry,row,child,body(row.target_reference));
+                    if(!guide)guide=contact;
+                }else if(!point)point=&row;
+            }
             if(row.mate_type==MateKind::PlaneCoincident&&!row.offset_locked&&(row.lower_limit||row.upper_limit)) {
                 if(linear)fail(MotionPreparationIssue::UnsupportedReference,row.id);linear=&row;
             }
@@ -58,7 +64,11 @@ std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion
                 norm(cross(sub(a.axis.point,b.axis.point),direction))>linear_tolerance)fail(MotionPreparationIssue::InvalidFrame,bearing->id);
             const auto at=std::ranges::find(relaxed.placement_references,bearing->id,&ComponentPlacementReference::id);
             const bool rotates=mobility.component_axis_rotation(id,std::size_t(at-relaxed.placement_references.begin()),.5).has_value();
-            const bool slides=norm(sub(mobility.component_drag_translation(id,direction),direction))<linear_tolerance;
+            const auto allows_slide=[&](double sign) {
+                const auto probe=scale(direction,sign*(guide?1.e-4:1.));
+                return norm(sub(mobility.component_drag_translation(id,probe),probe))<linear_tolerance;
+            };
+            const bool slides=allows_slide(1.)||(guide&&allows_slide(-1.));
             if(freedom==0)descriptor.kind=DerivedJointKind::Fixed;
             else if(freedom==1&&rotates)descriptor.kind=DerivedJointKind::Revolute;
             else if(freedom==1&&slides)descriptor.kind=DerivedJointKind::Prismatic;
@@ -72,6 +82,17 @@ std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion
             if(freedom==3)descriptor.kind=DerivedJointKind::Spherical;
             else if(freedom==0)descriptor.kind=DerivedJointKind::Fixed;
             else fail(MotionPreparationIssue::UnsupportedReference,point->id);
+        }else if(guide&&freedom==(guide->planar?5:4)) {
+            // A ball joint on a translating base, with one or two independent
+            // slides. Persist the original placement binding for regeneration.
+            center=guide->point;
+            descriptor.kind=DerivedJointKind::Spherical;
+        }else if(guide&&freedom==1&&!guide->planar) {
+            center=guide->point;direction=guide->direction;
+            const auto slide=mobility.component_drag_translation(id,scale(direction,1.e-4));
+            const auto back=mobility.component_drag_translation(id,scale(direction,-1.e-4));
+            if(std::max(norm(slide),norm(back))<1.e-5)fail(MotionPreparationIssue::UnsupportedReference,id);
+            descriptor.kind=DerivedJointKind::Prismatic;
         }else if(freedom==0)descriptor.kind=DerivedJointKind::Fixed;
         else fail(MotionPreparationIssue::UnsupportedReference,id);
         if(descriptor.kind==DerivedJointKind::Spherical&&(coordinate||linear))fail(MotionPreparationIssue::UnsupportedReference,id);
@@ -80,6 +101,7 @@ std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion
         // Other cross-link constraints are never silently released.
         for(const auto& row:part.placement_references) {
             const auto target=body(row.target_reference);
+            if(row.mate_type==MateKind::PointCoincident&&point_support_pair(row.component_reference.kind,row.target_reference.kind))continue;
             if(target!=parent&&!(d.bodies[target].grounded&&d.bodies[parent].grounded)) {
                 if(target!=world||!bearing||row.mate_type!=MateKind::PlaneCoincident||row.lower_limit||row.upper_limit)fail(MotionPreparationIssue::UnreleasedConstraint,row.id);
                 const auto p=geometry.resolve_plane(row.target_reference);
@@ -153,11 +175,36 @@ std::optional<MechanismFollower> PreparedSpatialMotion::prepare_placement_motion
                     break;
                 }
             }
+            const auto slides=[&](bool after) {
+                if(!guide||point||guide->inverse!=after)return;
+                const auto n=guide->direction;
+                const auto u=guide->planar?unit(cross(n,std::abs(n.z)<.9?Vec3{0,0,1}:Vec3{0,1,0}),id):n;
+                const auto count=guide->planar?2:1;
+                for(int k=0;k<count;++k) {
+                    const bool last=after&&k+1==count;
+                    const auto b=last?child:d.bodies.size();
+                    if(!last)d.bodies.push_back({descriptor.id+":contact"+std::to_string(k),d.bodies[child].construction,false});
+                    const auto axis=k?cross(n,u):u;
+                    append(a,b,axis,mechanisms::JointKind::Prismatic,false,":contact"+std::to_string(k));
+                    if(guide->segment_length) {
+                        auto& j=d.joints.back();
+                        const auto t=dot(sub(center,guide->origin),n);
+                        j.lower=after?t-*guide->segment_length:-t;
+                        j.upper=after?t:*guide->segment_length-t;
+                        j.lower=std::min(*j.lower,0.);j.upper=std::max(*j.upper,0.);
+                    }
+                    descriptor.coordinates.pop_back();
+                    a=b;
+                }
+            };
+            slides(false);
             for(int i=0;i<3;++i) {
-                const auto b=i==2?child:d.bodies.size();if(i!=2)d.bodies.push_back({descriptor.id+":frame"+std::to_string(i),d.bodies[child].construction,false});
+                const bool last=i==2&&!(guide&&!point&&guide->inverse);
+                const auto b=last?child:d.bodies.size();if(!last)d.bodies.push_back({descriptor.id+":frame"+std::to_string(i),d.bodies[child].construction,false});
                 const auto axis=d.bodies[parent].construction.direction(i==0?Vec3{1,0,0}:i==1?Vec3{0,1,0}:Vec3{0,0,1});
                 append(a,b,axis,mechanisms::JointKind::Revolute,false,i==2?"":":"+std::to_string(i));a=b;
             }
+            slides(true);
         }else {
             auto a=parent;
             if(descriptor.kind==DerivedJointKind::Cylindrical) {

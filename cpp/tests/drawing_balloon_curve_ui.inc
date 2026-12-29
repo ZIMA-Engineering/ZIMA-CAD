@@ -21,7 +21,7 @@ void verify_balloon_continuous_curve_ui() {
         return QPointF(box.right()-view.x*scale+p.x*view.scale*scale,box.bottom()-view.y*scale-p.y*view.scale*scale);};
     const auto begin=[&](){action->trigger();flush();auto* p=properties();check(p,"Continuous balloon properties missing");
         if(p->choosing_view())pick(canvas,point({50,40}));check(p->view_id()==view.id,"Continuous balloon chose another view");
-        p->findChild<QPushButton*>("drawingBalloonAdd")->click();return p;};
+        check(p->entering(),"View selection must start attachment entry");return p;};
     const auto verify_anchor=[](const DrawingSheet& sheet,const DrawingBalloon& balloon,Point2 at,int number){
         const auto value=evaluate_balloon(sheet,balloon);check(!value.unresolved&&value.anchor&&value.item_number==number,
             "Continuous balloon lost its exact BOM occurrence");
@@ -32,6 +32,35 @@ void verify_balloon_continuous_curve_ui() {
     };
     const double t=.31*std::numbers::pi;
     const std::array<Point2,3> targets{{{23,0},{50+20*std::cos(t),40+20*std::sin(t)},{17.3,98.65}}};
+    {
+        const auto revision=state->revision();auto* p=begin();
+        auto* table=p->findChild<QTableWidget*>("drawingBalloonReferences");
+        check(table&&table->rowCount()==3,"Missing balloon reference rows");
+        const auto clear=[&](int row){
+            auto* button=table->cellWidget(row,0)->findChild<QPushButton*>();
+            check(button&&button->isVisible(),"Missing active balloon reset");button->click();flush();
+        };
+        pick(canvas,point(targets[0]));clear(1);
+        check(p->entering()&&p->staged_sheet().balloons.empty(),"Attachment reset left a phantom balloon");
+        for(std::size_t i=0;i<targets.size();++i){
+            pick(canvas,point(targets[i]));
+            check(p->placing(),"Continuous entry missed an edge");
+            pick(canvas,point({targets[i].x+12,targets[i].y+22}));
+            check(p->entering()&&p->staged_sheet().balloons.size()==i+1,"Position did not restart attachment entry");
+            verify_anchor(p->staged_sheet(),p->staged_sheet().balloons.back(),targets[i],i==1?2:1);
+        }
+        clear(0);check(p->choosing_view()&&p->staged_sheet().balloons.size()==3,"View reset erased balloons");
+        pick(canvas,point({50,40}));pick(canvas,point(targets[1]));
+        mouse(canvas,QEvent::MouseButtonPress,point(targets[1]),Qt::MiddleButton,Qt::MiddleButton);
+        mouse(canvas,QEvent::MouseButtonRelease,point(targets[1]),Qt::MiddleButton,Qt::NoButton);
+        check(!p->placing()&&!p->entering()&&p->staged_sheet().balloons.size()==3,"Short middle click committed incomplete pair");
+        check(state->revision()==revision,"Balloon batch committed early");
+        p->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+        const auto values=state->document().sheets.front().balloons;
+        check(values.size()==3&&state->undo()&&state->document().sheets.front().balloons.empty(),"Batch Undo failed");
+        check(state->redo()&&state->document().sheets.front().balloons==values&&state->undo(),"Batch Redo failed");
+        window.edit_workspace_document(doc.document_id);flush();
+    }
     for(std::size_t i=0;i<targets.size();++i) {
         const auto previous=state->document().sheets.front().balloons;const auto revision=state->revision();
         auto* p=begin();pick(canvas,point(targets[i]));check(p->placing(),"General curve contact did not create a balloon preview");

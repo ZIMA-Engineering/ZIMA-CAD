@@ -1335,7 +1335,7 @@
   "The FEM constraints leave rigid-body motion.": "Vazby FEM umožňují pohyb tuhého tělesa.",
   "The FEM constraints leave rigid-body motion or the calculation did not converge.": "Vazby FEM umožňují pohyb tuhého tělesa nebo výpočet nekonvergoval.",
   "Otáčet kolem kurzoru": "Otáčet kolem kurzoru",
-  "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu": "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu",
+  "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka": "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka",
   "Named views require a name, a rotation quaternion, zoom, pan, reference scale and center offset.": "Pojmenované pohledy vyžadují název, kvaternion natočení, přiblížení, posun, referenční měřítko a odsazení středu.",
   "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.": "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.",
   "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …": "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …",

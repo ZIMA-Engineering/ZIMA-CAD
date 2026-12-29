@@ -749,6 +749,14 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     ? next.build_scene()
                     : workspace_.build_scene_with_assembly_override(
                         workspace_.displayed_document_id(), reference_scene_prefix, next);
+                if(reference_scene_prefix.occurrence_ids.empty())for(const auto& sketch:next.sketches) {
+                    const auto* owner=next.find_sketch_container(sketch.owner_container_id);
+                    if(!owner||owner->suppressed||sketch.suppressed)continue;
+                    auto wire=sketch.viewer_mesh();
+                    sketch.filter_hidden_3d_geometry(wire);
+                    keep_only_inactive_sketch_profile(wire,owner->id);
+                    append_mesh(scene,std::move(wire));
+                }
                 // Keep the command's temporary coordinates out of the native
                 // packet even when passive siblings have mate dimensions.
                 const bool overlay_dimensions=std::ranges::all_of(scene.dimensions,[](const auto& dimension) {

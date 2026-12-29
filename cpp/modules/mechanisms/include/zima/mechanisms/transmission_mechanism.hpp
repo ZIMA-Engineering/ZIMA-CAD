@@ -46,6 +46,14 @@ struct TransmissionDefinition {
     // Articulated chains expose each uncoupled coordinate. The single-drive
     // transmission contract keeps rejecting extra freedoms by default.
     bool independent_inputs{};
+    // Prepared in body-local frames by the assembly adapter. Check the
+    // complete coupled trial before publishing any joint coordinate.
+    using Frames=std::vector<kernel::RigidTransform>;
+    std::vector<std::function<bool(const Frames&,const Frames&)>> contacts;
+    [[nodiscard]] bool contacts_satisfied(const Frames& from,const Frames& poses) const {
+        for(const auto& contact:contacts)if(!contact(from,poses))return false;
+        return true;
+    }
 };
 
 struct MotionCoordinateLimits {

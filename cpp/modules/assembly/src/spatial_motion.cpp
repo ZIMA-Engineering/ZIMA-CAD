@@ -1,4 +1,5 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/point_support.hpp>
 #include <zima/mechanisms/leaf_deflection.hpp>
 #include <zima/assembly/mechanism_readiness.hpp>
 #include <zima/assembly/native_pitch_reference.hpp>
@@ -31,6 +32,25 @@ double norm(Vec3 a){return std::hypot(a.x,a.y,a.z);}
 [[noreturn]] void fail(MotionPreparationIssue issue,const std::string& id){throw MotionPreparationError(issue,id);}
 Vec3 unit(Vec3 p,const std::string& id){const auto n=norm(p);if(!std::isfinite(n)||n<1e-12)fail(MotionPreparationIssue::InvalidFrame,id);return scale(p,1/n);}
 Frame frame(const ComponentPlacement& p){return {kernel::inertia_frame({p.rotation_x,p.rotation_y,p.rotation_z}),{p.x,p.y,p.z}};}
+PointSupport retain_point_support(mechanisms::TransmissionDefinition& d,const AssemblyDocument& geometry,
+        const ComponentPlacementReference& row,std::size_t component,std::size_t target) {
+    auto c=resolve_point_support(geometry,row);
+    if(!c)fail(MotionPreparationIssue::MissingReference,row.id);
+    if(norm(c->error(c->point))>linear_tolerance)fail(MotionPreparationIssue::InvalidFrame,row.id);
+    const auto a=c->inverse?target:component,b=c->inverse?component:target;
+    const auto local=d.bodies[a].construction.inverse_point(c->point);
+    const auto frame=d.bodies[b].construction;
+    d.contacts.push_back([a,b,local,frame,c=*c](const auto& from,const auto& poses) {
+        const auto current=frame.point(poses[b].inverse_point(poses[a].point(local)));
+        if(norm(c.error(current))>linear_tolerance)return false;
+        if(c.travel && from[a].rotation==poses[a].rotation && from[b].rotation==poses[b].rotation) {
+            const auto start=frame.point(from[b].inverse_point(from[a].point(local)));
+            if((1.-c.travel(start,current))*norm(sub(current,start))>linear_tolerance)return false;
+        }
+        return true;
+    });
+    return *c;
+}
 RowKey key(const PlacementReferenceBinding& b){return {b.occurrence_id,b.row_id};}
 }
 #include "cam_profile.inc"
@@ -244,6 +264,10 @@ PreparedSpatialMotion::PreparedSpatialMotion(const AssemblySession& session,cons
             // owns motion. Keep checking the bearing and all other mates.
             if(row.mate_type==MateKind::GearTeeth)continue;
             if(consumed.contains({member.occurrence_id,row.id})||released.contains({member.occurrence_id,row.id}))continue;
+            if(row.mate_type==MateKind::PointCoincident&&point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+                retain_point_support(d,geometry,row,body(row.component_reference),body(row.target_reference));
+                continue;
+            }
             for(const auto& ref:{row.component_reference,row.target_reference}) {
                 const auto status=is_axis_reference(ref.kind)?geometry.resolve_axis(ref).status:
                     is_point_reference(ref.kind)?geometry.resolve_point(ref).status:geometry.resolve_plane(ref).status;

@@ -32,7 +32,7 @@ assembly::MateReference reference(const Json& value,assembly::MateReferenceKind 
 }
 std::vector<assembly::ComponentPlacementReference> references(const Json& values,const workspace::ComponentProperties& before) {
     using namespace assembly;
-    if(values.size()>3)throw Error("invalid_arguments","A component accepts at most three placement reference rows.");
+    if(values.size()>max_component_mates)throw Error("invalid_arguments","A component accepts at most four placement reference rows.");
     std::vector<ComponentPlacementReference> result;
     for(const auto& value:values) {
         keys(value,{"id","kind","component","target","offset","flip","locked","lower_limit","upper_limit"});
@@ -50,6 +50,11 @@ std::vector<assembly::ComponentPlacementReference> references(const Json& values
         row.offset_locked=kind!=MateReferenceKind::Face || row.mate_type==MateKind::Tangent || row.mate_type==MateKind::GearTeeth;
         const auto read=[&](const Json& ref) {
             auto selected=kind;
+            if(row.mate_type==MateKind::PointCoincident) {
+                const auto name=ref.value("kind",std::string{});
+                if(name=="face")selected=MateReferenceKind::Face;
+                else if(name=="axis")selected=MateReferenceKind::Axis;
+            }
             if(row.mate_type==MateKind::Tangent) {
                 const auto name=ref.value("kind",std::string{});
                 if(name=="sphere_face")selected=MateReferenceKind::SphereFace;

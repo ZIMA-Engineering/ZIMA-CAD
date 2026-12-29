@@ -1335,7 +1335,7 @@
   "The FEM constraints leave rigid-body motion.": "I vincoli del FEM lasciano il movimento rigido del corpo.",
   "The FEM constraints leave rigid-body motion or the calculation did not converge.": "I limiti del FEM lasciano il movimento rigido-corpo o il calcolo non ha convergere.",
   "Otáčet kolem kurzoru": "Orbit intorno al cursore",
-  "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu": "Orbit intorno alla posizione della pressa a pulsante centrale nella profondità di vista corrente",
+  "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka": "Ruota attorno al punto del modello sotto il cursore alla pressione del pulsante centrale",
   "Named views require a name, a rotation quaternion, zoom, pan, reference scale and center offset.": "Le viste nominate richiedono un nome, un quaternione di rotazione, zoom, padella, scala di riferimento e offset centrale.",
   "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.": "Le linee aeree nei piani del profilo indicano lo spessore e il suo lato. Lo spessore finale è calcolato normale alla superficie di Loft.",
   "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …": "Nella Vista, selezionare il primo punto, quindi un punto adiacente per impostare la direzione. I profili collegano 1 → 1, 2 → 2, …",

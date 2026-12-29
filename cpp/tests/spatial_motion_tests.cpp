@@ -6,6 +6,7 @@
 #include <zima/assembly/spatial_motion_input.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/document/component_source.hpp>
 #include "profile_solid_fixture.hpp"
 #include "sweep_test_support.hpp"
 #include "pitch_motion_fixture.hpp"

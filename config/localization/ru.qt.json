@@ -1335,7 +1335,7 @@
   "The FEM constraints leave rigid-body motion.": "Закрепления МКЭ допускают перемещение как твёрдого тела.",
   "The FEM constraints leave rigid-body motion or the calculation did not converge.": "Закрепления МКЭ допускают перемещение как твёрдого тела или расчёт не сошёлся.",
   "Otáčet kolem kurzoru": "Вращать вокруг курсора",
-  "Otáčet kolem místa stisku prostředního tlačítka v aktuální hloubce pohledu": "Вращать вокруг места нажатия средней кнопки на текущей глубине вида",
+  "Otáčet kolem bodu na modelu pod kurzorem při stisku prostředního tlačítka": "Вращать вокруг точки модели под курсором при нажатии средней кнопки мыши",
   "Named views require a name, a rotation quaternion, zoom, pan, reference scale and center offset.": "Именованные виды требуют имя, кватернион поворота, масштаб, сдвиг, опорный масштаб и смещение центра.",
   "Obrysy v rovinách profilů orientačně ukazují tloušťku a její stranu. Výsledná tloušťka se počítá kolmo k ploše Přechodu.": "Контуры в плоскостях профилей ориентировочно показывают толщину и её сторону. Итоговая толщина рассчитывается по нормали к поверхности перехода.",
   "Ve View vyberte první bod a potom sousední bod pro směr. Mezi profily se spojuje 1 → 1, 2 → 2, …": "В окне вида выберите первую точку, затем соседнюю для задания направления. Профили соединяются: 1 → 1, 2 → 2, …",

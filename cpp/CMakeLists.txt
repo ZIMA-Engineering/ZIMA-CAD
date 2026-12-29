@@ -695,6 +695,7 @@ target_link_libraries(zima_kernel_occt
     PUBLIC zima_kernel_api
     PRIVATE TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo
             TKTopAlgo TKPrim TKBO TKBool TKMesh)
+target_link_libraries(zima_assembly PRIVATE zima_kernel_occt)
 target_link_libraries(zima_kernel_occt PRIVATE TKOffset)
 target_link_libraries(zima_kernel_occt PRIVATE TKFillet)
 target_link_libraries(zima_kernel_occt PRIVATE TKFeat)
@@ -1874,6 +1875,7 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_spatial_motion_tests tests/spatial_motion_tests.cpp)
     target_link_libraries(zima_cpp_spatial_motion_tests PRIVATE zima_assembly_motion_view zima_kernel_occt)
     add_test(NAME zima_cpp_spatial_motion_tests COMMAND zima_cpp_spatial_motion_tests)
+    add_test(NAME zima_cpp_automatic_motion_tests COMMAND zima_cpp_spatial_motion_tests --automatic)
     add_test(NAME zima_cpp_valve_train_example COMMAND zima_cpp_spatial_motion_tests --test-valve
         "${CMAKE_SOURCE_DIR}/../www/0300-documentation/work-examples/06-VALVE-TRAIN")
     add_test(NAME zima_cpp_spatial_pose_tests COMMAND zima_cpp_spatial_motion_tests --pose)
@@ -3161,6 +3163,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_component_properties_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COMPONENT_REFERENCE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/component-reference-flow")
+    add_test(NAME zima_cpp_component_reference_flow_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/component-reference-flow")
+    set_tests_properties(zima_cpp_component_reference_flow_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/component-edge-mate")
     add_test(NAME zima_cpp_component_edge_mate_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/component-edge-mate")

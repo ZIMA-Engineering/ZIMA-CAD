@@ -2202,15 +2202,20 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
     if(!supports.empty()&&supports.size()!=selections.size())
         throw std::invalid_argument(
             "ZIMA Chamfer supports must be parallel to selected edges");
-    if(std::ranges::any_of(selections,[](const auto& item){
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> edge_faces,edge_solids;
+    TopExp::MapShapesAndAncestors(input,TopAbs_EDGE,TopAbs_FACE,edge_faces);
+    // A spline rim alone is not evidence of a G2–G4 transition. Ordinary
+    // extruded splines need their own sweep and endpoint treatment below.
+    if(std::ranges::any_of(selections,[&](const auto& item){
         const auto kind=BRepAdaptor_Curve(item.edge).GetType();
-        return kind==GeomAbs_BSplineCurve||kind==GeomAbs_BezierCurve;
+        if((kind!=GeomAbs_BSplineCurve&&kind!=GeomAbs_BezierCurve)||!edge_faces.Contains(item.edge))return false;
+        for(const auto& parent:edge_faces.FindFromKey(item.edge))
+            if(is_blend_path_support(TopoDS::Face(parent)))return true;
+        return false;
     })){
         if(auto path=blend_path_chamfer(input,selections,mode,distance_a,distance_b_or_angle,tolerance,end_faces))
             return std::move(*path);
     }
-    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> edge_faces,edge_solids;
-    TopExp::MapShapesAndAncestors(input,TopAbs_EDGE,TopAbs_FACE,edge_faces);
     TopExp::MapShapesAndAncestors(input,TopAbs_EDGE,TopAbs_SOLID,edge_solids);
     NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> requested_edges;
     std::vector<SelectedNode> selected_nodes;

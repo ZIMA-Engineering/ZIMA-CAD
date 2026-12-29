@@ -220,6 +220,11 @@ struct EdgeKey {
 [[nodiscard]] bool candidate_uses_face_boundary_overlay(
     const ViewerCandidate& candidate);
 
+// Navigation is independent of selectable identities and reference filters.
+[[nodiscard]] std::optional<double> visible_surface_depth(
+    const kernel::ViewerMesh&, const kernel::Vec3& origin, const kernel::Vec3& direction,
+    const PickingIndex*, const ReferencePickQuery&);
+
 // Returns the already-calculated Body wire bounding every visible generated
 // face of one Fillet/Chamfer feature. Treatment faces remain hit targets only;
 // callers colour these exact persisted edges instead of a face overlay.

@@ -49,6 +49,35 @@ void verify_cursor_orbit_view(QApplication& application,AssemblyWorkspaceWindow&
             }
             mouse(QEvent::MouseButtonRelease,press+QPointF(-200,130),Qt::MiddleButton,Qt::NoButton);
         }
+        // Hidden rear surface, front face and a press just outside its tip.
+        kernel::ViewerMesh solid;
+        for(float z:{-6.f,6.f}) {
+            solid.vertices.push_back({-10,-9,z});solid.vertices.push_back({10,-9,z});solid.vertices.push_back({0,9,z});
+        }
+        solid.triangles={0,1,2,3,4,5};
+        view->set_mesh(solid);view->fit_all();
+        for(bool tip:{false,true}){
+            view->set_camera_state({1,0,0,0,20,0,0,20,0,0,0});
+            const auto before=view->camera_state();
+            const auto at_depth=[&](QPointF p){
+                const auto r=view->ray_at(p);check(bool(r),"Missing model hit ray");
+                const auto t=(6.-r->first.z)/r->second.z;
+                return QVector3D(r->first.x+t*r->second.x,r->first.y+t*r->second.y,6);
+            };
+            QPointF at(view->width()*.5,view->height()*.5);
+            if(tip){
+                const double step=at_depth(at-QPointF(0,20)).y()-at_depth(at).y();
+                at.ry()-=(9-at_depth(at).y())*20/step+2;
+            }
+            const auto pivot=at_depth(at);
+            mouse(QEvent::MouseButtonPress,at,Qt::MiddleButton,Qt::MiddleButton);
+            mouse(QEvent::MouseMove,at+QPointF(86,-32),Qt::NoButton,Qt::MiddleButton);
+            const auto after=view->camera_state();
+            check((rotation(after).rotatedVector(pivot-center(after))-rotation(before).rotatedVector(pivot-center(before))).length()<.003F,
+                tip?"Orbit missed the front depth at the tip":"Orbit missed the front face");
+            mouse(QEvent::MouseButtonRelease,at+QPointF(86,-32),Qt::MiddleButton,Qt::NoButton);
+        }
+        view->set_mesh(mesh);view->fit_all();
         const QPointF press(view->width()*.45,view->height()*.45),delta(31,-18);
         const auto before_pan=view->camera_state();
         mouse(QEvent::MouseButtonPress,press,Qt::MiddleButton,Qt::MiddleButton);
@@ -80,5 +109,5 @@ void verify_cursor_orbit_view(QApplication& application,AssemblyWorkspaceWindow&
         view->set_fly_navigation_enabled(false);action->setChecked(false);
     }
     view->set_mesh(original_mesh);view->fit_all();view->set_camera_state(original_camera);view->set_projection_mode(original_projection);
-    std::cout<<"Cursor orbit: Ortho/Perspective, fixed depth, successive gestures, pan, model-center mode, short click, Restore View and fly navigation passed\n";
+    std::cout<<"Cursor orbit: Ortho/Perspective, front face, tip, empty space, successive gestures, pan, model-center mode, short click, Restore View and fly navigation passed\n";
 }

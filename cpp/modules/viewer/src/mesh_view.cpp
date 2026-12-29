@@ -643,6 +643,11 @@ struct MeshView::Impl {
     bool surface_batches_dirty{true};
     std::vector<SurfaceBatch> surface_batches;
     std::map<std::string,std::unique_ptr<QOpenGLTexture>> surface_images;
+    double surface_alpha(std::size_t triangle) const {
+        const auto at=std::upper_bound(surface_batches.begin(),surface_batches.end(),triangle,
+            [](std::size_t slot,const auto& batch){return slot<batch.first;});
+        return at==surface_batches.begin()?1.:std::prev(at)->color.alphaF();
+    }
     void prepare_surface_batches() {
         if (!surface_batches_dirty) return;
         const bool profile=qEnvironmentVariableIsSet("ZIMA_CPP_PROFILE_COMMAND");
@@ -2915,10 +2920,7 @@ std::vector<ViewerCandidate> MeshView::selection_candidates_at_impl(
         if(query.faces) {
             impl_->prepare_surface_batches();
             query.surface_alpha=[this](std::size_t triangle) {
-                const auto& batches=impl_->surface_batches;
-                const auto at=std::upper_bound(batches.begin(),batches.end(),triangle,
-                    [](std::size_t slot,const auto& batch){return slot<batch.first;});
-                return at==batches.begin()?1.:std::prev(at)->color.alphaF();
+                return impl_->surface_alpha(triangle);
             };
         }
     }
@@ -9727,16 +9729,41 @@ void MeshView::mousePressEvent(QMouseEvent* event) {
         impl_->middle_press_position = event->position().toPoint();
         impl_->middle_orbit_pivot.reset();
         if(impl_->cursor_orbit_enabled&&!impl_->fly_navigation_enabled) {
-            // Capture the cursor at the current orbit depth, without picking
-            // or calculating model geometry. A click alone never moves a camera.
+            // Freeze the visible depth for this gesture without changing selection.
             if(const auto ray=ray_at(event->position())) {
                 const QVector3D origin(ray->first.x,ray->first.y,ray->first.z);
                 const QVector3D direction(ray->second.x,ray->second.y,ray->second.z);
                 const auto normal=impl_->orientation.inverted().rotatedVector(QVector3D(0,0,1));
                 const float denominator=QVector3D::dotProduct(direction,normal);
                 if(std::abs(denominator)>1e-8F) {
-                    const auto center=impl_->center+impl_->orbit_center_offset;
-                    const float distance=QVector3D::dotProduct(center-origin,normal)/denominator;
+                    auto anchor=impl_->center+impl_->orbit_center_offset;
+                    if(!impl_->mesh.triangles.empty()) {
+                        if(!impl_->display_picking_index)impl_->display_picking_index.emplace(impl_->mesh);
+                        impl_->prepare_surface_batches();
+                        ReferencePickQuery query;
+                        query.surface_alpha=[this](std::size_t i){return impl_->surface_alpha(i);};
+                        const auto depth_at=[&](const auto& r) {
+                            const auto t=visible_surface_depth(impl_->mesh,r.first,r.second,
+                                &*impl_->display_picking_index,query);
+                            if(!t)return false;
+                            anchor=QVector3D(r.first.x+*t*r.second.x,r.first.y+*t*r.second.y,r.first.z+*t*r.second.z);
+                            return true;
+                        };
+                        if(!depth_at(*ray)) {
+                            // At silhouettes borrow only depth from the closest sampled
+                            // material. Keep the pivot on the original cursor ray.
+                            for(int radius=1;radius<=4;++radius) {
+                                bool found=false;
+                                for(const auto offset:{QPointF(1,0),QPointF(-1,0),QPointF(0,1),QPointF(0,-1),
+                                    QPointF(.707,.707),QPointF(-.707,.707),QPointF(.707,-.707),QPointF(-.707,-.707)}) {
+                                    const auto nearby=ray_at(event->position()+offset*radius);
+                                    if(nearby&&depth_at(*nearby)){found=true;break;}
+                                }
+                                if(found)break;
+                            }
+                        }
+                    }
+                    const float distance=QVector3D::dotProduct(anchor-origin,normal)/denominator;
                     impl_->middle_orbit_pivot=origin+direction*distance;
                 }
             }

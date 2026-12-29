@@ -24,7 +24,7 @@ void validate_values(const ComponentEdit& edit,const ComponentProperties& value)
     for(double n:coordinates(value.placement))if(!std::isfinite(n))throw Error("invalid_arguments","Placement value must be finite.");
     if(edit.derived&&(value.placement!=edit.initial.placement||value.references!=edit.initial.references||value.grounded!=edit.initial.grounded))
         throw Error("read_only_copy","Edit derived component placement through Mirror or Pattern properties.");
-    if(value.references.size()>3)throw Error("invalid_arguments","A component accepts at most three placement reference rows.");
+    if(value.references.size()>assembly::max_component_mates)throw Error("invalid_arguments","A component accepts at most four placement reference rows.");
     for(std::size_t i=0;i<value.references.size();++i) {
         const auto& row=value.references[i];
         if(i<edit.initial.references.size()&&row==edit.initial.references[i])continue;
@@ -67,6 +67,11 @@ void validate_references(const assembly::AssemblyDocument& doc,const ComponentEd
                 if(!round_plane_pair(row.component_reference.kind,row.target_reference.kind))return false;
                 return ref.kind==MateReferenceKind::SphereFace?doc.resolve_sphere(ref).status==MateStatus::Valid:
                     ref.kind==MateReferenceKind::CylinderFace?doc.resolve_cylinder(ref).status==MateStatus::Valid:
+                    doc.resolve_plane(ref).status==MateStatus::Valid;
+            }
+            if(row.mate_type==MateKind::PointCoincident && point_support_pair(row.component_reference.kind,row.target_reference.kind)) {
+                if(ref.kind==MateReferenceKind::Axis)return doc.resolve_axis(ref).status==MateStatus::Valid;
+                if(ref.kind==MateReferenceKind::Face)return !ref.instance_path.occurrence_ids.empty() &&
                     doc.resolve_plane(ref).status==MateStatus::Valid;
             }
             if(row.mate_type==MateKind::PointCoincident)return is_point_reference(ref.kind)&&doc.resolve_point(ref).status==MateStatus::Valid;

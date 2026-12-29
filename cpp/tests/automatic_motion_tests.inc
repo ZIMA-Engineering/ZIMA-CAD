@@ -22,6 +22,100 @@ void automatic_native() {
         check(history.document().mechanisms==saved.mechanisms,"Automatic definition Redo changed identity");
     };
     persistence(s,ball,MechanismJointKind::Spherical);
+    {
+        auto document=f.doc;
+        auto& link=document.components[1];
+        link.placement_references={{MateKind::PointCoincident,f.ref(1,"origin:point"),f.ref(0,"origin:axis:x")}};
+        AssemblySession axis_session(document);
+        PreparedSpatialMotion line(axis_session,m.id,{},true);
+        check(line.definition().joints.size()==4&&line.move_joint(axis_session,0,350.).valid(),"Infinite point-axis motion failed");
+        near(line.body_poses()[1].translation,{353,-4,9});
+        check(line.move_joint(axis_session,2,.3).valid(),"Point guide suppressed rotation");
+        near(line.body_poses()[1].translation,{353,-4,9});
+        persistence(axis_session,line,MechanismJointKind::Spherical);
+        auto sketch=sketcher::Sketch::create_default();
+        const auto segment=sketch.add_segment(0.,-4.,10.,-4.);
+        document.insert_sketch(sketch);
+        auto& slider=document.components[1];slider.placement.z=0;
+        slider.placement_references[0].target_reference={MateReferenceKind::Axis,{},sketch.id,"segment:"+segment};
+        AssemblySession rail_session(document);
+        PreparedSpatialMotion rail(rail_session,m.id,{},true);
+        check(rail.move_joint(rail_session,0,7.).valid(),"Cannot reach sketch segment end");
+        near(rail.body_poses()[1].translation,{10,-4,0});
+        const auto last=rail.body_poses();
+        check(!rail.move_joint(rail_session,0,7.01).valid()&&rail.body_poses()==last,"Travel exceeded finite segment");
+        check(rail.move_joint(rail_session,0,-3.).valid(),"Point cannot return from guide stop");
+        near(rail.body_poses()[1].translation,{0,-4,0});
+        check(rail.move_point(rail_session,1,{},{6,-4,0}).valid(),"Rail grip did not follow the cursor");
+        near(rail.body_poses()[1].translation,{6,-4,0});
+        const auto prior=rail.body_poses();
+        check(!rail.move_point(rail_session,1,{},{12,-4,0}).valid()&&rail.body_poses()==prior,
+            "An unreachable grip target changed the slider");
+    }
+    {
+        auto plate=document::PartDocument::create_default();
+        auto feature=test::rectangular_feature(plate,{40.,30.,10.});
+        static_cast<void>(plate.sketches[0].add_circle(0.,0.,3.));
+        plate.history.push_back(feature);
+        plate.insert_history_entry(document::PartHistoryKind::Feature,feature.id);
+        const auto native=kernel::OcctKernel{}.evaluate_history(plate.kernel_operations());
+        auto sample=f.doc;
+        auto& fixed=sample.components[0];
+        fixed.calculated_source=document::component_source(plate,native);
+        fixed.source_document_id=plate.document_id;
+        auto& moving=sample.components[1];
+        moving.placement.x+=8.;moving.placement.z+=5.;
+        moving.placement_references={{MateKind::PointCoincident,f.ref(1,"origin:point"),
+            {MateReferenceKind::Face,InstancePath{}.child(fixed.occurrence_id),feature.id,test::profile_key(plate,feature,"z_max")}}};
+        const auto calls=kernel::body_calculation_count.load();
+        AssemblySession session(sample);
+        PreparedSpatialMotion surface(session,m.id,{},true);
+        check(surface.definition().joints.size()==5,"Planar guide needs two slides and three rotations");
+        const auto start=surface.body_poses();
+        near(sample.component_drag_translation(moving.occurrence_id,{-16.,0.,0.}),{-5.,0.,0.});
+        check(!surface.move_joint(session,0,16.).valid()&&surface.body_poses()==start,"Jumped across a trimmed hole");
+        check(!surface.move_joint(session,0,8.).valid()&&surface.body_poses()==start,"Entered the hole in the plate");
+        check(surface.move_joint(session,0,5.).valid(),"Could not reach inner trim");
+        near(surface.body_poses()[1].translation,{6.,-4.,14.});
+        check(!surface.move_joint(session,1,-16.).valid(),"Went outside the plate");
+        check(surface.move_joint(session,1,-10.).valid(),"Could not move inside the face");
+        near(surface.body_poses()[1].translation,{6.,6.,14.});
+        check(surface.move_point(session,1,{},{8.,7.,14.}).valid(),"Cannot drag the point in the face");
+        near(surface.body_poses()[1].translation,{8.,7.,14.});
+
+        auto along=sample;
+        auto& pin=along.components[1];
+        pin.placement.y-=15.;
+        pin.placement_references[0].target_reference={MateReferenceKind::Axis,InstancePath{}.child(fixed.occurrence_id),
+            feature.id,test::profile_key(plate,feature,"edge:x_min:y_min:z_max--x_max:y_min:z_max")};
+        AssemblySession edge_session(along);
+        PreparedSpatialMotion edge(edge_session,m.id,{},true);
+        check(edge.move_point(edge_session,1,{},{23.,-19.,14.}).valid(),"Cannot drag to the edge endpoint");
+        near(edge.body_poses()[1].translation,{23.,-19.,14.});
+        const auto endpoint=edge.body_poses();
+        check(!edge.move_point(edge_session,1,{},{24.,-19.,14.}).valid()&&edge.body_poses()==endpoint,
+            "The point passed the material edge endpoint");
+
+        auto inverse=f.doc;
+        auto& table=inverse.components[1];
+        table.calculated_source=fixed.calculated_source;
+        table.source_document_id=plate.document_id;
+        table.placement.x-=8.;table.placement.z-=5.;
+        auto support=moving.placement_references[0].target_reference;
+        support.instance_path=InstancePath{}.child(table.occurrence_id);
+        table.placement_references={{MateKind::PointCoincident,support,f.ref(0,"origin:point")}};
+        AssemblySession inverse_session(inverse);
+        PreparedSpatialMotion inverted(inverse_session,m.id,{},true);
+        const auto before=inverted.body_poses();
+        check(!inverted.move_joint(inverse_session,3,-16.).valid()&&inverted.body_poses()==before,
+            "Moving the support crossed the hole");
+        check(inverted.move_joint(inverse_session,3,-5.).valid(),"Cannot slide the plate to its inner trim");
+        near(inverted.body_poses()[1].translation,{0.,-4.,4.});
+        check(inverted.move_joint(inverse_session,2,.4).valid(),"Cannot turn the support under a stationary point");
+        near(inverted.body_poses()[1].inverse_point({3.,-4.,9.}),{3.,0.,5.});
+        check(calls==kernel::body_calculation_count.load(),"Motion recalculated the plate");
+    }
+
     const kernel::Vec3 point{17,8,11};
     for(int repeat=0;repeat<20;++repeat) {
         const double a=.02*repeat,b=-.015*repeat;

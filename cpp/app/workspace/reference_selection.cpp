@@ -1838,7 +1838,8 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         candidate.owner_id.empty() || candidate.semantic_key.empty()) return false;
     if (candidate.kind != CandidateKind::Vertex && candidate.kind != CandidateKind::Axis &&
         candidate.kind != CandidateKind::Face && candidate.kind != CandidateKind::Plane &&
-        candidate.kind != CandidateKind::Edge) return false;
+        candidate.kind != CandidateKind::Edge && candidate.kind != CandidateKind::SketchPoint &&
+        candidate.kind != CandidateKind::SketchSegment) return false;
     const auto kind = component_reference_kind(candidate);
     if(candidate.kind==CandidateKind::Edge&&!component_reference_kind_index_.is_line(candidate))return false;
     const auto& rows = component_placement_dialog_->placement_references();
@@ -1850,6 +1851,10 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         const auto& other=pending_component_placement_component_side_?row.target_reference:row.component_reference;
         tangent_entry=row.mate_type==zima::assembly::MateKind::Tangent ||
             (!other.owner_id.empty() && zima::assembly::is_round_surface_reference(other.kind));
+        if(!other.owner_id.empty() && other.kind==assembly::MateReferenceKind::Point &&
+                kind==assembly::MateReferenceKind::Face &&
+                (candidate.kind!=CandidateKind::Face || !component_reference_kind_index_.is_plane(
+                    placement_reference_source_candidate(candidate))))return false;
         if(tangent_entry && candidate.kind==CandidateKind::Face && kind==zima::assembly::MateReferenceKind::Face &&
             !component_reference_kind_index_.is_plane(placement_reference_source_candidate(candidate)))return false;
     }
@@ -1876,7 +1881,7 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
 
 void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     std::size_t index, bool component_side, bool auto_advance) {
-    if (component_placement_dialog_ == nullptr) return;
+    if (!component_placement_dialog_ || !component_placement_dialog_->accepts_reference_row(index)) return;
     if (local_origin_selection_active_) set_local_origin_selection_mode(false);
     component_placement_auto_advance_ = auto_advance;
     pending_component_placement_index_ = index;
@@ -1885,6 +1890,7 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     tree_->setProperty("commandSelectionActive", true);
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Vertex,
         zima::viewer::CandidateKind::Axis, zima::viewer::CandidateKind::Plane,
+        zima::viewer::CandidateKind::SketchSegment,zima::viewer::CandidateKind::SketchPoint,
         zima::viewer::CandidateKind::Edge, zima::viewer::CandidateKind::Face, zima::viewer::CandidateKind::Dimension});
     viewer_->set_placement_reference_selection();
     viewer_->set_candidate_priority([this](const auto& candidate) {
@@ -1939,7 +1945,7 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
     if (selected_index<existing.size()&&!assembly::is_tooth_flank_key(reference.semantic_key)) {
         const auto other=component_side?existing[selected_index].target_reference:existing[selected_index].component_reference;
         const auto* assembly=workspace_.open_assembly(component_placement_assembly_document_id_);
-        if (assembly && !other.owner_id.empty() && zima::assembly::compatible_reference_kinds(other.kind,kind)) {
+        if (assembly && !other.owner_id.empty() && !assembly::point_support_pair(other.kind,kind) && zima::assembly::compatible_reference_kinds(other.kind,kind)) {
             auto geometry=assembly->session.document();
             *geometry.find_occurrence(component_placement_occurrence_id_)=component_placement_dialog_->pending_value();
             const auto source=component_side?reference:other,target=component_side?other:reference;
@@ -1998,7 +2004,7 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
                 selected_index, true, true);
             return;
         }
-        for (auto index = selected_index + 1; index < 3; ++index) {
+        for (auto index = selected_index + 1; component_placement_dialog_->accepts_reference_row(index); ++index) {
             if (index >= rows.size() || rows[index].component_reference.owner_id.empty()) {
                 start_component_placement_reference_selection(index, true, true);
                 return;

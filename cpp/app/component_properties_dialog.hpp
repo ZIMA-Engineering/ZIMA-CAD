@@ -25,7 +25,7 @@ class ReferenceCellItem;
 
 namespace zima::app {
 
-// Embedded placement-reference table for an Assembly component: up to three
+// Embedded placement-reference table for an Assembly component: up to four
 // rows are entered directly in this dialog instead of
 // via separate Plane/Axis/Point/Angle Mate commands and a "Vazby" tree
 // branch. Each row picks a component-side reference (geometry on the
@@ -79,6 +79,10 @@ public:
     [[nodiscard]] bool set_inline_placement_value(
         const std::string& key, double value);
     void set_placement_error(const QString& message);
+    [[nodiscard]] bool accepts_reference_row(std::size_t index) const {
+        return index<zima::assembly::max_component_mates &&
+            (index<placement_references_.size() || (!fully_constrained_ && index==placement_references_.size()));
+    }
     void set_solved_placement(const zima::assembly::ComponentPlacement& placement,
         const zima::assembly::ComponentConstraintState& state);
 
@@ -137,20 +141,21 @@ private:
     std::function<void()> default_origin_request_;
 
     QTableWidget* placement_table_{};
+    bool fully_constrained_{};
     std::vector<zima::assembly::ComponentPlacementReference> placement_references_;
-    std::array<zima::ui::ReferenceCellItem*, 3> component_items_{};
-    std::array<zima::ui::ReferenceCellItem*, 3> target_items_{};
-    std::array<QComboBox*, 3> mate_type_combos_{};
-    std::array<QDoubleSpinBox*, 3> offset_fields_{};
-    std::array<QWidget*, 3> flip_buttons_{};
-    std::array<QToolButton*, 3> limit_buttons_{};
-    std::array<QToolButton*, 3> component_inspection_buttons_{};
-    std::array<QToolButton*, 3> target_inspection_buttons_{};
+    std::array<zima::ui::ReferenceCellItem*, zima::assembly::max_component_mates> component_items_{};
+    std::array<zima::ui::ReferenceCellItem*, zima::assembly::max_component_mates> target_items_{};
+    std::array<QComboBox*, zima::assembly::max_component_mates> mate_type_combos_{};
+    std::array<QDoubleSpinBox*, zima::assembly::max_component_mates> offset_fields_{};
+    std::array<QWidget*, zima::assembly::max_component_mates> flip_buttons_{};
+    std::array<QToolButton*, zima::assembly::max_component_mates> limit_buttons_{};
+    std::array<QToolButton*, zima::assembly::max_component_mates> component_inspection_buttons_{};
+    std::array<QToolButton*, zima::assembly::max_component_mates> target_inspection_buttons_{};
     ReferenceRequestCallback reference_request_;
     ReferenceHighlightsChangedCallback reference_highlights_changed_;
     PreviewCallback preview_;
     MeasureReference measure_reference_;
-    std::array<bool,3> capture_reference_value_{};
+    std::array<bool, zima::assembly::max_component_mates> capture_reference_value_{};
     std::optional<std::size_t> active_reference_index_;
     bool active_reference_component_side_{true};
     std::set<std::pair<std::size_t, bool>> inspected_reference_cells_;

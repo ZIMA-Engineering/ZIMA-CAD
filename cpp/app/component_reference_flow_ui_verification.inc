@@ -109,6 +109,20 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
             };
             for(const bool target_first:{false,true}) {
                 arm(0,target_first?2:1);
+                if(target_first)select_edge(fixed_path);
+                click_tree(find(moving_path,"origin-reference","origin:point"));
+                if(!target_first)select_edge(fixed_path);
+                active(1,1);
+                const auto& contact=dialog->placement_references().front();
+                check(contact.mate_type==assembly::MateKind::PointCoincident&&
+                    contact.component_reference.kind==assembly::MateReferenceKind::Point&&
+                    contact.target_reference.kind==assembly::MateReferenceKind::Axis,
+                    "Origin on edge was not accepted in both pick orders");
+                dialog->buttons()->button(QDialogButtonBox::Cancel)->click();flush();
+                dialog=open();table=dialog->findChild<QTableWidget*>("componentPlacementTable");
+            }
+            for(const bool target_first:{false,true}) {
+                arm(0,target_first?2:1);
                 const auto first=select_edge(target_first?fixed_path:moving_path);
                 active(0,target_first?1:2);
                 const auto second=select_edge(target_first?moving_path:fixed_path);
@@ -188,8 +202,18 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
             }
         }
         active(-1,-1);
+        check(table->rowCount()==3&&!dialog->accepts_reference_row(3),"Fully constrained placement offered a spare row");
         const auto complete=dialog->placement_references();
         check(complete.size()==3&&std::abs(dialog->pending_value().placement.x)<1e-8,"Sequential planes did not align the component");
+        auto under=complete;under[2]=under[0];under[2].id=complete[2].id;
+        dialog->set_placement_references(under);flush();
+        if(table->rowCount()!=4||!dialog->accepts_reference_row(3))
+            throw std::runtime_error("A free component cannot receive a fourth mate: "+
+                dialog->findChild<QLabel*>("componentDegreesOfFreedom")->text().toStdString()+" "+
+                dialog->findChild<QLabel*>("componentPlacementError")->text().toStdString());
+        arm(3,1);click_tree(find(moving_path,"origin-reference","origin:plane:xz"));active(3,2);
+        click_tree(find(fixed_path,"origin-reference","origin:plane:xz"));active(-1,-1);
+        check(dialog->placement_references().size()==4&&!dialog->accepts_reference_row(4),"Wrong row count at completion");
         auto partial=complete;partial[0].component_reference={};partial[2].component_reference={};
         dialog->set_placement_references(partial);arm(0,1);pick(0,1);active(2,1);pick(2,1);active(-1,-1);
         check(dialog->placement_references()[1]==complete[1],"Automatic entry replaced an already populated row");
@@ -226,6 +250,6 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
             assembly::AssemblyDocument::load(file).components[1].placement_valid,"Unresolved placement GUI Undo failed");
         check(window.execute_console_command("redo").ok&&window.execute_console_command("save").ok&&
             !assembly::AssemblyDocument::load(file).components[1].placement_valid,"Unresolved placement GUI Redo failed");
-        std::cout<<"Component reference flow: Origin reveal, three rows, both entry orders, populated rows, middle stop, Cancel, save and Undo/Redo passed\n";return 0;
+        std::cout<<"Component reference flow: Origin reveal, up to four rows, both entry orders, populated rows, middle stop, Cancel, save and Undo/Redo passed\n";return 0;
     }catch(const std::exception& error){std::cerr<<"Component reference flow: "<<error.what()<<'\n';return 1;}
 }

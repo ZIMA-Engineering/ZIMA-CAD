@@ -3,6 +3,8 @@
 #include <zima/workspace/drawing_sources.hpp>
 #include <zima/workspace/drawing_view_operations.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/kernel/rolled_face_mesh.hpp>
+#include <zima/drawing/measurement_dimension.hpp>
 #include <iostream>
 using namespace zima;
 using commands::Json;
@@ -11,7 +13,26 @@ void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message)
 Json run(command_host::Host& host,const char* command,Json args=Json::object()){
     auto r=host.execute({{"command",command},{"arguments",args}});if(!r.ok)throw std::runtime_error(std::string(command)+": "+r.message);return r.data;
 }
+void verify_rolled_strip() {
+    kernel::SurfaceGeometry torus;
+    torus.kind=kernel::SurfaceGeometry::Kind::Torus;
+    torus.radius=2000.;torus.minor_radius=4.;torus.axis={0.,0.,1.};
+    const auto at=[](double u,double v) {
+        const auto radius=2000.+4.*std::cos(v);
+        return kernel::Vec3{radius*std::cos(u),radius*std::sin(u),4.*std::sin(v)};
+    };
+    std::vector<kernel::Vec3> nodes{at(0.,0.),at(.015,0.),at(.015,.35),at(0.,.35)};
+    const auto corners=nodes;
+    const std::vector<std::uint32_t> facets{0,1,2,0,2,3};
+    auto refined=kernel::presentation::refine_strip(nodes,facets,torus,.1);
+    check(refined.size()==12&&nodes.size()==5&&std::equal(corners.begin(),corners.end(),nodes.begin()),
+        "Rolled corner did not split the shared diagonal while preserving the original seam");
+    const auto p=nodes.back();
+    check(std::abs(std::hypot(std::hypot(p.x,p.y)-2000.,p.z)-4.)<1.e-8,"New rolled corner node is off the torus");
+    check(kernel::presentation::refine_strip(nodes,refined,torus,.1).empty(),"Rolled strip refinement is not stable");
+}
 void verify(std::filesystem::path dir) {
+    verify_rolled_strip();
     kernel::OcctKernel kernel;workspace::Workspace live;
     auto part=document::PartDocument::create_default();part.name="Pin";live.add_part(part);
     auto sub=assembly::AssemblyDocument::create_default();sub.name="Subassembly";live.add_assembly(sub);
@@ -43,6 +64,27 @@ void verify(std::filesystem::path dir) {
     auto absent=sheet;absent.bom_rows.erase(absent.bom_rows.begin());
     check(!drawing::balloon_bom_row(absent,component_view,{"pin-solid","edge",{}}),
         "Component absent from the selected sheet variant received a position");
+    {
+        auto profile=view;
+        profile.tangent_edge_style=drawing::TangentEdgeStyle::Hidden;
+        // A silhouette covering each half of a two-sided edge is visible
+        // while the actual (smooth) model edge is filtered from the view.
+        std::vector<drawing::ProjectedEdge> contours={{{{0,0},{10,0},{20,0}},pin,false,false,true},
+            {{{10,0},{0,0}},{},false,true},{{{10,0},{20,0}},{},false,true}};
+        for(auto& e:contours)e.vertex_depths.assign(e.points.size(),3.);
+        profile.projected_edges=contours;
+        drawing::MeasurementPickRequest request;
+        request.mode=int(drawing::DimensionAttachmentKind::CurvePoint);
+        request.curve_contacts=true;request.balloon_contacts=true;
+        for(double x:{4.,16.}) {
+            const auto hits=drawing::MeasurementPicker{}.candidates(profile,{x,0.},.2,request);
+            check(!hits.empty()&&hits.front().attachment.reference==pin&&
+                std::abs(hits.front().position.x-x)<1.e-7,"Balloon did not attach to the correct half of a two-sided contour");
+        }
+        contours.back().vertex_depths={5.,5.};profile.projected_edges=contours;
+        check(drawing::MeasurementPicker{}.candidates(profile,{16.,0.},.2,request).empty(),
+            "A silhouette at a different depth stole the attachment");
+    }
     const auto document_id=doc.document_id,view_id=view.id,sheet_id=sheet.id;
     live.add_drawing(doc);live.display_top_level(doc.document_id);live.activate(doc.document_id);command_host::Host host(live,kernel,dir);
     auto args=Json{{"view",view_id},{"reference",{{"owner",pin.owner_id},{"key",pin.semantic_key},{"instance_path",pin.instance_path}}},{"parameter",.25},{"position",{30,25}}};

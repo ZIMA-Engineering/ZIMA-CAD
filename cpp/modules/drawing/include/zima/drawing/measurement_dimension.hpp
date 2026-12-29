@@ -37,6 +37,7 @@ struct MeasurementPickRequest {
     // entry retains its characteristic-point/line selection contract.
     bool curve_contacts{};
     int decimal_places{3}; // Angular classification follows the dimension precision.
+    bool balloon_contacts{}; // Include physical edges coincident with displayed outlines.
 };
 struct MeasurementCandidate {
     DimensionAttachment attachment;
@@ -54,7 +55,8 @@ bool measurement_candidate_precedes(const MeasurementCandidate&, const Measureme
 // Paper position and cursor/command state are deliberately not cached.
 class MeasurementPicker {
 public:
-    void prepare(const DrawingView&);
+    void prepare(const DrawingView&,bool balloon_contacts=false);
+    std::vector<std::vector<Point2>> balloon_geometry(const DrawingView&,const kernel::EdgeReference&);
     std::vector<MeasurementCandidate> candidates(const DrawingView&, Point2, double tolerance,
                                                 const MeasurementPickRequest&);
 private:
