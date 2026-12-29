@@ -23,20 +23,32 @@ bool same(V a,V b){return length(sub(a,b))<1.e-7;}
 // Read authored profiles in their resolved frames. Never infer a missing
 // flange or a contact from display edges or naming conventions.
 std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std::string& id,
-                                           const std::vector<const HistoryContainer*>& rows){
+                                           const std::vector<const HistoryContainer*>& rows,
+                                           const SheetFromBodyParameters* source=nullptr){
     if(rows.size()!=9)return {};
+    std::map<std::string,std::string> parents;
+    if(source){
+        if(source->child_bindings.size()!=rows.size())return {};
+        for(const auto& link:source->child_bindings){
+            if(link.detached||!link.references_valid||link.root!=link.parent_feature_id.empty()||
+               !parents.emplace(link.feature_id,link.parent_feature_id).second)return {};
+        }
+    }
+    const auto parent=[&](const HistoryContainer& row){
+        return source?parents.at(row.id):row.placement.references.front().owner_id;
+    };
     const HistoryContainer* base=nullptr;
     std::vector<const HistoryContainer*> bends;
     std::map<std::string,const HistoryContainer*> walls;
     for(const auto* row:rows){
         if(!row->placement.reference_valid||row->combine_mode!=CombineMode::Add)return {};
         if(row->feature_kind==FeatureKind::Flat&&!row->flat.sheet_attachment){
-            if(base)return {};
+            if(base||(source&&!parent(*row).empty()))return {};
             base=row;
         }else if(row->placement.references.empty())return {};
         else if(row->feature_kind==FeatureKind::Bend&&row->bend.sheet_attachment)bends.push_back(row);
         else if(row->feature_kind!=FeatureKind::Flat||
-                !walls.emplace(row->placement.references.front().owner_id,row).second)return {};
+                !walls.emplace(parent(*row),row).second)return {};
     }
     if(!base||bends.size()!=4||walls.size()!=4)return {};
     const auto defaults=sheet_metal_defaults(part);
@@ -62,31 +74,49 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
     normal=mul(normal,1./t);
     const auto centre=mul(add(corners[0],corners[2]),.5);
     std::array<V,4> outward;
+    std::array<double,4> distance;
     for(int k=0;k<4;++k){
         const auto a=corners[k],b=corners[(k+1)%4];
-        outward[k]=mul(sub(mul(add(a,b),.5),centre),2./side);
-        if(std::abs(length(sub(a,b))-side)>1.e-7||std::abs(length(outward[k])-1.)>1.e-9||
-           std::abs(dot(outward[k],normal))>1.e-9)return {};
+        const auto offset=sub(mul(add(a,b),.5),centre);
+        distance[k]=length(offset);
+        if(distance[k]<1.e-6||(!source&&std::abs(length(sub(a,b))-side)>1.e-7))return {};
+        outward[k]=mul(offset,1./distance[k]);
+        if(std::abs(dot(outward[k],normal))>1.e-9||std::abs(dot(outward[k],sub(b,a)))>1.e-7)return {};
     }
+    if(!same(add(corners[1],corners[3]),mul(centre,2.))||std::abs(dot(outward[0],outward[1]))>1.e-9)return {};
     // Establish a right-handed perimeter order even on a reversed base.
     const auto u=outward[0],v=outward[1];
     if(dot(normal,{u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x})<0.)
+    {
         std::swap(outward[1],outward[3]);
+        std::swap(distance[1],distance[3]);
+    }
     cam::brake::Strip result{id,t,0.,{},true};
     result.bands.resize(9);result.bands[0]={base->id,side};
     int first=-1;
     for(const auto* f:bends){
-        if(f->placement.references.front().owner_id!=base->id||!walls.contains(f->id)||
-           f->bend.corner[0]!=0.||f->bend.corner[1]!=0.||f->bend.auxiliary_sketches.size()<2)return {};
+        if(parent(*f)!=base->id||!walls.contains(f->id)||f->bend.auxiliary_sketches.size()<2)return {};
         const auto& sk=sketch(f->bend.sketch_id);
         const auto d=bend_material_definition(*f,sk,defaults);
         const auto ext=bend_profile_extensions(*f);
+        const double extension=source?d.radius-t:0.;
+        for(int end:{0,1})
+            if(f->bend.corner[end]!=(source?1.:0.)||std::abs(ext[end]-extension)>1.e-8||
+               (source&&f->bend.corner_reversed[end].value_or(false)))return {};
         if(std::abs(d.thickness-t)>1.e-8||!same(d.radial,mul(normal,-1.))||
-           std::abs(d.angle-std::numbers::pi*.5)>1.e-12||std::abs(ext[0])>1.e-8||std::abs(ext[1])>1.e-8)return {};
+           std::abs(d.angle-std::numbers::pi*.5)>1.e-12)return {};
         int k=0;
         while(k<4&&!same(outward[k],d.tangent))++k;
         if(k==4)return {};
-        if(first<0)first=k;
+        if(first<0){
+            first=k;
+            if(source){
+                const double along=2.*distance[(k+1)%4],across=2.*distance[k];
+                result.converted=cam::brake::Strip::ConvertedBox{along,across,extension};
+                result.bands.front().developed_mm=across;
+                result.width_mm=std::max(along,across);
+            }
+        }
         const int n=1+2*((k-first+4)%4);
         if(!result.bands[n].id.empty())return {};
         const auto seg=std::ranges::find_if(sk.segments,[](const auto& s){return !s.construction;});
@@ -96,17 +126,20 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
         if(!first||!last)return {};
         const auto a=sk.world_point(first->x,first->y),b=sk.world_point(last->x,last->y);
         const auto width=length(sub(b,a));
-        if(!same(mul(add(a,b),.5),add(centre,mul(outward[k],.5*side)))||
+        if(!same(mul(add(a,b),.5),add(centre,mul(outward[k],distance[k])))||
            std::abs(dot(sub(b,a),normal))>1.e-7||std::abs(dot(sub(b,a),outward[k]))>1.e-7)return {};
         if(!result.width_mm)result.width_mm=width;
-        if(std::abs(width-result.width_mm)>1.e-7||width>=side-1.e-6)return {};
+        if(source){
+            if(std::abs(width-result.base_span(n))>1.e-7)return {};
+        }else if(std::abs(width-result.width_mm)>1.e-7||width>=side-1.e-6)return {};
 
         const auto& wall=*walls.at(f->id);
         V dir;
         const auto ends=rectangle(wall,dir);
         if(!same(dir,mul(outward[k],-t)))return {};
         const auto shift=mul(add(outward[k],normal),d.radius);
-        const auto left=add(a,shift),right=add(b,shift);
+        const auto extra=mul(sub(b,a),extension/width);
+        const auto left=sub(add(a,shift),extra),right=add(add(b,shift),extra);
         double height=0.;
         for(auto p:ends)height=std::max(height,dot(sub(p,left),normal));
         if(height<1.e-6)return {};
@@ -128,6 +161,25 @@ std::optional<cam::brake::Strip> brake_profile(const document::PartDocument& par
     if(!body||body->suppressed||body->derived_copy||body->scale||body->link||
        body->kind()!=BodyKind::Material||body->cursor!=body->entries.size())
         return {};
+    // Replacement conversions own the sheet after the solid input. Walk
+    // the Body history in evaluation order and reject downstream edits.
+    for(auto it=body->entries.begin();it!=body->entries.end();++it){
+        const auto* row=part.find_container(it->id);
+        if(!row||row->feature_kind!=FeatureKind::SheetFromBody)continue;
+        const auto& source=row->sheet_from_body;
+        if(row->suppressed||!row->placement.reference_valid||!source.replaces_body||
+           source.source_body_id!=body_id||!source.rip_sketches.empty()||
+           source.generated_features.size()!=9)return {};
+        std::vector<const HistoryContainer*> rows;
+        for(++it;it!=body->entries.end();++it){
+            const auto* child=part.find_container(it->id);
+            if(!child||child->suppressed||std::ranges::find(source.generated_features,it->id)==source.generated_features.end())
+                return {};
+            rows.push_back(child);
+        }
+        try{return box_profile(part,body_id,rows,&source);}
+        catch(const std::exception&){return {};}
+    }
     const HistoryContainer* parent=nullptr;
     std::map<std::string,const HistoryContainer*> children;
     std::vector<const HistoryContainer*> branches;

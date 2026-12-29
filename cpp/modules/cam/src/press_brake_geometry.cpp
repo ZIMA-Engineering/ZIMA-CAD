@@ -1,5 +1,6 @@
 #include <zima/cam/press_brake_geometry.hpp>
 #include <BRepAlgoAPI_Common.hxx>
+#include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -107,7 +108,7 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     const double die_height=tools.die78?90.:tools.height_mm;
     const auto h=tools.height_mm,w=tools.die_half_width_mm,d=s.opening_mm*.5;
     const auto nose=s.nose_mm,shoulder=s.shoulder_mm;
-    const auto width=strip.width_mm;
+    const auto width=strip.converted&&s.punch_length_mm>0.?s.punch_length_mm:strip.width_mm;
     if(!(a>0.&&a<half_pi&&tip>0.&&tip<half_pi&&h>nose&&w>d&&d>shoulder*std::sin(a)&&
          die_height>d*std::tan(a)-shoulder*(1./std::cos(a)-1.)))
         throw std::invalid_argument("Invalid press brake setup.");
@@ -198,13 +199,36 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     for(const auto* group:{&g.ram,&g.bed})for(const auto& part:*group)require_solid(part.shape);
     return g;
 }
+TopoDS_Shape sheet_band(const Strip& strip,const Placement& p,std::size_t n){
+    const auto& station=p.stations[n];
+    if(!strip.converted||n%2==0)return band_solid(station,p.width(strip,n,0.),strip.gauge_mm);
+    // The width law is tied to the developed coordinate, also when flat.
+    // This loft is used for explicit geometry queries only.
+    BRepOffsetAPI_ThruSections loft(true,false,1.e-7);
+    loft.CheckCompatibility(false);
+    const auto h=.5*strip.gauge_mm;
+    for(int i=0;i<=24;++i){
+        const double u=i/24.,w=.5*p.width(strip,n,u);
+        const auto frame=station.frame(u);
+        const auto at=[&](double d,double z){
+            const auto v=frame.at(0.,d);
+            return gp_Pnt(v.x,v.y,v.z+z);
+        };
+        Section ring(at(-h,-w));
+        ring.line(at(h,-w));ring.line(at(h,w));ring.line(at(-h,w));ring.line(at(-h,-w));
+        loft.AddWire(ring.wire.Wire());
+    }
+    loft.Build();
+    if(!loft.IsDone())throw std::runtime_error("Invalid press brake solid.");
+    require_solid(loft.Shape());
+    return loft.Shape();
+}
 Geometry compose(const Strip& strip,const Placement& p,Geometry g){
     gp_Trsf move;
     move.SetTranslation(gp_Vec(0.,p.punch_y,0.));
     for(auto& s:g.ram)s.shape=s.shape.Moved(TopLoc_Location(move));
     for(std::size_t n=0;n<p.stations.size();++n){
-        const double width=strip.square_box&&n==0?strip.bands[0].developed_mm:strip.width_mm;
-        auto solid=band_solid(p.stations[n],width,strip.gauge_mm);
+        auto solid=sheet_band(strip,p,n);
         if(!p.axes.empty()){
             const auto& a=p.axes.at(n);
             gp_Trsf transform;
@@ -351,7 +375,7 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
        index+1>=strip.bands.size()||before.size()!=strip.bands.size())return {};
     const double punch_angle=tools.slim_punch?78.*std::numbers::pi/180.:tools.included_rad;
     const double die_angle=tools.die78?78.*std::numbers::pi/180.:tools.included_rad;
-    if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm)
+    if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm+1.e-9)
         return {Verdict::Blocked};
     const auto baseline=tooling(strip,setup,tools);
     if(stops){
@@ -483,9 +507,11 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
 Trial check_box(const Strip& part,const std::vector<double>& before,const Operation& op,
                 const Setup& setup,const Tooling& tools,const Limits& limits,bool forward){
     const auto section=box_section(part,before,op);
-    const double inset=.5*(part.bands.front().developed_mm-part.width_mm);
+    const auto width=section.route.width_mm;
+    const double inset=.5*(part.base_span(section.indices[3])-width);
+    if(part.converted&&std::abs(setup.punch_length_mm-width)>1.e-7)return {};
     if(tools.punch||tools.die||!tools.ram.empty()||!tools.bed.empty()||
-       inset<=limits.gap_mm+limits.tolerance_mm||.05*part.width_mm<=limits.gap_mm+limits.tolerance_mm)
+       inset<=limits.gap_mm+limits.tolerance_mm||.05*width<=limits.gap_mm+limits.tolerance_mm)
         return {};
     std::optional<Backgauge> stops;
     if(tools.backgauge)stops=locate_backgauge(part,before,op,setup,*tools.backgauge);
@@ -517,10 +543,13 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
             for(auto j:{i,i+1}){
                 const auto low=formed&&j==i+1?radius:-half;
                 const auto high=!formed?half:j==i?radius:radius+wall.developed_mm;
-                const auto centre=mid.at(-.5*part.width_mm,0.);
+                // The widest transverse section bounds the full corner.
+                // A hit in the widening bend margin needs a real witness.
+                const auto span=p.width(part,j,1.);
+                const auto centre=mid.at(-.5*span,0.);
                 const auto shift=.5*(low+high);
-                Station band{{{centre.x+axes.up.x*shift,centre.y+axes.up.y*shift,0.},mid.heading},part.width_mm,0.};
-                Solid sweep{part.bands[j].id,band_solid(band,part.width_mm,high-low)};
+                Station band{{{centre.x+axes.up.x*shift,centre.y+axes.up.y*shift,0.},mid.heading},span,0.};
+                Solid sweep{part.bands[j].id,band_solid(band,width,high-low)};
                 Interval test{limits,phase,0.,p.stations[part.index(op.bend)].turn,p.punch_y};
                 test.pair(Object(sweep),punch,0.);
                 if(test.hit){
@@ -529,6 +558,11 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
                     auto& w=*test.hit;
                     const double y=std::clamp((w.location.x-mid.origin.x)*axes.up.x+
                                               (w.location.y-mid.origin.y)*axes.up.y,low,high);
+                    if(part.converted&&j==i){
+                        const double x=std::abs((w.location.x-mid.origin.x)*std::cos(mid.heading)+
+                                                (w.location.y-mid.origin.y)*std::sin(mid.heading));
+                        if(x>.5*part.base_span(j))return {};
+                    }
                     const double outer=radius+half;
                     const double offset=!formed?(j==i?.5*bend.developed_mm:bend.developed_mm+.5*wall.developed_mm)
                         :j==i?std::sqrt(std::max(0.,outer*outer-(radius-y)*(radius-y))):radius;
@@ -547,7 +581,7 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
 Trial verify_stroke(const Strip& strip,const std::vector<double>& before,const Operation& op,
                     const Setup& s,const Tooling& tools,const Limits& limits,bool forward){
     try{
-        if(strip.square_box)return check_box(strip,before,op,s,tools,limits,forward);
+        if(strip.four_wall_box)return check_box(strip,before,op,s,tools,limits,forward);
         std::optional<Backgauge> stops;
         if(tools.backgauge)stops=locate_backgauge(strip,before,op,s,*tools.backgauge);
         return check_motion(strip,before,op,s,tools,limits,forward,stops);

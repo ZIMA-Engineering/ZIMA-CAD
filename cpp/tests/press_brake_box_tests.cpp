@@ -204,15 +204,80 @@ void verify_witness(const Strip& strip,const Obstruction& hit,const Setup& setup
 int main(int argc,char** argv)try{
     kernel::OcctKernel engine;
     std::string key;
+    if(argc>=3&&std::string(argv[2])=="converted"){
+        auto part=PartDocument::load(std::filesystem::path(argv[1]));
+        key=part.body_history.order().front();
+        const auto src=workspace::brake_profile(part,key);
+        check(src&&src->converted,"Converted box not recognized");
+        const auto& strip=*src;
+        std::cout<<"Spans "<<strip.base_span(1)<<" "<<strip.base_span(3)<<", wall "<<strip.bands[2].developed_mm<<std::endl;
+        near(strip.width_mm,288.);near(strip.gauge_mm,3.);
+        near(std::min(strip.base_span(1),strip.base_span(3)),188.);
+        Tooling tools;tools.slim_punch=true;tools.die78=true;tools.backgauge=prototype_gauge;
+        Search search;
+        BrakeStudy study{uid(),"Box 01",key,prototype_id,.05,{},{}};
+        for(auto n:{1,3}){
+            const auto w=strip.punch_span(n);
+            BrakeStation st{uid(),{{uid(),"slim-punch","",-.5*w,w,false}},{{uid(),"die-78","",-500.,1000.,false}},24.,.5,3.,80.};
+            study.stations.push_back(st);
+            search.setups.push_back(workspace::brake_station::setup(st));
+        }
+        const auto plan=solve(strip,search,[&](const auto& state,const Operation& step,bool forward){
+            return verify_stroke(strip,state,step,search.setups[step.setup],tools,{},forward);
+        });
+        std::cout<<"Box trials "<<plan.trials<<" operations "<<plan.operations.size()<<" status "<<int(plan.status)<<std::endl;
+        check(plan.operations.size()==4,"Converted box sequence failed");
+        auto state=strip.fractions(false);
+        for(const auto& op:plan.operations){
+            const auto& st=study.stations.at(op.setup);
+            const auto& setup=search.setups.at(op.setup);
+            const auto n=strip.index(op.bend);
+            study.order.push_back({op.bend,st.id,op.reversed,false});
+            near(setup.punch_length_mm,strip.punch_span(n));
+            const auto p=stroke(strip,state,op,setup,Phase::Bend,1.);
+            near(p.width(strip,n,1.),strip.base_span(n)+6.);
+            near(p.width(strip,n,.5),strip.base_span(n)+3.*std::sqrt(2.));
+            const auto shapes=geometry(strip,setup,tools,p);
+            for(const auto& band:shapes.sheet)check(BRepCheck_Analyzer(band.shape).IsValid(),"Invalid converted sheet");
+            state[n]=1.;
+        }
+        if(argc>3){
+            const std::filesystem::path path(argv[3]);
+            check(!std::filesystem::exists(path),"Refusing to overwrite box");
+            part.brake_studies.push_back(study);
+            DocumentSession session(part,workspace::calculate_part_with_resolved_references(engine,part));
+            session.document().save(path,session.calculated_boundaries());
+            const auto cold=PartDocument::load(path);
+            check(cold.brake_studies==part.brake_studies&&workspace::brake_profile(cold,key).has_value(),"Lost converted study");
+        }
+        return 0;
+    }
     auto part=box(engine,key);
     auto src=workspace::brake_profile(part,key);
     check(src.has_value(),"Box not recognized");
     auto& strip=*src;
-    check(strip.square_box&&strip.bands.size()==9,"Expected four branches");
+    check(strip.four_wall_box&&strip.bands.size()==9,"Expected four branches");
     near(strip.width_mm,116.);near(strip.gauge_mm,1.);
     for(std::size_t n=1;n<9;n+=2){
         near(strip.bands[n].inside_mm,2.);
         near(strip.bands[n].developed_mm,2.4*angle);
+    }
+    {
+        auto r=strip;
+        r.converted=Strip::ConvertedBox{288.,188.,2.};
+        r.width_mm=288.;r.bands[0].developed_mm=188.;r.validate();
+        for(auto n:{1,3,5,7})for(bool flip:{false,true}){
+            const auto span=n%4==1?288.:188.;
+            near(r.punch_span(n),span-2.);
+            const Setup s{"p","d",16.,.5,2.,55.,1000.,span-2.};
+            const auto p=stroke(r,r.fractions(false),{r.bands[n].id,0,flip},s,Phase::Bend,.5);
+            near(p.width(r,0,0.),span);
+            near(p.width(r,n,0.),span);near(p.width(r,n,1.),span+4.);
+            const auto opposite=(n+4)%8;
+            near(p.width(r,opposite,1.),span);near(p.width(r,opposite,0.),span+4.);
+            near(p.width(r,n+1,0.),span+4.);
+            near(p.width(r,(n+2)%8+1,0.),(n%4==1?188.:288.)+4.);
+        }
     }
     auto changed=part;
     changed.history.back().suppressed=true;

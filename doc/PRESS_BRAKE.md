@@ -1,8 +1,8 @@
 # Press brake studies in Part CAM
 
 A study accepts an open Sheet Profile with rectangular walls, constant
-thickness and width, and cylindrical bends. It also accepts square boxes
-under the constraints below. The simulation checks a specific geometric
+thickness and width, and cylindrical bends. It also accepts square boxes and rectangular
+Sheet from Body boxes under the constraints below. The simulation checks a specific geometric
 setup. A successful search does not certify production
 feasibility. It does not evaluate load, material limits, springback, clamping,
 handling or machine safety.
@@ -158,8 +158,32 @@ profile and bend attachments determine the axes. All nine regions keep
 their native IDs. Additional cuts, hems, modified corners, uncentred bends,
 arbitrary 3D tools and press frames are excluded for boxes.
 
+A replacement Sheet from Body conversion may also supply the complete
+box. The four 90-degree bends must cover the edges of a rectangular
+bottom. Each wall extends beyond both ends of its bend by the common
+inside radius R. The adapter verifies the nine native child bindings,
+resolved frames, symmetric corner settings and full wall rectangles.
+Detached children, rips and subsequent edits are excluded. The selection
+and calculation use the conversion's child IDs, independent of row order.
+
+Each bend uses a centred punch 2 mm shorter than its bottom edge, with
+1 mm relief on each end. A new converted study starts on Prototype 1000
+with a station for each distinct span, a nominal V opening of at least
+16 mm or eight thicknesses, a nose radius R and a lift of at least
+35 mm or 1.6 times the greatest outside wall height. These are geometric
+starting values. The user can adjust the tool parameters and lift.
+
+At fraction u from bottom to wall the bend widens by R sin(πu/2) on
+each end, including in the blank. The opposite band runs in reverse.
+The inner radial displacement during folding stays at least this large,
+so neighbouring walls remain in their own half-spaces up to the designed
+zero-gap seam. The specified clearance excludes that seam. Playback uses
+the same width law as the solid sections. A transverse bend projection
+that can only establish contact within its widened margin gives an
+inconclusive result.
+
 For each candidate the active and opposite sides define the forming
-section. The remaining sides travel with the base. Their setbacks keep
+section. The remaining sides travel with the base. The punch end clearances keep
 them outside the working span throughout the stroke. When loading or
 withdrawing along negative Z, the far side must cross the punch. Its
 projection along the stroke of the sheet is a complete rectangle for each
@@ -191,7 +215,7 @@ and last bends.
   child Flat and Bend identities. It rejects unsupported downstream features,
   varying widths, corrected end sections, unrecognized bends and incomplete
   history. The separate box adapter accepts only the four branches above.
-  Hems, cutouts and converted STEP parts remain outside these models.
+  Hems, cutouts and arbitrary converted STEP parts remain outside these models.
 - Each moving band keeps its developed neutral length. For nonzero turn the
   neutral radius equals that length divided by the absolute turn in radians.
   The mid-surface follows at the material offset of the final bend. At zero

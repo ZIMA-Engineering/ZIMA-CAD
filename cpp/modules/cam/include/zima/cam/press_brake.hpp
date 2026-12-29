@@ -23,9 +23,12 @@ struct Strip {
     std::string body_id;
     double gauge_mm{},width_mm{};
     std::vector<Band> bands;
-    // A square blank has the base followed by four (bend, wall) pairs
-    // around its perimeter. width_mm is their common centred working span.
-    bool square_box{};
+    // Base followed by four (bend, wall) pairs in perimeter order.
+    bool four_wall_box{};
+    struct ConvertedBox {double first_mm,second_mm,extension_mm;};
+    std::optional<ConvertedBox> converted;
+    [[nodiscard]] double base_span(std::size_t bend)const;
+    [[nodiscard]] double punch_span(std::size_t bend)const;
     void validate()const;
     [[nodiscard]] std::size_t index(const std::string& id)const;
     [[nodiscard]] std::vector<double> fractions(bool formed)const;
@@ -47,7 +50,7 @@ struct Setup {
     double opening_mm{},shoulder_mm{},nose_mm{};
     double lift_mm{}; // clearance above sheet at open ram
     // Zero retains the original centred die cut to the bend length.
-    double die_length_mm{};
+    double die_length_mm{},punch_length_mm{};
     bool operator==(const Setup&)const=default;
 };
 inline constexpr double prototype_width_mm=1000.;
@@ -90,6 +93,8 @@ struct Placement {
     // in the moving base frame, including their true thickness and span.
     std::vector<BandAxes> axes;
     double travel_mm{};
+    std::size_t active_bend{};
+    [[nodiscard]] double width(const Strip&,std::size_t n,double u)const;
     [[nodiscard]] kernel::Vec3 point(std::size_t n,double u,double depth,double axial)const;
 };
 // Machine-specific geometry. Dimensions in millimetres. A common carrier

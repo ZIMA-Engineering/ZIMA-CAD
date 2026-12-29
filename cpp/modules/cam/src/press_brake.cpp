@@ -92,7 +92,7 @@ double Backgauge::position(double t)const{
 Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
                            const Operation& op,const Setup& setup,const BackgaugeSpec& spec){
     // Only the longitudinal section intersects the two finger tracks.
-    if(part.square_box){
+    if(part.four_wall_box){
         const auto section=box_section(part,state,op);
         auto stops=locate_backgauge(section.route,section.state,op,setup,spec);
         // During the stroke an upright transverse wing rotates with the base.
@@ -137,6 +137,23 @@ Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
     gauge.park_x=std::max(reach,gauge.x)+spec.park_margin;
     return gauge;
 }
+double Strip::base_span(std::size_t bend)const{
+    if(!converted)return bands.front().developed_mm;
+    return bend%4==1?converted->first_mm:converted->second_mm;
+}
+double Strip::punch_span(std::size_t bend)const{
+    // One millimetre of axial relief at each end of a closed corner.
+    return converted?base_span(bend)-2.:width_mm;
+}
+double Placement::width(const Strip& strip,std::size_t n,double u)const{
+    if(!strip.four_wall_box)return strip.width_mm;
+    if(!n)return strip.base_span(active_bend);
+    if(!strip.converted)return strip.width_mm;
+    const auto bend=n%2?n:n-1;
+    // The opposite bend is traversed from wall to base in the planar route.
+    const double v=n%2?(bend==(active_bend+4)%8?1.-u:u):1.;
+    return strip.base_span(bend)+2.*strip.converted->extension_mm*std::sin(.5*pi*v);
+}
 void Strip::validate()const {
     if(!positive(gauge_mm)||!positive(width_mm)||bands.size()<3||body_id.empty())
         throw std::invalid_argument("Invalid press brake strip.");
@@ -156,11 +173,16 @@ void Strip::validate()const {
         }
         curved=b.turn_rad!=0.;
     }
-    if(square_box){
-        if(bands.size()!=9||bands.front().developed_mm<=width_mm)
+    if(converted&&(!four_wall_box||!positive(punch_span(1))||!positive(punch_span(3))||
+        !positive(converted->extension_mm)||converted->second_mm!=bands.front().developed_mm||
+        std::max(converted->first_mm,converted->second_mm)!=width_mm))
+        throw std::invalid_argument("Invalid converted box.");
+    if(four_wall_box){
+        if(bands.size()!=9||(!converted&&bands.front().developed_mm<=width_mm))
             throw std::invalid_argument("Invalid square box base.");
         for(std::size_t n=1;n<9;n+=2)
-            if(std::abs(bands[n].turn_rad-pi*.5)>1.e-12)
+            if(std::abs(bands[n].turn_rad-pi*.5)>1.e-12||
+               (converted&&std::abs(converted->extension_mm-bands[n].inside_mm)>1.e-8))
                 throw std::invalid_argument("Expected four right angle bends.");
     }
     if(!has_bend)throw std::invalid_argument("The strip has no bends.");
@@ -189,7 +211,7 @@ Frame Station::frame(double u)const{
     return {start.at(d*std::cos(half),d*std::sin(half)),start.heading+2.*half};
 }
 std::vector<Station> pose(const Strip& strip,const std::vector<double>& fractions){
-    if(strip.square_box||fractions.size()!=strip.bands.size())throw std::invalid_argument("Invalid bend state.");
+    if(strip.four_wall_box||fractions.size()!=strip.bands.size())throw std::invalid_argument("Invalid bend state.");
     std::vector<Station> result;
     result.reserve(strip.bands.size());
     Frame f{};
@@ -219,7 +241,7 @@ kernel::Vec3 Placement::point(std::size_t n,double u,double depth,double axial)c
 BoxSection box_section(const Strip& part,const std::vector<double>& before,const Operation& step){
     part.validate();
     const auto i=part.index(step.bend);
-    if(!part.square_box||i%2!=1||before.size()!=part.bands.size()||before[i]!=0.)
+    if(!part.four_wall_box||i%2!=1||before.size()!=part.bands.size()||before[i]!=0.)
         throw std::invalid_argument("Invalid box stroke.");
     for(std::size_t j=0;j<before.size();++j)
         if(before[j]!=0.&&(j%2!=1||before[j]!=1.))throw std::invalid_argument("Invalid box bend state.");
@@ -228,19 +250,20 @@ BoxSection box_section(const Strip& part,const std::vector<double>& before,const
     out.indices={opposite+1,opposite,0,i,i+1};
     out.route.body_id=part.body_id;
     out.route.gauge_mm=part.gauge_mm;
-    out.route.width_mm=part.width_mm;
+    out.route.width_mm=part.punch_span(i);
     for(auto j:out.indices){
         out.route.bands.push_back(part.bands[j]);
         out.state.push_back(before[j]);
     }
     out.far_bend=(i+(step.reversed?2:6))%8;
     out.near_bend=(i+(step.reversed?6:2))%8;
+    out.route.bands[2].developed_mm=part.base_span(out.far_bend);
     // Leave the entire blank clear of the tool end, even when the
     // transverse flap is still flat and projects by its full allowance.
     const auto& b=part.bands[out.far_bend];
-    out.travel_mm=.5*(part.bands[0].developed_mm+part.width_mm)
+    out.travel_mm=.5*(part.base_span(i)+out.route.width_mm)
         +std::max(b.developed_mm+part.bands[out.far_bend+1].developed_mm,b.inside_mm+part.gauge_mm)
-        +.05*part.width_mm;
+        +.05*out.route.width_mm;
     return out;
 }
 namespace {
@@ -250,7 +273,8 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
     const auto core=stroke(section.route,section.state,step,setup,phase,t);
     Placement p;
     p.punch_y=core.punch_y;p.shoulder_run=core.shoulder_run;p.supported=core.supported;
-    p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-part.width_mm);
+    p.active_bend=section.indices[3];
+    p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-section.route.width_mm);
     p.stations.resize(9);p.axes.resize(9);
     const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw?t:0.);
     for(std::size_t j=0;j<section.indices.size();++j){
@@ -264,7 +288,7 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
         const auto sign=n==section.far_bend?1.:-1.;
         const auto& b=part.bands[n];
         auto& axes=p.axes[n];
-        axes.origin=mid.origin;axes.origin.z+=sign*.5*part.bands[0].developed_mm;
+        axes.origin=mid.origin;axes.origin.z+=sign*.5*part.base_span(p.active_bend);
         axes.along={0.,0.,sign};axes.up={vx,vy,0.};axes.axis={-sign*vy,sign*vx,0.};
         p.axes[n+1]=axes;
         p.stations[n]={{},before[n]==0.?b.developed_mm:b.turn_rad*(b.inside_mm+.5*part.gauge_mm),
@@ -277,7 +301,7 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
 Placement stroke(const Strip& strip,const std::vector<double>& before,const Operation& step,
                  const Setup& setup,Phase phase,double t){
     fraction(t);validate_setup(setup);
-    if(strip.square_box)return box_stroke(strip,before,step,setup,phase,t);
+    if(strip.four_wall_box)return box_stroke(strip,before,step,setup,phase,t);
     const auto i=strip.index(step.bend);
     const auto& bend=strip.bands[i];
     if(!i||i+1>=strip.bands.size()||bend.turn_rad==0.||before.size()!=strip.bands.size()||before[i]!=0.)
@@ -376,6 +400,7 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
             if(lock?id!=lock->bend:fixed.contains(id))continue;
             for(std::size_t j=0;j<options.setups.size();++j)for(bool mirror:{false,true}){
                 if(lock&&(j!=lock->setup||mirror!=lock->reversed))continue;
+                if(strip.converted&&std::abs(options.setups[j].punch_length_mm-strip.punch_span(i))>1.e-7)continue;
                 double extra=0.;
                 if(!back.empty()){
                     if(j!=back.back().setup)extra+=options.setup_cost;

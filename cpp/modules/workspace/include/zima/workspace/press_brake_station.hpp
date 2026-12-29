@@ -72,6 +72,7 @@ inline void arrange(Tools& tools,const PunchLayout& layout,double width){
 }
 inline Setup setup(const document::BrakeStation& s){
     return {s.punches.front().id,s.dies.front().id,s.support_span_mm,s.shoulder_mm,s.nose_mm,s.lift_mm,
-            s.dies.front().source.starts_with("body:")?0.:s.dies.front().length_mm};
+            s.dies.front().source.starts_with("body:")?0.:s.dies.front().length_mm,
+            s.punches.back().start_mm+s.punches.back().length_mm-s.punches.front().start_mm};
 }
 }

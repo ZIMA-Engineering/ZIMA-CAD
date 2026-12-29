@@ -26,6 +26,7 @@
 #include <QLabel>
 #include <QScopedValueRollback>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -157,6 +158,27 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             auto* next=dialog->findChild<QPushButton*>("brakeNext");click(next,next->rect().center());
             check(timeline->value()==500,"Next bend did not seek");
             dialog->findChild<QAction*>("brakePlayAction")->trigger();QThread::msleep(70);flush();
+            const auto centre=view->rect().center();
+            QWheelEvent wheel(QPointF(centre),QPointF(view->mapToGlobal(centre)),{},QPoint(0,120),
+                              Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+            QApplication::sendEvent(view,&wheel);
+            const auto zoomed=view->camera_state();
+            check(zoomed!=view_start,"Wheel did not zoom during playback");
+            const auto rotate=[&](QEvent::Type type,QPoint pt){
+                QMouseEvent event(type,QPointF(pt),QPointF(view->mapToGlobal(pt)),
+                    type==QEvent::MouseMove?Qt::NoButton:Qt::MiddleButton,
+                    type==QEvent::MouseButtonRelease?Qt::NoButton:Qt::MiddleButton,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);
+            };
+            rotate(QEvent::MouseButtonPress,centre);
+            rotate(QEvent::MouseMove,centre+QPoint(45,28));
+            rotate(QEvent::MouseButtonRelease,centre+QPoint(45,28));
+            const auto rotated=view->camera_state();
+            check(rotated!=zoomed,"Drag did not rotate during playback");
+            const auto played=timeline->value();
+            QThread::msleep(100);flush();
+            check(timeline->value()>played&&view->camera_state()==rotated,"Playback reset the camera or stopped");
+            view->set_camera_state(view_start);
             const auto before_speed=timeline->value();
             speed->setCurrentIndex(4);flush();
             check(timeline->value()>=before_speed&&speed->currentData().toDouble()==4.,"Changing speed rewound playback");
@@ -249,6 +271,37 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     }
                     dialog->reject();flush();
                 }
+            }
+            const auto converted=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_CONVERTED");
+            if(!converted.isEmpty()){
+                check(window.open_document_path(converted),"Cannot open the converted box");flush();
+                window.show_press_brake();flush();
+                dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                check(dialog&&dialog->findChild<QTableWidget*>("brakeOrder")->rowCount()==4,"Converted bends missing");
+                dialog->resize(1310,775);flush();
+                dialog->findChild<QPushButton*>("brakeCalculate")->click();elapsed.restart();
+                while(elapsed.elapsed()<70000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                    QThread::msleep(20);flush();
+                }
+                auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
+                if(!slider->isEnabled())std::cerr<<dialog->findChild<QLabel*>("brakeStatus")->text().toStdString()<<std::endl;
+                check(slider->isEnabled(),"Converted box calculation failed");
+                const auto report=dialog->findChild<QPushButton*>("brakeCopy")->toolTip();
+                check(report.contains("286")&&report.contains("186"),"Different punch lengths missing");
+                auto* player=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
+                player->fit_points({{-180.,-135.,-165.},{18.,147.,165.}});
+                for(int pos:{125,375,625,875,913}){
+                    slider->setValue(pos);flush();
+                    check(has_owner(player,"sheet")&&has_owner(player,"gauge")&&!has_owner(player,"collision"),
+                          "Invalid converted playback");
+                    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                        const auto file=directory/("converted-"+std::to_string(pos)+".png");
+                        check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Converted capture failed");
+                        std::ofstream out(directory/"converted.tsv",std::ios::binary);
+                        out<<report.toStdString();
+                    }
+                }
+                dialog->reject();flush();
             }
             const auto box_file=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_BOX");
             if(!box_file.isEmpty()){
