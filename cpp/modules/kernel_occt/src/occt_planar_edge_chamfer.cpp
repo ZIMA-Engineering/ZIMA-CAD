@@ -1,4 +1,5 @@
 #include <zima/kernel/occt_planar_edge_chamfer.hpp>
+#include "occt_blend_path.hpp"
 #include "occt_edge_treatment_terminals.hpp"
 #include "occt_edge_treatment_nodes.hpp"
 
@@ -2201,6 +2202,13 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
     if(!supports.empty()&&supports.size()!=selections.size())
         throw std::invalid_argument(
             "ZIMA Chamfer supports must be parallel to selected edges");
+    if(std::ranges::any_of(selections,[](const auto& item){
+        const auto kind=BRepAdaptor_Curve(item.edge).GetType();
+        return kind==GeomAbs_BSplineCurve||kind==GeomAbs_BezierCurve;
+    })){
+        if(auto path=blend_path_chamfer(input,selections,mode,distance_a,distance_b_or_angle,tolerance,end_faces))
+            return std::move(*path);
+    }
     NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> edge_faces,edge_solids;
     TopExp::MapShapesAndAncestors(input,TopAbs_EDGE,TopAbs_FACE,edge_faces);
     TopExp::MapShapesAndAncestors(input,TopAbs_EDGE,TopAbs_SOLID,edge_solids);

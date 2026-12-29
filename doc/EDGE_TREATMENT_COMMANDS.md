@@ -1,5 +1,32 @@
 # Fillet and Chamfer commands
 
+## Crossing an existing ZIMA transition
+
+A ZIMA variable fillet or chamfer can follow one open tangent path from
+a straight edge across the end of a native G2, G3 or G4 outer blend and
+onto the next straight edge. The cap must be perpendicular to the extrusion,
+with an orthogonal turn in the cap. The transition must be the full symmetric
+polynomial. This excludes general freeform corners, branching paths and
+individually trimmed ends. The new fillet has circular cross sections with
+a radius varying linearly in accumulated arc length. The previous blend
+sets the path. The new fillet uses its own circular section law.
+
+The kernel checks the two rows of extrusion poles and the exact boundary
+curve against the polynomial law. It integrates speed by 16-point Gauss
+quadrature over eight panels. It fits the rail offsets on twelve degree-12
+polynomial spans joined with C1 continuity and checks 385 stations against
+the analytic section with a maximum accepted residual of 1e-8 mm or 5% of
+the input tolerance, whichever is smaller. This numerical test bounds
+the residual only at sampled stations. Sections use rational circular arcs or straight lines.
+The cap offset must stay below the minimum radius of curvature. The cut
+must pass solid validity, edge incidence and complete support checks.
+
+The command test uses an extruded 100 × 80 × 50 mm rectangle with a
+12 mm midpoint radius. For each of G2 through G4 it checks 5 to 1 mm
+in both directions, a 2 mm equal chamfer, and both reference choices
+for 2 × 3 mm and 2 mm at 30 degrees. Integral removal volumes, Undo/Redo,
+native persistence and cold regeneration are checked for all 21 cases.
+
 The first stage exposed an operation's actual calculated input and tangent routes
 through two read-only queries. Creation/editing followed in the later sections.
 

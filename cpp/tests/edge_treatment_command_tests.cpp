@@ -41,6 +41,7 @@
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomAPI_ProjectPointOnCurve.hxx>
 #include <TopExp_Explorer.hxx>
+#include <iomanip>
 #include <TopoDS.hxx>
 using namespace zima;
 using commands::Json;
@@ -90,6 +91,67 @@ void verify_single_path_fillets(const kernel::OcctKernel& engine,const fs::path&
     require(std::abs(volume(*workspace::calculated_operation_input(session))-
         (400000.-50.*144.*1225./2304.))<1.e-4,"G4 extrusion radius or rail");
     require(session.undo()&&session.redo()&&session.undo(),"G4 undo and redo");
+    for(auto g:{E::FilletMode::BlendG4,E::FilletMode::BlendG3,E::FilletMode::BlendG2}){
+        first.edge_treatment.fillet_mode=g;
+        commit(first,Mode::Create);
+        const auto initial_volume=volume(*workspace::calculated_operation_input(session));
+        const auto transition=select([&](const auto& e){
+            return e.reference.owner_id==first.id&&e.points.size()>2&&
+                std::ranges::all_of(e.points,[](auto p){return std::abs(p.z-50.)<1.e-6;});
+        });
+        const auto& segments=workspace::calculated_operation_input(session)->mesh.edges;
+        const auto chain=kernel::tangent_edge_route(segments,transition.reference);
+        const auto endpoints=workspace::edge_treatment_route_endpoints(segments,chain);
+        require(chain.size()==3&&endpoints.size()==2,"Missing blend chain");
+        for(int variant=0;variant<7;++variant){
+            const auto code=std::to_string(int(g))+"-"+std::to_string(variant);
+            std::cout<<"G transition test "<<code<<std::endl;
+            auto next=variant>=2?document::PartDocument::create_chamfer_container(chain):
+                document::PartDocument::create_fillet_container(chain);
+            auto& law=next.edge_treatment;
+            law.calculation_method=E::CalculationMethod::Zima;
+            law.primary_size=variant>=2?2.:5.;
+            if(variant>=3){
+                law.chamfer_mode=variant<5?E::ChamferMode::TwoDistances:E::ChamferMode::DistanceAngle;
+                law.secondary_size=3.;law.angle_degrees=30.;law.flip=variant%2==0;
+            }
+            if(variant<2){
+                law.secondary_size=1.;law.fillet_mode=E::FilletMode::Linear;
+                law.route_start_vertices={endpoints.front()};law.reverse=variant==1;
+            }
+            commit(next,Mode::Create);
+            const auto v=volume(*workspace::calculated_operation_input(session));
+            std::cout<<std::setprecision(14)<<"Removed "<<initial_volume-v<<std::endl;
+            // Independent quadrature along the original polynomial.
+            // Integrate A ds - M d(theta), where A is section area and
+            // M the first moment measured along the inward cap normal.
+            const auto row=g==E::FilletMode::BlendG4?0:g==E::FilletMode::BlendG3?1:2;
+            constexpr double expected[][3]={{380.023693071,379.072502662,342.109720463},
+                {380.445893984,379.496014481,342.489514397},{381.251609993,380.304184059,343.214518629}};
+            const auto removed=initial_volume-v;
+            if(variant<3)require(std::abs(removed-expected[row][variant])<1.e-4,"Wrong blend removal");
+            else{
+                const double length=(expected[row][2]+2.*std::numbers::pi/3.)/2.;
+                const double other=variant<5?3.:2./std::sqrt(3.);
+                const auto predicted=[&](double cap){return other*(length-std::numbers::pi*cap/6.);};
+                require(std::min(std::abs(removed-predicted(2.)),std::abs(removed-predicted(other)))<1.e-4,
+                        "Wrong asymmetrical cut");
+            }
+            const auto path=directory/("Blend-"+code+".prtz");
+            session.document().save(path,session.calculated_boundaries());
+            auto reopened=document::PartDocument::load(path);
+            require(reopened.find_container(next.id)->edge_treatment==law,"Blend path persistence");
+            kernel::OcctKernel fresh;
+            auto regen=workspace::calculate_part_with_resolved_references(fresh,reopened);
+            require(!regen.empty()&&regen.back().calculation_errors.empty(),"Blend regeneration");
+            document::DocumentSession restored(reopened,regen);
+            require(std::abs(volume(*workspace::calculated_operation_input(restored))-v)<1.e-5,"Blend cold volume");
+            if(auto dest=std::getenv("ZIMA_VERIFY_BLEND_SAMPLES");dest&&row==0&&variant<3)
+                fs::copy_file(path,fs::path(dest)/path.filename());
+            require(session.undo()&&session.redo()&&session.undo(),"Blend cut undo and redo");
+        }
+        require(session.undo(),"Blend base undo");
+    }
     first.edge_treatment.fillet_mode=E::FilletMode::Constant;
     commit(first,Mode::Create);
     const auto arc=select([&](const auto& e){
