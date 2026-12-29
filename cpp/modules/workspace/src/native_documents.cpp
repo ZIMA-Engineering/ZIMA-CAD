@@ -1,6 +1,7 @@
 #include <zima/document/weldment_source.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/native_documents.hpp>
+#include "../../../common/factory_template.hpp"
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <zima/document/metadata.hpp>
@@ -85,7 +86,10 @@ assembly::AssemblyDocument assembly_from_template(const NativeTemplateSettings& 
 }
 drawing::DrawingDocument drawing_from_template(const NativeTemplateSettings& settings) {
     if(!settings.drawing_template.empty()) {
-        auto document=drawing::DrawingDocument::load(template_path(settings.drawing_template,settings));
+        const auto& requested=settings.drawing_template;
+        const auto* variant=distribution::inch_variant(settings.directory/requested);
+        const auto source=variant?requested.parent_path()/distribution::inch_master:requested;
+        auto document=drawing::DrawingDocument::load(template_path(source,settings));
         if(!document.data_sources().empty()||!document.source_document_id.empty()||!document.source_path.empty())
             throw std::runtime_error("Start Drawing must not contain model sources or views.");
         for(const auto& sheet:document.sheets)
@@ -93,6 +97,17 @@ drawing::DrawingDocument drawing_from_template(const NativeTemplateSettings& set
                !sheet.bom_rows.empty()||!sheet.bom_source_document_id.empty()||
                !sheet.selected_source_document_id.empty()||!sheet.symbol_contacts.empty())
                 throw std::runtime_error("Start Drawing must not contain model sources or views.");
+        if(variant) {
+            const auto suffix=std::string("in_")+variant->language;
+            document.name="START_DRAWING_"+suffix;
+            auto& first=document.sheets.front();
+            first.id="start-drawing-"+suffix+"-sheet-1";
+            first.name=variant->sheet;
+            const auto row=std::string("ze-title-block-in-variant-")+variant->variant;
+            if(first.title_block_variant!=row)set_title_block_variant(document,first.id,row);
+            if(first.title_block_locale!=variant->language)
+                throw std::runtime_error("Invalid title-block template");
+        }
         document.document_id=drawing::DrawingDocument::create_default().document_id;
         if(!settings.drawing_frame_template.empty())
             load_drawing_template(document,document.sheets.front().id,settings.drawing_frame_template,false,nullptr,{},settings.drawing_frame_variant);

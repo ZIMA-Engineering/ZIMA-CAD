@@ -43,7 +43,7 @@ void verify_export_contexts(const fs::path& directory) {
         "A later export reused stale source metadata");
 }
 void verify_ansi_pdf(fs::path directory) {
-    auto doc=drawing::DrawingDocument::load("config/templates/START_DRAWING_in_en.drwz");
+    auto doc=drawing::DrawingDocument::load("config/templates/START_DRAWING_in.drwz");
     workspace::Workspace live;kernel::OcctKernel kernel;command_host::Host host(live,kernel,directory);
     live.add_drawing(doc,directory/"inch.drwz");live.activate(doc.document_id);live.display_top_level(doc.document_id);
     const int paper[][2]={{612,792},{1224,792},{1584,1224},{2448,1584},{3168,2448}};

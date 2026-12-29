@@ -50,6 +50,20 @@
 namespace zima::app {
 
 namespace {
+QStringList drawing_starters(const QDir& directory) {
+    auto names=directory.entryList({"*.drwz"},QDir::Files);
+    if(names.removeOne(distribution::inch_master)) {
+        for(const auto& item:distribution::inch_starters) {
+            const auto name=QString::fromStdString(distribution::start_drawing(item.language,true));
+            if(!names.contains(name))names.append(name);
+        }
+        names.sort();
+    }
+    return names;
+}
+bool shared_drawing_starter(const QString& path) {
+    return distribution::inch_variant(std::filesystem::path(path.toStdU16String()))!=nullptr;
+}
 void append_identity_row(QTableWidget* table,const StorageIdentity& identity={}) {
     const int row=table->rowCount();
     table->insertRow(row);
@@ -310,7 +324,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
         part_template_->addItems(templates.entryList({"*.prtz"},QDir::Files));part_template_->setCurrentText(settings_.part_template);
         assembly_template_->addItems(templates.entryList({"*.asmz"},QDir::Files));assembly_template_->setCurrentText(settings_.assembly_template);
         skeleton_template_->addItems(templates.entryList({"*.prtz"},QDir::Files));skeleton_template_->setCurrentText(settings_.skeleton_template);
-        drawing_template_->addItems(templates.entryList({"*.drwz"},QDir::Files));drawing_template_->setCurrentText(settings_.drawing_template);
+        drawing_template_->addItems(drawing_starters(templates));drawing_template_->setCurrentText(settings_.drawing_template);
         template_form->addRow(tr("Výchozí šablona dílu"),part_template_);
         template_form->addRow(tr("Výchozí šablona sestavy"),assembly_template_);
         template_form->addRow(tr("Výchozí šablona Skeletonu"),skeleton_template_);
@@ -849,7 +863,8 @@ QWidget* GlobalSettingsDialog::template_row(QComboBox*& field,const QString& kin
     field=new QComboBox(row);field->setEditable(true);field->setObjectName("global"+kind+"Template");
     field->setMinimumContentsLength(18);field->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     const QString extension=kind=="Drawing"?"drwz":kind=="Assembly"?"asmz":"prtz";
-    field->addItems(QDir(templates_directory()).entryList({"*."+extension},QDir::Files));
+    const QDir folder(templates_directory());
+    field->addItems(kind=="Drawing"?drawing_starters(folder):folder.entryList({"*."+extension},QDir::Files));
     field->setCurrentText(initial);layout->addWidget(field,1);
     auto* browse=new QPushButton(tr("Procházet..."),row);browse->setObjectName("browse"+kind+"Template");layout->addWidget(browse);
     connect(browse,&QPushButton::clicked,this,[this,field,extension] {
@@ -900,6 +915,14 @@ void GlobalSettingsDialog::edit_template(QComboBox* field,const QString& kind,bo
             }
             field->setCurrentText(QDir(templates_directory()).relativeFilePath(path));
         }
+        // Explicit editing creates a private language override, so changing
+        // one starter cannot change the other six or the shared definition.
+        if(!create&&kind=="Drawing"&&shared_drawing_starter(path)) {
+            workspace::NativeTemplateSettings templates;
+            templates.drawing_template=std::filesystem::path(path.toStdU16String());
+            auto drawing=workspace::drawing_from_template(templates);
+            drawing.save(templates.drawing_template);
+        }
         if(!QFileInfo(path).isFile()) {show_submission_error(tr("Startovací soubor neexistuje."));return;}
         template_to_open_=path;
         buttons()->button(QDialogButtonBox::Ok)->click();
@@ -939,7 +962,8 @@ bool GlobalSettingsDialog::submit() {
         try {
             for(auto* field:{part_template_,assembly_template_,skeleton_template_,drawing_template_}) {
                 const auto path=QDir(templates_directory()).absoluteFilePath(field->currentText().trimmed());
-                if(field->currentText().trimmed().isEmpty()||!QFileInfo(path).isFile()) {
+                if(field->currentText().trimmed().isEmpty()||
+                   (!QFileInfo(path).isFile()&&!(field==drawing_template_&&shared_drawing_starter(path)))) {
                     show_submission_error(tr("Startovací soubor neexistuje.")+" "+path);field->setFocus();return false;
                 }
             }
@@ -1080,7 +1104,8 @@ bool GlobalSettingsDialog::submit() {
         } catch(const std::exception&) {
             sections_->setCurrentWidget(template_page_);QMessageBox::critical(this,tr("Uložení selhalo"),tr("Vyberte platné nativní šablony dílu, sestavy a Skeletonu."));return false;
         }
-        if(settings_.drawing_template.isEmpty()||!QFileInfo(templates.absoluteFilePath(settings_.drawing_template)).isFile()) {
+        const auto starter=templates.absoluteFilePath(settings_.drawing_template);
+        if(settings_.drawing_template.isEmpty()||(!QFileInfo(starter).isFile()&&!shared_drawing_starter(starter))) {
             sections_->setCurrentWidget(template_page_);show_submission_error(tr("Startovací soubor neexistuje."));return false;
         }
         try {

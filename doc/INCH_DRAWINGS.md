@@ -2,6 +2,11 @@
 
 Selecting inch length in System Setup selects the localized
 `START_DRAWING_in_<locale>.drwz` when switching from a factory default.
+These seven choices share one self-contained `START_DRAWING_in.drwz`.
+When creating a drawing, the program selects the corresponding embedded
+Family row and sets the localized sheet name. Opening a language choice for
+editing creates its own native starter in the selected template directory.
+An existing localized file takes precedence. The shared master is unchanged.
 A custom Drawing template remains selected. If a custom template directory
 contains only the legacy starter, that file remains available.
 
@@ -43,8 +48,9 @@ Physical printer margins depend on the driver and were not tested.
 For factory maintenance, run `zima_title_block_family_tool --inch-library`
 with a new destination directory. Stage both outputs under `config/formats`
 in an isolated working copy and run `zima_refresh_start_templates --create-inch-drawings`
-with an empty destination `config/templates`. Both tools reject overwriting
-their outputs.
+with an empty destination `config/templates`. This writes the shared starter.
+Pass a locale as an additional argument to generate an independent localized
+reference for comparison. Both tools reject overwriting their outputs.
 
 Paper references include the [APS drawing procedure](https://www.aps.anl.gov/files/APS-sync/centraldocs/policy_procedures/user/docs/APS_1429632.pdf#page=52)
 and the [OC San CAD manual](https://ocsan.gov/wp-content/uploads/document-center-pdfs/OCSanCAD_BIMStandardsManual-AllChapters06-03-2025.pdf#page=64).

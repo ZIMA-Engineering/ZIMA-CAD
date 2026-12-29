@@ -4,6 +4,25 @@ void verify_start_drawings(const std::filesystem::path& directory,const std::fil
         workspace::NativeTemplateSettings settings;settings.directory=templates;
         settings.drawing_template=std::string("START_DRAWING_in_")+locale+".drwz";
         auto doc=workspace::drawing_from_template(settings);
+        // The shared family must also produce a standalone document which
+        // can subsequently override the corresponding factory choice.
+        const auto standalone=directory/settings.drawing_template;
+        doc.save(standalone);
+        if(const auto* originals=std::getenv("ZIMA_VERIFY_INCH_STARTERS")) {
+            const auto prior=std::filesystem::u8path(originals)/settings.drawing_template;
+            auto compare=doc;
+            compare.document_id=drawing::DrawingDocument::load(prior).document_id;
+            const auto result=directory/"equivalent.drwz";
+            compare.save(result);
+            require(bytes(result)==bytes(prior),"Shared inch starter changed the localized Drawing");
+        }
+        auto custom=doc;
+        custom.sheets.front().default_scale=.375;
+        custom.save(standalone);
+        auto override_settings=settings;
+        override_settings.directory=directory;
+        require(workspace::drawing_from_template(override_settings).sheets.front().default_scale==.375,
+                "A custom inch starter lost priority");
         const auto initial=doc.sheets.front();
         require(initial.format==drawing::SheetFormat::AnsiA&&initial.title_block_locale==locale&&
             initial.projection_method==drawing::ProjectionMethod::ThirdAngle&&!initial.title_block_images.empty(),

@@ -1723,7 +1723,8 @@ int main(int argc,char** argv){try{
         const auto family=document::parse_family_table(document::PartDocument::load(title).family_table);
         for(const auto& [language,label]:std::map<std::string,std::string>{{"cs","List 1"},{"en","Sheet 1"},{"de","Blatt 1"},{"fr","Feuille 1"},{"ru","Лист 1"},{"pl","Arkusz 1"},{"it","Foglio 1"}}) {
             if(argc==3&&language!=argv[2])continue;
-            const auto suffix=inches?"in_"+language:language;
+            if(inches&&argc==2&&language!="en")continue;
+            const auto suffix=inches?(argc==2?std::string("in"):"in_"+language):language;
             const auto target=config/"templates"/("START_DRAWING_"+suffix+".drwz");
             if(std::filesystem::exists(target))throw std::runtime_error("Start Drawing already exists: "+target.string());
             auto document=drawing::DrawingDocument::create_default();
