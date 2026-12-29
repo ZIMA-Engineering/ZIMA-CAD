@@ -61,6 +61,7 @@
 #include <vector>
 
 namespace zima::app {
+void verify_component_sets_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 
 int verify_application_tools_ui(QApplication& application,const std::filesystem::path& directory) {
     try {
@@ -1217,6 +1218,7 @@ int verify_application_tools_ui(QApplication& application,const std::filesystem:
         inline_edit(":angle","90");
         check(wall_row()&&wall_row()->foreground(0).color()!=QColor(210,75,65),"Repairing the earlier angle left the wall red");
         window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
+        verify_component_sets_ui(application,window,directory);
         std::cout<<"Application selector, per-document modes, contextual Insert, live profile status and stable Save tabs passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

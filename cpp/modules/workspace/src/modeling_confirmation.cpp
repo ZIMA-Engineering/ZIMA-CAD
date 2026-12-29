@@ -52,6 +52,7 @@ struct ModelingConfirmation::Pending {
     std::optional<document::FemCondition> fem_result;
     std::optional<document::BodyFlexibilityDefinition> flexibility_result;
     std::optional<assembly::FrameDefinition> frame;
+    std::optional<assembly::ComponentSet> set;
 };
 ModelingConfirmation::ModelingConfirmation()=default;
 ModelingConfirmation::~ModelingConfirmation()=default;
@@ -78,6 +79,23 @@ bool ModelingConfirmationAttempt::accepted(const std::string& owner) const {
 }
 bool confirmed_unresolved_modeling_definition(const std::string& owner) {
     return active_attempt&&active_attempt->accepted(owner);
+}
+void ModelingConfirmationAttempt::validate_set(const assembly::ComponentSet& set,
+        const std::function<void()>& calculate) {
+    auto sources=source_generations(workspace_);
+    auto& pending=confirmation_.pending_;
+    if(pending&&pending->set==set&&pending->sources==sources) {
+        accepted_owners_.insert(set.id);
+        return;
+    }
+    confirmation_.clear();
+    try { calculate(); }
+    catch(const std::runtime_error& error) {
+        pending=std::make_unique<ModelingConfirmation::Pending>();
+        pending->set=set;pending->sources=std::move(sources);
+        pending->message=error.what();failed_=true;
+        throw;
+    }
 }
 void ModelingConfirmationAttempt::validate_frame(const assembly::FrameDefinition& frame,
         const std::function<void()>& calculate) {

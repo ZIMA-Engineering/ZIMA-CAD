@@ -15,6 +15,9 @@ ComponentRemovalDependencies component_removal_dependencies(const assembly::Asse
     if(!doc.find_occurrence(occurrence))throw ComponentOperationError("occurrence_not_found","The requested component occurrence does not exist.");
     const auto uses=[&](const assembly::InstancePath& path){return !path.occurrence_ids.empty()&&path.occurrence_ids.front()==occurrence;};
     ComponentRemovalDependencies result;
+    for(const auto& set:doc.component_sets)for(const auto& side:set.sides)
+        if(std::ranges::find(side,occurrence,&assembly::SetLayer::occurrence)!=side.end())
+            result.dependency_components.insert(set.id);
     const auto uses_row=[&](const auto& row){
         return uses(row.component_reference.instance_path)||uses(row.target_reference.instance_path);
     };

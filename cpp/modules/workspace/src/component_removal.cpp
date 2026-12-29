@@ -48,6 +48,14 @@ assembly::AssemblyDocument prepare_component_removal(const Workspace& live,const
     std::erase_if(next.components,[&](const auto& item){return selected.contains(item.occurrence_id);});
     std::erase_if(next.dependencies,[&](const auto& edge){return selected.contains(edge.dependent_occurrence_id);});
     next.calculate_placement_references();
+    for(auto& set:next.component_sets)for(const auto& ref:set.supports)if(!ref.instance_path.empty()){
+        const auto path=assembly::InstancePath::decode(ref.instance_path);
+        if(path.occurrence_ids.empty()||!selected.contains(path.occurrence_ids.front()))continue;
+        set.unresolved=true;
+        for(const auto& side:set.sides)for(const auto& layer:side)
+            if(auto* part=next.find_occurrence(layer.occurrence))part->placement_valid=false;
+        break;
+    }
     calculate_resolved_assembly_cuts(kernel,next,false,&live);
     return next;
 }

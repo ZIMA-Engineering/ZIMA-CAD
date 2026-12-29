@@ -9,6 +9,7 @@
 #include <zima/assembly/fem_study.hpp>
 #include <zima/assembly/weld.hpp>
 #include <zima/assembly/frame_definition.hpp>
+#include <zima/assembly/component_set_definition.hpp>
 #include <zima/document/truss_definition.hpp>
 
 #include <array>
@@ -517,6 +518,7 @@ public:
     std::vector<AssemblyCut> cuts;
     std::vector<Weld> welds;
     std::vector<FrameDefinition> frames;
+    std::vector<ComponentSet> component_sets;
     // Local occurrence identities only. Dissolved copies have no placement constraint.
     std::map<std::string,std::string> frame_copy_origins;
     // Authored rows for copies that follow whole frames. Ordinary sources

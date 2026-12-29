@@ -1,43 +1,49 @@
 # Insert Set and Copy Set
 
-[Route flange sets](HEATING_LIBRARY.md#flange-sets-on-straight-runs) use
-the native port placement calculation. The route editor creates, stores and
-edits these three-part joints. The general layer editor, automatic fastener
-selection and associative Copy Set command below are design targets.
+In an Assembly, **Insert set** places a stack of native Parts or
+subassemblies on a bore or axis. **Copy set** adds linked placements.
+The Route editor has a separate [flange set](HEATING_LIBRARY.md#flange-sets-on-straight-runs)
+command for a straight run. Both use the same opposing port frames.
 
-## One command, several placements
+## Place a set
 
-Insert Set should accept an assembly hole or a station on a route.
-Start with a new definition or select a named definition in this assembly.
-The placement container comes first, followed by a live preview and two
-lists. Both sides start at the contact plane and grow away from the grip.
-The upper list displays the innermost layer last. The lower list displays
-it first. Removing a washer brings subsequent layers back to the exposed
-seat.
+1. Choose a new set or select an existing one by name. Pick the first
+   seating plane, then the bore wall or an axis. Optionally select a
+   clocking reference. Select an opposing face or enter a positive grip
+   length measured into the material from the first plane.
+2. Add components from the File Manager. The upper stack grows upwards
+   from its bottom row. The lower stack grows downwards from its top row.
+   The section is schematic. The displayed grip comes from the actual
+   axis and planes. Check the box beside a row to move that layer.
+3. Choose the Family row and the contact and outer ports defined in
+   Relations. Both ports must face outwards on a common axis. Changing
+   one to the other swaps the pair. For a separate editable Part, save
+   the Assembly first and check **Copy**. Confirmation creates a project
+   source next to the Assembly. Removing its occurrence leaves the file.
+4. For a screw with **Auto length**, select the nominal screw family.
+   The minimum is the grip plus the port spacings of the washers, nut
+   and other layers. The shortest compatible available row wins. An
+   estimate appears when calculated source data is available. Confirmation
+   evaluates the chosen row. Explicit Regenerate checks the length again.
+   A manual row stays fixed. No allowance for thread protrusion is added.
 
-- For a hole, use a cylindrical face or axis and a top plane. Measure the
-  grip along the axis to the opposite plane or enter it explicitly. Retain
-  the selected side. Use the thread and pitch when known. A clearance
-  diameter may suggest several nominal sizes and needs disambiguation.
-- For a straight pipe run, locate a station from a selected end. Use the
-  tangent and an explicit roll reference. A flange pair can be created
-  directly here. A reusable subassembly can publish the same two external
-  ports. Keep internal mates in the subassembly.
-- Each layer selects a Part or Assembly through File Manager, its Family
-  Table row and the contact and outgoing ports declared in Relations.
-  A linked library member stays read-only. An independent project copy may
-  change its own relations and input values. Never drive the shared original
-  on behalf of one occurrence.
-- For automatic selection, first filter by compatible size, pitch, standard
-  and available rows. When a minimum bolt length is required, select the
-  shortest available length at least that long. Keep a manual choice fixed.
-  Length series vary by standard and diameter. An unlisted length is not
-  an available member.
-- Copy Set can reuse the seating plane for a list of compatible cylinders.
-  Reject duplicate axes. On a new plane reselect the opposing face or use
-  an explicit grip. Linked copies follow the master until detached. Detach
-  one set or the entire group while retaining the last placements. Dissolve
-  an independent set to leave ordinary occurrences.
+An internal cylindrical face supplies the clearance diameter. A metric
+thread on a directly selected Part Hole or Thread feature supplies its
+nominal diameter and pitch instead. The current factory rows are
+right-handed. Selecting a bare axis alone does not establish a hole
+diameter. The command checks compatible sizes within the selected Family.
+It does not search unrelated files, infer a hidden thread across nested
+assemblies, check thread engagement or certify joint strength.
+
+## Copy and edit
+
+Choose a master, then pick the target cylinders. Coplanar holes share
+the seating references. Replace the planes or grip for another location.
+Accepting two references to the same seat is prohibited even if different
+face identities were selected. Editing a master updates its linked stacks.
+Each copy keeps its own seats, grip and stable occurrence identities.
+Detach one copy or the entire group before editing the layers separately.
+Dissolving an independent set leaves ordinary components in place.
 
 ## Flanged joint
 
@@ -65,14 +71,16 @@ joint can connect shop-welded spools on site. Creating a route alone cannot
 determine the fabrication sequence. Do not weld through the gasket.
 See the [shop fabrication example](https://www.robenmfg.com/piping-spools/).
 
-## Editing and persistence targets
+## Editing and persistence
 
-Persist stable occurrence, row and seat identities inside the owning
-Assembly. An unavailable source retains its last position for repair.
-Calculate material only at confirmation or explicit regeneration. Preview
-uses the current source packets. Cancel and unchanged OK leave the revision
-alone. Creation, linked edits, detachment and dissolution each require
-save/reopen and Undo/Redo checks.
+Assembly header 70 and payload 84 add optional component sets. Older
+documents start with an empty set list. The set stores its own identity,
+master, support references, grip choice, ordered occurrence IDs, port names
+and automatic length flags. The ordinary occurrence holds the source
+and Family row identity and the last valid placement. Model changes stay
+private through preview. Cancel and unchanged OK preserve the revision.
+A lost seat or unavailable length during regeneration keeps the previous
+placement for repair. Fix the source and regenerate explicitly.
 
 ## Verified fastener inputs
 
@@ -89,8 +97,7 @@ selection.
 The 29 single-diameter screw Families contain 341 lengths in total. The
 multi-size generated examples remain unchanged. The native selection helper
 accepts one compatible size and pitch, then the shortest eligible row that
-reaches the requested length. It rejects ambiguous alternatives. The complete
-assembly layer editor and associative copying still require integration.
+reaches the requested length. It rejects ambiguous alternatives.
 
 The automatic series intersects the original marked lengths with the limits
 in [ISO 4017:2022, Figure 1](https://cdn.standards.iteh.ai/samples/72585/1179998ddd594550a909d6e13c416f3e/ISO-4017-2022.pdf#page=6).

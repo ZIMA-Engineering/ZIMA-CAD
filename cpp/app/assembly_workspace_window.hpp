@@ -541,6 +541,7 @@ private:
     void show_fem_body_properties(const std::string& id = {});
     void show_assembly_fem_properties(const std::string& id = {});
     void show_assembly_collisions();
+    void show_component_set(bool copy = false, const std::string& id = {});
     void show_frame_layout(const std::string& frame_id = {}, bool routing = false);
     void dissolve_frame(const std::string& frame_id);
     void show_assembly_weld_properties(const std::string& id = {});

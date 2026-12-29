@@ -100,6 +100,13 @@ AssemblyDocument AssemblyDocument::history_view_document(std::optional<std::size
     for(const auto& cut:cuts)if(!visible.contains(cut.definition.id)&&!cut.definition.suppressed)
         for(const auto& [id,input]:cut.input_component_bodies)if(visible.contains(id)&&restored.insert(id).second)
             if(auto* component=result.find_occurrence(id))component->calculated_source=input;
+    std::erase_if(result.component_sets,[&](const auto& set){
+        for(const auto& side:set.sides)for(const auto& layer:side)
+            if(!visible.contains(layer.occurrence))return true;
+        return false;
+    });
+    for(auto& set:result.component_sets)if(!set.master.empty()&&
+        std::ranges::find(result.component_sets,set.master,&ComponentSet::id)==result.component_sets.end())set.master.clear();
     std::erase_if(result.components,[&](const auto& value){return !visible.contains(value.occurrence_id);});
     std::erase_if(result.constructions,[&](const auto& value){return !visible.contains(value.id);});
     std::erase_if(result.sketch_containers,[&](const auto& value){return !visible.contains(value.id);});

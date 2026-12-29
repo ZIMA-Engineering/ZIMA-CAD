@@ -1547,6 +1547,18 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         frame_layout->setText(tr("Frame structure"));
         frame_layout->setEnabled(can_create&&section_dialog_.isNull());
         add_command(frame_layout);
+        for(bool copy:{false,true}){
+            const auto key=copy?"copyComponentSetAction":"insertComponentSetAction";
+            auto* command=findChild<QAction*>(key);
+            if(!command){
+                command=new QAction(copy?resource_icon("pattern"):frame_layout->icon(),QString{},this);
+                command->setObjectName(key);
+                connect(command,&QAction::triggered,this,[this,copy]{show_component_set(copy);});
+            }
+            command->setText(copy?tr("Copy set"):tr("Insert set"));
+            command->setEnabled(frame_layout->isEnabled());
+            add_command(command);
+        }
         auto* route=findChild<QAction*>("routeLayoutAction");
         if(!route){
             route=new QAction(curve_3d_action_->icon(),QString{},this);

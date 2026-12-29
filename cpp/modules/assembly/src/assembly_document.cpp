@@ -35,6 +35,7 @@
 #include <zima/assembly/physical_properties.hpp>
 #include "weld_storage.hpp"
 #include "frame_storage.hpp"
+#include "component_set_storage.hpp"
 #include "weld_dependencies.hpp"
 #include <zima/document/versioned_file.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -3801,6 +3802,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
             std::map<std::string, std::string>{});
         document.components.push_back(std::move(component));
     }
+    if(root.contains("component_sets"))detail::read_sets(document,root.at("component_sets"));
     // 82 -> 83. Earlier documents always have explicit occurrence rows,
     // even if the list happens to equal the members of a complete frame.
     if(root.contains("frame_copy_sources")) {
@@ -4016,7 +4018,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 83},
+        {"format", "zima-cad-cpp"}, {"format_version", 84},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4049,6 +4051,7 @@ nlohmann::json AssemblyDocument::serialized(
         {"operation_geometries",std::move(operation_geometries)},
         {"dependencies", std::move(dependencies_json)},
     };
+    if(!component_sets.empty())root["component_sets"]=detail::save_sets(*this);
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
     if(!frame_copy_sources.empty())root["frame_copy_sources"]=frame_copy_sources;
     for(const auto& [copy,origin]:frame_copy_origins){
@@ -4072,7 +4075,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "69"},
+        {"format_version", "70"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

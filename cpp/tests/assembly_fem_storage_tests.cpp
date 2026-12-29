@@ -31,8 +31,8 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==83&&empty.at("fem_studies").is_array(),"Missing current study extension");
-    for(int version=56;version<=83;++version){
+    check(empty.at("format_version")==84&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    for(int version=56;version<=84;++version){
         check(assembly::AssemblyFormatConversion::payload_version(std::to_string(version-14))==version,
             "Missing Assembly format transition");
         auto prior=empty;prior["format_version"]=version;
@@ -55,7 +55,7 @@ void run() {
     rejected([&]{(void)assembly::AssemblyDocument::from_serialized(cached);});
     cached["format_version"]=80;
     const auto elevated=assembly::AssemblyDocument::from_serialized(cached);
-    cached["format_version"]=83;
+    cached["format_version"]=84;
     check(elevated.frames[0].positions[0].height_offset_mm==12.5&&elevated.serialized()==cached,"80 lost the height");
     auto failed=cached;failed["frames"][0]["unresolved"]=true;
     check(assembly::AssemblyDocument::from_serialized(failed).serialized()==failed,"81 lost an unresolved frame");

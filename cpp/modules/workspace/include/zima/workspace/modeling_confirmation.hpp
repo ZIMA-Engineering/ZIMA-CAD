@@ -40,6 +40,7 @@ public:
         const Calculation& recover_calculation = {});
     [[nodiscard]] static ModelingConfirmationAttempt* current();
     // A failed frame retains its inputs, without publishing any partial Parts.
+    void validate_set(const assembly::ComponentSet&,const std::function<void()>&);
     void validate_frame(const assembly::FrameDefinition&, const std::function<void()>&);
     // Metadata-owned FEM geometry uses the same dialog acknowledgement and
     // source-generation guard without calculating or copying a CAD Body.

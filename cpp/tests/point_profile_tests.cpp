@@ -3,6 +3,7 @@
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/frame_parts.hpp>
 #include <zima/workspace/component_set.hpp>
+#include <zima/workspace/component_set_edit.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/file_rename_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -27,6 +28,7 @@ void near(double a,double b){if(!(std::abs(a-b)<1.e-7))throw std::runtime_error(
 #include "crossing_profile_tests.inc"
 #include "frame_parts_tests.inc"
 #include "heating_route_tests.inc"
+#include "component_set_tests.inc"
 void select_component_length(){
     using namespace workspace::component_set;
     const auto a=Option{"A","M10x30",{10,1.5},30.,{10.5,11,12}};
@@ -134,6 +136,7 @@ int main(int argc,char** argv){
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;
         select_component_length();
+        assembled_sets(std::filesystem::path(tmp.path().toStdWString()));
         route_tee_bores(std::filesystem::path(tmp.path().toStdWString()));
         spline_tube_run(std::filesystem::path(tmp.path().toStdWString()));
         spatial_tube_ends(std::filesystem::path(tmp.path().toStdWString()));

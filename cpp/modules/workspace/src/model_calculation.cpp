@@ -1,6 +1,7 @@
 #include "component_regeneration.hpp"
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_regeneration.hpp>
+#include <zima/workspace/component_set_edit.hpp>
 #include <zima/workspace/operation_input.hpp>
 #include <zima/workspace/sheet_state_operations.hpp>
 #include <zima/workspace/sheet_form_operations.hpp>
@@ -2678,11 +2679,12 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
             });return result;
         };
         const bool frames_changed=refresh_frames&&!next.frames.empty()&&refresh_frames(workspace,next);
+        const bool sets_changed=component_set::regenerate(workspace,kernel,next);
         const auto before_intersections=intersection_sketches(next);
         calculate_resolved_assembly_cuts(kernel,next,false,&workspace,true);
         regenerate_welds(next);
         const bool intersections_changed=before_intersections!=intersection_sketches(next);
-        if (frames_changed || references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
+        if (sets_changed || frames_changed || references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
             next.renders != regenerated->session.document().renders) {
             regenerated->session.commit(std::move(next));
         }
