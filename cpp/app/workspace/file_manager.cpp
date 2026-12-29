@@ -3,6 +3,14 @@
 #include <zima/interchange/neu.hpp>
 #include <zima/interchange/external_step.hpp>
 #include <QTemporaryDir>
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <numbers>
+#include <zima/document/physical_properties.hpp>
+#include <zima/document/relation_program.hpp>
 #include <zima/interchange/interchange.hpp>
 #include "../file_manager_tab.hpp"
 #include "../../browser/browser.hpp"
@@ -129,13 +137,75 @@ template<class Document> FileManagerNativeParameters parameters_from(const Docum
     for(const auto& [parameter,values]:document.user_parameter_values){QMap<QString,QString> localized;for(const auto& [language,value]:values)localized.insert(QString::fromStdString(language),QString::fromStdString(value));const QString key=QString::fromStdString(parameter);result.localized_values.insert(key,std::move(localized));if(!result.order.contains(key))result.order.push_back(key);}
     return result;
 }
+// This optional index is disposable. It never supplies geometry or input
+// values, and is ignored for edits or a different revision of a native file.
+QJsonObject indexed_family_parameters(const QString& path,const QString& indexPath) {
+    // Different workspaces may use different configuration roots.
+    static QMutex mutex;
+    static QHash<QString,QHash<QString,QJsonObject>> loaded;
+    const auto index=[&] {
+        QMutexLocker lock(&mutex);
+        if(loaded.contains(indexPath))return loaded.value(indexPath);
+        QHash<QString,QJsonObject> result;
+        QFile input(indexPath);
+        if(input.open(QIODevice::ReadOnly))while(!input.atEnd()) {
+            const auto entry=QJsonDocument::fromJson(input.readLine()).array();
+            if(entry.size()==2&&entry.at(0).isString()&&entry.at(1).isObject())
+                result.insert(entry.at(0).toString(),entry.at(1).toObject());
+        }
+        loaded.insert(indexPath,result);
+        return result;
+    }();
+    if(index.isEmpty())return {};
+    QFile source(path);
+    QCryptographicHash sha(QCryptographicHash::Sha256);
+    if(!source.open(QIODevice::ReadOnly)||!sha.addData(&source))return {};
+    return index.value(QString::fromLatin1(sha.result().toHex()));
+}
 void add_catalogue(FileManagerNativeParameters& data,const std::string& id,
         const std::string& family,const std::string& relations,
-        const std::map<std::string,std::string>& units,const QString& language,bool assembly) {
+        const std::map<std::string,std::string>& units,const QString& language,bool assembly,
+        const QString& path,const QString& indexPath) {
     if(!family.empty()) {
-        for(const auto& row:document::parse_family_table(family).instances) {
-            data.variants.push_back({QString::fromStdString(row.id),QString::fromStdString(row.name),
-                QString::fromStdString(row.display_name(language.toStdString()))});
+        const auto table=document::parse_family_table(family);
+        QJsonObject indexed;
+        std::map<QString,std::pair<std::string,double>> inputDimensions;
+        if(!table.instances.empty()&&!relations.empty()) {
+            try {
+                for(const auto& input:document::catalogue_inputs(relations)) {
+                    const auto key=QString::fromStdString(input.name);
+                    const auto binding=table.bindings.find(input.default_dimension);
+                    if(binding==table.bindings.end()||binding->second.kind!="dimension"||data.values.value(key)!="0")continue;
+                    const auto scale=input.angle?(units.contains("Angle")&&units.at("Angle")=="rad"?180./std::numbers::pi:1.):
+                        document::length_unit_mm(units.contains("Length")?units.at("Length"):"mm");
+                    inputDimensions.emplace(key,std::make_pair(input.default_dimension,scale));
+                }
+                for(const auto& [key,expression]:document::RelationProgram(relations).target_expressions())
+                    data.calculated_parameters.push_back(QString::fromStdString(key));
+                if(!assembly&&!data.unsaved&&!data.calculated_parameters.isEmpty())
+                    indexed=indexed_family_parameters(path,indexPath);
+            } catch(const document::RelationError&) {data.unresolved_relations=true;}
+        }
+        for(const auto& row:table.instances) {
+            FileManagerVariant entry{QString::fromStdString(row.id),QString::fromStdString(row.name),
+                QString::fromStdString(row.display_name(language.toStdString()))};
+            if(relations.find("input")!=std::string::npos)entry.dimensions=row.values;
+            const auto values=indexed.value(entry.id).toObject();
+            for(const auto& key:data.calculated_parameters)
+                if(values.value(key).isString())entry.parameters.insert(key,values.value(key).toString());
+            for(const auto& [key,source]:inputDimensions) {
+                const auto& [dimension,scale]=source;
+                if(!row.values.contains(dimension))continue;
+                auto value=QString::fromStdString(row.values.at(dimension));
+                if(scale!=1.) {
+                    bool ok=false;
+                    const double number=value.toDouble(&ok);
+                    if(!ok)continue;
+                    value=QString::number(number/scale,'g',17);
+                }
+                entry.parameters.insert(key,value);
+            }
+            data.variants.push_back(std::move(entry));
         }
     }
     if(!assembly&&data.variants.isEmpty()&&relations.empty())return;
@@ -371,7 +441,8 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->catalogue_requested=[this,page](const QString& path,const FileManagerChoice& choice,bool copy) {
         if(active_file_manager_!=page||properties_dialog_||!active_sketch_id_.empty()||section_dialog_)return;
         if(!copy&&choice.inputs.isEmpty()) {
-            static_cast<void>(open_document_path(path,true,std::pair{choice.document.toStdString(),choice.row.toStdString()}));
+            if(choice.row.isEmpty())static_cast<void>(open_document_path(path,true));
+            else static_cast<void>(open_document_path(path,true,std::pair{choice.document.toStdString(),choice.row.toStdString()}));
             return;
         }
         // A configured model is a project copy, including all of its component
@@ -624,6 +695,7 @@ bool AssemblyWorkspaceWindow::close_model_preview(int index){
 
 FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_parameters(const QString& path)const{
     FileManagerNativeParameters result;const auto requested=std::filesystem::absolute(native_path(path)).lexically_normal();
+    const auto indexPath=QFileInfo(application_settings_.base_config_path).dir().filePath("file-manager/family-parameters.jsonl");
     try{
         for(const auto& state:workspace_.documents()){
             const auto found=std::visit([&](const auto& value)->std::optional<FileManagerNativeParameters>{
@@ -636,7 +708,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
                     if constexpr(requires{doc.family_table;doc.relations;doc.document_units;}) {
                         const auto suffix=QFileInfo(path).suffix().toLower();
                         if(suffix=="prtz"||suffix=="asmz")add_catalogue(data,doc.document_id,
-                            doc.family_table,doc.relations,doc.document_units,application_settings_.language,suffix=="asmz");
+                            doc.family_table,doc.relations,doc.document_units,application_settings_.language,suffix=="asmz",path,indexPath);
                     }
                     return data;
                 }
@@ -646,7 +718,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
         const QString suffix=QFileInfo(path).suffix().toLower();
         // Open documents above stay authoritative on the GUI thread. Disk-only
         // metadata reads own their path and may keep the loading indicator alive.
-        return ui::run_background_task([requested,suffix,language=application_settings_.language]{
+        return ui::run_background_task([requested,suffix,path,indexPath,language=application_settings_.language]{
         FileManagerNativeParameters result;
         if(suffix=="matz") {
             const auto material=document::load_material_library(requested);
@@ -682,7 +754,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
             };
             result=parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
             if(!options.document_id.empty())add_catalogue(result,options.document_id,options.family_table,
-                options.relations,options.units,language,suffix=="asmz");
+                options.relations,options.units,language,suffix=="asmz",path,indexPath);
         }
         return result;
         });

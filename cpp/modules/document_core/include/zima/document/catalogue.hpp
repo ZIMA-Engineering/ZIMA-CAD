@@ -23,8 +23,11 @@ struct CatalogueInput {
     std::vector<double> choices;
     std::optional<double> minimum, maximum, increment, origin;
     bool minimum_exclusive{}, maximum_exclusive{};
+    // A guarded direct dimension override can default to its Family value.
+    std::string default_dimension;
 };
 // Presentation hints only. Full validation always uses the normal Relations
 // evaluation including guards, dependencies and the selected Family row.
-[[nodiscard]] std::vector<CatalogueInput> catalogue_inputs(const std::string& source);
+[[nodiscard]] std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
+    const std::map<std::string,std::string>& row = {});
 }

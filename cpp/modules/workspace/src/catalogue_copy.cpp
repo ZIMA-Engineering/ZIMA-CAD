@@ -129,6 +129,19 @@ void stage_catalogue_copy(Workspace sources,const kernel::OcctKernel& kernel,
     const auto inputs=document::catalogue_inputs(part?part->session.document().relations:
         local.open_assembly(root)->session.document().relations);
     auto values=user_parameters(local,root);
+    // After overriding a Family dimension the row name can describe the old
+    // size. Restore the authored generic description in this private copy.
+    if(isPart&&!choice.row_id.empty()&&std::ranges::any_of(inputs,[&](const auto& input) {
+        return !input.default_dimension.empty()&&choice.inputs.contains(input.name)&&
+            values.flat.contains(input.name)&&values.flat.at(input.name)!=choice.inputs.at(input.name);
+    })) {
+        const auto generic=user_parameters(sources,choice.source_id);
+        if(generic.values.contains("name")) {
+            values.values["name"]=generic.values.at("name");
+            values.flat.erase("name");
+            if(generic.flat.contains("name"))values.flat["name"]=generic.flat.at("name");
+        }
+    }
     for(const auto& [key,value]:choice.inputs) {
         if(std::ranges::find(inputs,key,&document::CatalogueInput::name)==inputs.end()||
            !values.flat.contains(key))throw std::invalid_argument("Invalid component source.");

@@ -407,7 +407,8 @@ static std::shared_ptr<const RelationProgramData> parse_program(const std::strin
 
 RelationProgram::RelationProgram(const std::string& source):data_(parse_program(source)) {}
 
-std::vector<CatalogueInput> catalogue_inputs(const std::string& source) {
+std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
+        const std::map<std::string,std::string>& row) {
     std::vector<CatalogueInput> inputs;
     if(source.find("input")==std::string::npos)return inputs;
     const auto program=parse_program(source);
@@ -421,6 +422,42 @@ std::vector<CatalogueInput> catalogue_inputs(const std::string& source) {
         const auto& v=sign?n->args.front():n;
         if(v->op!="literal"||!std::holds_alternative<double>(v->value.data))return {};
         return std::get<double>(v->value.data)*(n->op=="unary-"?-1.:1.);
+    };
+    // Resolve only direct input overrides of the form "if L > 0 / d12 = L".
+    // Zero retains the authored Family dimension, including in older readers.
+    std::map<std::string,int> assigned;
+    for(const auto& a:program->assignments)++assigned[a.target];
+    std::set<std::string> linked;
+    for(const auto& a:program->assignments) {
+        if(a.guards.size()!=1||!a.guards[0].expected||a.expression->op!="name"||
+           a.target.size()<2||a.target[0]!='d'||!std::ranges::all_of(a.target.substr(1),digit))continue;
+        const auto& guard=a.guards[0].condition;
+        if(guard->op!=">"||guard->args[0]->op!="name"||literal(guard->args[1])!=0.||
+           guard->args[0]->value.data!=a.expression->value.data)continue;
+        const auto key=std::get<std::string>(a.expression->value.data);
+        if(!index.contains(key))continue;
+        auto& item=inputs[index.at(key)];
+        // A single control driving several targets has no unique default.
+        if(!linked.insert(key).second||assigned.at(a.target)!=1)item.default_dimension.clear();
+        else item.default_dimension=a.target;
+    }
+    for(std::size_t i=0;i<inputs.size();++i) {
+        const auto& key=inputs[i].default_dimension;
+        if(!key.empty())index.emplace(key,i);
+    }
+    // Only conditions on fixed numeric columns are known while browsing.
+    // Expressions depending on edits still require normal model evaluation.
+    const auto matches=[&](const Guard& guard){
+        const auto& n=guard.condition;
+        if(n->op!="=="||n->args[0]->op!="name")return false;
+        const auto& key=std::get<std::string>(n->args[0]->value.data);
+        if(assigned.contains(key)||!row.contains(key))return false;
+        const auto& text=row.at(key);
+        const auto rhs=literal(n->args[1]);
+        double value{};
+        const auto [end,error]=std::from_chars(text.data(),text.data()+text.size(),value);
+        return rhs&&error==std::errc{}&&end==text.data()+text.size()&&std::isfinite(value)&&
+            ((value==*rhs)==guard.expected);
     };
     const auto collect=[&](const auto& self,const Node& n)->void {
         if(n->op=="and"){for(const auto& arg:n->args)self(self,arg);return;}
@@ -453,7 +490,8 @@ std::vector<CatalogueInput> catalogue_inputs(const std::string& source) {
             } else if(*value==*item.maximum&&n->op=="<")item.maximum_exclusive=true;
         }
     };
-    for(const auto& rule:program->requirements)if(rule.guards.empty())collect(collect,rule.condition);
+    for(const auto& rule:program->requirements)
+        if(std::ranges::all_of(rule.guards,matches))collect(collect,rule.condition);
     return inputs;
 }
 

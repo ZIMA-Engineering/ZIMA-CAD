@@ -26,6 +26,13 @@ void check(bool value,const char* message) {
 int main(int argc,char** argv) {
     QApplication application(argc,argv);
     try {
+        using zima::app::mapped_drive_name;
+        check(mapped_drive_name("X:/",R"(\Device\LanmanRedirector\;X:000000000001\cad\Projects)")=="X:  Projects (cad)"&&
+              mapped_drive_name("U:/",R"(\Device\Mup\host\Library)")=="U:  Library (host)"&&
+              mapped_drive_name("D:/",R"(\\server\Engineering\Storage)")=="D:  Storage (server)"&&
+              mapped_drive_name("S:/",R"(\Device\Mup\;LanmanRedirector\;S:123\server\Části)")=="S:  Části (server)"&&
+              mapped_drive_name("C:/",R"(\Device\HarddiskVolume3)").isEmpty()&&
+              mapped_drive_name("Z:/",R"(\Device\Mup\;Z:123)").isEmpty(),"Incorrect network drive caption");
         QTemporaryDir directory;
         check(directory.isValid(),"Cannot create file-dialog fixture");
         for(int i=0;i<512;++i)
@@ -71,8 +78,10 @@ int main(int argc,char** argv) {
                         const auto path=files->filePath(source);
                         const auto label=row.data().toString().trimmed();
                         const auto native=source.data().toString().trimmed();
+                        const auto expected=zima::app::drive_display_name(path);
+                        const auto fallback=native.isEmpty()?QDir::toNativeSeparators(path):native;
                         drive_names&=!label.isEmpty()&&
-                            label==(native.isEmpty()?QDir::toNativeSeparators(path):native)&&
+                            label==(expected==QDir::toNativeSeparators(path)?fallback:expected)&&
                             row.data(QFileSystemModel::FilePathRole).toString()==path;
 #ifdef Q_OS_WIN
                         if(QFileInfo(path).isDir())drive_places&=urls.count(QUrl::fromLocalFile(path))==1;

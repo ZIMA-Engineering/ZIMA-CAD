@@ -1677,7 +1677,12 @@ static SourcePresentation source_presentation(const FileManagerSource& source,co
             !QDir(path).exists("0000-index"))
         presentation=QFileInfo(settings.base_config_path).dir().filePath("file-manager/directory-prototypes");
     const auto branding=available?directory_branding(presentation):DirectoryBranding{};
-    const auto label=localized_directory_label(presentation,settings.language,source.name);
+    auto label=localized_directory_label(presentation,settings.language,source.name);
+#ifdef Q_OS_WIN
+    if(path.size()==3&&QDir(path).isRoot()&&
+       (label.isEmpty()||QDir::fromNativeSeparators(label)==QDir::fromNativeSeparators(path)||label==path.left(2)))
+        label=drive_display_name(path);
+#endif
     const bool equations=source.factory&&source.id=="sketch_equations";
     const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?
         resource_icon(equations?"sketch-equations":"web-folder"):
@@ -3622,6 +3627,17 @@ void FileManagerTab::add_variants(QTreeWidgetItem* parent,const FileManagerNativ
         child->setToolTip(0,parent->text(0)+" / "+entry.name);
         child->setIcon(0,parent->icon(0));
         child->setText(2,tr("Variant"));
+        // Follow the directory's column mapping, including translated aliases.
+        // Never repeat a generic's physical results for an uncalculated row.
+        for(int column=file_parameter_first_column;column<files_->columnCount();++column) {
+            const auto key=parent->data(column,Qt::UserRole+6).toString();
+            QString value=parent->text(column);
+            if(data.unresolved_relations)value.clear();
+            else if(data.calculated_parameters.contains(key)||entry.parameters.contains(key))value=entry.parameters.value(key);
+            else if(key=="name"&&!data.localized_values.value(key).contains(settings_.language))value=entry.label;
+            child->setText(column,value);
+            if(!value.isEmpty())child->setToolTip(column,(value+' '+data.units.value(key)).trimmed());
+        }
     }
     parent->setExpanded(!variants_->isChecked());
 }
@@ -3657,10 +3673,22 @@ void FileManagerTab::configure_selection(QTreeWidgetItem* selected) {
         open->setText(changed?tr("Copy and open"):tr("Otevřít"));
     };
     try {
-        for(const auto& input:document::catalogue_inputs(data.relations.toStdString())) {
+        const auto id=selected->data(0,familyRowRole).toString();
+        const auto row=std::ranges::find(data.variants,id,&FileManagerVariant::id);
+        const std::map<std::string,std::string> empty;
+        const auto& dimensions=row==data.variants.cend()?empty:row->dimensions;
+        // Family dimensions are in mm and degrees. Do not infer conditional
+        // choices in other units from raw numbers without binding types.
+        const bool canonical=(data.length_unit.isEmpty()||data.length_unit=="mm")&&data.angle_unit!="rad";
+        for(const auto& input:document::catalogue_inputs(data.relations.toStdString(),canonical?dimensions:empty)) {
             const auto key=QString::fromStdString(input.name);
             if(!data.values.contains(key))continue;
-            const auto value=data.values.value(key);
+            auto value=data.values.value(key);
+            if(value=="0"&&!input.default_dimension.empty()&&!data.variants.empty()) {
+                const auto initial=dimensions.find(input.default_dimension);
+                if(initial==dimensions.end()||initial->second.empty())continue;
+                value=row->parameters.value(key,QString::fromStdString(initial->second));
+            }
             const auto labels=data.labels.value(key);
             auto text=labels.value(settings_.language,labels.value("",key));
             if(text.isEmpty())text=key;
@@ -3688,6 +3716,7 @@ void FileManagerTab::configure_selection(QTreeWidgetItem* selected) {
             field->setObjectName("fileManagerInput_"+key);
             field->setProperty("catalogueParameter",key);
             field->setProperty("catalogueInitial",value);
+            field->setProperty("familyDimension",!input.default_dimension.empty());
             inputs_->addWidget(field);
             if(auto* edit=qobject_cast<QLineEdit*>(field))connect(edit,&QLineEdit::textChanged,this,updateOpen);
             else connect(qobject_cast<QComboBox*>(field),&QComboBox::currentIndexChanged,this,updateOpen);
@@ -3735,7 +3764,14 @@ void FileManagerTab::activate_choice(QTreeWidgetItem* item,bool copy) {
         }
         bool known=false;
         const auto initial=field->property("catalogueInitial").toString().toDouble(&known);
-        if(!known||initial!=number)choice.inputs[key]=QString::number(number,'g',17);
+        if(!known||initial!=number) {
+            choice.inputs[key]=QString::number(number,'g',17);
+            // Do not suggest a stale size such as M16x080-L-130 for the
+            // configured copy. Keep the stable row ID for actual selection.
+            const auto suffix=QRegularExpression("[xX×]([0-9]+)$").match(choice.row_name);
+            if(field->property("familyDimension").toBool()&&known&&suffix.hasMatch()&&suffix.captured(1).toDouble()==initial)
+                choice.row_name.truncate(suffix.capturedStart());
+        }
     }
     catalogue_requested(path,choice,copy);
 }
@@ -4013,16 +4049,17 @@ void FileManagerTab::apply_file_filters() {
     bool matched=false;
     for(int k=0;k<item->childCount();++k) {
         auto* child=item->child(k);
-        bool show=type_visible&&(visible||child->text(0).contains(name_filter,Qt::CaseInsensitive));
-        for(int column=1;show&&!visible&&column<files_->columnCount();++column) {
+        bool show=type_visible&&(item->text(0).contains(name_filter,Qt::CaseInsensitive)||
+            child->text(0).contains(name_filter,Qt::CaseInsensitive));
+        for(int column=1;show&&column<files_->columnCount();++column) {
             const auto term=header->filter(column).trimmed();
-            show=term.isEmpty()||item->text(column).contains(term,Qt::CaseInsensitive)||
-                child->text(column).contains(term,Qt::CaseInsensitive);
+            show=term.isEmpty()||child->text(column).contains(term,Qt::CaseInsensitive)||
+                (column<file_parameter_first_column&&item->text(column).contains(term,Qt::CaseInsensitive));
         }
         child->setHidden(!show);
         matched|=show;
     }
-    if(!name_filter.isEmpty()&&matched&&!visible)item->setExpanded(true);
+    if(matched&&!visible)item->setExpanded(true);
     visible|=matched;
     item->setHidden(!visible);
     if(!visible&&item->data(0,Qt::UserRole).toString()==selected_component_)select_component_file({});

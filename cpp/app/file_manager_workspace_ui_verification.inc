@@ -227,6 +227,18 @@ int verify_file_manager_workspace(QApplication& application) {
                 return file.readAll();
             };
             const auto initial=bytes(source);
+            check(QDir().mkpath(QDir(project).filePath("file-manager"))&&
+                  QFile::copy(QDir::current().filePath("config/file-manager/family-parameters.jsonl"),
+                      QDir(project).filePath("file-manager/family-parameters.jsonl")),"Cannot isolate the parameter index");
+            const auto bolt=QDir(library).filePath("bolt-generated.prtz");
+            check(QFile::copy(QDir::current().filePath(QStringLiteral(
+                "config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/01-GRADE-AB/HHB-ISO4014-generated.prtz")),bolt),
+                "Cannot isolate the ISO 4014 Family");
+            check(QDir().mkpath(QDir(library).filePath("0000-index")),"Cannot create a test schema");
+            QSettings columns(QDir(library).filePath("0000-index/metadata.ini"),QSettings::IniFormat);
+            columns.setValue("Directory/Version",3);
+            columns.setValue("Directory/Parameters","name,standard,stock,material,quantity,mass");
+            columns.sync();
             QSettings options(QDir(project).filePath("config.ini"),QSettings::IniFormat);
             options.setValue("Paths/WorkingDirectory",project);
             options.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(QJsonArray{
@@ -247,6 +259,42 @@ int verify_file_manager_workspace(QApplication& application) {
                 return nullptr;
             };
             check(tree&&rows()&&rows()->childCount()==19,"Real catalogue rows missing");
+            const auto boltRow=[&]() -> QTreeWidgetItem* {
+                for(int i=0;i<tree->topLevelItemCount();++i)
+                    if(auto* item=tree->topLevelItem(i);item->data(0,Qt::UserRole).toString()==bolt)return item;
+                return nullptr;
+            };
+            auto* generic=boltRow();
+            check(generic&&generic->childCount()==22,"ISO 4014 sizes missing");
+            auto* m16=generic->child(5);
+            QTreeWidgetItem* m8=nullptr;
+            for(int k=0;k<generic->childCount();++k)if(generic->child(k)->text(7)=="M8x40")m8=generic->child(k);
+            check(m16->text(0)=="M16x080"&&!m16->text(5).isEmpty()&&m16->text(6)=="ISO 4014"&&
+                m16->text(7)=="M16x80"&&m16->text(8)=="8.8"&&m16->text(9)=="-"&&
+                m16->text(10)=="0.164682"&&m8&&m8->text(10)=="0.021711",
+                "ISO 4014 member parameters disagree with the native BOM");
+            tree->setCurrentItem(m16);
+            auto* lengths=manager->findChild<QComboBox*>("fileManagerInput_L");
+            check(lengths&&lengths->count()==11&&lengths->currentData().toString()=="80"&&
+                lengths->findData(QString("75"))<0&&lengths->findData(QString("130"))>=0,"M16 length options missing");
+            tree->setCurrentItem(m8);
+            lengths=manager->findChild<QComboBox*>("fileManagerInput_L");
+            check(lengths&&lengths->currentData().toString()=="40"&&lengths->count()==8,"Stale Family length");
+            tree->setCurrentItem(generic);
+            bool originalChooser=false;
+            QTimer picker;
+            QObject::connect(&picker,&QTimer::timeout,&host,[&]{
+                auto* chooser=host.findChild<QDialog*>("componentFamilyDialog");
+                if(!chooser||!chooser->isVisible())return;
+                picker.stop();
+                auto* grid=chooser->findChild<QTableWidget*>("componentFamilyTable");
+                originalChooser=grid&&grid->rowCount()==23;
+                chooser->reject();
+            });
+            picker.start(20);
+            manager->findChild<QPushButton*>("fileManagerOpenChoice")->click();
+            picker.stop();flush();
+            check(originalChooser&&bytes(source)==initial,"Opening the original skipped the normal Family chooser");
             timer.restart();manager->navigate(library,false);flush();
             const auto warm=timer.elapsed();
             auto* selected=rows()->child(2);

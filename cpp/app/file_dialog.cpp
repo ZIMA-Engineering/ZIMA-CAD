@@ -1,4 +1,8 @@
 #include <QRegularExpression>
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <QSettings>
+#endif
 #include "file_dialog.hpp"
 #include "resource_icon.hpp"
 #include "native_file_icon.hpp"
@@ -29,6 +33,53 @@
 #include <utility>
 
 namespace zima::app {
+QString mapped_drive_name(const QString& path,const QString& localDevice) {
+    // DOS-device links expose the current mapping even for non-persistent
+    // drives. Read the local link only, without contacting the file server.
+    QString unc=localDevice;
+    unc.replace('\\','/');
+    if(!unc.startsWith("//")) {
+        bool recognized=false;
+        for(const auto* prefix:{"/Device/LanmanRedirector/","/Device/Mup/","/Device/WebDavRedirector/","/?" "?/UNC/"}) {
+            if(!unc.startsWith(QLatin1String(prefix),Qt::CaseInsensitive))continue;
+            unc.remove(0,QLatin1String(prefix).size());
+            recognized=true;
+            break;
+        }
+        if(!recognized)return {};
+    }
+    auto parts=unc.split('/',Qt::SkipEmptyParts);
+    while(!parts.isEmpty()&&parts.front().startsWith(';'))parts.removeFirst();
+    if(parts.size()<2)return {};
+    return path.left(2).toUpper()+"  "+parts.back()+" ("+parts.front()+")";
+}
+
+QString drive_display_name(const QString& path,const QString& systemLabel) {
+    const auto native=QDir::toNativeSeparators(path);
+#ifdef Q_OS_WIN
+    if(native.size()==3&&native[0].isLetter()&&native.endsWith(":\\")) {
+        const auto drive=native.left(2).toUpper();
+        wchar_t target[4096]{};
+        if(QueryDosDeviceW(drive.toStdWString().c_str(),target,4096)) {
+            const auto link=QString::fromWCharArray(target);
+            if(const auto name=mapped_drive_name(drive,link);!name.isEmpty())return name;
+            if(link.startsWith("\\Device\\HarddiskVolume",Qt::CaseInsensitive)) {
+                wchar_t label[261]{};
+                if(GetDriveTypeW(native.toStdWString().c_str())==DRIVE_FIXED&&
+                   GetVolumeInformationW(native.toStdWString().c_str(),label,261,nullptr,nullptr,nullptr,nullptr,0)&&label[0])
+                    return drive+"  "+QString::fromWCharArray(label);
+            }
+        }
+        const QSettings mappings("HKEY_CURRENT_USER\\Network",QSettings::NativeFormat);
+        const auto remote=mappings.value(drive.left(1)+"/RemotePath").toString();
+        if(const auto name=mapped_drive_name(drive,remote);!name.isEmpty())return name;
+        if(!systemLabel.trimmed().isEmpty()&&!systemLabel.contains(drive,Qt::CaseInsensitive))
+            return drive+"  "+systemLabel;
+    }
+#endif
+    return systemLabel.trimmed().isEmpty()?native:systemLabel;
+}
+
 QImage project_image_preview(const QString& path, QSize bounds) {
     const QFileInfo file(path);
     if(path.isEmpty() || !file.isFile())return {};
@@ -68,8 +119,11 @@ public:
                 if(source.isValid()&&!source.parent().isValid()){
                     const auto path=files->filePath(source);
                     if(role==Qt::ToolTipRole)return QDir::toNativeSeparators(path);
-                    const auto label=source.data(Qt::DisplayRole).toString();
-                    return label.trimmed().isEmpty()?QDir::toNativeSeparators(path):label;
+                    if(!labels_.contains(path))labels_.insert(path,drive_display_name(path));
+                    const auto& label=labels_.value(path);
+                    if(label!=QDir::toNativeSeparators(path))return label;
+                    const auto system=source.data(Qt::DisplayRole).toString();
+                    return system.trimmed().isEmpty()?label:system;
                 }
                 const auto info=files->fileInfo(source);
                 if(info.isDir()){
@@ -232,7 +286,7 @@ int exec_with_places(QFileDialog& dialog) {
             return place.toLocalFile().compare(path,Qt::CaseInsensitive)==0;
         }))continue;
         urls.append(url);
-        labels.insert(url,{QDir::toNativeSeparators(path),{}});
+        labels.insert(url,{drive_display_name(path),{}});
     }
 #endif
     for(const auto& url:original)if(!urls.contains(url))urls.append(url);

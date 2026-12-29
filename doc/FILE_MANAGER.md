@@ -232,10 +232,44 @@ or **Skip**. **Cancel** stops the entire batch before copying starts. The
 previous file stays in place until the replacement is ready. Existing
 directories are never merged. Symbolic links and junctions are rejected.
 
+On Windows the shared Open, Save and directory dialogs show the drive
+letter with a local volume name or the mapped folder and server when
+available. Mapped names come from local DOS device links and saved Windows
+mappings. No share is opened to obtain a caption. An unnamed drive keeps
+its native label or path. The path used for selection remains unchanged.
+
 Select **Part library** on a custom source to protect native Parts under that
 path, including subfolders. Hiding the source or adding a second writable
 source for the same folder preserves protection. Family Table variants remain
 available. Editing a shared source requires an independent working copy.
+
+### Family rows and catalogue inputs
+
+Opening a generic document uses the ordinary Family chooser. Opening a
+child selects that member directly. Child rows share their parent's
+directory column mapping and use their own calculated values for filtering.
+An unknown result stays blank. Opening a folder never evaluates every solid.
+
+The optional `config/file-manager/family-parameters.jsonl` contains
+display-only relation outputs by SHA-256 of the native file and stable row ID.
+Modified files and unsaved edits cannot reuse another revision's results.
+Build `zima_catalogue_parameters` explicitly with testing enabled. Run it
+on a clean factory tree and capture its UTF-8 output in a temporary file
+using `zima_catalogue_parameters config/lib/02-ENGINEERING-TABLES`.
+Check for exit status zero and sort the lines by digest before replacing the
+index. An index is unnecessary for choosing, calculating or saving a member.
+
+For the generated ISO 4014 bolt, select the diameter row, choose **Length**
+and use **Copy and open**. An unchanged choice opens the original size.
+The Family row sets the starting length. In the generic, zero means that the
+positive override is inactive. A direct assignment such as `d12 = L` under
+`if L > 0` lets an unset input inherit the selected row's d12 value.
+File Manager reads literal equality guards on fixed Family dimensions for
+the list of permitted values. The native Relations engine validates the
+result again on the independent copy. Its thread, stock, standard and mass
+follow the chosen length. The previous M33x170 remains a compatibility
+exception alongside the 265 sizes from the local tables. Run
+`python tools/verify_iso4014_lengths.py` to check the source data and rules.
 
 When inserting a Part from a library or outside the working directory, choose
 to link the original or create an independent copy. If the working directory

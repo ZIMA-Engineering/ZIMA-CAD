@@ -38,6 +38,9 @@ bool file_manager_can_write(const ApplicationSettings&,const QString& working,
 
 struct FileManagerVariant {
     QString id, name, label;
+    // Scalars published by this row's Relations, keyed by native parameter.
+    QMap<QString,QString> parameters;
+    std::map<std::string,std::string> dimensions;
 };
 struct FileManagerChoice {
     QString document, row;
@@ -54,6 +57,8 @@ struct FileManagerNativeParameters {
     bool unsaved{};
     QString document, relations, length_unit, angle_unit;
     QList<FileManagerVariant> variants;
+    QStringList calculated_parameters;
+    bool unresolved_relations{};
 };
 
 class FileManagerTab final : public QWidget {

@@ -1,4 +1,5 @@
 #include <zima/workspace/stock_measurements.hpp>
+#include <zima/document/catalogue.hpp>
 #include <zima/document/v_pulley_parameters.hpp>
 #include "group_solid_state_calculation.hpp"
 #include <zima/workspace/family_operations.hpp>
@@ -419,6 +420,22 @@ const document::ThreadCatalogSize* family_pair(const document::HistoryContainer&
     throw std::invalid_argument("The requested thread designation is not in this catalog.");
 }
 template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const document::FamilyInstance& row) {
+    // An unset positive override inherits the actual dimension of this row.
+    // Leave explicit inputs, formulas and unrelated Family columns alone.
+    if(doc.relations.find("input")!=std::string::npos) {
+        for(const auto& input:document::catalogue_inputs(doc.relations,row.values)) {
+            const auto& key=input.default_dimension;
+            const auto value=row.values.find(key);
+            if(key.empty()||value==row.values.end()||value->second.empty()||
+               !table.bindings.contains(key)||table.bindings.at(key).kind!="dimension"||
+               !doc.user_parameters.contains(input.name)||doc.user_parameters.at(input.name)!="0")continue;
+            const auto scale=input.angle?(doc.document_units.at("Angle")=="rad"?180./std::numbers::pi:1.):
+                document::length_unit_mm(doc.document_units.at("Length"));
+            const auto initial=number(native_number(value->second)/scale);
+            doc.user_parameters[input.name]=initial;
+            doc.user_parameter_values[input.name][""]=initial;
+        }
+    }
     // Dimension values are applied before presence, independent of column order.
     for(const auto& [name,binding]:table.bindings)if(binding.kind=="dimension") {
         const auto value=row.values.find(name);if(value==row.values.end()||value->second.empty())continue;

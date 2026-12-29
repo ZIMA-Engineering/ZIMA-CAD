@@ -91,6 +91,11 @@ void verify_catalogue_rows(QApplication& application) {
     using namespace zima::app;
     QTemporaryDir fixture;
     check(fixture.isValid(),"Cannot create virtual rows fixture");
+    check(QDir().mkpath(fixture.filePath("0000-index")),"Cannot create metadata directory");
+    QSettings columns(fixture.filePath("0000-index/metadata.ini"),QSettings::IniFormat);
+    columns.setValue("Directory/Version",3);
+    columns.setValue("Directory/Parameters","standard,stock,mass");
+    columns.sync();
     const auto source=fixture.filePath("Cylinder.asmz");
     touch(source);
     ApplicationSettings settings;
@@ -105,7 +110,10 @@ void verify_catalogue_rows(QApplication& application) {
         FileManagerNativeParameters sample;
         sample.document="cylinder";
         sample.variants={{"ID-A","old","A"},{"ID-B","other","B"}};
-        sample.values={{"S","25"},{"SIZE","50"}};
+        sample.values={{"S","25"},{"SIZE","50"},{"standard","ISO"},{"stock","base"},{"mass","12"}};
+        sample.order={"standard","stock","mass","S","SIZE"};
+        sample.calculated_parameters={"stock","mass"};
+        sample.variants[1].parameters={{"stock","B50"},{"mass","23"}};
         sample.relations="input(S, length)\nrequire(S >= 20)\nrequire(on_step(S,1,20))\n"
             "input(SIZE, length)\nrequire(one_of(SIZE,20,50,100))";
         sample.length_unit="mm";
@@ -124,6 +132,15 @@ void verify_catalogue_rows(QApplication& application) {
     toggle->click();check(!generic->isExpanded(),"Collapse failed");
     toggle->click();check(generic->isExpanded()&&reads==1,"Unexpected re-read");
     auto* variant=generic->child(1);
+    check(variant->text(5)=="ISO"&&variant->text(6)=="B50"&&variant->text(7)=="23"&&
+          generic->child(0)->text(7).isEmpty(),"Incorrect inheritance of variant parameters");
+    auto* stockFilter=manager.findChild<QLineEdit*>("fileManagerColumnFilter_6");
+    check(stockFilter,"Missing stock filter");
+    stockFilter->setText("base");application.processEvents();
+    check(!generic->isHidden()&&variant->isHidden(),"Parent stock exposed unrelated variants");
+    stockFilter->setText("b50");application.processEvents();
+    check(!generic->isHidden()&&!variant->isHidden()&&generic->child(0)->isHidden(),"Variant stock filter failed");
+    stockFilter->clear();application.processEvents();
     check(!variant->data(0,Qt::UserRole).isValid()&&!(variant->flags()&Qt::ItemIsUserCheckable),"Virtual row is a file");
     auto pos=tree->visualItemRect(variant).center();
     pos.setX(tree->columnViewportPosition(0)+64);

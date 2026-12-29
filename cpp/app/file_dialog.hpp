@@ -9,6 +9,10 @@ class QSize;
 
 namespace zima::app {
 
+// Presentation only. Paths and file-dialog URLs keep their original spelling.
+QString drive_display_name(const QString& path,const QString& systemLabel = {});
+QString mapped_drive_name(const QString& path,const QString& localDevice);
+
 QString open_file(QWidget* parent, const QString& caption,
                   const QString& initial_path, const QString& name_filter,
                   const QMap<QString, QString>& translations = {});

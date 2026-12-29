@@ -268,10 +268,15 @@ void verify_directory_prototypes(QApplication& application) {
     zima::app::FileManagerTab page(options,personal,personal);page.resize(1320,940);page.show();flush();
     auto* web=page.findChild<QWebEngineView*>("fileManagerOverviewWeb");
     check(web&&wait([&]{return web->title()=="Personal";}),"Personal project sheet missing");
-    const auto displayed=[&](int width) {
+    // JPEG and PNG can share the same dimensions. Wait for the requested
+    // file to finish loading before accepting its size after a reload.
+    const auto displayed=[&](const QString& target,int width) {
         return wait([&]{
             auto ready=std::make_shared<QVariant>();
-            web->page()->runJavaScript(QString("document.querySelector('#preview')?.naturalWidth===%1").arg(width),
+            web->page()->runJavaScript(QStringLiteral(
+                "(() => {const image=document.querySelector('#preview');"
+                "return !!image && image.complete && !image.hidden && image.currentSrc.endsWith('/%1')"
+                " && image.naturalWidth===%2;})()").arg(QFileInfo(target).fileName()).arg(width),
                                        [ready](const QVariant& data){*ready=data;});
             return wait([&]{return ready->isValid();})&&ready->toBool();
         });
@@ -343,8 +348,8 @@ void verify_directory_prototypes(QApplication& application) {
     for(const auto& path:{photo,other,replacement}) {
         auto* d=appearance();browse(d,path,thumbs);close(d,QDialogButtonBox::Ok);
         const auto target=index+"/01."+QFileInfo(path).suffix();
-        check(bytes(target)==bytes(path)&&displayed(QImageReader(path).size().width()),
-              "OK did not update the HTML image with the original file bytes");
+        check(bytes(target)==bytes(path),"OK did not preserve the original project cover bytes");
+        check(displayed(target,QImageReader(path).size().width()),"HTML did not show the current project cover");
         if(path!=photo)check(!QFileInfo::exists(index+"/01.jpg"),"Prior JPEG masks the selected PNG");
     }
     check(bytes(index+"/index_cs.html")==original_sheet&&bytes(index+"/metadata.ini")==original_data&&

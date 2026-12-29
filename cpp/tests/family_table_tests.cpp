@@ -41,6 +41,34 @@ void catalogue_test(const kernel::OcctKernel& kernel,const fs::path& directory) 
     const auto range=document::catalogue_inputs("input(S, length)\nrequire(S >= 20 and S <= 500)\nrequire(on_step(S,1,20))");
     require(range.size()==1&&range[0].minimum==20&&range[0].maximum==500&&
         range[0].increment==1&&range[0].origin==20,"Catalogue range missing");
+    {
+        const auto bolt=fs::absolute("config/lib/02-ENGINEERING-TABLES/05-FASTENERS/04-SCREWS/01-HEX-HEAD/01-GRADE-AB/HHB-ISO4014-generated.prtz");
+        const auto stamp=fs::last_write_time(bolt);
+        document::CatalogueMetadata metadata;
+        const auto base=document::read_catalogue_parameters(bolt,metadata);
+        const auto family=document::parse_family_table(metadata.family_table);
+        require(family.instances.size()==22&&base.flat.at("L")=="0","Unexpected bolt Family");
+        const auto& row=family.instances.at(5);
+        const auto inputs=document::catalogue_inputs(metadata.relations,row.values);
+        require(row.name=="M16x080"&&inputs.size()==1&&inputs[0].default_dimension=="d12"&&
+            inputs[0].choices==std::vector<double>{65,70,80,90,100,110,120,130,140,150,160},"Wrong M16 catalogue options");
+        const auto make=[&](std::string value) {
+            const auto temp=directory/("bolt-"+value);
+            fs::create_directory(temp);
+            const auto out=temp/"configured.prtz";
+            workspace::stage_catalogue_copy({},kernel,bolt,{metadata.document_id,row.id,{{"L",value}}},out);
+            return document::PartDocument::load(out);
+        };
+        bool gap=false;
+        try{(void)make("75");}catch(const std::exception&){gap=true;}
+        require(gap,"Non-catalogue M16 length accepted");
+        const auto copy=make("130");
+        require(copy.user_parameters.at("L")=="130"&&copy.user_parameters.at("stock")=="M16x130"&&
+            copy.user_parameters.at("mass")=="0.243599"&&copy.user_parameters.at("standard")=="ISO 4014"&&
+            copy.user_parameter_values.at("name")==base.values.at("name")&&copy.family.parent_id.empty()&&
+            document::parse_family_table(copy.family_table).instances.empty()&&fs::last_write_time(bolt)==stamp,
+            "Incorrect configured M16 copy or modified catalogue source");
+    }
     const auto root=fs::absolute("config/lib/02-ENGINEERING-TABLES/12-PIPES-VALVES/01-HEATING");
     for(bool elbow:{true,false}) {
         const auto source=root/(elbow?"02-ELBOWS/ELB-EN10253-1-3D-generated.prtz":
