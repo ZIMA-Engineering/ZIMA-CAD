@@ -11,7 +11,7 @@
 namespace zima::assembly::detail {
 inline void validate_frames(const std::vector<FrameDefinition>& frames) {
     auto require=[](bool ok){if(!ok)throw std::runtime_error("Invalid Assembly Container data");};
-    std::set<std::string> ids,occurrences;
+    std::set<std::string> ids,occurrences,stationed;
     for(const auto& frame:frames){
         require(!frame.id.empty()&&ids.insert(frame.id).second&&(!frame.positions.empty()||(frame.unresolved&&frame.route)));
         std::set<std::string> sketches,masters;
@@ -53,6 +53,17 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             std::set<std::string> seen;
             for(const auto& id:frame.route->included)require(!id.empty()&&seen.insert(id).second&&!occurrences.contains(id));
             for(const auto& p:frame.route->runs)require(p.master.empty());
+            for(const auto& station:frame.route->stations){
+                require(seen.contains(station.occurrence)&&stationed.insert(station.occurrence).second&&
+                    !station.run.empty()&&!station.endpoint.empty()&&!station.near_port.empty()&&
+                    !station.far_port.empty()&&station.near_port!=station.far_port&&
+                    std::isfinite(station.station_mm)&&station.station_mm>=0.&&
+                    std::isfinite(station.roll_degrees)&&std::abs(station.roll_degrees)<=360.);
+                if(!frame.unresolved)require(std::ranges::any_of(frame.route->runs,[&](const auto& p){
+                    return p.occurrence==station.run&&p.arc.sweep==0.&&
+                           (p.first_point==station.endpoint||p.last_point==station.endpoint);
+                }));
+            }
             for(const auto& set:frame.route->flange_sets){
                 require(!set.run.empty()&&!set.endpoint.empty()&&std::isfinite(set.station_mm)&&set.station_mm>=0.&&
                     std::isfinite(set.installed_mm)&&set.installed_mm>0.&&std::isfinite(set.roll_degrees)&&
@@ -130,6 +141,12 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
             auto& route=result.back()["route"];route["version"]=4;
             route["open_tees"]=true;
         }
+        if(f.route&&!f.route->stations.empty()){
+            auto& route=result.back()["route"];route["version"]=5;
+            for(const auto& s:f.route->stations)
+                route["stations"].push_back({{"run",s.run},{"endpoint",s.endpoint},{"occurrence",s.occurrence},
+                    {"near_port",s.near_port},{"far_port",s.far_port},{"station_mm",s.station_mm},{"roll_degrees",s.roll_degrees}});
+        }
         if(f.route&&f.route->minimum_mm)result.back()["route"]["minimum_mm"]=*f.route->minimum_mm;
         if(f.route&&f.route->maximum_mm)result.back()["route"]["maximum_mm"]=*f.route->maximum_mm;
         if(f.unresolved)result.back()["unresolved"]=true;
@@ -196,16 +213,25 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         // one-position-per-entity interpretation, including all older files.
         if(f.contains("route")){
             const auto& route=f.at("route");
-            if(version<83||!route.at("version").is_number_integer()||route.at("version")<1||route.at("version")>4)
+            if(version<83||!route.at("version").is_number_integer()||route.at("version")<1||route.at("version")>5)
                 throw std::runtime_error("Invalid Assembly Container data");
             frame.route.emplace().runs=read_positions(route.at("runs"));
             list(route.at("included")).get_to(frame.route->included);
-            if(route.at("version")==4){
+            // v1 through v4 include components at their saved placements.
+            // No station (or implied movement) is inferred during conversion.
+            if(route.at("version")==5){
+                if(version<84)throw std::runtime_error("Invalid Assembly Container data");
+                for(const auto& s:list(route.at("stations")))
+                    frame.route->stations.push_back({s.at("run"),s.at("endpoint"),s.at("occurrence"),
+                        s.at("near_port"),s.at("far_port"),s.at("station_mm"),s.at("roll_degrees")});
+                if(frame.route->stations.empty())throw std::runtime_error("Invalid Assembly Container data");
+            }else if(route.contains("stations"))throw std::runtime_error("Invalid Assembly Container data");
+            if(route.at("version")==4||(route.at("version")==5&&route.contains("open_tees"))){
                 if(!route.contains("open_tees")||route.at("open_tees")!=true)
                     throw std::runtime_error("Invalid Assembly Container data");
                 frame.route->open_tees=true;
             }else if(route.contains("open_tees"))throw std::runtime_error("Invalid Assembly Container data");
-            if(route.at("version")==3||(route.at("version")==4&&route.contains("flange_sets"))){
+            if(route.at("version")==3||(route.at("version")>=4&&route.contains("flange_sets"))){
                 for(const auto& s:list(route.at("flange_sets"))){
                     if(list(s.at("occurrences")).size()!=3||list(s.at("insertion_mm")).size()!=2||
                        !s.at("drilling").is_number_integer()||s.at("drilling")<0||s.at("drilling")>20)

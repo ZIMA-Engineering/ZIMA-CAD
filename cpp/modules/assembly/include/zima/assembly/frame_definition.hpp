@@ -52,6 +52,13 @@ struct RouteFlangeSet {
     int drilling{}; // Explicit hole count when the catalogue has alternatives.
     bool operator==(const RouteFlangeSet&) const = default;
 };
+// The station locates the centre between two named ports of an existing
+// occurrence. Its distance follows the selected endpoint through reversal.
+struct RouteStation {
+    std::string run,endpoint,occurrence,near_port,far_port;
+    double station_mm{},roll_degrees{};
+    bool operator==(const RouteStation&) const = default;
+};
 struct RouteDefinition {
     std::vector<FramePosition> runs;
     std::vector<std::string> included;
@@ -59,6 +66,7 @@ struct RouteDefinition {
     std::vector<RouteElbow> elbows;
     std::vector<RouteFlangeSet> flange_sets;
     bool open_tees{}; // Explicit opt-in. Older routes retain unperforated stock.
+    std::vector<RouteStation> stations;
     bool operator==(const RouteDefinition&) const = default;
 };
 struct FrameDefinition {

@@ -3,6 +3,7 @@
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/routing.hpp>
 #include <zima/workspace/route_flange_sets.hpp>
+#include <zima/workspace/route_stations.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/model_calculation.hpp>
@@ -729,6 +730,20 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
     const auto* previous=row==next.frames.end()?nullptr:&*row;
     std::map<std::string,StockLimits> limits;
     auto fittings=fixed_fittings(live,next,input);
+    const auto poses=design_stations(input,members,fittings,[&](const std::string& id){
+        return station_ports(live,next,input.id,id);
+    });
+    const auto place_stations=[&]{
+        bool changed=false;
+        for(const auto& [id,pose]:poses){
+            auto* part=next.find_occurrence(id);
+            if(!part)invalid_seat();
+            changed|=part->placement!=pose||!part->grounded;
+            part->placement=pose;
+            part->grounded=true;
+        }
+        return changed;
+    };
     std::vector<assembly::FramePosition> elbows;
     if(!input.route->elbows.empty()){
         if(!paths.contains(elbow_series))unsupported_elbow();
@@ -769,7 +784,7 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
         plan.pieces.push_back(std::move(m));
     }
     if(previous&&*previous==plan.frame){
-        if(!members.front().spline)return false;
+        if(!members.front().spline)return place_stations();
         // A shape can change without altering either endpoint or even the
         // total length. Compare the full input against the native Sweep.
         const auto* old=next.find_occurrence(previous->positions.front().occurrence);
@@ -806,6 +821,7 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
         }
     }
     prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output,layers);
+    place_stations();
     return true;
 }
 

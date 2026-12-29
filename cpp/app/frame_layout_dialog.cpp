@@ -43,6 +43,8 @@ namespace fr=workspace::frame;
 using fr::Joint;
 QString position_number(int i){return QString::number(i+1).rightJustified(2,'0');}
 QString elbow_message(const std::exception& e){
+    if(std::string_view(e.what())=="Unmatched fitting ports.")
+        return QObject::tr("Choose a free component with two opposing ports.");
     if(std::string_view(e.what())=="No matching flange set.")
         return QObject::tr("Check the straight tube diameter, flange drilling, gasket and insertion depths.");
     const auto* clash=dynamic_cast<const fr::FittingClearanceError*>(&e);
@@ -568,6 +570,97 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     bool missing{};
     QDoubleSpinBox *minimum_length{},*maximum_length{};
     QMenu* fittings{};
+    std::function<fr::StationPorts(const std::string&)> read_ports;
+    std::map<std::string,fr::StationPorts> port_cache;
+    std::vector<assembly::RouteStation> stations;
+    QWidget *station_box{};
+    QComboBox *station_item{},*station_end{},*station_port{};
+    QCheckBox* station_on{};
+    QDoubleSpinBox *station_distance{},*station_roll{};
+    const fr::StationPorts& ports_of(const std::string& id){
+        auto it=port_cache.find(id);
+        if(it==port_cache.end())it=port_cache.emplace(id,read_ports(id)).first;
+        return it->second;
+    }
+    const assembly::FramePosition& selected_run()const{
+        return cached.at(key(view->graph.lines[view->members.at(view->selected).position.source]));
+    }
+    void update_stations(bool available){
+        if(!station_box||!fittings)return;
+        QScopedValueRollback guard(busy,true);
+        const auto selected_id=station_item->currentData();
+        station_item->clear();
+        for(auto* a:fittings->actions())if(a->isChecked())station_item->addItem(a->text(),a->data());
+        station_box->setVisible(available&&station_item->count()>0);
+        if(!available||!station_item->count())return;
+        station_item->setCurrentIndex(std::max(0,station_item->findData(selected_id)));
+        const auto id=station_item->currentData().toString().toStdString();
+        const auto& run=selected_run();
+        const auto it=std::ranges::find(stations,id,&assembly::RouteStation::occurrence);
+        const bool positioned=it!=stations.end()&&it->run==run.occurrence;
+        station_on->setChecked(positioned);
+        station_port->clear();
+        bool available_ports=false;
+        try{
+            const auto& ports=ports_of(id);
+            for(const auto& name:ports.names)station_port->addItem(QString::fromStdString(name));
+            available_ports=true;
+        }catch(const std::exception&){}
+        station_on->setEnabled(positioned||available_ports);
+        station_on->setToolTip(available_ports?tr("Distance to the midpoint between the two ports."):
+            tr("Choose a free component with two opposing ports."));
+        station_port->setCurrentIndex(positioned?station_port->findText(QString::fromStdString(it->near_port)):0);
+        station_end->setCurrentIndex(positioned&&run.last_point==it->endpoint?1:0);
+        station_distance->setValue(positioned?it->station_mm:view->members.at(view->selected).endpoint_reach_mm);
+        station_roll->setValue(positioned?it->roll_degrees:0.);
+        for(auto* c:{static_cast<QWidget*>(station_end),static_cast<QWidget*>(station_port),
+                     static_cast<QWidget*>(station_distance),static_cast<QWidget*>(station_roll)})
+            c->setVisible(positioned);
+    }
+    void setup_stations(QVBoxLayout* controls){
+        station_box=new QWidget;
+        auto* grid=new QGridLayout(station_box);
+        grid->setContentsMargins(0,0,0,0);
+        station_on=new QCheckBox(tr("Position on run"));station_on->setObjectName("routePositionFitting");
+        station_item=new QComboBox;station_item->setObjectName("routeStationFitting");
+        station_item->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        station_item->setMinimumContentsLength(12);
+        station_end=new QComboBox;station_end->setObjectName("routeStationEnd");
+        station_end->addItems({tr("From start"),tr("From end")});
+        station_port=new QComboBox;station_port->setObjectName("routeStationPort");
+        station_port->setToolTip(tr("Port facing the selected end"));
+        station_distance=new QDoubleSpinBox;station_distance->setObjectName("routeStationDistance");
+        station_distance->setRange(0.,1.e6);station_distance->setSuffix(" mm");
+        station_distance->setToolTip(tr("Distance to the midpoint between the two ports."));
+        station_roll=new QDoubleSpinBox;station_roll->setObjectName("routeStationRoll");
+        station_roll->setRange(-360.,360.);station_roll->setSuffix("°");
+        for(auto* spin:{station_distance,station_roll}){spin->setDecimals(4);spin->setKeyboardTracking(false);}
+        grid->addWidget(station_on,0,0);grid->addWidget(station_item,0,1);
+        grid->addWidget(station_end,1,0);grid->addWidget(station_distance,1,1);
+        grid->addWidget(station_port,2,0);grid->addWidget(station_roll,2,1);
+        controls->addWidget(station_box);station_box->hide();
+        connect(station_item,&QComboBox::activated,this,[this]{if(!busy)update_stations(true);});
+        const auto edit=[this]{
+            if(busy||view->selected<0)return;
+            const auto id=station_item->currentData().toString().toStdString();
+            auto it=std::ranges::find(stations,id,&assembly::RouteStation::occurrence);
+            if(!station_on->isChecked()){
+                if(it!=stations.end())stations.erase(it);
+            }else{
+                const auto& run=selected_run();
+                const int port=station_port->currentIndex();
+                if(port<0||station_port->count()!=2)return;
+                if(it==stations.end()){stations.emplace_back();it=std::prev(stations.end());}
+                *it={run.occurrence,station_end->currentIndex()?run.last_point:run.first_point,id,
+                    station_port->itemText(port).toStdString(),station_port->itemText(1-port).toStdString(),
+                    station_distance->value(),station_roll->value()};
+            }
+            confirmation.clear();calculate();
+        };
+        connect(station_on,&QCheckBox::clicked,this,edit);
+        for(auto* box:{station_end,station_port})connect(box,&QComboBox::activated,this,edit);
+        for(auto* spin:{station_distance,station_roll})connect(spin,&QDoubleSpinBox::valueChanged,this,edit);
+    }
     QCheckBox* elbow{};
     QCheckBox* open_tees{};
     QPushButton *remove_orphans{},*remove_orphan_sets{};
@@ -606,7 +699,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QString elbow_error;
     void preview_elbows(){
         view->clear_elbows();elbow_error.clear();
-        if((bends.empty()&&flange_sets.empty())||view->members.empty())return;
+        if((bends.empty()&&flange_sets.empty()&&stations.empty())||view->members.empty())return;
         try{
             if(!bends.empty()){
                 const auto& file=paths.at(fr::elbow_series);
@@ -621,6 +714,12 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             auto input=definition(view->graph,view->members,errors);
             input.route->elbows=bends;
             fr::Fittings seats;
+            if(!stations.empty()){
+                input.route->stations=stations;
+                input.route->included.clear();
+                for(const auto& s:stations)input.route->included.push_back(s.occurrence);
+                fr::design_stations(input,view->members,seats,[this](const std::string& id){return ports_of(id);});
+            }
             std::vector<assembly::FramePosition> arcs;
             if(!bends.empty())arcs=fr::design_elbows(input,view->members,*elbow_stock,seats);
             if(!flange_sets.empty()){
@@ -677,6 +776,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             };
             frame.route->elbows=bends;
             frame.route->flange_sets=flange_sets;
+            frame.route->stations=stations;
             frame.route->included.clear();
             for(auto* action:fittings->actions())if(action->isChecked())
                 frame.route->included.push_back(action->data().toString().toStdString());
@@ -1271,6 +1371,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         const auto& m=view->members.at(view->selected);
         const auto& run=cached.at(key(view->graph.lines[m.position.source]));
         add_set->setVisible(!m.spline&&!m.bend_radius_mm&&m.settings.section.tube()&&!m.manual);
+        update_stations(!add_set->isHidden());
         set_list->clear();
         for(const auto& s:flange_sets)if(s.run==run.occurrence){
             set_list->addItem(tr("Set %1").arg(set_list->count()+1),QString::fromStdString(s.occurrences[1]));
@@ -1823,8 +1924,10 @@ public:
     FrameDialog(QWidget* parent,const ApplicationSettings& config,
             std::function<FileManagerNativeParameters(const QString&)> metadata,std::vector<fr::SketchSource> sources,
             const std::string& prefix,
-            assembly::FrameDefinition saved,Commit callback,const assembly::AssemblyDocument& doc)
+            assembly::FrameDefinition saved,Commit callback,const assembly::AssemblyDocument& doc,
+            std::function<fr::StationPorts(const std::string&)> resolve_station={})
         :PropertiesSubWindow(saved.route?tr("Route"):tr("Frame structure"),parent),Draft(fr::route_input(std::move(saved))),settings(config),parameters(std::move(metadata)),commit(std::move(callback)){
+        read_ports=std::move(resolve_station);
         for(auto& sk:sources){
             sk.occurrence=prefix+sk.occurrence;
             pick_ids.emplace(SourceKey{sk.occurrence,sk.sketch},sk.id);
@@ -1895,6 +1998,8 @@ public:
         if(original.route){
             bends=original.route->elbows;
             flange_sets=original.route->flange_sets;
+            stations=original.route->stations;
+            setup_stations(chooser);
             setup_sets(chooser);
             elbow=new QCheckBox(tr("Elbow EN 10253-1 (3D)"));
             elbow->setObjectName("routeElbow");
@@ -1995,7 +2100,14 @@ public:
                 confirmation.clear();show_submission_error({});
             };
             include->setEnabled(!fittings->isEmpty());
-            connect(fittings,&QMenu::triggered,this,update_count);
+            connect(fittings,&QMenu::triggered,this,[this,update_count](QAction* item){
+                if(!item->isChecked()){
+                    const auto id=item->data().toString().toStdString();
+                    std::erase_if(stations,[&](const auto& s){return s.occurrence==id;});
+                }
+                update_count();calculate();
+                if(!view->node_mode&&view->selected>=0)update_sets();
+            });
             update_count();
             limits->addWidget(include);
             limits->addStretch();
@@ -2223,7 +2335,12 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
     };
     const auto prefix=workspace_.active_occurrence_path();
     auto* dialog=new FrameDialog(this,application_settings_,
-        [this](const QString& path){return file_manager_native_parameters(path);},std::move(sources),prefix,std::move(saved),publish,state->session.document());
+        [this](const QString& path){return file_manager_native_parameters(path);},std::move(sources),prefix,std::move(saved),publish,state->session.document(),
+        [this,id,frame_id](const std::string& component){
+            const auto* opened=workspace_.open_assembly(id);
+            if(!opened)fr::invalid_seat();
+            return fr::station_ports(workspace_,opened->session.document(),frame_id,component);
+        });
     dialog->neighbours=[this,id,frame_id]{
         return fr::NeighbourPlanes(workspace_,workspace_.open_assembly(id)->session.document(),frame_id);
     };

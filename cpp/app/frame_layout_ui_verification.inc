@@ -271,6 +271,7 @@
                     check(saved.route&&saved.route->flange_sets.size()==1&&saved.positions.size()==8&&
                           session.document().components.size()==8,"Missing flange assembly");
                     const auto& item=saved.route->flange_sets.front();
+                    auto fitting=*session.document().find_occurrence(item.occurrences[1]);
                     check(item.station_mm==120.&&item.installed_mm==2.5&&item.roll_degrees==35.&&
                           item.drilling==4&&item.endpoint==saved.route->runs[0].last_point,"Lost flange values");
                     const auto revision=session.revision(),solves=kernel::body_calculation_count.load();
@@ -285,6 +286,54 @@
                           session.document().frames.at(0)==saved&&session.undo(),"Flange undo/redo failed");
                     window.refresh_scene();flush();clicks.clear();
                     std::cout<<"Route flange set passed"<<std::endl;
+                    // Use a second, independent occurrence of a real two-port
+                    // Part. Its own placement is the only one this Route drives.
+                    auto custom=session.document();
+                    fitting.occurrence_id=kernel::make_stable_id();
+                    fitting.placement={85.,52.,87.,14.,55.,27.};
+                    custom.components.push_back(fitting);custom.synchronize_history();
+                    session.commit(std::move(custom));window.refresh_scene();flush();
+                    action->trigger();flush();
+                    auto* positioned=dialog();choose40(positioned,false,true);pick_both();flush();choose_run(positioned);
+                    auto* include=positioned->findChild<QToolButton*>("routeFittings");
+                    check(include&&include->menu()&&include->menu()->actions().size()==1,"No user fitting offered");
+                    const auto before_station=kernel::body_calculation_count.load();
+                    include->menu()->actions().front()->trigger();flush();
+                    choose_run(positioned);
+                    auto* bind=positioned->findChild<QCheckBox*>("routePositionFitting");
+                    check(bind&&bind->isVisible()&&bind->isEnabled(),"Missing station controls");
+                    bind->click();flush();
+                    auto* stationDistance=positioned->findChild<QDoubleSpinBox*>("routeStationDistance");
+                    check(stationDistance->isVisible(),"Missing fitting distance");
+                    stationDistance->setValue(120.);flush();
+                    positioned->findChild<QDoubleSpinBox*>("routeStationRoll")->setValue(25.);flush();
+                    auto* stationPort=positioned->findChild<QComboBox*>("routeStationPort");
+                    check(stationPort->count()==2,"Missing inlet selection");
+                    stationPort->setCurrentIndex(1);stationPort->activated(1);flush();
+                    const auto near_port=stationPort->currentText().toStdString();
+                    positioned->grab().save(QString::fromStdWString((directory/"route-station.png").wstring()));
+                    check(kernel::body_calculation_count.load()==before_station,"Fitting draft calculated material");
+                    confirm(positioned);
+                    const auto result=session.document().frames.at(0);
+                    const auto& station=result.route->stations.at(0);
+                    check(station.station_mm==120.&&station.roll_degrees==25.&&station.near_port==near_port&&
+                          station.occurrence==fitting.occurrence_id,"Lost custom fitting inputs");
+                    const auto station_pose=session.document().find_occurrence(fitting.occurrence_id)->placement;
+                    check(station_pose!=fitting.placement,"Custom fitting did not move");
+                    const auto at_station=session.revision();
+                    window.show_frame_layout(result.id);flush();
+                    auto* again=dialog();choose_run(again);
+                    auto* distance=again->findChild<QDoubleSpinBox*>("routeStationDistance");
+                    check(distance->isVisible()&&distance->value()==120.,"Station edit lost endpoint or distance");
+                    distance->setValue(90.);flush();again->reject();flush();
+                    window.show_frame_layout(result.id);flush();confirm(dialog());
+                    check(session.revision()==at_station&&session.document().find_occurrence(fitting.occurrence_id)->placement==station_pose,
+                          "Cancel or unchanged OK moved custom fitting");
+                    check(session.undo()&&session.document().find_occurrence(fitting.occurrence_id)->placement==fitting.placement&&
+                          session.redo()&&session.document().find_occurrence(fitting.occurrence_id)->placement==station_pose&&
+                          session.undo()&&session.undo()&&session.document().components.empty(),"Station Undo/Redo failed");
+                    window.refresh_scene();flush();clicks.clear();
+                    std::cout<<"Route station passed"<<std::endl;
                 }
                 {
                     auto source=session.document();

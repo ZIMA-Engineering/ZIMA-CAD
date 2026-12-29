@@ -308,6 +308,76 @@ void automatic_flange_set(const std::filesystem::path& directory){
     try{prepare_route(live,file,engine,reopened,input,paths,members,noop);}
     catch(const FittingClearanceError&){failed=true;}
     check(failed&&noop.created.empty()&&reopened.frames==doc.frames,"End collision accepted");
+    // A separate occurrence of a real two-port component, at an arbitrary
+    // initial pose, stands in for a user's own inline valve or spool.
+    const auto station_file=directory/"Station.asmz";
+    auto station_doc=assembly::AssemblyDocument::create_default();
+    auto accessory=*reopened.find_occurrence(selected[1]);
+    accessory.occurrence_id=kernel::make_stable_id();
+    accessory.placement={400.,100.,37.,13.,52.,87.};
+    station_doc.components.push_back(accessory);
+    station_doc.synchronize_history();
+    station_doc.save(station_file);
+    auto request=input;
+    request.route->flange_sets.clear();
+    const auto& id=accessory.occurrence_id;
+    const auto local=station_ports(live,station_doc,request.id,id);
+    request.route->included={id};
+    auto& target=request.route->stations.emplace_back(assembly::RouteStation{
+        request.positions.front().occurrence,"q",id,local.names[1],local.names[0],130.,63.});
+    const auto initial=station_doc;
+    Output station_output;
+    check(prepare_route(live,station_file,engine,station_doc,request,paths,members,station_output),"Station not created");
+    station_output.committed=true;
+    check(station_doc.components.size()==3,"Missing stock either side of custom fitting");
+    assembly::FrameDefinition only;
+    only.route.emplace().included={id};
+    const auto actual=fixed_fittings(live,station_doc,only).at(id);
+    const auto middle=mul(add(actual[0].point,actual[1].point),.5);
+    const auto difference=sub(middle,add(a,mul(z,370.)));
+    near(dot(difference,difference),0.);
+    near(dot(actual[1].outward,z),1.);
+    near(dot(actual[0].outward,z),-1.);
+    const auto stationary=station_doc.find_occurrence(id)->placement;
+    station_doc.save(station_file);
+    auto again=assembly::AssemblyDocument::load(station_file,native_source_resolver(live));
+    check(again.frames==station_doc.frames&&again.find_occurrence(id)->placement==stationary,"Station save/reopen");
+    auto malformed=again.serialized();
+    malformed["format_version"]=83;
+    bool invalid=false;
+    try{(void)assembly::AssemblyDocument::from_serialized(malformed);}catch(const std::exception&){invalid=true;}
+    check(invalid,"New station accepted in an older Assembly");
+    const auto ncalc=kernel::body_calculation_count.load();
+    Output no_change;
+    check(!prepare_route(live,station_file,engine,again,request,paths,members,no_change)&&
+          no_change.created.empty()&&kernel::body_calculation_count.load()==ncalc,"Unchanged fitting regenerated");
+    auto swapped=request.positions.front();
+    std::swap(swapped.first_point,swapped.last_point);std::swap(swapped.first,swapped.last);
+    auto reversed=members.front();
+    reversed.tangent=mul(reversed.tangent,-1.);
+    std::swap(reversed.reach_mm[0],reversed.reach_mm[1]);
+    const auto reverse=locate_station(target,swapped,reversed,local,0);
+    for(int j:{0,1}){
+        const auto diff=sub(reverse.seats[j].point,actual[j].point);
+        near(dot(diff,diff),0.);
+        near(dot(reverse.seats[j].outward,actual[j].outward),1.);
+    }
+    target.station_mm=0.;
+    failed=false;
+    try{prepare_route(live,station_file,engine,again,request,paths,members,no_change);}
+    catch(const FittingClearanceError&){failed=true;}
+    check(failed&&again.find_occurrence(id)->placement==stationary&&no_change.created.empty(),"Invalid station moved component");
+    target.station_mm=130.;target.near_port="lost";
+    failed=false;
+    try{prepare_route(live,station_file,engine,again,request,paths,members,no_change);}
+    catch(const std::exception&){failed=true;}
+    check(failed&&again.find_occurrence(id)->placement==stationary,"Missing named port moved component");
+    workspace::Workspace session;
+    session.add_assembly(initial,station_file);
+    auto& state=session.open_assembly(initial.document_id)->session;
+    state.commit(station_doc);
+    check(state.undo()&&state.document().find_occurrence(id)->placement==accessory.placement&&
+          state.redo()&&state.document().find_occurrence(id)->placement==stationary,"Station Undo/Redo");
 }
 
 

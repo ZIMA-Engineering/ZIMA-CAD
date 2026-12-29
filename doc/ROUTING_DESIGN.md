@@ -5,7 +5,8 @@ The first Assembly Route command reuses Frame layout and the
 Sketches and 3D Curves with straight segments and circular bends. Round tube chains can
 turn in multiple planes. Keep branch junctions and non-circular connected
 sections in one plane. Independent spans may lie in different planes.
-Interpolating splines are excluded. Explicitly included
+For interpolating splines see the [spatial spline tube](HEATING_LIBRARY.md#spatial-spline-tube).
+Explicitly included
 two- and three-port components on straight runs trim stock at their seats.
 Single-port heads can terminate a free straight end. The
 [heating library](HEATING_LIBRARY.md) publishes ports on square tube ends,
@@ -16,6 +17,26 @@ Route can now generate EN 10253-1 type 3D elbows at two-arm mitre nodes.
 See [catalogue matching and clearance](HEATING_LIBRARY.md#elbows-at-route-nodes).
 [Insert flange set](HEATING_LIBRARY.md#flange-sets-on-straight-runs)
 places two flanges and an installed gasket on a straight run.
+
+## Fittings positioned by distance
+
+Insert a Part or subassembly using the Assembly file manager. Include the
+occurrence in Route, select its straight tube segment and enable **Position
+on run**. Choose the component, a reference end and the named port facing
+that end. Enter the distance from the reference end to the midpoint between
+the two port seats. Roll is measured around the direction away from that end.
+A free component must expose exactly two opposing, coaxial ports in Relations.
+The route cannot take control of a mated or generated component, a set layer
+or a fitting already assigned to another route.
+
+Both seats must leave positive pipe lengths, including at the next fitting
+or elbow. Fix insufficient clearance by changing the distance or the layout.
+Explicit regeneration follows the selected point and both port names. The
+Assembly stores these references, the distance and the roll in route record
+version 5. Earlier records still load with no positioned fittings. Turning
+positioning off leaves the occurrence at its current placement. Included
+components without a distance constraint still trim the pipe at their fixed
+positions.
 
 ## Branch openings
 
@@ -304,5 +325,4 @@ ownership after regeneration, save/reopen and Undo/Redo.
 
 - Port mapping on asymmetric three-way fittings.
 - How to choose orientation and roll for asymmetric profiles.
-- Which point or port on an asymmetric component the station locates.
 - Insertion depths, ambiguous directions and the treatment of missing limits.
