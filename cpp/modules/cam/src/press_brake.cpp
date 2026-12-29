@@ -316,7 +316,8 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
     p.active_bend=section.root;
     p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-section.route.width_mm);
     p.stations.resize(part.bands.size());p.axes.resize(part.bands.size());
-    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw?t:0.);
+    const bool tilt=phase==Phase::Withdraw&&step.withdrawal.tilt_rad>0.;
+    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw&&!tilt?t:0.);
     for(std::size_t j=0;j<section.indices.size();++j){
         auto& row=p.stations[section.indices[j]];
         row=core.stations[j];row.start.origin.z=z;
@@ -340,6 +341,24 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
             p.stations[j]={p.stations[n+1].frame(1.),before[j]==0.?lip.developed_mm:
                 lip.turn_rad*(lip.inside_mm+.5*part.gauge_mm),before[j]*lip.turn_rad};
             p.stations[j+1]={p.stations[j].frame(1.),part.bands[j+1].developed_mm,0.};
+        }
+    }
+    if(tilt){
+        // Apply one rigid transform to every band frame, including the two
+        // transverse sides. The ram remains at its actual retracted height.
+        const auto& w=step.withdrawal;
+        const auto pivot=p.stations[section.root].frame(.5).at(0.,part.bands[section.root].inside_mm+.5*part.gauge_mm);
+        const auto dy=w.raise_mm*std::clamp(t*4.,0.,1.);
+        const auto a=w.tilt_rad*std::clamp((t-.25)*4.,0.,1.);
+        const auto dx=-w.pull_mm*std::clamp((t-.5)*2.,0.,1.);
+        const auto rotate=[c=std::cos(a),s=std::sin(a)](kernel::Vec3 v){
+            return kernel::Vec3{c*v.x+s*v.y,-s*v.x+c*v.y,v.z};
+        };
+        for(auto& row:p.axes){
+            auto& o=row.origin;
+            o=rotate({o.x-pivot.x,o.y-pivot.y,o.z});
+            o.x+=pivot.x+dx;o.y+=pivot.y+dy;
+            row.along=rotate(row.along);row.up=rotate(row.up);row.axis=rotate(row.axis);
         }
     }
     return p;
@@ -429,13 +448,15 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
         if(std::chrono::steady_clock::now()>=options.deadline){timed_out=true;return;}
         if(back.size()==bends.size()){
             auto first=strip.fractions(false);
-            for(auto it=back.rbegin();it!=back.rend();++it){
-                const auto i=strip.index(it->bend);
-                if(!probe(first,i,*it,true))return;
+            std::vector<Operation> verified(back.rbegin(),back.rend());
+            for(auto& op:verified){
+                const auto i=strip.index(op.bend);
+                if(!probe(first,i,op,true))return;
+                op.withdrawal=cache.at(Key{first,i,op.setup,op.reversed,true}).withdrawal;
                 first[i]=1.;
             }
             best.cost=cost;
-            best.operations.assign(back.rbegin(),back.rend());
+            best.operations=std::move(verified);
             return;
         }
         const auto pos=bends.size()-back.size()-1;

@@ -12,8 +12,8 @@ handling or machine safety.
 1. Open a Part with a calculated Sheet Profile or box. Activate CAM and
    select Create press brake study below Create CAM, or right-click CAM
    in the Part tree and choose the same command. A punch above a V die
-   identifies the study in the toolbar, the menu and the tree. Sheet from
-   Body is currently unsupported.
+   identifies the study in the toolbar, the menu and the tree. See the
+   box requirements below for Sheet from Body.
 2. Select the profile Body and, optionally, a stationary press frame. Each
    tooling station has a punch, a V die, the distance between shoulder
    centres, both working radii and an open ram lift. Add other stations to
@@ -121,8 +121,9 @@ the prototype model.
 Select a row and enable One bend to stop after that operation. Copy sequence
 puts a tab-separated setup report on the clipboard, including X from the die
 axis, contact Y from the die crown and the two Z positions on the prototype.
-Only calculated plans can be copied. Straight axial loading now accounts
-for the full die length. Rotational removal is outside this calculation.
+Only calculated plans can be copied. Straight axial loading accounts
+for the full die length. If the solver selects a tilted exit, the report
+also lists the lift, tilt angle and forward travel for that step.
 
 ## Planned use of several presses and controller output
 
@@ -215,7 +216,17 @@ then the pair of walls on the return axis. Each pair can be reversed.
 The transverse returns move in the base frame during side loading and
 unloading. The check includes their full thickness and rising edges.
 An unsuccessful search within this order gives an inconclusive result.
-Rotated extraction, adjacent returns and closed hems are outside its scope.
+If a straight side exit hits the punch after a verified stroke, the
+solver can try a rigid forward exit for a converted box with two upright
+plain transverse walls. It checks the built-in slim or gooseneck punch
+in one piece, in the normal feed orientation. The sheet rises off the
+die, rotates clockwise about the active bend centre in XY, then slides
+toward the operator along negative X. The search tries 1 to 35 degrees
+in one-degree increments. Conservative bounds cover the whole lift,
+turn and translation against the tool envelopes and parked gauge.
+The player and step report use the same verified movement. Free space
+outside the tooling is assumed. The calculation does not model elastic
+opening of side walls, adjacent returns or closed hems.
 
 ### Box checks
 
@@ -245,14 +256,20 @@ then `straight.prtz simulate-returns goose both.prtz` to save both
 studies in a new copy. The gooseneck is used on the last pair of bends.
 The fixture checks the 174 mm opening and absence of interference at
 80 mm lift. For the last stroke, 25 mm lift obstructs insertion and
-48 mm obstructs withdrawal between clear endpoints. The test verifies
-each witness by intersecting the actual solids. The sample has its own
+48 mm obstructs straight side withdrawal between clear endpoints. The
+test verifies each witness by intersecting the actual solids. At 48 mm
+the last two strokes admit a 12.343 mm lift and 7 degree roll with a
+72.965 mm forward pull for the gooseneck punch. The test independently
+checks the moving solids in intermediate poses. Run
+`returns.prtz simulate-returns goose Box-10-48.prtz tilt` to keep that
+study in a new Part. The sample has its own
 document ID so the source can remain open alongside it.
 
 Set `ZIMA_VERIFY_BRAKE_RETURNS` to the new return fixture or the copy
 containing both studies for the additional GUI contract. It checks the
-tool selector, report, camera across all six strokes, collision at 48 mm
-and cancellation without changing the saved study.
+tool selector, report, camera across all six strokes, tilted exit at
+48 mm, blocked insertion at 25 mm and cancellation without changing the
+saved study. Set `ZIMA_VERIFY_BRAKE_TILT=1` to capture the final exit.
 
 ## Calculation
 

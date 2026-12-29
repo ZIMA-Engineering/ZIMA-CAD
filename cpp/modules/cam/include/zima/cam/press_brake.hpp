@@ -80,10 +80,16 @@ struct PunchLayout {
     void centre_gap();
 };
 [[nodiscard]] PunchLayout suggest_punch(double width);
+// Derived from the verified geometry on each solve. Zero tilt means axial withdrawal.
+struct Withdrawal {
+    double raise_mm{},tilt_rad{},pull_mm{};
+    bool operator==(const Withdrawal&)const=default;
+};
 struct Operation {
     std::string bend;
     std::size_t setup{};
     bool reversed{};
+    Withdrawal withdrawal;
     bool operator==(const Operation&)const=default;
 };
 enum class Phase { Approach, Bend, Retract, Insert, Withdraw };
@@ -147,6 +153,7 @@ struct Witness {
 struct Trial {
     Verdict verdict{Verdict::Unknown};
     std::optional<Witness> witness;
+    Withdrawal withdrawal;
 };
 using Check=std::function<Trial(const std::vector<double>& before,const Operation&,bool forward)>;
 struct Search {

@@ -339,17 +339,31 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     std::ofstream out(directory/"return.tsv",std::ios::binary);
                     out<<report.toStdString();
                 }
-                dialog->findChild<QDoubleSpinBox*>("brakeLift")->setValue(48.);
-                calculate();
-                check(!slider->isEnabled()&&has_owner(player,"collision"),"Missing trapped box");
-                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
-                    player->fit_points({{-45.,-116.,-102.},{-45.,246.,-102.}});
-                    auto detail=player->camera_state();
-                    std::copy_n(camera.begin(),4,detail.begin());
-                    player->set_camera_state(detail);flush();
-                    const auto file=directory/"trapped.png";
-                    check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Contact capture failed");
+                auto* lift=dialog->findChild<QDoubleSpinBox*>("brakeLift");
+                if(lift->value()!=48.){lift->setValue(48.);calculate();}
+                const auto tilted=dialog->findChild<QPushButton*>("brakeCopy")->toolTip();
+                check(slider->isEnabled()&&tilted.count("7°")==2,"Missing alternate withdrawal");
+                player->fit_points({{-102.,-115.,0.},{-102.,288.,0.}});
+                auto detail=player->camera_state();
+                const auto side=QQuaternion::fromAxisAndAngle(1,0,0,15.F)*QQuaternion::fromAxisAndAngle(0,1,0,-22.F);
+                detail[0]=side.scalar();detail[1]=side.x();detail[2]=side.y();detail[3]=side.z();
+                player->set_camera_state(detail);
+                const auto capture=qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_TILT");
+                for(int pos=860;pos<=1000;pos+=capture?1:2){
+                    slider->setValue(pos);flush();
+                    check(has_owner(player,"sheet")&&has_owner(player,"ram")&&!has_owner(player,"collision")&&
+                          player->camera_state()==detail,"Invalid tilted extraction");
+                    if(capture){
+                        const auto file=directory/("tilt-"+std::to_string(pos-860)+".png");
+                        check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Tilt capture failed");
+                    }
                 }
+                if(capture){
+                    std::ofstream out(directory/"tilt.tsv",std::ios::binary);
+                    out<<tilted.toStdString();
+                }
+                lift->setValue(25.);calculate();
+                check(!slider->isEnabled()&&has_owner(player,"collision"),"Missing insertion collision");
                 dialog->reject();flush();
                 check(part->session.revision()==revision&&part->session.document().brake_studies==studies,
                       "Inspecting the return collision modified the study");

@@ -513,6 +513,77 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     return {Verdict::Clear};
 }
 
+// A failed axial exit can still permit a lift, roll around the active
+// bend centre and pull towards the operator (-X). Only built-in tools
+// with an unobstructed front and two upright end walls qualify.
+std::optional<Withdrawal> front_exit(const Strip& part,const BoxSection& section,
+        const std::vector<double>& before,const Operation& op,const Setup& setup,
+        const Tooling& tools,const Limits& limits,const std::optional<Backgauge>& stops,
+        const Placement& p){
+    if(!limits.allow_tilt||!part.converted||op.reversed||(!tools.gooseneck&&!tools.slim_punch)||
+       !tools.layout.stock.empty()||op.withdrawal.tilt_rad!=0.)return {};
+    const auto h=.5*part.gauge_mm,r=part.bands[section.root].inside_mm;
+    const auto centre=p.stations[section.root].frame(.5).at(0.,r+h);
+    const double gap=limits.gap_mm+limits.tolerance_mm+1.e-6;
+    // U runs along the base away from the active bend, V up its wall.
+    // Once folded, every skin is a line or an axis-aligned quarter
+    // circle in UV. Its extrema are attained on its two end sections.
+    struct Bounds {double u0=1.e100,u1=-1.e100,v0=1.e100,v1=-1.e100;};
+    std::vector<Bounds> bands;
+    const auto k=std::sqrt(.5);
+    for(auto i:section.indices){
+        Bounds b;
+        for(double end:{0.,1.})for(double d:{-h,h}){
+            const auto pt=p.point(i,end,d,0.);
+            const double x=pt.x-centre.x,y=pt.y-centre.y;
+            const double u=k*(y-x),v=k*(y+x);
+            b.u0=std::min(b.u0,u);b.u1=std::max(b.u1,u);
+            b.v0=std::min(b.v0,v);b.v1=std::max(b.v1,v);
+        }
+        bands.push_back(b);
+    }
+    const auto longitudinal=bands.size();
+    for(auto j:{section.near_bend,section.far_bend}){
+        if(!before[j]||part.return_bend(j)||.5*(part.base_span(section.root)-setup.punch_length_mm)<=gap)return {};
+        // These sides stay beyond the punch ends throughout the motion.
+        bands.push_back({-r,part.base_span(j)+r,-r-2.*h,part.bands[j+1].developed_mm});
+    }
+    // Clear the entire die top before rolling. The initial vertical
+    // translation separates the existing shoulder contacts monotonically.
+    double y=0.;
+    for(const auto& b:bands)y=std::max(y,std::hypot(std::min(0.,b.u0),std::min(0.,b.v0)));
+    y+=gap+.5;
+    const double tip=p.punch_y-y;
+    if(tip<=gap||y<=centre.y)return {};
+    const double left=tools.gooseneck?24.:6.;
+    for(int degrees=1;degrees<=35;++degrees){
+        if(limits.stop&&limits.stop())return {};
+        const double angle=degrees*std::numbers::pi/180.;
+        const double s=std::sin(.5*half_pi+angle),c=std::cos(.5*half_pi+angle);
+        // For every intermediate angle the punch lies above these two
+        // support planes. The offset web grows by at most 18 mm over
+        // 24 mm rise, so its lower support is bounded by the two ends.
+        const double min_u=k*(tip-6.);
+        const double min_v=std::min(tip*c-6.*s,(tip+24.)*c-left*s);
+        double max_x=0.;
+        bool clear=true;
+        for(std::size_t n=0;n<bands.size();++n){
+            const auto& b=bands[n];
+            // X = -U cos + V sin. Bound the entire angle interval, then
+            // the complete straight pull at the chosen angle.
+            const double right=std::max(-b.u0*k,-b.u0*c)+std::max(b.v1*k,b.v1*s);
+            max_x=std::max(max_x,right);
+            if(n>=longitudinal||right<-left-gap||b.v1<min_v-gap)continue;
+            // A band separated along U during rotation must pass under
+            // the tip during the pull, when U separation can disappear.
+            if(b.u1>=min_u-gap||b.u1*s+b.v1*c>=tip-gap){clear=false;break;}
+        }
+        if(!clear||(stops&&max_x+gap>=stops->park_x))continue;
+        return Withdrawal{y-centre.y,angle,max_x+std::max(left,tools.die_half_width_mm)+gap+10.};
+    }
+    return {};
+}
+
 // With centred, equal-width tooling the two end flaps stay beyond the
 // tool ends throughout forming. In the base frame every flap remains in
 // its own exterior half-space. Perpendicular flaps are separated by at
@@ -583,6 +654,9 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
                 Interval test{limits,phase,0.,p.stations[part.index(op.bend)].turn,p.punch_y};
                 test.pair(Object(sweep),punch,0.);
                 if(test.hit){
+                    if(phase==Phase::Withdraw)
+                        if(auto path=front_exit(part,section,before,op,setup,tools,limits,stops,p))
+                            return {Verdict::Clear,{},*path};
                     // Recover a real point on the moving flap at this segment's midspan.
                     // The arc at a given height intersects the outer cylinder.
                     auto& w=*test.hit;

@@ -309,10 +309,58 @@ int main(int argc,char** argv)try{
         const auto blocked=geometry(strip,low,tools,stroke(strip,state,op,low,w.phase,w.fraction));
         check(overlap(blocked.sheet.at(strip.index(w.first)),blocked.ram.front())>1.e-5,"Missing solid intersection");
         low.lift_mm=48.;
-        const auto trapped=verify_stroke(strip,state,op,low,tools,{},true);
+        Limits axial;axial.allow_tilt=false;
+        const auto trapped=verify_stroke(strip,state,op,low,tools,axial,true);
         check(trapped.verdict==Verdict::Blocked&&trapped.witness,"Expected a trapped box");
         verify_witness(strip,{op,state,*trapped.witness},low,tools);
-        std::cout<<"Six bends, final opening 174 mm, blocked insertion at 25 mm and withdrawal at 48 mm"<<std::endl;
+        check(!op.withdrawal.tilt_rad,"Unexpected tilt at 80 mm");
+        search.setups.front()=low;
+        const auto tilted=solve(strip,search,[&](const auto& fractions,const Operation& step,bool forward){
+            auto tool=tools;
+            tool.gooseneck=gooseneck&&step.setup==0;tool.slim_punch=!tool.gooseneck;
+            const auto& station=search.setups.at(step.setup);
+            tool.die_half_width_mm=std::max(20.,station.opening_mm*.5+10.);
+            return verify_stroke(strip,fractions,step,station,tool,{},forward);
+        });
+        check(tilted.operations.size()==6&&tilted.operations.back().withdrawal.tilt_rad>0.,"Missing rotated exit");
+        const auto original=study;
+        state=strip.fractions(false);
+        study.order.clear();
+        study.name+=" 48";
+        study.stations.front().lift_mm=48.;
+        for(const auto& step:tilted.operations){
+            study.order.push_back({step.bend,study.stations.at(step.setup).id,step.reversed,false});
+            const auto& path=step.withdrawal;
+            if(path.tilt_rad>0.){
+                std::cout<<"Bend "<<strip.index(step.bend)<<" raise "<<path.raise_mm<<" tilt "
+                         <<path.tilt_rad*180./std::numbers::pi<<" pull "<<path.pull_mm<<std::endl;
+                const auto start=stroke(strip,state,step,low,Phase::Retract,1.);
+                for(double u:{0.,.125,.25,.375,.5,.625,.75,1.}){
+                    const auto p=stroke(strip,state,step,low,Phase::Withdraw,u);
+                    const auto g=geometry(strip,low,tools,p);
+                    for(std::size_t n=0;n<g.sheet.size();++n){
+                        const auto a=p.point(n,.5,0.,0.);
+                        if(!u)near(distance(a,start.point(n,.5,0.,0.)),0.);
+                        near(distance(a,p.point(0,.5,0.,0.)),distance(start.point(n,.5,0.,0.),start.point(0,.5,0.,0.)));
+                        near(overlap(g.sheet[n],g.ram.front()),0.);
+                        if(u>0.)near(overlap(g.sheet[n],g.bed.front()),0.);
+                        if(u==1.)check(a.x<-tools.die_half_width_mm,"Incomplete front exit");
+                    }
+                }
+            }
+            state[strip.index(step.bend)]=1.;
+        }
+        if(argc>5&&std::string(argv[5])=="tilt"){
+            const auto path=std::filesystem::path(argv[4]);
+            check(!std::filesystem::exists(path),"Refusing to overwrite example");
+            part.brake_studies={study};
+            part.save(path,workspace::calculate_part_with_resolved_references(engine,part),
+                      DocumentCopyIdentity{uid(),argv[1],path});
+            const auto cold=PartDocument::load(path);
+            check(cold.brake_studies==part.brake_studies&&workspace::brake_profile(cold,key).has_value(),"Lost tilted study");
+            return 0;
+        }
+        study=original;
         if(argc>4){
             const auto path=std::filesystem::path(argv[4]);
             check(!std::filesystem::exists(path),"Refusing to overwrite example");

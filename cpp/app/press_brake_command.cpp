@@ -327,11 +327,21 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         stock::arrange(s.punches,layout,station_span(s));
         invalidate();show_layout(s);
     }
+    bool uses_tilt()const{
+        return std::ranges::any_of(plan_,[](const auto& step){return step.withdrawal.tilt_rad>0.;});
+    }
+    QString exit_name(const pb::Withdrawal& w)const{
+        if(!w.tilt_rad)return tr("Withdrawal");
+        return tr("Lift %1 · tilt %2° · pull forward %3").arg(mm(w.raise_mm),
+            locale().toString(w.tilt_rad*180./std::numbers::pi,'f',0),mm(w.pull_mm));
+    }
     QString sequence()const{
         QStringList rows{name_->text()+" · "+machine_->currentText(),note_->text()};
         QStringList header{"#",tr("Bend angle"),tr("Reverse direction"),tr("Tool"),tr("Punch"),tr("Punch segments"),
             tr("Punch radius"),tr("V die"),tr("Shoulder spacing"),tr("Shoulder radius"),tr("Ram lift")};
         if(prototype())header<<tr("Backgauge")+" X"<<tr("Contact height")+" Y"<<"±Z";
+        const auto tilted=uses_tilt();
+        if(tilted)header<<tr("Withdrawal");
         rows<<header.join('\t');
         const auto tool_name=[](const QComboBox* box,const auto& tool){
             return box->itemText(box->findData(QString::fromStdString(tool.source)));
@@ -347,6 +357,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 tool_name(lower_,die)+(die.source.starts_with("body:")?"":" · "+mm(die.length_mm)),
                 mm(station.support_span_mm),mm(station.shoulder_mm),mm(station.lift_mm)};
             if(prototype())row<<mm(stops_[i].x)<<mm(stops_[i].y)<<mm(stops_[i].offset_z);
+            if(tilted)row<<exit_name(op.withdrawal);
             rows<<row.join('\t');
         }
         return rows.join('\n');
@@ -386,7 +397,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     void update_note(){
         show_frame_->setText(prototype()?tr("Backgauge"):tr("Fixed press frame"));
         if(body_->currentIndex()>=0&&!strip().returns.empty()){
-            note_->setText(tr("Returns first, then plain walls, then walls with returns. Straight withdrawal only. Press frame, force and springback are not checked."));
+            note_->setText(tr("Returns first, then plain walls, then walls with returns. The sheet stays rigid. Press frame, force and springback are not checked."));
             return;
         }
         if(prototype()){
@@ -561,7 +572,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 state[strip().index(op.bend)]=1.;
             }
         }
-        report("Stroke and axial withdrawal checked. Free space outside the tools is assumed.");
+        if(uses_tilt())report("Stroke and tilted withdrawal checked. Free space outside the tools is assumed.");
+        else report("Stroke and axial withdrawal checked. Free space outside the tools is assumed.");
         transport(true);show_frame(0.,true);
     }
     void display_obstruction(bool fit){
@@ -639,6 +651,11 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                     }
                 }
             }
+            if(op.withdrawal.tilt_rad>0.)for(double t:{.25,.5,1.}){
+                const auto p=pb::stroke(strip(),state,op,s,pb::Phase::Withdraw,t);
+                for(std::size_t n=0;n<p.stations.size();++n)for(double u:{0.,1.})for(double z:{-.5,.5})
+                    points.push_back(p.point(n,u,0.,z*p.width(strip(),n,u)));
+            }
             state[strip().index(op.bend)]=1.;
         }
         auto low=points.front(),high=low;
@@ -707,8 +724,9 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             view_->set_mesh(std::move(frame),false);
             if(fit)frame_sequence();
             const auto angle=std::abs(p.stations[strip().index(op.bend)].turn)*180./std::numbers::pi;
+            const auto withdrawing=phases[section]==pb::Phase::Withdraw&&op.withdrawal.tilt_rad>0.;
             phase_->setText(QString("%1 / %2   ·   %3   ·   %4°   ·   %5").arg(i+1).arg(plan_.size())
-                .arg(gauging?tr("Backgauge"):phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
+                .arg(gauging?tr("Backgauge"):withdrawing?exit_name(op.withdrawal):phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
             if(prototype())phase_->setText(phase_->text()+" · X "+mm(stops_[i].x)+" · Y "+mm(stops_[i].y));
         }catch(...){invalidate();report("Invalid press brake setup.");return;}
         if(cursor_>=1.)tick_.stop();

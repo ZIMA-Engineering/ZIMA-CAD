@@ -40,6 +40,7 @@ struct Limits {
     double tolerance_mm{1.e-6};
     unsigned subdivisions{14};
     std::function<bool()> stop;
+    bool allow_tilt{true};
 };
 [[nodiscard]] Trial verify_stroke(const Strip&,const std::vector<double>& before,
     const Operation&,const Setup&,const Tooling&,const Limits&,bool forward);
