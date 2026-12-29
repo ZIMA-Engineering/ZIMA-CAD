@@ -18,9 +18,14 @@ VERSION = '2026091504'
 
 class ArchiveCompression(unittest.TestCase):
     def test_deflate_cache(self):
+        for size in (32 * 1024, 1024 * 1024):
+            with self.subTest(size=size):
+                self.check_cache(size)
+
+    def check_cache(self, size):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            data = b'12345678' * 131072
+            data = b'12345678' * (size // 8)
             block = zlib.compress(data)[2:-4]
             path = root / (hashlib.sha256(data).hexdigest() + '.deflate')
             archive = root / 'test.zip'

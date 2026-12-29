@@ -254,7 +254,7 @@ class _VerifiedDeflate:
 
 def write_deflated(zipped, info, data, cache=None):
     info.compress_type = zipfile.ZIP_DEFLATED
-    if cache is not None and len(data) >= 1024 * 1024:
+    if cache is not None and len(data) >= 32 * 1024:
         path = cache / (hashlib.sha256(data).hexdigest() + '.deflate')
         if path.is_file():
             if path.stat().st_size >= len(data):
