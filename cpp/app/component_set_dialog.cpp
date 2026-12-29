@@ -71,6 +71,16 @@ class SetDialog final:public ui::PropertiesSubWindow {
     using SeatKey=std::pair<std::array<Ref,4>,std::optional<double>>;
     std::optional<SeatKey> preview_seat_;
     std::optional<cs::Grip> grip_;
+    std::set<std::string> automatic_washers_;
+    std::map<std::string,std::vector<cs::WasherRow>> washer_tables_;
+    std::optional<Ref> measured_axis_;
+    std::optional<double> bore_;
+    std::optional<cs::Size> thread_;
+    const std::vector<cs::WasherRow>& washers(const std::string& generic){
+        auto [it,inserted]=washer_tables_.try_emplace(generic);
+        if(inserted)try{it->second=cs::washer_rows(scratch_,generic);}catch(const std::exception&){}
+        return it->second;
+    }
     std::map<std::tuple<std::string,std::string,std::string>,cs::Member> port_cache_;
     cs::Sources sources_;
     std::vector<Ref> extra_;
@@ -177,24 +187,67 @@ class SetDialog final:public ui::PropertiesSubWindow {
     }
     cs::Member preview_member(const Layer& layer){
         const auto s=source(layer);
+        if(automatic_washers_.contains(layer.occurrence)&&s.row.empty())throw std::runtime_error(cs::bad_size);
+        const auto& rows=washers(s.generic);
+        const auto washer=std::ranges::find(rows,s.row,&cs::WasherRow::id);
         const auto id=s.row.empty()||layer.automatic_length?s.generic:s.generic+":family:"+s.row;
         const auto key=std::tuple{id,layer.contact,layer.outside};
         if(const auto i=port_cache_.find(key);i!=port_cache_.end())return i->second;
         // Never evaluate a new solid for an interactive estimate. Use only a
         // previously calculated source or an already hydrated variant.
         const auto read=[&]{
-            if(const auto* part=scratch_.open_part(id)){
-                auto geometry=document::component_source(part->session.document(),part->session.calculated_boundaries());
-                auto item=cs::Assembly::create_part_occurrence("Preview",id,part->path,kernel::BodySnapshot(std::move(geometry)));
-                return cs::member(scratch_,item,layer);
+            if(washer!=rows.end()&&((layer.contact=="A"&&layer.outside=="B")||
+                                     (layer.contact=="B"&&layer.outside=="A"))){
+                // Only the seat distance and size enter the length estimate.
+                // Confirmation resolves both real ports of the chosen row.
+                using namespace kernel::sheet_material;
+                auto m=preview_generic(s.generic,layer);
+                m.size=washer->nominal;
+                m.ports.outside.point=add(m.ports.contact.point,mul(m.ports.outside.outward,washer->thickness));
+                return m;
             }
+            if(scratch_.open_part(id))return preview_generic(id,layer);
             for(const auto& item:original_.components)if(item.source_document_id==id)
                 return cs::member(scratch_,item,layer);
             throw std::runtime_error(cs::missing);
         };
         return port_cache_.emplace(key,read()).first->second;
     }
+    cs::Member preview_generic(const std::string& id,const Layer& layer){
+        const auto* part=scratch_.open_part(id);
+        if(!part)throw std::runtime_error(cs::missing);
+        auto geometry=document::component_source(part->session.document(),part->session.calculated_boundaries());
+        auto item=cs::Assembly::create_part_occurrence("Preview",id,part->path,kernel::BodySnapshot(std::move(geometry)));
+        return cs::member(scratch_,item,layer);
+    }
+    void refresh_washers(){
+        if(automatic_washers_.empty())return;
+        const auto& axis=draft_.supports[1];
+        if(measured_axis_!=axis){
+            measured_axis_=axis;
+            bore_.reset();thread_.reset();
+            if(axis.kind=="face")try{
+                thread_=cs::bore_thread(scratch_,original_,axis);
+                bore_=read_bore(axis);
+            }catch(const std::exception&){thread_.reset();bore_.reset();}
+        }
+        for(int side:{0,1})for(int i=0;i<int(draft_.sides[side].size());++i){
+            const auto& layer=draft_.sides[side][i];
+            if(!automatic_washers_.contains(layer.occurrence))continue;
+            auto s=source(layer);
+            const auto* match=cs::match_washer(washers(s.generic),bore_,thread_);
+            const auto row=match?match->id:std::string{};
+            if(s.row!=row){s.row=row;update_source(layer.occurrence,s);}
+            auto* field=qobject_cast<QComboBox*>(tables_[side]->cellWidget(index_of(side,i),3));
+            if(!field)continue;
+            const auto index=field->findData(QStringLiteral("__auto_size__"));
+            const auto name=match?field->itemText(field->findData(text(row))):QStringLiteral("…");
+            field->setItemText(index,tr("Automatic")+" · "+name);
+            field->setCurrentIndex(index);
+        }
+    }
     void refresh_size(){
+        refresh_washers();
         for(int side:{0,1}){
             const auto& layers=draft_.sides[side];
             for(int i=0;i<int(layers.size());++i)if(layers[i].automatic_length){
@@ -248,6 +301,11 @@ class SetDialog final:public ui::PropertiesSubWindow {
             names.clear();
             table->setEnabled(edit);add_[side]->setEnabled(edit);
             table->setRowCount(int(layers.size()));
+            // Keep the two stacks together even in a tall Properties window.
+            // Additional rows scroll once the compact viewport is full.
+            const int rows=std::clamp(table->rowCount(),1,4);
+            table->setFixedHeight(table->horizontalHeader()->sizeHint().height()+
+                rows*table->verticalHeader()->defaultSectionSize()+2*table->frameWidth());
             for(int i=0;i<int(layers.size());++i){
                 auto& item=layers[i];
                 const int row=index_of(side,i);
@@ -264,7 +322,7 @@ class SetDialog final:public ui::PropertiesSubWindow {
                 }
                 auto* remove=ui::build_reference_row_indicator([this,side,i,key]{
                     auto& stack=draft_.sides[side];
-                    stack.erase(stack.begin()+i);sources_.erase(key);
+                    stack.erase(stack.begin()+i);sources_.erase(key);automatic_washers_.erase(key);
                     if(selected_==key)selected_.clear();
                     dirty();refresh_layers();
                 });
@@ -284,15 +342,23 @@ class SetDialog final:public ui::PropertiesSubWindow {
                     choices=ports(s);
                     const auto variants=workspace::family_table(scratch_,s.generic);
                     for(const auto& v:variants.instances)family->addItem(text(v.name),text(v.id));
-                    if(scratch_.open_part(s.generic)&&family->count()>1)
+                    if(!washers(s.generic).empty())
+                        family->insertItem(0,tr("Automatic"),QStringLiteral("__auto_size__"));
+                    else if(scratch_.open_part(s.generic)&&family->count()>1)
                         can_fit=!cs::options(scratch_,s.generic).empty();
                 }catch(const std::exception&){}
                 family->setCurrentIndex(family->findData(text(s.row)));
                 family->setEnabled(!item.automatic_length&&family->count()>1);
                 connect(family,&QComboBox::activated,this,[this,side,i,family](int){
                     const auto& layer=draft_.sides[side][i];
-                    auto updated=source(layer);updated.row=family->currentData().toString().toStdString();
-                    update_source(layer.occurrence,updated);refresh_size();
+                    if(family->currentData()==QStringLiteral("__auto_size__")){
+                        automatic_washers_.insert(layer.occurrence);dirty();
+                    }else{
+                        automatic_washers_.erase(layer.occurrence);
+                        auto updated=source(layer);updated.row=family->currentData().toString().toStdString();
+                        update_source(layer.occurrence,updated);
+                    }
+                    refresh_size();
                 });
                 for(int j:{0,1}){
                     auto* port=new QComboBox(table);
@@ -331,7 +397,7 @@ class SetDialog final:public ui::PropertiesSubWindow {
         refresh_size();
     }
     void reset(){
-        dirty();inspected_.clear();sources_.clear();extra_.clear();selected_.clear();
+        dirty();inspected_.clear();sources_.clear();automatic_washers_.clear();extra_.clear();selected_.clear();
         const auto key=sets_->currentData().toString().toStdString();
         const auto pos=cs::find_set(original_,key);
         if(pos==original_.component_sets.end()){
@@ -371,6 +437,9 @@ class SetDialog final:public ui::PropertiesSubWindow {
         try{
             length_->interpretText();
             if(draft_.name.empty()||(copy_&&draft_.master.empty()))throw std::runtime_error(cs::missing);
+            if(editing())for(const auto& side:draft_.sides)for(const auto& layer:side)
+                if(automatic_washers_.contains(layer.occurrence)&&source(layer).row.empty())
+                    throw std::runtime_error("Select a washer variant manually. The cylinder does not identify a unique size.");
             commit(action(),draft_,sources_,extra_,confirmation_);
             return true;
         }catch(const std::exception& e){status_->setText(tr(e.what()));return false;}
@@ -380,6 +449,7 @@ public:
     std::function<void()> changed;
     std::function<void(Operation,const cs::Set&,const cs::Sources&,const std::vector<Ref>&,workspace::ModelingConfirmation&)> commit;
     std::function<std::optional<workspace::PortSupport>(const Ref&)> lookup;
+    std::function<std::optional<double>(const Ref&)> read_bore;
     std::function<QString(const Ref&)> label;
     std::vector<Ref> inspected(){
         std::vector<Ref> result;
@@ -416,7 +486,9 @@ public:
             layer.contact=standard?"A":choices[0].toStdString();
             layer.outside=standard?"B":choices[1].toStdString();
             layer.automatic_length=false;
-            try{layer.automatic_length=!cs::options(scratch_,generic).empty();}catch(const std::exception&){}
+            automatic_washers_.erase(layer.occurrence);
+            if(!washers(generic).empty())automatic_washers_.insert(layer.occurrence);
+            else try{layer.automatic_length=!cs::options(scratch_,generic).empty();}catch(const std::exception&){}
             update_source(layer.occurrence,s);refresh_layers();
         }catch(const std::exception& e){status_->setText(tr(e.what()));}
     }
@@ -484,7 +556,7 @@ public:
             t->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
             for(int col:{0,1}){t->horizontalHeader()->setSectionResizeMode(col,QHeaderView::Fixed);t->setColumnWidth(col,30);}
             for(int col:{2,3})t->horizontalHeader()->setSectionResizeMode(col,QHeaderView::Stretch);
-            t->setMinimumHeight(104);layout->addWidget(t,1);
+            layout->addWidget(t);
         }
         auto* order=new QHBoxLayout;layout->addLayout(order);order->addStretch();
         for(int i:{0,1}){
@@ -538,6 +610,10 @@ void AssemblyWorkspaceWindow::show_component_set(bool copy,const std::string& ex
     dialog->lookup=[this,global](const Ref& r)->std::optional<workspace::PortSupport>{
         const auto* packet=prepared_displayed_assembly_references(workspace_,*viewer_);
         return packet?workspace::port_support(global(r),*packet):std::nullopt;
+    };
+    dialog->read_bore=[this,global](const Ref& r)->std::optional<double>{
+        const auto* packet=prepared_displayed_assembly_references(workspace_,*viewer_);
+        return packet?cs::bore_diameter(global(r),*packet):std::nullopt;
     };
     dialog->label=[this,global](const Ref& r){
         if(const auto* packet=prepared_displayed_assembly_references(workspace_,*viewer_))

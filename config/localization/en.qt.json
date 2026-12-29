@@ -93,6 +93,7 @@
   "Internal thread": "Internal thread",
   "External thread": "External thread",
   "Select a Sheet Profile or a four-wall box. Rectangular boxes made with Sheet from Body are supported.": "Select a Sheet Profile or a four-wall box. Rectangular boxes made with Sheet from Body are supported.",
+  "Select a washer variant manually. The cylinder does not identify a unique size.": "Select a washer variant manually. The cylinder does not identify a unique size.",
   "Select a thread size.": "Select a thread size.",
   "Select a cylindrical face and a planar start face.": "Select a cylindrical face and a planar start face.",
   "The nominal thread diameter must exceed the bore diameter.": "The nominal thread diameter must exceed the bore diameter.",

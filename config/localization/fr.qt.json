@@ -93,6 +93,7 @@
   "Internal thread": "Filetage intérieur",
   "External thread": "Filetage extérieur",
   "Select a Sheet Profile or a four-wall box. Rectangular boxes made with Sheet from Body are supported.": "Sélectionnez un profil de tôle ou une boîte à quatre parois. Les boîtes rectangulaires créées avec Tôle à partir d’un corps sont prises en charge.",
+  "Select a washer variant manually. The cylinder does not identify a unique size.": "Sélectionnez manuellement la variante de rondelle. La face cylindrique ne détermine pas une taille unique.",
   "Select a thread size.": "Choisissez une taille de filetage.",
   "Select a cylindrical face and a planar start face.": "Sélectionnez une face cylindrique et une face plane de départ.",
   "The nominal thread diameter must exceed the bore diameter.": "Le diamètre nominal du filetage doit dépasser celui de l’alésage.",

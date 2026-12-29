@@ -95,7 +95,29 @@ from the hole tables. Absence of a clearance series requires an explicit
 selection.
 
 The 29 single-diameter screw Families contain 341 lengths in total. The
-multi-size generated examples remain unchanged. The native selection helper
+six generated flat washer Families in `06-WASHERS/01-HEXAGON` expose
+the same two axial ports. Select the nominal size in the Variant column.
+Each Family maps the authored bore dimension to its catalogue size.
+Components may be added before selecting assembly supports. Confirmation
+requires valid placement.
+
+The Variant field on each of these washers defaults to Automatic when
+adding a file. The Family declares explicit columns for `SET_BORE` and
+`SET_THICKNESS` and uses metric row names. A cylindrical hole requires a
+unique matching bore within 0.000001 mm. An identified metric thread uses
+its nominal diameter instead of the core diameter. For an axis without
+a diameter or when there is no unique match, choose a row manually.
+Manual rows stay fixed when the supports change. The automatic choice
+is a dialog aid. The resolved row ID is stored with the occurrence and
+reopens as a fixed choice. Select Automatic again to refit a washer.
+
+Automatic length remains an independent setting on a screw with a direct
+`SET_LENGTH` Family column. A washer contributes its declared thickness
+to the preview. Confirmation checks the resolved bearing ports.
+
+Run `zima_engineering_families verify-set-washers
+config/lib/02-ENGINEERING-TABLES/05-FASTENERS` to regenerate the 113 rows
+and verify their mass, bore, contact planes, thickness and nominal size. The native selection helper
 accepts one compatible size and pitch, then the shortest eligible row that
 reaches the requested length. It rejects ambiguous alternatives.
 

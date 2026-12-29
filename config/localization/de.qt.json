@@ -93,6 +93,7 @@
   "Internal thread": "Innengewinde",
   "External thread": "Außengewinde",
   "Select a Sheet Profile or a four-wall box. Rectangular boxes made with Sheet from Body are supported.": "Wählen Sie ein Blechprofil oder einen Kasten mit vier Seitenwänden. Rechteckige Kästen aus „Blech aus Körper“ werden unterstützt.",
+  "Select a washer variant manually. The cylinder does not identify a unique size.": "Wählen Sie die Scheibenvariante manuell. Die Zylinderfläche bestimmt die Größe nicht eindeutig.",
   "Select a thread size.": "Wählen Sie eine Gewindegröße.",
   "Select a cylindrical face and a planar start face.": "Wählen Sie eine Zylinderfläche und eine ebene Startfläche.",
   "The nominal thread diameter must exceed the bore diameter.": "Der Gewindenenndurchmesser muss größer als der Bohrungsdurchmesser sein.",

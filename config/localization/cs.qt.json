@@ -93,6 +93,7 @@
   "Internal thread": "Vnitřní závit",
   "External thread": "Vnější závit",
   "Select a Sheet Profile or a four-wall box. Rectangular boxes made with Sheet from Body are supported.": "Vyberte plechový profil nebo krabici se čtyřmi bočnicemi. Lze použít i obdélníkové krabice vytvořené příkazem Plech z tělesa.",
+  "Select a washer variant manually. The cylinder does not identify a unique size.": "Vyberte variantu podložky ručně. Podle válcové plochy nelze jednoznačně určit velikost.",
   "Select a thread size.": "Vyberte rozměr závitu.",
   "Select a cylindrical face and a planar start face.": "Vyberte válcovou plochu a počáteční rovinnou plochu.",
   "The nominal thread diameter must exceed the bore diameter.": "Jmenovitý průměr závitu musí být větší než průměr otvoru.",

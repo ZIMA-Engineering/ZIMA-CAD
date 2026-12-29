@@ -9,6 +9,17 @@ namespace zima::workspace::component_set {
 // Draft calculation only. Use port planes and axes in the component's own
 // frame. Neither the source document nor its evaluated Family row is edited.
 using kernel::Vec3;
+inline std::optional<double> bore_diameter(const document::PortReference& axis,
+        const kernel::ViewerReferenceGeometry& geometry){
+    if(axis.kind=="face")for(const auto& f:geometry.triangle_references)
+        if(f.owner_id==axis.owner_id&&f.semantic_key==axis.semantic_key&&
+           f.instance_path==axis.instance_path&&f.surface){
+            if(f.surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder||!f.surface->reversed||
+               !(f.surface->radius>0.))return {};
+            return 2.*f.surface->radius;
+        }
+    return {};
+}
 // Resolve the two outward-facing bearings in the assembly frame. A selected
 // second plane supplies the grip. A numeric grip is measured into the material
 // from the first bearing and is never substituted for a lost reference.
@@ -39,12 +50,7 @@ inline std::optional<Grip> grip(const document::RoutingPort& first,
     Grip result{*a,{sub(a->point,mul(normal,*length)),mul(normal,-1.),a->clocking},*length};
     const auto& axis=first.references[1];
     if(axis.kind=="face"){
-        for(const auto& f:geometry.triangle_references)if(f.owner_id==axis.owner_id&&
-                f.semantic_key==axis.semantic_key&&f.instance_path==axis.instance_path&&f.surface){
-            if(f.surface->kind!=kernel::SurfaceGeometry::Kind::Cylinder||!f.surface->reversed||
-               !(f.surface->radius>0.))return {};
-            result.bore=2.*f.surface->radius;break;
-        }
+        result.bore=bore_diameter(axis,geometry);
         if(!result.bore)return {};
     }
     return result;

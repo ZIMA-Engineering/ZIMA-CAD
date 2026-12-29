@@ -30,6 +30,49 @@ inline std::string load(Workspace& live,const std::filesystem::path& path){
         throw std::runtime_error(missing);
     return id;
 }
+inline std::string family_column(const std::string& line){
+    // RelationProgram returns the whole source line including the target.
+    // Only a direct Family column assignment can select rows.
+    const auto equal=line.find('=');
+    const auto first=line.find_first_not_of(" \t",equal+1);
+    if(equal==std::string::npos||first==std::string::npos||line.find('\n')!=std::string::npos)
+        throw std::runtime_error(bad_size);
+    return line.substr(first,line.find_last_not_of(" \t\r")-first+1);
+}
+struct WasherRow {
+    std::string id;
+    double bore,nominal,thickness;
+};
+// The metric designation belongs to the catalogue. A clearance bore does
+// not specify a nominal thread and must never be rounded to one.
+inline std::vector<WasherRow> washer_rows(const Workspace& live,const std::string& generic){
+    const auto* p=live.open_part(generic);
+    if(!p)return {};
+    const auto& part=p->session.document();
+    if(!part.user_parameters.contains("SET_BORE")||!part.user_parameters.contains("SET_SIZE")||
+       part.user_parameters.contains("SET_LENGTH"))return {};
+    const auto expressions=document::RelationProgram(part.relations).target_expressions();
+    const auto bore=family_column(expressions.at("SET_BORE"));
+    const auto thickness=family_column(expressions.at("SET_THICKNESS"));
+    std::vector<WasherRow> rows;
+    const auto table=family_table(live,generic);
+    for(const auto& row:table.instances){
+        if(!row.name.starts_with("M"))return {};
+        rows.push_back({row.id,number(row.values.at(bore)),number(row.name.substr(1)),number(row.values.at(thickness))});
+    }
+    return rows;
+}
+inline const WasherRow* match_washer(std::span<const WasherRow> rows,
+        std::optional<double> bore,std::optional<Size> thread){
+    const WasherRow* result=nullptr;
+    for(const auto& row:rows){
+        const bool ok=thread?std::abs(row.nominal-thread->diameter)<1.e-6:bore&&std::abs(row.bore-*bore)<1.e-6;
+        if(!ok)continue;
+        if(result)return nullptr;
+        result=&row;
+    }
+    return result;
+}
 inline std::vector<Option> options(const Workspace& live,const std::string& generic){
     const auto* p=live.open_part(generic);
     if(!p)throw std::runtime_error(bad_size);
@@ -39,14 +82,7 @@ inline std::vector<Option> options(const Workspace& live,const std::string& gene
     auto column=expressions.find("SET_LENGTH");
     if(column==expressions.end()||!parameters.contains("SET_SIZE")||!parameters.contains("SET_PITCH"))
         throw std::runtime_error(bad_size);
-    // RelationProgram returns the whole source line including the target.
-    // Only a direct Family column assignment is a length series.
-    const auto& line=column->second;
-    const auto equal=line.find('=');
-    const auto first=line.find_first_not_of(" \t",equal+1);
-    if(equal==std::string::npos||first==std::string::npos||line.find('\n')!=std::string::npos)
-        throw std::runtime_error(bad_size);
-    const auto name=line.substr(first,line.find_last_not_of(" \t\r")-first+1);
+    const auto name=family_column(column->second);
     Option choice{generic,{},Size{number(parameters.at("SET_SIZE")),number(parameters.at("SET_PITCH"))}};
     for(const auto& [key,v]:parameters)if(key.starts_with("SET_CLEARANCE_"))choice.clearance.push_back(number(v));
     const auto table=family_table(live,generic);

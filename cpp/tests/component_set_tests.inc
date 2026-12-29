@@ -18,6 +18,19 @@ void assembled_sets(const std::filesystem::path& directory){
     const auto w=cs::load(live,washer);
     const auto b=cs::load(live,bolt);
     const auto n=cs::load(live,nut);
+    {
+        const auto generated=cs::load(live,washer.parent_path()/"FW-ISO7090-generated.prtz");
+        auto sizes=cs::washer_rows(live,generated);
+        const auto* ten=cs::match_washer(sizes,10.5,{});
+        check(ten&&ten->nominal==10.&&ten->thickness==2.,"Wrong clearance washer dimensions");
+        const auto* eight=cs::match_washer(sizes,8.4,{});
+        check(eight&&eight->nominal==8.,"Changed clearance retained the wrong washer");
+        check(cs::match_washer(sizes,8.4,cs::Size{10.,1.5})==ten,"Read a thread core as clearance");
+        check(!cs::match_washer(sizes,10.49,{})&&!cs::match_washer(sizes,{},{}),"Guessed a washer diameter");
+        sizes.push_back(*ten);
+        check(!cs::match_washer(sizes,10.5,{}),"Guessed between two washer rows");
+        check(cs::washer_rows(live,b).empty(),"Screw exposed washer choices");
+    }
     const auto choices=cs::options(live,b);
     check(!choices.empty(),"No Family rows from SET_LENGTH");
     std::array<std::string,3> ids;

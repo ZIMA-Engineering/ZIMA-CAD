@@ -55,6 +55,38 @@ void verify_component_sets_ui(QApplication& application,AssemblyWorkspaceWindow&
         return cs::Assembly::load(file,workspace::native_source_resolver(cold));
     };
     auto* dialog=open();
+    const auto generated=washer.parent_path()/"FW-ISO7090-generated.prtz";
+    dialog->add_file(0,-1,generated);flush();
+    auto* top=dialog->findChild<QTableWidget*>("componentSetUpper");
+    auto* bottom=dialog->findChild<QTableWidget*>("componentSetLower");
+    check(top->rowCount()==1,"Cannot add generated washer before choosing placement");
+    auto* rows=qobject_cast<QComboBox*>(top->cellWidget(0,3));
+    const auto row=rows->findText("M010.0");
+    check(rows->isEnabled()&&row>0,"Missing M10 washer");
+    const auto automatic_size=rows->findData(QStringLiteral("__auto_size__"));
+    check(automatic_size>=0&&rows->currentIndex()==automatic_size,"Missing automatic washer");
+    const auto row_id=rows->itemData(row).toString().toStdString();
+    const auto other=rows->findText("M008.0");
+    check(other>=0,"Missing M8 washer");
+    rows->setCurrentIndex(other);rows->activated(other);flush();
+    const int pitch=bottom->y()-top->y();
+    dialog->resize(dialog->width(),dialog->height()+200);flush();
+    check(top->height()<top->rowHeight(0)*2+top->horizontalHeader()->height()&&bottom->y()-top->y()==pitch,
+          "Extra height separated the set stacks");
+    dialog->pick(refs(0)[0]);dialog->pick(refs(0)[1]);flush();
+    check(rows->currentIndex()==other,"Cylinder changed a manual row");
+    rows->setCurrentIndex(automatic_size);rows->activated(automatic_size);flush();
+    check(rows->currentText().contains("M010.0"),"Missing automatic M10 washer before grip");
+    dialog->findChild<QCheckBox*>("componentSetManual")->click();flush();
+    check(rows->currentText().contains("M010.0"),"Grip changed washer size");
+    finish(dialog);
+    const auto sample=save();
+    const auto& layer=sample.component_sets.at(0).sides[0].at(0);
+    check(!sample.component_sets[0].unresolved&&cs::source_of(*sample.find_occurrence(layer.occurrence)).row==row_id,
+          "Generated washer lost the selected Family row");
+    window.findChild<QAction*>("undoAction")->trigger();flush();
+    check(save().component_sets.empty(),"Undo generated layer");
+    dialog=open();
     dialog->findChild<QCheckBox*>("componentSetManual")->click();
     check(dialog->accepts(refs(0)[0]),"Set rejected bearing face");
     dialog->pick(refs(0)[0]);
@@ -66,7 +98,7 @@ void verify_component_sets_ui(QApplication& application,AssemblyWorkspaceWindow&
     check(eye&&eye->isEnabled(),"Missing set inspection action");
     eye->click();flush();
     check(dialog->inspected()==std::vector<Ref>{refs(0)[0]},"Set inspection changed reference");
-    dialog->add_file(0,-1,washer);dialog->add_file(0,-1,bolt);
+    dialog->add_file(0,-1,generated);dialog->add_file(0,-1,bolt);
     dialog->add_file(1,-1,washer);dialog->add_file(1,-1,nut);flush();
     auto* upper=dialog->findChild<QTableWidget*>("componentSetUpper");
     check(upper->rowCount()==2&&dialog->findChild<QTableWidget*>("componentSetLower")->rowCount()==2,
@@ -80,6 +112,8 @@ void verify_component_sets_ui(QApplication& application,AssemblyWorkspaceWindow&
     auto* proposed=qobject_cast<QComboBox*>(upper->cellWidget(0,3));
     check(proposed&&!proposed->isEnabled()&&proposed->currentIndex()>0,"Missing automatic row preview");
     const auto suggested=proposed->currentData().toString().toStdString();
+    check(qobject_cast<QComboBox*>(upper->cellWidget(1,3))->currentText().contains("M010.0"),
+          "Switching screw length changed the automatic washer");
     check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(directory/"set.png"))),"Set capture");
     finish(dialog);
     auto inserted=save();

@@ -225,6 +225,10 @@ void inspect(const fs::path& path) {
 #include "engineering_fastener_sets.inc"
 }
 int main(int argc,char** argv) try {
+    if(argc==3&&(std::string_view(argv[1])=="set-washers"||std::string_view(argv[1])=="verify-set-washers")){
+        fastener_sets::washers(argv[2],std::string_view(argv[1])=="verify-set-washers");
+        return 0;
+    }
     if(argc==4&&(std::string_view(argv[1])=="fastener-sets"||std::string_view(argv[1])=="verify-fastener-sets")){
         fastener_sets::run(argv[2],argv[3],std::string_view(argv[1])=="verify-fastener-sets");
         return 0;

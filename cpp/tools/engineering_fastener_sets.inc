@@ -135,6 +135,81 @@ void verify(const Json& item,const fs::path& path){
     }
 }
 
+// The generated flat washers already have a Family. Keep its IDs, order
+// and driving dimensions. The nominal thread is catalogue data, not the
+// measured bore or the nearest available screw size.
+void washers(const fs::path& stage,bool check){
+    const fs::path folder="06-WASHERS/01-HEXAGON";
+    for(auto series:{"ISO7089","ISO7090","ISO7091","CSN021702-A","CSN021702-B","CSN021721"}){
+        const auto relative=folder/("FW-"+std::string(series)+"-generated.prtz");
+        auto p=Part::load(root/relative);
+        const auto table=document::parse_family_table(p.family_table);
+        const auto size=[](const auto& row){
+            require(row.name.starts_with("M"),"Expected metric designation");
+            std::size_t n{};
+            const auto d=std::stod(row.name.substr(1),&n);
+            require(n+1==row.name.size()&&d>0.,"Unknown designation");
+            return d;
+        };
+        const auto& first=table.instances.at(0);
+        const auto path=stage/relative;
+        const auto id=p.document_id;
+        if(!check){
+            require(!fs::exists(path)&&p.family.evaluated.empty()&&
+                document::RelationProgram(p.relations).routing_ports().empty(),"Unexpected input or destination");
+            workspace::Workspace original;
+            original.add_part(p);calculate(original,id);
+            const auto& old=original.open_part(id)->session;
+            const auto& bodies=old.calculated_boundaries();
+            const auto volume=check_mass(old.document(),bodies);
+            for(const auto& port:supports(p,bodies.back().mesh.original_references,"washer",size(first)))
+                p.relations+=document::routing_port_statement(port)+"\n";
+            heating::parameter(p,"SET_SIZE",size(first));
+            heating::parameter(p,"SET_BORE",std::stod(first.values.at("d9")));
+            heating::parameter(p,"SET_THICKNESS",std::stod(first.values.at("d10")));
+            p.relations+="SET_BORE = d9\nSET_THICKNESS = d10\n";
+            std::set<double> bores;
+            for(const auto& row:table.instances){
+                const auto& bore=row.values.at("d9");
+                require(bores.insert(std::stod(bore)).second,"Ambiguous washer bore");
+                p.relations+=std::string(bores.size()==1?"if ":"elseif ")+"abs(d9 - "+bore+") < 0.000001\n SET_SIZE = "+
+                    heating::value(size(row))+"\n";
+            }
+            p.relations+="else\n SET_SIZE = -1\nendif\n";
+            workspace::Workspace work;
+            work.add_part(p);calculate(work,id);
+            const auto& product=work.open_part(id)->session;
+            require(close(check_mass(product.document(),product.calculated_boundaries()),volume),"Changed washer");
+            fs::create_directories(path.parent_path());
+            product.document().save(path,product.calculated_boundaries());
+        }
+        std::vector<kernel::BodyResult> bodies;
+        auto saved=Part::load(path,&bodies);
+        require(saved.document_id==id&&saved.family_table==p.family_table,"Changed Family identity");
+        const auto verify=[&](const auto& row,const Part& part,const auto& results){
+            const auto& refs=results.back().mesh.original_references;
+            const auto d=size(row);
+            validate(Json{{"role","washer"},{"size",d}},part,refs);
+            const auto ports=document::RelationProgram(part.relations).routing_ports();
+            const auto grip=workspace::component_set::grip(ports.front(),ports.back().references[0],{},refs);
+            require(grip&&grip->bore&&close(*grip->bore,std::stod(row.values.at("d9")))&&
+                close(grip->length,std::stod(row.values.at("d10")))&&
+                close(*grip->bore,std::stod(part.user_parameters.at("SET_BORE")))&&
+                close(grip->length,std::stod(part.user_parameters.at("SET_THICKNESS"))),"Wrong washer dimensions");
+            check_mass(part,results);
+        };
+        verify(first,saved,bodies);
+        for(const auto& row:table.instances){
+            workspace::Workspace live;live.add_part(saved);
+            const auto key=workspace::open_family_instance(live,engine,id,row.name,false);
+            calculate(live,key);
+            const auto& variant=live.open_part(key)->session;
+            verify(row,variant.document(),variant.calculated_boundaries());
+        }
+        std::cout<<series<<" "<<table.instances.size()<<" washer sizes passed"<<std::endl;
+    }
+}
+
 void run(const fs::path& manifest,const fs::path& stage,bool check){
     std::ifstream input(manifest);const auto items=Json::parse(input);
     int errors=0;
