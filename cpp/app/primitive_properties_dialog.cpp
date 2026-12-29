@@ -3206,6 +3206,9 @@ void PrimitivePropertiesDialog::refresh_edge_treatment_fields() {
         treatment_method_zima_->setChecked(true);
     }
     treatment_method_occt_->setEnabled(!blend);
+    if(fillet)treatment_type_->setToolTip(blend
+        ?tr("G2–G4 vyžaduje jednu přímou hranu mezi rovinami. R se měří uprostřed přechodu.")
+        :second?tr("ZIMA podporuje jednu otevřenou vnější dráhu mezi kolmými stěnami. Úsečky a kruhové oblouky musí navazovat tečně."):QString{});
     treatment_primary_label_->setText(blend?tr("Poloměr uprostřed R"):fillet
         ? (second ? tr("R1") : tr("Poloměr R")) : tr("Vzdálenost A"));
     treatment_secondary_label_->setText(fillet ? tr("R2") : tr("Vzdálenost B"));

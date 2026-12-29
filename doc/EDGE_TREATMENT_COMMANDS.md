@@ -33,9 +33,10 @@ with a measured in radians. A sheet has zero volume. On a Part with both
 solid and sheet geometry, the solid retains its mass and classification.
 Only the existing edge, radius and method are stored in the Part.
 
-### Smooth contact on both faces
+## Smooth contact on both faces
 
-With a straight shared edge on two sewn planar faces, choose **Surface
+For a single straight edge between two planes on a solid or a sewn pair
+of planar faces, with no explicit end treatments, choose **Surface
 blend G2**, **G3** or **G4** under **Type** in Fillet. The command uses
 ZIMA for these options. Enter the **midpoint radius** of the transverse
 section. Inspect the wire on both faces before accepting. A higher order
@@ -57,6 +58,26 @@ The native Fillet mode and command argument use `blend_g2`, `blend_g3` or
 calculation fingerprint. The modes `constant` and `linear` retain their
 stored meaning. An older reader that lacks the new modes cannot rebuild
 such a feature.
+
+## Variable radius on one ZIMA path
+
+Select **ZIMA** and **Variable R1 → R2**. Use one open outer path on
+perpendicular walls. Straight segments may meet tangentially through a
+circular turn on a convex cylindrical wall. Keep the same planar side
+through the turn and leave the ends free of explicit treatments. Choose
+the starting end and use **Reverse** to exchange R1 and R2. The command
+rejects branches, closed contours, interrupted contacts and a radius that
+reaches the axis of the cylinder.
+
+ZIMA varies the normal-section radius linearly in the accumulated length
+of the input edges. Each section is a rational quadratic with its control
+point at the original edge. A turn uses the analytic arc length and a
+bounded polynomial expansion of the rotating frame. Both contact rails
+must survive the cut on their source supports. The profiles are tangent
+to the walls. At a curvature jump from a line to a circle, the variable
+sweep can have a change in tangent plane inside the strip. This mode does
+not certify G1 across those junctions. The OCCT rolling-ball method and
+existing automatic linear definitions retain their separate construction.
 
 ## Edges
 
@@ -144,16 +165,16 @@ at this milestone: 195 commands. Earlier results above concern queries only.
 
 - Fillet accepts `constant` and `linear`. The first radius is `radius_mm` and
   the second is `radius_end_mm`. Use `reverse` to swap endpoint assignments.
-  For two sewn planar faces, `blend_g2`, `blend_g3` and `blend_g4` use the
+  For two sewn planar faces or planar walls of a solid, `blend_g2`,
+  `blend_g3` and `blend_g4` use the
   [midpoint radius](#smooth-contact-on-both-faces).
 - Chamfer `mode`: `equal_distance`, `two_distances`, `distance_angle`.
   `distance_a_mm`/`distance_b_mm` are A/B, `angle_degrees` the angle. `flip` selects
   the other support face using existing stable original-face identity ordering.
 - Dimensions match Properties ranges: 0.001–1000000 mm, angle 0.1–89.9 degrees.
   Arguments are JSON numbers in mm regardless of display units; defaults 1 mm/45°.
-- `calculation_method` is `zima` or `occt`. ZIMA uses the exact custom builder
-  where its contract applies and safely falls back to OCCT for unsupported
-  geometry. OCCT rejects nonempty end-face fields. The former command value
+- `calculation_method` is `zima` or `occt`. Explicit ZIMA Fillet reports unsupported
+  geometry without switching to an OCCT fillet. OCCT rejects nonempty end-face fields. The former command value
   `automatic` and the former strict experimental ZIMA mode are no longer
   exposed; legacy persisted values still load without changing the native
   document format.

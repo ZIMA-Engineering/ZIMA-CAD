@@ -13,6 +13,7 @@
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BOPAlgo_ArgumentAnalyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepLib.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -80,6 +81,52 @@ void check_body(const TopoDS_Shape& part,double volume,double area) {
     BRepGProp::SurfaceProperties(part,a,1.e-10);
     near(v.Mass(),volume,"Signed volume");
     near(a.Mass(),area,"Surface area");
+}
+
+void checked(const TopoDS_Shape& part) {
+    Map solids;TopExp::MapShapes(part,TopAbs_SOLID,solids);
+    require(solids.Extent()==1&&BRepCheck_Analyzer(part,true,false,true).IsValid(),"Invalid blend solid");
+    BOPAlgo_ArgumentAnalyzer check;
+    check.SetShape1(part);check.SelfInterMode()=true;check.Perform();
+    require(!check.HasFaulty(),"Blend interference or aborted intersection check");
+}
+
+void blends(const TopoDS_Shape& stock,const TopoDS_Edge& edge,bool concave) {
+    // Exact integral of X dY for the degree 4, 6 and 8 sections, scaled
+    // to unit radius at the middle. Both spines are 10 mm long.
+    constexpr double areas[]={9./20.,225./448.,1225./2304.};
+    for(unsigned order=2;order<=4;++order) {
+        const auto result=occt_planar_edge_fillet(stock,{&edge,1},1.,1.e-7,{},
+            OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,{},{},order);
+        checked(result.Shape());
+        GProp_GProps volume;
+        BRepGProp::VolumeProperties(result.Shape(),volume,1.e-10);
+        near(volume.Mass(),concave?510.+10.*areas[order-2]:240.-10.*areas[order-2],
+            "Blend volume");
+        require(result.fillet_faces.at(0).size()==1,"Expected a single strip");
+        const auto& face=result.fillet_faces[0].front();
+        const BRepAdaptor_Surface strip(face);
+        double a,b,c,d;BRepTools::UVBounds(face,a,b,c,d);
+        for(double v:{c,.5*(c+d),d}) {
+            const auto dt=strip.DN(.5*(a+b),v,1,0),d2=strip.DN(.5*(a+b),v,2,0);
+            near(std::pow(dt.Magnitude(),3)/dt.Crossed(d2).Magnitude(),1.,"Midpoint radius");
+            for(double u:{a,b}) {
+                const auto t=strip.DN(u,v,1,0);
+                const auto projected=[&](gp_Vec w){return concave?w.X():w.Y();};
+                const bool normal_z=std::abs(t.Z())<std::abs(projected(t));
+                for(unsigned k=1;k<=order+1;++k) {
+                    const auto derivative=strip.DN(u,v,k,0);
+                    const double component=std::abs(normal_z?derivative.Z():projected(derivative));
+                    require(k<=order?component<1.e-6:component>1.e-4,"Wrong plane contact order");
+                }
+            }
+        }
+    }
+}
+
+template<class F> void reject(F attempt) {
+    try {attempt();}catch(const std::exception&){return;}
+    throw std::runtime_error("Invalid selection unexpectedly succeeded");
 }
 
 void check_step(const TopoDS_Shape& shape,double volume,double area) {
@@ -151,6 +198,19 @@ int main() try {
     const auto rims=edges_of(slab,[](gp_Pnt p,const auto&) {
         return std::abs(p.X()-5)<1.e-8&&std::abs(p.Z()-6)<1.e-8;
     });
+    const auto start=TopExp::FirstVertex(rims.front());
+    reject([&]{(void)occt_variable_fillet(slab,rims,start,1.,2.,1.e-7);});
+    reject([&]{(void)occt_variable_fillet(slab,{rims.data(),1},start,7.,1.,1.e-7);});
+    const auto linear=occt_variable_fillet(slab,{rims.data(),1},start,2.,1.,1.e-7);
+    checked(linear.Shape());
+    GProp_GProps tapered;BRepGProp::VolumeProperties(linear.Shape(),tapered,1.e-10);
+    near(tapered.Mass(),240.-10.*(1.-pi/4.)*7./3.,"Linear radius on straight edge");
+    blends(ell,inside.front(),true);
+    blends(slab,rims.front(),false);
+    reject([&]{(void)occt_planar_edge_fillet(slab,rims,1.,1.e-7,{},
+        OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,{},{},4);});
+    reject([&]{(void)occt_planar_edge_fillet(slab,{rims.data(),1},4.,1.e-7,{},
+        OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,{},{},4);});
     verify("Half round",slab,rims,2,2,222.83185307179588,227.39822368615503);
     verify("Block ridge",slab,rims,2,2,200,216.5685424949238,true);
     const auto circles=[](gp_Pnt,const auto& curve){return curve.GetType()==GeomAbs_Circle;};

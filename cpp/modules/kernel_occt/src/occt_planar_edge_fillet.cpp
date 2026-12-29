@@ -616,6 +616,19 @@ gp_Vec transported(const EdgePath& path,const gp_Vec& value,
     return value.Transformed(path_rotation(path,distance/path.path_radius));
 }
 
+TopoDS_Edge blend_section(const gp_Pnt& origin,const gp_Vec& span,
+        const gp_Dir& first,const gp_Dir& second,double setback,
+        unsigned order,double tolerance) {
+    const auto law=planar_blend(vector(origin.XYZ()),vector(span.XYZ()),
+        vector((gp_Vec(first)*setback).XYZ()),
+        vector((gp_Vec(second)*setback).XYZ()),order,order,tolerance,1.e-9);
+    NCollection_Array1<gp_Pnt> poles(1,static_cast<int>(law.section.size()));
+    int index=1;
+    for(const auto offset:law.section)
+        poles(index++)=origin.Translated(gp_Vec(offset.x,offset.y,offset.z));
+    return BRepBuilderAPI_MakeEdge(new Geom_BezierCurve(poles)).Edge();
+}
+
 struct FilletProfile {
     TopoDS_Wire wire;
     TopoDS_Edge circular_edge;
@@ -624,21 +637,26 @@ struct FilletProfile {
 FilletProfile fillet_profile(const gp_Pnt& origin,
         const gp_Dir& first_inward,const gp_Dir& second_inward,
         gp_Vec bisector,double tangent_distance,double center_distance,
-        double radius) {
+        double radius,unsigned order=0,double tolerance=1.e-7) {
     bisector.Normalize();
     const gp_Pnt first_tangent=origin.Translated(
         gp_Vec(first_inward)*tangent_distance);
     const gp_Pnt second_tangent=origin.Translated(
         gp_Vec(second_inward)*tangent_distance);
-    const gp_Pnt center=origin.Translated(bisector*center_distance);
-    const gp_Pnt arc_middle=center.Translated(-bisector*radius);
-    const auto arc=GC_MakeArcOfCircle(first_tangent,arc_middle,
-        second_tangent).Value();
-    if(arc.IsNull())
-        throw std::runtime_error(
-            "Planar edge Fillet could not construct its circular boundary");
     FilletProfile result;
-    result.circular_edge=BRepBuilderAPI_MakeEdge(arc).Edge();
+    if(order) {
+        result.circular_edge=blend_section(origin,gp_Vec(first_inward.Crossed(second_inward)),
+            first_inward,second_inward,tangent_distance,order,tolerance);
+    } else {
+        const gp_Pnt center=origin.Translated(bisector*center_distance);
+        const gp_Pnt arc_middle=center.Translated(-bisector*radius);
+        const auto arc=GC_MakeArcOfCircle(first_tangent,arc_middle,
+            second_tangent).Value();
+        if(arc.IsNull())
+            throw std::runtime_error(
+                "Planar edge Fillet could not construct its circular boundary");
+        result.circular_edge=BRepBuilderAPI_MakeEdge(arc).Edge();
+    }
     BRepBuilderAPI_MakeWire wire;
     wire.Add(result.circular_edge);
     wire.Add(BRepBuilderAPI_MakeEdge(second_tangent,origin).Edge());
@@ -1919,7 +1937,7 @@ Cutter make_cutter(const TopoDS_Edge& edge,
         bool profile_only=false,
         OcctPlanarEdgeFilletEndMode end_mode=
             OcctPlanarEdgeFilletEndMode::Perpendicular,
-        CutterEndExtensions node_extensions={}) {
+        CutterEndExtensions node_extensions={},unsigned blend_order=0) {
     const BRepAdaptor_Curve curve(edge);
     if(!profile_only&&node_extensions.first==0.&&node_extensions.last==0.)
         if(auto swept=planar_spline_treatment::build(edge,first_face,second_face,
@@ -1954,7 +1972,7 @@ Cutter make_cutter(const TopoDS_Edge& edge,
         edge,second_face,curve,anchor_parameter,
         anchor_tangent,tolerance);
     const double interior_angle=first_inward.Angle(second_inward);
-    if(interior_angle<=1.0e-6)
+    if(!blend_order&&interior_angle<=1.0e-6)
         return make_tangent_plane_cylinder_cutter(first_face,second_face,
             path,first_inward,second_inward,radius,tolerance,
             material,end_faces,profile_only,end_mode);
@@ -2043,8 +2061,9 @@ Cutter make_cutter(const TopoDS_Edge& edge,
             "Planar edge Fillet could not construct an exact tangent rolling profile");
     }
 
-    const double tangent_distance=radius/
-        std::tan(interior_angle/2.);
+    const double tangent_distance=blend_order
+        ?planar_blend_setback(interior_angle/2.,radius,blend_order)
+        :radius/std::tan(interior_angle/2.);
     const double center_distance=radius/
         std::sin(interior_angle/2.);
     if(!std::isfinite(tangent_distance)||
@@ -2269,7 +2288,7 @@ Cutter make_cutter(const TopoDS_Edge& edge,
     const gp_Pnt anchor_center=anchor_point.Translated(
         bisector*center_distance);
     const auto midpoint_profile=fillet_profile(anchor_point,first_inward,
-        second_inward,bisector,tangent_distance,center_distance,radius);
+        second_inward,bisector,tangent_distance,center_distance,radius,blend_order,tolerance);
     const double anchor_offset=anchor_fraction*path.length;
     const gp_Pnt source_first_tangent=transported(path,
         anchor_first_tangent,-anchor_offset);
@@ -2409,7 +2428,7 @@ Cutter make_cutter(const TopoDS_Edge& edge,
     extended_bisector.Normalize();
     const auto source_profile=fillet_profile(origin,extended_first_inward,
         extended_second_inward,extended_bisector,tangent_distance,
-        center_distance,radius);
+        center_distance,radius,blend_order,tolerance);
     BRepBuilderAPI_MakeFace section(source_profile.wire);
     if(!section.IsDone())
         throw std::runtime_error(
@@ -2430,6 +2449,36 @@ Cutter make_cutter(const TopoDS_Edge& edge,
                 source_profile.circular_edge))
             if(generated.ShapeType()==TopAbs_FACE)
                 circular_faces.push_back(TopoDS::Face(generated));
+        if(blend_order) {
+            // Keep the exact polynomial but bound the span. Intersections of
+            // an unbounded SurfaceOfLinearExtrusion with a tangent plane can
+            // abort even for the finite, regular patch on a rectangular box.
+            auto& face=circular_faces.at(0);
+            const auto curve=BRepAdaptor_Surface(face).BasisCurve()->Bezier();
+            double u0,u1,v0,v1;
+            BRepTools::UVBounds(face,u0,u1,v0,v1);
+            const gp_Vec axis(BRepAdaptor_Surface(face).Direction());
+            NCollection_Array2<gp_Pnt> poles(1,curve->NbPoles(),1,2);
+            for(int i=1;i<=curve->NbPoles();++i) {
+                poles(i,1)=curve->Pole(i).Translated(axis*v0);
+                poles(i,2)=curve->Pole(i).Translated(axis*v1);
+            }
+            NCollection_Array1<double> u(1,2),v(1,2);
+            NCollection_Array1<int> mu(1,2),mv(1,2);
+            u(1)=u0;u(2)=u1;v(1)=v0;v(2)=v1;
+            mu(1)=mu(2)=curve->NbPoles();mv(1)=mv(2)=2;
+            occ::handle<Geom_BSplineSurface> strip=new Geom_BSplineSurface(
+                poles,u,v,mu,mv,curve->Degree(),1);
+            BRep_Builder builder;
+            for(TopExp_Explorer it(face,TopAbs_EDGE);it.More();it.Next()) {
+                const auto rail=TopoDS::Edge(it.Current());
+                double a,b;
+                const auto pc=BRep_Tool::CurveOnSurface(rail,face,a,b);
+                builder.UpdateEdge(rail,pc,strip,TopLoc_Location(),BRep_Tool::Tolerance(rail));
+                builder.Range(rail,strip,TopLoc_Location(),a,b);
+            }
+            builder.UpdateFace(face,strip,TopLoc_Location(),BRep_Tool::Tolerance(face));
+        }
     } else {
         // A complete ring can be swept either way. Make its seam follow
         // the face normal even when the source circle runs the other way
@@ -3568,14 +3617,7 @@ OcctPlanarEdgeFilletResult round_sheet_edge(
     const gp_Vec span(path.first,path.last);
     TopoDS_Edge section;
     if(order) {
-        const auto law=planar_blend(vector(path.first.XYZ()),vector(span.XYZ()),
-            vector((gp_Vec(directions[0])*setback).XYZ()),
-            vector((gp_Vec(directions[1])*setback).XYZ()),order,order,tolerance,1.e-9);
-        NCollection_Array1<gp_Pnt> poles(1,static_cast<int>(law.section.size()));
-        int index=1;
-        for(const auto offset:law.section)
-            poles(index++)=path.first.Translated(gp_Vec(offset.x,offset.y,offset.z));
-        section=BRepBuilderAPI_MakeEdge(new Geom_BezierCurve(poles)).Edge();
+        section=blend_section(path.first,span,directions[0],directions[1],setback,order,tolerance);
     } else {
         section=fillet_profile(path.first,directions[0],directions[1],
             gp_Vec(directions[0])+gp_Vec(directions[1]),setback,radius/std::sin(half),radius).circular_edge;
@@ -3759,8 +3801,15 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
              !end_faces.front().rounded_last&&!end_faces.front().arc_first&&
              !end_faces.front().arc_last)))
             return round_sheet_edge(input,edge,faces,radius,tolerance,blend_order);
-        if(blend_order)
-            throw std::invalid_argument("Select a straight shared edge on a sewn pair of planar faces.");
+        if(blend_order&&(edges.size()!=1||faces.size()!=2||solids.size()!=1||
+                BRepAdaptor_Curve(edge).GetType()!=GeomAbs_Line||
+                BRepAdaptor_Surface(faces[0]).GetType()!=GeomAbs_Plane||
+                BRepAdaptor_Surface(faces[1]).GetType()!=GeomAbs_Plane||
+                (!end_faces.empty()&&(!end_faces.front().first.IsNull()||
+                 !end_faces.front().last.IsNull()||end_faces.front().rounded_first||
+                 end_faces.front().rounded_last||end_faces.front().arc_first||
+                 end_faces.front().arc_last))))
+            throw std::invalid_argument("Select one straight edge between two planar faces without end treatments.");
         if(faces.size()!=2||solids.size()!=1)
             throw std::invalid_argument(
                 "Planar edge Fillet requires one manifold solid edge");
@@ -4368,7 +4417,9 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             radius,tolerance,job.material,
             !node_ends.empty()?node_ends[index]:
                 end_faces.empty()?OcctPlanarEdgeEndFaces{}:end_faces[index],
-            false,end_mode,job_node_extensions[index]);
+            false,end_mode,job_node_extensions[index],blend_order);
+        // The circular preview domain has no polynomial equivalent.
+        if(blend_order)cutter.has_analytic_domain=false;
         for(const auto& trim:job_node_miter_trims[index])
             clip_fillet_tool(cutter.solid,cutter.circular_faces,
                 trim.plane,trim.retained_point,tolerance);
@@ -4718,7 +4769,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             current=cut.Shape();
         }
     }
-    const bool has_general_route=std::ranges::any_of(cutters,
+    const bool has_general_route=!blend_order&&(std::ranges::any_of(cutters,
         [](const auto& cutter){return !cutter.has_analytic_domain;})||std::ranges::any_of(routes,
         [&](const auto& route) {
             return route.size()>1&&std::ranges::any_of(route,
@@ -4727,7 +4778,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
                         jobs[job].edge).GetType();
                     return type!=GeomAbs_Line&&type!=GeomAbs_Circle;
                 });
-        });
+        }));
     // The exact arc-and-two-lines profile can leave a small continuation on a
     // periodic Body surface.  ShapeUpgrade normally starts from the complete
     // periodic face and can then fail to relocate the continuation across its
@@ -4961,6 +5012,41 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
                     &result.history->Modified(circular_face),
                     &result.history->Generated(circular_face)})
                 for(const auto& descendant:*descendants)append(descendant);
+        }
+        if(blend_order) {
+            // Require both full contact rails. A Boolean can succeed after
+            // removing an entire support or clipping a rail against a hole.
+            constexpr auto fit_error="The fillet does not fit on both faces. Reduce the radius or check their boundaries.";
+            if(cutter_faces.size()!=1)throw std::invalid_argument(fit_error);
+            const auto& job=jobs.front();
+            const auto path=edge_path(job.edge,tolerance);
+            const BRepAdaptor_Curve spine(job.edge);
+            const auto direction=[&](const TopoDS_Face& f) {
+                return inward_direction(job.edge,f,spine,path.middle_parameter,path.first_tangent,tolerance);
+            };
+            const auto a=direction(job.first_face),b=direction(job.second_face);
+            const auto setback=planar_blend_setback(a.Angle(b)*.5,radius,blend_order);
+            NCollection_IndexedDataMap<TopoDS_Shape,NCollection_List<TopoDS_Shape>,TopTools_ShapeMapHasher> adjacent;
+            TopExp::MapShapesAndAncestors(current,TopAbs_EDGE,TopAbs_FACE,adjacent);
+            for(const auto& ray:{a,b}) {
+                const auto p=path.first.Translated(gp_Vec(ray)*setback);
+                const auto q=path.last.Translated(gp_Vec(ray)*setback);
+                bool attached=false;
+                for(TopExp_Explorer it(cutter_faces.front(),TopAbs_EDGE);it.More();it.Next()) {
+                    const BRepAdaptor_Curve rail(TopoDS::Edge(it.Current()));
+                    if(rail.GetType()!=GeomAbs_Line)continue;
+                    const auto x=rail.Value(rail.FirstParameter()),y=rail.Value(rail.LastParameter());
+                    if(!((x.IsEqual(p,tolerance)&&y.IsEqual(q,tolerance))||
+                         (x.IsEqual(q,tolerance)&&y.IsEqual(p,tolerance))))continue;
+                    for(const auto& neighbor:adjacent.FindFromKey(it.Current())) {
+                        if(neighbor.IsSame(cutter_faces.front()))continue;
+                        const BRepAdaptor_Surface support(TopoDS::Face(neighbor));
+                        if(support.GetType()==GeomAbs_Plane&&support.Plane().Distance(path.middle)<=tolerance)
+                            attached=true;
+                    }
+                }
+                if(!attached)throw std::invalid_argument(fit_error);
+            }
         }
         result.metrics.generated_fillet_faces+=
             cutter_faces.size();

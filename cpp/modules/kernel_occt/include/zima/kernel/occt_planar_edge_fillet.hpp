@@ -7,6 +7,7 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
 #include <TopoDS_Solid.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <NCollection_List.hxx>
 
 #include <cstddef>
@@ -116,5 +117,12 @@ struct OcctPlanarEdgeSupport {
     std::span<const std::size_t> route_edge_counts = {},
     std::span<const OcctPlanarEdgeSupport> supports = {},
     unsigned blend_order = 0);
+
+// One open tangent chain. The start vertex is resolved from the stored
+// reference before traversal, independently of selection or curve order.
+[[nodiscard]] OcctPlanarEdgeFilletResult occt_variable_fillet(
+    const TopoDS_Shape& input, std::span<const TopoDS_Edge> edges,
+    const TopoDS_Vertex& start, double start_radius, double end_radius,
+    double tolerance);
 
 } // namespace zima::kernel

@@ -648,6 +648,7 @@ add_library(zima_kernel_occt
     modules/kernel_occt/src/occt_boundary_union.cpp
     modules/kernel_occt/src/occt_planar_edge_chamfer.cpp
     modules/kernel_occt/src/occt_planar_edge_fillet.cpp
+    modules/kernel_occt/src/occt_variable_fillet.cpp
     modules/kernel_occt/src/ordered_up_to.cpp
     modules/kernel_occt/src/sectioned_normal_offset.cpp
     modules/kernel_occt/src/directional_projection.cpp

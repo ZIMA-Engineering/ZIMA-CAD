@@ -34,6 +34,23 @@ For a surface of revolution use the disk integral π∫ρ² dz and the area inte
 
 A separate four-branch case joins an inclined roof to a level roof over a re-entrant wall. For rises 40 and 25 over a run of 50 the test rounds all fourteen non-base edges at R5. It checks the sphere centre against the offset planes and the inner cylinder, all four incident owners, validity and selection-order invariance. This construction covers a specific arrangement of planar supports. General skew trihedra and arbitrary four-way nodes remain outside this check.
 
+## Additional single-path regressions
+
+The same gate now checks three polynomial blends on an inside and an
+outside edge. For a 90 degree corner and unit midpoint radius the areas
+between the sharp corner and the section are 9/20, 225/448 and 1225/2304
+square millimeters for G2, G3 and G4. These follow from integrating X dY
+in the Bernstein basis. The checks include normals at both rails, the
+midpoint curvature radius and an independent interference test.
+
+The command suite rounds a 100 × 80 × 50 mm extrusion with a 12 mm corner.
+It follows 88 mm of line, a quarter-circle and 68 mm of line in one route.
+For a section radius r the integrand of removed volume on the straight
+runs is (1 − π/4) r². On the turn subtract (5/6 − π/4) r³/12 for the
+first moment about the curvature axis. R7 to R1 and the reversed law
+must give the corresponding volumes after editing and cold regeneration.
+These are additional ZIMA checks outside the benchmark score.
+
 ## Windows verification scope
 
 A separate local experiment used the same nine stocks, edge selections and sizes through the document command, followed by save, reopen, regeneration, Undo/Redo and STEP export. The independent mass reader from the pinned benchmark accepted all nine ZIMA exports. The mandatory test above is self-contained and does not run that external reader.

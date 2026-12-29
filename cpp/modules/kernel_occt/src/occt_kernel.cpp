@@ -15728,9 +15728,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         throw std::invalid_argument("Unsupported edge treatment mode.");
                     const bool zima_only=blend_order||treatment.calculation_method==
                         EdgeTreatmentCalculationMethod::Zima;
-                    if(zima_only&&treatment.mode==FilletRequest::Mode::Linear)
-                        throw std::invalid_argument(
-                            "ZIMA Fillet currently supports only a constant radius; use OCCT for a variable radius");
+                    const bool variable_zima=zima_only&&treatment.mode==FilletRequest::Mode::Linear;
                     BRepFilletAPI_MakeFillet algorithm(result_shape);
                     // FORM's internal transitions use exact rational circular
                     // parameterization; ordinary Fillet keeps its established
@@ -15895,7 +15893,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             EdgeTreatmentCalculationMethod::Occt||
                         custom_planar_environment_requested;
                     const bool try_custom_planar=
-                        (blend_order||treatment.mode==FilletRequest::Mode::Constant)&&
+                        (variable_zima||blend_order||treatment.mode==FilletRequest::Mode::Constant)&&
                         custom_planar_requested&&
                         !requires_support_driven_blend;
                     // ZIMA consumes only the exact route fragments persisted
@@ -16047,7 +16045,28 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                             if(custom_edges.empty())
                                 throw std::invalid_argument(
                                     "ZIMA Fillet route contains only smooth boundary fragments");
-                            auto custom=occt_planar_edge_fillet(
+                            const auto variable=[&] {
+                                if(treatment.route_edge_counts.size()>1||selected_starts.empty()||
+                                   custom_edges.size()!=treatment.edges.size()||
+                                   std::ranges::any_of(custom_ends,[](const auto& ends) {
+                                       return !ends.first.IsNull()||!ends.last.IsNull()||
+                                           ends.rounded_first||ends.rounded_last||ends.arc_first||ends.arc_last;
+                                   }))
+                                    throw std::invalid_argument("Select one open tangent path of lines and circular arcs without end treatments.");
+                                NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> starts;
+                                const auto resolve=[&](const auto& vertices) {
+                                    for(const auto& vertex:vertices)
+                                        if(vertex.reference==selected_starts.front())starts.Add(vertex.shape);
+                                };
+                                resolve(input_vertices);
+                                if(starts.IsEmpty())resolve(source_input_topology().vertices);
+                                if(starts.Extent()!=1)
+                                    throw std::invalid_argument("Select one open tangent path of lines and circular arcs without end treatments.");
+                                return occt_variable_fillet(result_shape,custom_edges,TopoDS::Vertex(starts(1)),
+                                    treatment.reverse?treatment.radius_end:treatment.radius_start,
+                                    treatment.reverse?treatment.radius_start:treatment.radius_end,fillet_tolerance);
+                            };
+                            auto custom=variable_zima?variable():occt_planar_edge_fillet(
                                 result_shape,custom_edges,
                                 treatment.radius_start,fillet_tolerance,
                                 custom_ends,

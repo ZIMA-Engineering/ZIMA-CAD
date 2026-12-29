@@ -47,6 +47,92 @@ using commands::Json;
 namespace fs=std::filesystem;
 namespace {
 void require(bool value,const char* message){if(!value)throw std::runtime_error(message);}
+void verify_single_path_fillets(const kernel::OcctKernel& engine,const fs::path& directory) {
+    using E=document::EdgeTreatmentParameters;
+    auto part=document::PartDocument::create_default();
+    document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Single path"));part.set_body_history(graph);
+    auto sketch=sketcher::Sketch::create_default();
+    static_cast<void>(sketch.add_rectangle(0,0,100,80));
+    auto box=document::PartDocument::create_feature_container(sketch.id);
+    sketch.owner_container_id=box.id;part.sketches.push_back(std::move(sketch));
+    box.feature.sides[0].length=50.;
+    part.insert_history_entry(document::PartHistoryKind::Feature,box.id);part.history.push_back(box);
+    auto cache=workspace::calculate_part_with_resolved_references(engine,part);
+    workspace::Workspace live;live.add_part(part,cache);live.activate(part.document_id);
+    auto& session=live.open_part(part.document_id)->session;
+    const auto select=[&](auto predicate) {
+        const auto* body=workspace::calculated_operation_input(session);
+        require(body&&body->calculation_errors.empty(),"Failed input for single path");
+        for(const auto& e:body->mesh.edges)
+            if(e.points.size()>=2&&e.reference.valid()&&predicate(e))return e;
+        throw std::runtime_error("Missing single path test edge");
+    };
+    const auto commit=[&](const auto& feature,auto mode) {
+        static_cast<void>(workspace::commit_edge_treatment(live,engine,part.document_id,feature,mode));
+        const auto& errors=session.calculated_boundaries().back().calculation_errors;
+        if(!errors.empty())throw std::runtime_error(errors.begin()->second);
+    };
+    const auto volume=[](const auto& body) {
+        BRep_Builder builder;TopoDS_Shape shape;
+        std::istringstream ss(body.kernel_shape.get());BRepTools::Read(shape,ss,builder);
+        GProp_GProps props;BRepGProp::VolumeProperties(shape,props,1.e-10);
+        return props.Mass();
+    };
+    const auto upright=select([](const auto& e){
+        return std::ranges::all_of(e.points,[](auto p){return std::hypot(p.x,p.y)<1.e-6;});
+    });
+    using Mode=workspace::EdgeTreatmentEditMode;
+    auto first=document::PartDocument::create_fillet_container({upright.reference});
+    first.edge_treatment.calculation_method=E::CalculationMethod::Zima;
+    first.edge_treatment.primary_size=12.;
+    first.edge_treatment.fillet_mode=E::FilletMode::BlendG4;
+    commit(first,Mode::Create);
+    require(std::abs(volume(*workspace::calculated_operation_input(session))-
+        (400000.-50.*144.*1225./2304.))<1.e-4,"G4 extrusion radius or rail");
+    require(session.undo()&&session.redo()&&session.undo(),"G4 undo and redo");
+    first.edge_treatment.fillet_mode=E::FilletMode::Constant;
+    commit(first,Mode::Create);
+    const auto arc=select([&](const auto& e){
+        return e.reference.owner_id==first.id&&e.points.size()>2&&
+            std::ranges::all_of(e.points,[](auto p){return std::abs(p.z-50.)<1.e-6;});
+    });
+    const auto& edges=workspace::calculated_operation_input(session)->mesh.edges;
+    const auto route=kernel::tangent_edge_route(edges,arc.reference);
+    const auto ends=workspace::edge_treatment_route_endpoints(edges,route);
+    require(route.size()==3&&ends.size()==2,"Expected line/arc/line on one cap");
+    const auto horizontal=select([](const auto& e){
+        return std::ranges::all_of(e.points,[](auto p){return std::hypot(p.y,p.z-50.)<1.e-6;});
+    });
+    auto second=document::PartDocument::create_fillet_container(route);
+    auto& law=second.edge_treatment;
+    law.calculation_method=E::CalculationMethod::Zima;
+    law.fillet_mode=E::FilletMode::Linear;law.primary_size=7.;law.secondary_size=1.;
+    const auto start=horizontal.edge_treatment_endpoint_references.at(
+        horizontal.points.front().x>horizontal.points.back().x?0:1);
+    require(std::ranges::find(ends,start)!=ends.end(),"R1 is not an endpoint");
+    law.route_start_vertices={start};
+    for(bool reverse:{false,true}) {
+        law.reverse=reverse;
+        commit(second,reverse?Mode::Replace:Mode::Create);
+        // Integrate (1-x/12) over the removed quarter-round on the turn,
+        // with x measured toward the arc center. Straight spans use 1.
+        const double expected=reverse?397748.1319390161:397745.63998957054;
+        require(std::abs(volume(*workspace::calculated_operation_input(session))-expected)<1.e-4,
+            "Variable radius did not follow full path length and semantic start");
+        const auto file=directory/"line-arc-line.prtz";
+        session.document().save(file,session.calculated_boundaries());
+        auto reopened=document::PartDocument::load(file);
+        require(reopened.find_container(second.id)->edge_treatment==law,"Linear route persistence");
+        kernel::OcctKernel cold;
+        const auto regen=workspace::calculate_part_with_resolved_references(cold,reopened);
+        require(!regen.empty()&&regen.back().calculation_errors.empty(),"Variable route regeneration");
+        document::DocumentSession restored(reopened,regen);
+        require(std::abs(volume(*workspace::calculated_operation_input(restored))-expected)<1.e-4,
+            "Regenerated variable fillet volume");
+        require(session.undo()&&session.redo(),"Variable route undo and redo");
+    }
+}
+
 void verify_two_sided_supports(const kernel::OcctKernel& engine) {
     for(int mode=0;mode<3;++mode) {
         auto part=document::PartDocument::create_default();
@@ -1717,6 +1803,7 @@ int main(){try{kernel::OcctKernel kernel;
     const auto directory=fs::temp_directory_path()/("zima-edge-commands-"+document::PartDocument::create_default().document_id);
     require(fs::create_directory(directory),"Cannot create test directory");
     verify_trimmed_bevel(kernel,directory);
+    verify_single_path_fillets(kernel,directory);
     verify_two_sided_supports(kernel);verify_support_packet_roundtrip(kernel);verify(kernel,directory);verify_conical_runout_fillet(kernel,directory);verify_node_wires(kernel,directory);fs::remove_all(directory);
     std::cout<<"Edge treatment commands: radii, section distances, volumes, reference ownership, locks, rollback and native files passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

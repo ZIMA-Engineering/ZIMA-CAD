@@ -5,8 +5,10 @@
 [Fillet](EDGE_TREATMENT_COMMANDS.md) works on a shared edge, including a
 feasible edge of a sewn shell. The OCCT path accepts a linear radius law
 with an explicit start vertex. The constant-radius ZIMA path also trims and rounds
-the shared straight edge of a pair of sewn planar faces. The circular section gives G1. The same Fillet command
-offers symmetric G2, G3 and G4 polynomial sections between these supports.
+the shared straight edge of a pair of sewn planar faces. The circular section gives G1.
+The same Fillet command offers symmetric G2, G3 and G4 polynomial sections
+on a sewn planar pair or along one straight shared edge between planar
+walls of a solid. The solid operation requires two full contact rails.
 They use a specified midpoint radius and compute the required setback.
 Independent setbacks and unequal orders remain design targets.
 
@@ -114,7 +116,13 @@ sews and validates the result and publishes ancestry in the ordinary
 modeling transaction. The [boundary tests](../cpp/tests/boundary_surface_tests.cpp)
 read the finished geometry, check rail derivatives at both ends and the
 center, and recover the middle radius from the first two derivatives.
-This scope excludes curved supports, gaps and multi-edge corners.
+On solids a bounded tensor-product surface preserves the same poles and
+the exact extrusion direction. The result must retain both full-length
+contacts on adjacent planes. The [solid tests](../cpp/tests/brep_edge_tests.cpp)
+check each specified order and the first nonzero normal derivative,
+the midpoint radius, the signed volume and self-intersection status for
+external and reentrant edges. This scope excludes curved supports, gaps,
+explicit end treatments and multi-edge corners.
 Inspect derivatives of the resulting faces in a shared tangent coordinate
 system with consistent normal orientation. On general surfaces, compare
 the complete local graphs after regular reparameterization. A single section
