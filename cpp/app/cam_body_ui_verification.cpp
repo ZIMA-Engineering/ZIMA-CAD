@@ -1,6 +1,8 @@
 #include "assembly_workspace_window.hpp"
 #include "gui_verification.hpp"
 #include "cam_body_dialog.hpp"
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <QDoubleSpinBox>
 #include "cam_machine_dialog.hpp"
@@ -26,6 +28,7 @@
 #include <QLabel>
 #include <QScopedValueRollback>
 #include <QMouseEvent>
+#include <QQuaternion>
 #include <QWheelEvent>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -120,6 +123,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     dialog->findChild<QComboBox*>("brakeDie")->toolTip()==settings.qt_translations.value("XY section. Origin on the V centreline at the shoulder tops, body towards −Y. Centre the length on Z = 0.")&&
                     dialog->findChild<QComboBox*>("brakePunch")->currentText()==settings.qt_translations.value("Straight 78° · 12 mm")&&
                     dialog->findChild<QComboBox*>("brakePunch")->itemText(1)==settings.qt_translations.value("Full wedge 80°")&&
+                    dialog->findChild<QComboBox*>("brakePunch")->itemText(2)==settings.qt_translations.value("Gooseneck 78° · 18 mm offset")&&
                     dialog->findChild<QComboBox*>("brakeDie")->currentText()==settings.qt_translations.value("V 78° · H 90 mm")&&
                     table->horizontalHeaderItem(3)->text()==settings.qt_translations.value("Lock step")&&
                     dialog->findChild<QComboBox*>("brakeSpeed")->toolTip()==settings.qt_translations.value("Playback speed")&&
@@ -271,6 +275,84 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     }
                     dialog->reject();flush();
                 }
+            }
+            const auto returned=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_RETURNS");
+            if(!returned.isEmpty()){
+                check(window.open_document_path(returned),"Cannot open the returned box");flush();
+                const auto* part=window.workspace_.open_part(window.workspace_.active_document_id());
+                check(part,"Missing return document");
+                const auto studies=part->session.document().brake_studies;
+                const auto revision=part->session.revision();
+                if(studies.empty())window.show_press_brake();
+                else window.show_press_brake(studies.back().id);
+                flush();
+                dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                auto* order=dialog?dialog->findChild<QTableWidget*>("brakeOrder"):nullptr;
+                check(order&&order->rowCount()==6,"Missing return bends");
+                dialog->resize(1310,855);flush();
+                auto* punch=dialog->findChild<QComboBox*>("brakePunch");
+                const int neck=punch->findData(QStringLiteral("gooseneck-78"));
+                check(neck>=0,"Missing relieved punch");
+                if(studies.empty()){
+                    punch->setCurrentIndex(neck);punch->activated(neck);flush();
+                }else check(punch->currentIndex()==neck,"Missing saved gooseneck");
+                const auto calculate=[&]{
+                    dialog->findChild<QPushButton*>("brakeCalculate")->click();elapsed.restart();
+                    while(elapsed.elapsed()<70000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                        QThread::msleep(20);flush();
+                    }
+                };
+                calculate();
+                auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
+                if(!slider->isEnabled())std::cerr<<dialog->findChild<QLabel*>("brakeStatus")->text().toStdString()<<std::endl;
+                check(slider->isEnabled(),"Could not form the two returns");
+                const auto report=dialog->findChild<QPushButton*>("brakeCopy")->toolTip();
+                check(report.contains("294")&&report.contains("186")&&report.contains("286")&&
+                      report.contains(punch->itemText(neck)),"Return route lost tooling");
+                auto* player=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
+                player->fit_points({{-86.,-122.,0.},{-86.,232.,0.}});
+                auto camera=player->camera_state();
+                const auto rotation=QQuaternion::fromAxisAndAngle(1,0,0,31.F)*QQuaternion::fromAxisAndAngle(0,1,0,-38.F);
+                camera[0]=rotation.scalar();camera[1]=rotation.x();camera[2]=rotation.y();camera[3]=rotation.z();
+                player->set_camera_state(camera);
+                const bool frames=qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_FRAMES");
+                for(int pos=0;pos<=1000;pos+=frames?2:10){
+                    if(frames){
+                        // Pan the inspection camera with the side feed in the example recording.
+                        const auto time=pos*.006;
+                        const auto local=time-std::min(5.,std::floor(time));
+                        const auto z=-650.*std::max(0.,1.-std::min(local,1.-local)/.16);
+                        const auto x=time<4.?-140.:-86.;
+                        const auto radius=time<4.?230.:180.;
+                        player->fit_points({{x,72.-radius,z},{x,72.+radius,z}});
+                        camera=player->camera_state();
+                    }
+                    slider->setValue(pos);flush();
+                    check(has_owner(player,"sheet")&&has_owner(player,"ram")&&!has_owner(player,"collision")&&
+                          player->camera_state()==camera,"Invalid return playback");
+                    if(frames||(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")&&pos>=900)){
+                        const auto file=directory/("return-"+std::to_string(pos/2)+".png");
+                        check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Return capture failed");
+                    }
+                }
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                    std::ofstream out(directory/"return.tsv",std::ios::binary);
+                    out<<report.toStdString();
+                }
+                dialog->findChild<QDoubleSpinBox*>("brakeLift")->setValue(48.);
+                calculate();
+                check(!slider->isEnabled()&&has_owner(player,"collision"),"Missing trapped box");
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")){
+                    player->fit_points({{-45.,-116.,-102.},{-45.,246.,-102.}});
+                    auto detail=player->camera_state();
+                    std::copy_n(camera.begin(),4,detail.begin());
+                    player->set_camera_state(detail);flush();
+                    const auto file=directory/"trapped.png";
+                    check(dialog->grab().save(QString::fromStdString(document::path_to_utf8(file))),"Contact capture failed");
+                }
+                dialog->reject();flush();
+                check(part->session.revision()==revision&&part->session.document().brake_studies==studies,
+                      "Inspecting the return collision modified the study");
             }
             const auto converted=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_CONVERTED");
             if(!converted.isEmpty()){

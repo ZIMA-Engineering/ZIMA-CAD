@@ -204,6 +204,126 @@ void verify_witness(const Strip& strip,const Obstruction& hit,const Setup& setup
 int main(int argc,char** argv)try{
     kernel::OcctKernel engine;
     std::string key;
+    if(argc==4&&std::string(argv[2])=="returns"){
+        const auto dest=std::filesystem::path(argv[3]);
+        check(!std::filesystem::exists(dest),"Refusing to overwrite the return example");
+        auto part=PartDocument::load(std::filesystem::path(argv[1]));
+        // The example can stay open alongside the source Part.
+        part=PartDocument::from_serialized(part.serialized({},DocumentCopyIdentity{uid(),argv[1],dest}));
+        part.name="Box-10";
+        key=part.body_history.order().front();
+
+        near(part.history.front().feature.sides[0].length,50.);
+        part.history.front().feature.sides[0].length=44.;
+
+        auto result=workspace::calculate_part_with_resolved_references(engine,part);
+        check(!result.empty()&&result.back().calculation_errors.empty(),"Shorter walls failed");
+        const auto id=part.document_id;
+        workspace::Workspace live;
+        live.add_part(std::move(part),std::move(result));live.activate(id);
+        auto cwd=std::filesystem::current_path();command_host::Host host(live,engine,cwd);
+        auto session=[&]()->auto&{return live.open_part(id)->session;};
+        session().activate_body(key);
+        auto edge=[&](double z,double y){
+            const auto* input=workspace::calculated_operation_input(session(),{});
+            check(input,"No active geometry");
+            const auto g=sheet_attachment_reference_geometry(input->mesh);
+
+            for(const auto& e:g.edges){
+                if(e.points.empty()||kernel::sheet_edge_role(e)!=kernel::SheetEdgeRole::Boundary)continue;
+                const auto a=e.points.front(),b=e.points.back();
+                if(std::abs(a.x-b.x)<280.)continue;
+
+                if(std::abs(a.z-z)+std::abs(b.z-z)+std::abs(a.y-y)+std::abs(b.y-y)<1.e-6)return e.reference;
+            }
+            throw std::runtime_error("Missing top edge");
+        };
+        auto run=[&](const char* command,commands::Json args){
+            const auto r=host.execute({{"command",command},{"arguments",args}});
+            check(r.ok,std::string(command)+" "+r.message);
+        };
+        for(int i:{0,1}){
+            const auto a=edge(44.,i?200.:0.);
+            run("bend.create",{{"name",i?"Return 2":"Return 1"},{"edge_owner",a.owner_id},{"edge_key",a.semantic_key},
+                {"origin_midpoint",true},{"width_mm",294.},{"radius_mm",3.},{"angle_degrees",90.},{"k_factor",.5}});
+            const auto b=edge(50.,i?194.:6.);
+            run("flat.create",{{"name",i?"Lip 2":"Lip 1"},{"edge_owner",b.owner_id},{"edge_key",b.semantic_key},{"height_mm",7.}});
+        }
+        check(session().calculated_boundaries().back().calculation_errors.empty(),"Invalid returned sheet");
+        session().document().save(dest,session().calculated_boundaries());
+        return 0;
+    }
+    if(argc>=3&&std::string(argv[2])=="simulate-returns"){
+        auto part=PartDocument::load(std::filesystem::path(argv[1]));
+        key=part.body_history.order().front();
+        const auto src=workspace::brake_profile(part,key);
+        check(src&&src->returns.size()==2,"Return conversion failed");
+        const auto& strip=*src;
+        near(strip.bands[2].developed_mm,38.);
+        near(strip.bands[10].developed_mm,7.);
+        const auto gooseneck=argc>=4&&std::string(argv[3])=="goose";
+        Search search;
+        BrakeStudy study{uid(),gooseneck?"Box 10 - Gooseneck":"Box 10 - Straight",key,prototype_id,.05,{},{}};
+        for(auto n:{1,3,9}){
+            const auto w=strip.punch_span(n);
+            BrakeStation st{uid(),{{uid(),gooseneck&&n==1?"gooseneck-78":"slim-punch","",-.5*w,w,false}},
+                {{uid(),"die-78","",-500.,1000.,false}},n==9?16.:24.,.5,3.,80.};
+            study.stations.push_back(st);
+            search.setups.push_back(workspace::brake_station::setup(st));
+        }
+        const auto plan=solve(strip,search,[&](const auto& state,const Operation& step,bool forward){
+            Tooling tools;tools.gooseneck=gooseneck&&step.setup==0;tools.slim_punch=!tools.gooseneck;
+            tools.die78=true;tools.backgauge=prototype_gauge;
+            tools.die_half_width_mm=std::max(20.,search.setups[step.setup].opening_mm*.5+10.);
+            return verify_stroke(strip,state,step,search.setups[step.setup],tools,{},forward);
+        });
+        check(plan.operations.size()==6,"Return stroke failed");
+        for(const auto& op:plan.operations)
+            study.order.push_back({op.bend,study.stations.at(op.setup).id,op.reversed,false});
+        const auto& op=plan.operations.back();
+        const auto& setup=search.setups.at(op.setup);
+        auto state=strip.fractions(true);
+        state[strip.index(op.bend)]=0.;
+        Tooling tools;tools.gooseneck=gooseneck;tools.slim_punch=!gooseneck;
+        tools.die78=true;tools.backgauge=prototype_gauge;tools.die_half_width_mm=22.;
+        const auto p=stroke(strip,state,op,setup,Phase::Retract,1.);
+        const auto edge=[&](std::size_t n){return p.point(n+1,strip.root_bend(n)==p.active_bend?1.:0.,0.,0.);};
+        near(distance(edge(9),edge(11)),174.);
+        const auto mid=p.stations[0].frame(.5);
+        const auto a=edge(9);
+        near(std::abs((a.y-mid.origin.y)*std::cos(mid.heading)-(a.x-mid.origin.x)*std::sin(mid.heading)),47.);
+        near(distance(p.point(4,1.,0.,0.),p.point(8,1.,0.,0.)),297.);
+        for(auto phase:{Phase::Retract,Phase::Withdraw})for(double t:{.1,.5,1.}){
+            const auto g=geometry(strip,setup,tools,stroke(strip,state,op,setup,phase,t));
+            check(g.sheet.size()==13&&BRepCheck_Analyzer(g.ram.front().shape).IsValid(),"Invalid tool or missing lip");
+            for(std::size_t i=9;i<13;++i){
+                check(BRepCheck_Analyzer(g.sheet[i].shape).IsValid(),"Invalid return");
+                near(overlap(g.sheet[i],g.ram.front()),0.);
+            }
+        }
+        auto low=setup;low.lift_mm=25.;
+        const auto collision=verify_stroke(strip,state,op,low,tools,{},true);
+        check(collision.verdict==Verdict::Blocked&&collision.witness,"Missed obstruction with short lift");
+        check(collision.witness->phase==Phase::Insert,"Expected insertion interference");
+        const auto& w=*collision.witness;
+        const auto blocked=geometry(strip,low,tools,stroke(strip,state,op,low,w.phase,w.fraction));
+        check(overlap(blocked.sheet.at(strip.index(w.first)),blocked.ram.front())>1.e-5,"Missing solid intersection");
+        low.lift_mm=48.;
+        const auto trapped=verify_stroke(strip,state,op,low,tools,{},true);
+        check(trapped.verdict==Verdict::Blocked&&trapped.witness,"Expected a trapped box");
+        verify_witness(strip,{op,state,*trapped.witness},low,tools);
+        std::cout<<"Six bends, final opening 174 mm, blocked insertion at 25 mm and withdrawal at 48 mm"<<std::endl;
+        if(argc>4){
+            const auto path=std::filesystem::path(argv[4]);
+            check(!std::filesystem::exists(path),"Refusing to overwrite example");
+            part.brake_studies.push_back(study);
+            DocumentSession session(part,workspace::calculate_part_with_resolved_references(engine,part));
+            session.document().save(path,session.calculated_boundaries());
+            const auto cold=PartDocument::load(path);
+            check(cold.brake_studies==part.brake_studies&&workspace::brake_profile(cold,key).has_value(),"Lost returns");
+        }
+        return 0;
+    }
     if(argc>=3&&std::string(argv[2])=="converted"){
         auto part=PartDocument::load(std::filesystem::path(argv[1]));
         key=part.body_history.order().front();
@@ -278,6 +398,50 @@ int main(int argc,char** argv)try{
             near(p.width(r,n+1,0.),span+4.);
             near(p.width(r,(n+2)%8+1,0.),(n%4==1?188.:288.)+4.);
         }
+        r.returns={{1,292.},{5,292.}};
+        r.bands.insert(r.bands.end(),{{"r1",2.4*angle,angle,2.},{"lip1",7.},
+                                     {"r2",2.4*angle,angle,2.},{"lip2",7.}});
+        r.validate();
+        Search search;
+        for(auto n:{1,3,9})search.setups.push_back({"p","d",16.,.5,2.,55.,1000.,r.punch_span(n)});
+        const auto plan=solve(r,search,[&](const auto&,const Operation& op,bool){
+            const auto length=search.setups.at(op.setup).punch_length_mm;
+            return Trial{length==r.punch_span(r.index(op.bend))?Verdict::Clear:Verdict::Blocked};
+        });
+        check(plan.operations.size()==6,"Missing return operation");
+        auto state=r.fractions(false);
+        Tooling neck;neck.gooseneck=true;neck.die78=true;
+        const auto& setup=search.setups.front();
+        check(verify_stroke(r,state,{r.bands[1].id,0,false},setup,neck,{},true).verdict==Verdict::Unknown,
+              "Certified a wall before forming its lip");
+        int group=0;
+        for(const auto& op:plan.operations){
+            const auto i=r.index(op.bend);
+            check(r.forming_group(i)==group++/2,"Unsafe return order");
+            for(bool rev:{false,true}){
+                const auto p=stroke(r,state,{op.bend,op.setup,rev},search.setups.at(op.setup),Phase::Bend,.5);
+                near(std::abs(p.stations[i].turn),angle*.5);
+                for(auto j:{9,11}){
+                    const bool opposite=r.root_bend(j)==(p.active_bend+4)%8;
+                    const auto end=opposite?0.:1.;
+                    near(distance(p.point(j,end,0.,0.),p.point(j+1,1.-end,0.,0.)),0.);
+                    near(distance(p.point(j,1.-end,0.,0.),p.point(r.root_bend(j)+1,end,0.,0.)),0.);
+                    near(p.width(r,j,.5),292.);
+                }
+            }
+            state[i]=1.;
+        }
+        const auto& last=plan.operations.back();
+        state[r.index(last.bend)]=0.;
+        auto low=setup;low.lift_mm=12.;
+        const auto hit=verify_stroke(r,state,last,low,neck,{},true);
+        check(hit.verdict==Verdict::Blocked&&hit.witness,"Missing low-lift collision");
+        auto wide=search.setups.back();wide.opening_mm=24.;
+        check(verify_stroke(r,r.fractions(false),plan.operations.front(),wide,neck,{},true).verdict==Verdict::Blocked,
+              "Unsupported short lip accepted");
+        auto invalid=r;invalid.returns.back().parent=3;
+        check(solve(invalid,search,[](const auto&,const auto&,bool){return Trial{Verdict::Clear};}).operations.empty(),
+              "Accepted adjacent returns");
     }
     auto changed=part;
     changed.history.back().suppressed=true;

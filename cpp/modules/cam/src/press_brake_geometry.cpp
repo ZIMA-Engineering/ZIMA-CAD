@@ -104,7 +104,7 @@ void fit_work_tool(std::vector<Solid>& group,const Solid& input,
 }
 Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     const double a=half_pi-.5*(tools.die78?78.*std::numbers::pi/180.:tools.included_rad);
-    const double tip=half_pi-.5*(tools.slim_punch?78.*std::numbers::pi/180.:tools.included_rad);
+    const double tip=half_pi-.5*((tools.slim_punch||tools.gooseneck)?78.*std::numbers::pi/180.:tools.included_rad);
     const double die_height=tools.die78?90.:tools.height_mm;
     const auto h=tools.height_mm,w=tools.die_half_width_mm,d=s.opening_mm*.5;
     const auto nose=s.nose_mm,shoulder=s.shoulder_mm;
@@ -123,15 +123,28 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     const auto point=[&](double x,double y){return gp_Pnt(x,y,z0);};
     const auto round=[&](double t){return point(nose*std::sin(t),nose*(1.-std::cos(t)));};
     const double reach=nose*std::sin(tip)+(h-nose*(1.-std::cos(tip)))/std::tan(tip);
-    const auto shank=tools.slim_punch?6.:reach;
-    if(tools.slim_punch&&(tools.punch||shank<=nose*std::sin(tip)||shank>=reach))
+    const auto shank=(tools.slim_punch||tools.gooseneck)?6.:reach;
+    if((tools.slim_punch||tools.gooseneck)&&(tools.punch||shank<=nose*std::sin(tip)||shank>=reach))
         throw std::invalid_argument("Invalid press brake setup.");
     const auto join=nose*(1.-std::cos(tip))+(shank-nose*std::sin(tip))*std::tan(tip);
     Section punch(point(-shank,h));
-    if(tools.slim_punch)punch.line(point(-shank,join));
+    if(tools.gooseneck){
+        // The entire 12 mm web stays inside the tangent wedge. Its 18 mm
+        // offset over a 24 mm rise leaves room on the positive feed side.
+        if(tools.slim_punch||join+51.>=h)throw std::invalid_argument("Invalid press brake setup.");
+        punch.line(point(-shank,join+51.));
+        punch.line(point(-shank-18.,join+40.));
+        punch.line(point(-shank-18.,join+24.));
+    }
+    if(tools.slim_punch||tools.gooseneck)punch.line(point(-shank,join));
     punch.line(round(-tip));
     if(nose>0.)punch.arc(round(0.),round(tip));
-    if(tools.slim_punch)punch.line(point(shank,join));
+    if(tools.slim_punch||tools.gooseneck)punch.line(point(shank,join));
+    if(tools.gooseneck){
+        punch.line(point(shank-18.,join+24.));
+        punch.line(point(shank-18.,join+40.));
+        punch.line(point(shank,join+51.));
+    }
     punch.line(point(shank,h));
     const auto lip=[&](double sign,double t){
         return point(sign*(d-shoulder*std::sin(t)),shoulder*(std::cos(t)-1.));
@@ -201,7 +214,7 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
 }
 TopoDS_Shape sheet_band(const Strip& strip,const Placement& p,std::size_t n){
     const auto& station=p.stations[n];
-    if(!strip.converted||n%2==0)return band_solid(station,p.width(strip,n,0.),strip.gauge_mm);
+    if(!strip.converted||n%2==0||n>=9)return band_solid(station,p.width(strip,n,0.),strip.gauge_mm);
     // The width law is tied to the developed coordinate, also when flat.
     // This loft is used for explicit geometry queries only.
     BRepOffsetAPI_ThruSections loft(true,false,1.e-7);
@@ -373,7 +386,7 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     if(!std::isfinite(limits.gap_mm)||limits.gap_mm<0.||!std::isfinite(limits.tolerance_mm)||
        limits.tolerance_mm<1.e-7||limits.subdivisions>24||half<=0.||!index||
        index+1>=strip.bands.size()||before.size()!=strip.bands.size())return {};
-    const double punch_angle=tools.slim_punch?78.*std::numbers::pi/180.:tools.included_rad;
+    const double punch_angle=(tools.slim_punch||tools.gooseneck)?78.*std::numbers::pi/180.:tools.included_rad;
     const double die_angle=tools.die78?78.*std::numbers::pi/180.:tools.included_rad;
     if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm+1.e-9)
         return {Verdict::Blocked};
@@ -508,15 +521,26 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
                 const Setup& setup,const Tooling& tools,const Limits& limits,bool forward){
     const auto section=box_section(part,before,op);
     const auto width=section.route.width_mm;
-    const double inset=.5*(part.base_span(section.indices[3])-width);
+    const auto active=part.index(op.bend);
+    const bool forming_return=active>=9;
+    if(!part.returns.empty()){
+        for(std::size_t n=1;n<part.bands.size();n+=2){
+            const auto group=part.forming_group(n),current=part.forming_group(active);
+            if((group<current&&before[n]!=1.)||(group>current&&before[n]!=0.))return {};
+        }
+    }
+    const double inset=.5*(part.base_span(section.root)-width);
     if(part.converted&&std::abs(setup.punch_length_mm-width)>1.e-7)return {};
     if(tools.punch||tools.die||!tools.ram.empty()||!tools.bed.empty()||
-       inset<=limits.gap_mm+limits.tolerance_mm||.05*width<=limits.gap_mm+limits.tolerance_mm)
+       (!forming_return&&inset<=limits.gap_mm+limits.tolerance_mm)||.05*width<=limits.gap_mm+limits.tolerance_mm)
         return {};
     std::optional<Backgauge> stops;
     if(tools.backgauge)stops=locate_backgauge(part,before,op,setup,*tools.backgauge);
     const auto main=check_motion(section.route,section.state,op,setup,tools,limits,forward,stops);
     if(main.verdict!=Verdict::Clear)return main;
+    // During return strokes all transverse wings are still flat. Their XY
+    // projections are covered by the base and its two straight extensions.
+    if(forming_return)return main;
 
     // A longer die remains below the same support tangent.
     // During axial exchange only the far end crosses the tools. Projection
@@ -525,24 +549,30 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
     // underside of the base. Every projection is above that same support
     // tangent, so the end can slide across the die without penetration.
     const auto i=section.far_bend;
-    const auto& bend=part.bands[i];
     const auto half=.5*part.gauge_mm;
-    const auto radius=bend.inside_mm+half;
-    const auto formed=before[i]!=0.;
+    std::vector<std::size_t> crossing{i,i+1};
+    if(const auto j=part.return_bend(i)){
+        if(before[i]!=0.)return {};
+        crossing.insert(crossing.end(),{j,j+1});
+    }
     const auto baseline=tooling(part,setup,tools);
     for(auto phase:{Phase::Insert,Phase::Withdraw}){
         if(limits.stop&&limits.stop())return {};
         const auto p=stroke(part,before,op,setup,phase,phase==Phase::Insert?1.:0.);
         const auto& axes=p.axes[i];
-        const auto& wall=part.bands[i+1];
         const auto mid=p.stations[0].frame(.5);
         gp_Trsf lift;lift.SetTranslation(gp_Vec(0.,p.punch_y,0.));
         for(const auto& piece:baseline.ram){
             Solid raised{piece.id,piece.shape.Moved(TopLoc_Location(lift))};
             const Object punch(raised);
-            for(auto j:{i,i+1}){
-                const auto low=formed&&j==i+1?radius:-half;
-                const auto high=!formed?half:j==i?radius:radius+wall.developed_mm;
+            for(auto j:crossing){
+                const auto root=j%2?j:j-1;
+                const bool formed=before[root]!=0.;
+                const auto& bend=part.bands[root];
+                const auto& wall=part.bands[root+1];
+                const auto radius=bend.inside_mm+half;
+                const auto low=formed&&j==root+1?radius:-half;
+                const auto high=!formed?half:j==root?radius:radius+wall.developed_mm;
                 // The widest transverse section bounds the full corner.
                 // A hit in the widening bend margin needs a real witness.
                 const auto span=p.width(part,j,1.);
@@ -564,8 +594,9 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
                         if(x>.5*part.base_span(j))return {};
                     }
                     const double outer=radius+half;
-                    const double offset=!formed?(j==i?.5*bend.developed_mm:bend.developed_mm+.5*wall.developed_mm)
-                        :j==i?std::sqrt(std::max(0.,outer*outer-(radius-y)*(radius-y))):radius;
+                    const auto offset=p.stations[root].start.origin.x+
+                        (!formed?(j==root?.5*bend.developed_mm:bend.developed_mm+.5*wall.developed_mm)
+                        :j==root?std::sqrt(std::max(0.,outer*outer-(radius-y)*(radius-y))):radius);
                     w.location.z=.5*(punch.bounds.CornerMin().Z()+punch.bounds.CornerMax().Z());
                     const double u=(axes.origin.z+offset-w.location.z)/p.travel_mm;
                     w.fraction=phase==Phase::Insert?1.-u:u;

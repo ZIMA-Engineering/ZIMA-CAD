@@ -97,9 +97,13 @@ Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
         auto stops=locate_backgauge(section.route,section.state,op,setup,spec);
         // During the stroke an upright transverse wing rotates with the base.
         double height=0.;
-        for(auto i:{section.far_bend,section.near_bend})
+        for(auto i:{section.far_bend,section.near_bend}){
+            const auto j=part.return_bend(i);
             if(state.at(i)>0.)height=std::max(height,part.bands[i].inside_mm+
-                part.gauge_mm+part.bands[i+1].developed_mm);
+                part.gauge_mm+part.bands[i+1].developed_mm+(j?part.bands[j].inside_mm:0.));
+            else if(j&&state.at(j)>0.)height=std::max(height,part.bands[j].inside_mm+
+                part.gauge_mm+part.bands[j+1].developed_mm);
+        }
         stops.park_x+=height;
         return stops;
     }
@@ -137,18 +141,33 @@ Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
     gauge.park_x=std::max(reach,gauge.x)+spec.park_margin;
     return gauge;
 }
+std::size_t Strip::root_bend(std::size_t bend)const{
+    return bend<9?bend:returns.at((bend-9)/2).parent;
+}
+std::size_t Strip::return_bend(std::size_t root)const{
+    for(std::size_t j=0;j<returns.size();++j)if(returns[j].parent==root)return 9+2*j;
+    return 0;
+}
+int Strip::forming_group(std::size_t bend)const{
+    // Certify only lip-first plans. Form the plain walls before enclosing
+    // them with the returned pair so no transverse lip lies over a punch.
+    if(returns.empty()||bend>=9)return 0;
+    return return_bend(bend)||return_bend((bend+4)%8)?2:1;
+}
 double Strip::base_span(std::size_t bend)const{
     if(!converted)return bands.front().developed_mm;
-    return bend%4==1?converted->first_mm:converted->second_mm;
+    return root_bend(bend)%4==1?converted->first_mm:converted->second_mm;
 }
 double Strip::punch_span(std::size_t bend)const{
     // One millimetre of axial relief at each end of a closed corner.
+    if(converted&&bend>=9)return returns.at((bend-9)/2).span_mm;
     return converted?base_span(bend)-2.:width_mm;
 }
 double Placement::width(const Strip& strip,std::size_t n,double u)const{
     if(!strip.four_wall_box)return strip.width_mm;
     if(!n)return strip.base_span(active_bend);
     if(!strip.converted)return strip.width_mm;
+    if(n>=9)return strip.returns.at((n-9)/2).span_mm;
     const auto bend=n%2?n:n-1;
     // The opposite bend is traversed from wall to base in the planar route.
     const double v=n%2?(bend==(active_bend+4)%8?1.-u:u):1.;
@@ -173,13 +192,29 @@ void Strip::validate()const {
         }
         curved=b.turn_rad!=0.;
     }
+    if(!four_wall_box&&!returns.empty())throw std::invalid_argument("Invalid box returns.");
     if(converted&&(!four_wall_box||!positive(punch_span(1))||!positive(punch_span(3))||
         !positive(converted->extension_mm)||converted->second_mm!=bands.front().developed_mm||
         std::max(converted->first_mm,converted->second_mm)!=width_mm))
         throw std::invalid_argument("Invalid converted box.");
     if(four_wall_box){
-        if(bands.size()!=9||(!converted&&bands.front().developed_mm<=width_mm))
+        if(bands.size()!=9+2*returns.size()||(!converted&&bands.front().developed_mm<=width_mm))
             throw std::invalid_argument("Invalid square box base.");
+        if(!returns.empty()){
+            if(!converted||returns.size()>2||(returns.size()==2&&returns[1].parent!=(returns[0].parent+4)%8))
+                throw std::invalid_argument("Invalid box returns.");
+            double reach=0.;
+            for(std::size_t n=9;n<bands.size();n+=2){
+                const auto root=root_bend(n);
+                if(root>7||root%2==0||!positive(punch_span(n))||
+                   punch_span(n)>base_span(root)+2.*converted->extension_mm+1.e-7||
+                   std::abs(bands[n].turn_rad-pi*.5)>1.e-12||bands[n+1].turn_rad!=0.||
+                   bands[root+1].developed_mm<=converted->extension_mm)
+                    throw std::invalid_argument("Invalid box return.");
+                reach+=bands[n].inside_mm+bands[n+1].developed_mm;
+            }
+            if(reach>=base_span((returns[0].parent+2)%8))throw std::invalid_argument("Invalid box returns.");
+        }
         for(std::size_t n=1;n<9;n+=2)
             if(std::abs(bands[n].turn_rad-pi*.5)>1.e-12||
                (converted&&std::abs(converted->extension_mm-bands[n].inside_mm)>1.e-8))
@@ -245,9 +280,12 @@ BoxSection box_section(const Strip& part,const std::vector<double>& before,const
         throw std::invalid_argument("Invalid box stroke.");
     for(std::size_t j=0;j<before.size();++j)
         if(before[j]!=0.&&(j%2!=1||before[j]!=1.))throw std::invalid_argument("Invalid box bend state.");
-    const auto opposite=(i+4)%8;
+    const auto root=part.root_bend(i),opposite=(root+4)%8;
     BoxSection out;
-    out.indices={opposite+1,opposite,0,i,i+1};
+    out.root=root;
+    out.indices={opposite+1,opposite,0,root,root+1};
+    if(const auto j=part.return_bend(opposite))out.indices.insert(out.indices.begin(),{j+1,j});
+    if(const auto j=part.return_bend(root))out.indices.insert(out.indices.end(),{j,j+1});
     out.route.body_id=part.body_id;
     out.route.gauge_mm=part.gauge_mm;
     out.route.width_mm=part.punch_span(i);
@@ -255,15 +293,17 @@ BoxSection box_section(const Strip& part,const std::vector<double>& before,const
         out.route.bands.push_back(part.bands[j]);
         out.state.push_back(before[j]);
     }
-    out.far_bend=(i+(step.reversed?2:6))%8;
-    out.near_bend=(i+(step.reversed?6:2))%8;
-    out.route.bands[2].developed_mm=part.base_span(out.far_bend);
+    out.far_bend=(root+(step.reversed?2:6))%8;
+    out.near_bend=(root+(step.reversed?6:2))%8;
+    out.route.bands[out.route.index(part.bands.front().id)].developed_mm=part.base_span(out.far_bend);
     // Leave the entire blank clear of the tool end, even when the
     // transverse flap is still flat and projects by its full allowance.
     const auto& b=part.bands[out.far_bend];
     out.travel_mm=.5*(part.base_span(i)+out.route.width_mm)
         +std::max(b.developed_mm+part.bands[out.far_bend+1].developed_mm,b.inside_mm+part.gauge_mm)
         +.05*out.route.width_mm;
+    if(const auto j=part.return_bend(out.far_bend))
+        out.travel_mm+=part.bands[j].developed_mm+part.bands[j+1].developed_mm;
     return out;
 }
 namespace {
@@ -273,9 +313,9 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
     const auto core=stroke(section.route,section.state,step,setup,phase,t);
     Placement p;
     p.punch_y=core.punch_y;p.shoulder_run=core.shoulder_run;p.supported=core.supported;
-    p.active_bend=section.indices[3];
+    p.active_bend=section.root;
     p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-section.route.width_mm);
-    p.stations.resize(9);p.axes.resize(9);
+    p.stations.resize(part.bands.size());p.axes.resize(part.bands.size());
     const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw?t:0.);
     for(std::size_t j=0;j<section.indices.size();++j){
         auto& row=p.stations[section.indices[j]];
@@ -294,6 +334,13 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
         p.stations[n]={{},before[n]==0.?b.developed_mm:b.turn_rad*(b.inside_mm+.5*part.gauge_mm),
                        before[n]*b.turn_rad};
         p.stations[n+1]={p.stations[n].frame(1.),part.bands[n+1].developed_mm,0.};
+        if(const auto j=part.return_bend(n)){
+            const auto& lip=part.bands[j];
+            p.axes[j]=p.axes[j+1]=axes;
+            p.stations[j]={p.stations[n+1].frame(1.),before[j]==0.?lip.developed_mm:
+                lip.turn_rad*(lip.inside_mm+.5*part.gauge_mm),before[j]*lip.turn_rad};
+            p.stations[j+1]={p.stations[j].frame(1.),part.bands[j+1].developed_mm,0.};
+        }
     }
     return p;
 }
@@ -396,6 +443,9 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
         struct Candidate {std::size_t i;Operation op;double extra;};
         std::vector<Candidate> candidates;
         for(auto i:bends)if(state[i]!=0.){
+            if(!strip.returns.empty()&&std::ranges::any_of(bends,[&](auto j){
+                return state[j]!=0.&&strip.forming_group(j)>strip.forming_group(i);
+            }))continue;
             const auto& id=strip.bands[i].id;
             if(lock?id!=lock->bend:fixed.contains(id))continue;
             for(std::size_t j=0;j<options.setups.size();++j)for(bool mirror:{false,true}){
@@ -425,7 +475,7 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
     if(!best.operations.empty()){
         best.status=(!timed_out&&!unknown&&!options.first_valid)?Status::Optimal:Status::Found;
         best.obstruction.reset();
-    }else best.status=timed_out?Status::Timeout:unknown?Status::Unsupported:Status::Infeasible;
+    }else best.status=timed_out?Status::Timeout:(unknown||!strip.returns.empty())?Status::Unsupported:Status::Infeasible;
     return best;
 }
 }

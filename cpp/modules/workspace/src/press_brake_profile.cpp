@@ -25,10 +25,10 @@ bool same(V a,V b){return length(sub(a,b))<1.e-7;}
 std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std::string& id,
                                            const std::vector<const HistoryContainer*>& rows,
                                            const SheetFromBodyParameters* source=nullptr){
-    if(rows.size()!=9)return {};
+    if(rows.size()<9||rows.size()>13||rows.size()%2==0||(!source&&rows.size()!=9))return {};
     std::map<std::string,std::string> parents;
     if(source){
-        if(source->child_bindings.size()!=rows.size())return {};
+        if(source->child_bindings.size()!=9)return {};
         for(const auto& link:source->child_bindings){
             if(link.detached||!link.references_valid||link.root!=link.parent_feature_id.empty()||
                !parents.emplace(link.feature_id,link.parent_feature_id).second)return {};
@@ -40,8 +40,18 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
     const HistoryContainer* base=nullptr;
     std::vector<const HistoryContainer*> bends;
     std::map<std::string,const HistoryContainer*> walls;
+    std::map<std::string,const HistoryContainer*> upper,lips;
     for(const auto* row:rows){
         if(!row->placement.reference_valid||row->combine_mode!=CombineMode::Add)return {};
+        if(source&&!parents.contains(row->id)){
+            if(row->placement.references.empty()||!row->sheet_profile_binding.parent_id.empty())return {};
+            const auto& owner=row->placement.references.front().owner_id;
+            if(row->feature_kind==FeatureKind::Bend&&row->bend.sheet_attachment){
+                if(!upper.emplace(owner,row).second)return {};
+            }else if(row->feature_kind!=FeatureKind::Flat||!row->flat.sheet_attachment||
+                     !lips.emplace(owner,row).second)return {};
+            continue;
+        }
         if(row->feature_kind==FeatureKind::Flat&&!row->flat.sheet_attachment){
             if(base||(source&&!parent(*row).empty()))return {};
             base=row;
@@ -148,7 +158,41 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
             if(std::ranges::count_if(ends,[&](V p){return same(expected,p);})!=1)return {};
         result.bands[n]={f->id,d.neutral_radius*d.angle,d.angle,d.radius-t};
         result.bands[n+1]={wall.id,height};
+        if(!upper.contains(wall.id))continue;
+        // A return starts on the top outside edge. Resolve its own references
+        // and profile instead of extending a lower wall by an inferred width.
+        const auto& r=*upper.at(wall.id);
+        if(!lips.contains(r.id)||r.bend.auxiliary_sketches.size()<2)return {};
+        const auto& lip=*lips.at(r.id);
+        const auto& start=sketch(r.bend.sketch_id);
+        const auto def=bend_material_definition(r,start,defaults);
+        const auto extensions=bend_profile_extensions(r);
+        for(int end:{0,1})if(r.bend.corner[end]!=0.||std::abs(extensions[end])>1.e-8)return {};
+        if(!same(def.tangent,normal)||!same(def.radial,outward[k])||std::abs(def.thickness-t)>1.e-8||
+           std::abs(def.angle-std::numbers::pi*.5)>1.e-12)return {};
+        const auto line=std::ranges::find_if(start.segments,[](const auto& s){return !s.construction;});
+        if(line==start.segments.end())return {};
+        const auto* p0=start.find_point(line->first_point_id);
+        const auto* p1=start.find_point(line->second_point_id);
+        if(!p0||!p1)return {};
+        const auto x0=start.world_point(p0->x,p0->y),x1=start.world_point(p1->x,p1->y);
+        if(!same(mul(add(x0,x1),.5),add(mul(add(left,right),.5),rise))||
+           std::abs(dot(sub(x1,x0),normal))>1.e-7||std::abs(dot(sub(x1,x0),outward[k]))>1.e-7)return {};
+        const auto lip_ends=rectangle(lip,dir);
+        if(!same(dir,mul(normal,-t)))return {};
+        const auto displacement=mul(sub(normal,outward[k]),def.radius);
+        const auto u0=add(x0,displacement),u1=add(x1,displacement);
+        double length_mm=0.;
+        for(auto p:lip_ends)length_mm=std::max(length_mm,-dot(sub(p,u0),outward[k]));
+        if(length_mm<1.e-6)return {};
+        const auto back=mul(outward[k],-length_mm);
+        for(auto expected:{u0,u1,add(u0,back),add(u1,back)})
+            if(std::ranges::count_if(lip_ends,[&](V p){return same(expected,p);})!=1)return {};
+        result.returns.push_back({std::size_t(n),length(sub(x1,x0))});
+        result.bands.push_back({r.id,def.neutral_radius*def.angle,def.angle,def.radius-t});
+        result.bands.push_back({lip.id,length_mm});
     }
+    if(result.bands.size()!=rows.size())return {};
     result.validate();
     return result;
 }
@@ -173,8 +217,9 @@ std::optional<cam::brake::Strip> brake_profile(const document::PartDocument& par
         std::vector<const HistoryContainer*> rows;
         for(++it;it!=body->entries.end();++it){
             const auto* child=part.find_container(it->id);
-            if(!child||child->suppressed||std::ranges::find(source.generated_features,it->id)==source.generated_features.end())
-                return {};
+            if(!child||child->suppressed)return {};
+            const auto& features=source.generated_features;
+            if((rows.size()<features.size())!=(std::ranges::find(features,it->id)!=features.end()))return {};
             rows.push_back(child);
         }
         try{return box_profile(part,body_id,rows,&source);}

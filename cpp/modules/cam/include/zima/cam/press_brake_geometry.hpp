@@ -20,6 +20,7 @@ struct Tooling {
     PunchLayout layout;
     std::vector<std::string> segment_ids;
     std::optional<BackgaugeSpec> backgauge;
+    bool gooseneck{}; // single piece, throat on the +X side
 };
 struct Geometry {
     std::vector<Solid> sheet,ram,bed;

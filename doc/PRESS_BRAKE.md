@@ -53,6 +53,12 @@ width and simplified sections are development assumptions. These profiles
 have no manufacturer certification or holder geometry. The minimum
 clearance applies outside the working contacts.
 
+The one-piece 78-degree gooseneck punch uses the same nose and 12 mm
+web. Above the tangent flanks the web shifts 18 mm towards negative X
+over 24 mm of height, then returns to the centreline. The relief faces
+positive X. Reversing feed changes which side of the sheet faces the
+relief. The collision check and player use this same non-convex section.
+
 Choose a separate calculated solid Body in the same Part for a custom punch,
 die or stationary frame. References retain Body IDs. At calculation time
 the study reads a private exact shape from the current calculated result.
@@ -163,10 +169,10 @@ box. The four 90-degree bends must cover the edges of a rectangular
 bottom. Each wall extends beyond both ends of its bend by the common
 inside radius R. The adapter verifies the nine native child bindings,
 resolved frames, symmetric corner settings and full wall rectangles.
-Detached children, rips and subsequent edits are excluded. The selection
+Detached children, rips and edits other than the returns below are excluded. The selection
 and calculation use the conversion's child IDs, independent of row order.
 
-Each bend uses a centred punch 2 mm shorter than its bottom edge, with
+Each bottom bend uses a centred punch 2 mm shorter than its bottom edge, with
 1 mm relief on each end. A new converted study starts on Prototype 1000
 with a station for each distinct span, a nominal V opening of at least
 16 mm or eight thicknesses, a nose radius R and a lift of at least
@@ -183,7 +189,7 @@ that can only establish contact within its widened margin gives an
 inconclusive result.
 
 For each candidate the active and opposite sides define the forming
-section. The remaining sides travel with the base. The punch end clearances keep
+section. The remaining sides travel with the base. For bottom bends, the punch end clearances keep
 them outside the working span throughout the stroke. When loading or
 withdrawing along negative Z, the far side must cross the punch. Its
 projection along the stroke of the sheet is a complete rectangle for each
@@ -191,6 +197,27 @@ flat or quarter cylinder. Test each projected region against the lifted
 punch and recover the actual axial position of any witness. The V shoulders
 support sliding along the base. Inter-operation handling outside the tools
 is assumed clear and is omitted from the timeline.
+
+### Inward returns on converted boxes
+
+Add a centred 90-degree Bend on the top outside edge of one wall or
+two opposite walls. Attach a rectangular Flat of matching span to each
+new Bend. The reach from the inner wall face is the inside bend radius
+plus the straight Flat length. A 10 mm return at R3 therefore needs a
+7 mm Flat. This construction keeps separate native IDs for the bend and
+the straight part. The adapter verifies the edge owner, position, normal,
+turn, thickness and rectangle against the converted wall. The return
+punch matches the return span. New return stations start with 16 mm
+shoulder spacing, subject to the same continuous support check.
+
+The search forms the returns first, the plain transverse walls next,
+then the pair of walls on the return axis. Each pair can be reversed.
+The transverse returns move in the base frame during side loading and
+unloading. The check includes their full thickness and rising edges.
+An unsuccessful search within this order gives an inconclusive result.
+Rotated extraction, adjacent returns and closed hems are outside its scope.
+
+### Box checks
 
 Run `zima_cpp_press_brake_box_tests` to build a 120 mm square base, 1 mm
 gauge, 2 mm inside radii, 116 mm centered tools and four 22 mm straight
@@ -208,6 +235,24 @@ additional GUI contract. With the prototype fixture, set
 report. Add `ZIMA_VERIFY_BRAKE_FRAMES=1` for the continuous playback
 sequence and `ZIMA_VERIFY_BRAKE_DETAIL=1` for close views of the first
 and last bends.
+
+For a 300 × 200 × 50 mm converted fixture with 3 mm sheet, R3 and the
+first bend along a long side, run the box test with
+`input.prtz returns returns.prtz`. It reduces the extrusion to 44 mm
+and adds two 90-degree bends and two 7 mm flats to preserve the outside
+height. Use `returns.prtz simulate-returns straight straight.prtz`
+then `straight.prtz simulate-returns goose both.prtz` to save both
+studies in a new copy. The gooseneck is used on the last pair of bends.
+The fixture checks the 174 mm opening and absence of interference at
+80 mm lift. For the last stroke, 25 mm lift obstructs insertion and
+48 mm obstructs withdrawal between clear endpoints. The test verifies
+each witness by intersecting the actual solids. The sample has its own
+document ID so the source can remain open alongside it.
+
+Set `ZIMA_VERIFY_BRAKE_RETURNS` to the new return fixture or the copy
+containing both studies for the additional GUI contract. It checks the
+tool selector, report, camera across all six strokes, collision at 48 mm
+and cancellation without changing the saved study.
 
 ## Calculation
 

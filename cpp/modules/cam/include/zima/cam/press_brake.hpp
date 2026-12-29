@@ -27,6 +27,12 @@ struct Strip {
     bool four_wall_box{};
     struct ConvertedBox {double first_mm,second_mm,extension_mm;};
     std::optional<ConvertedBox> converted;
+    // At most two opposite return (bend, flat) pairs follow the four walls.
+    struct Return {std::size_t parent;double span_mm;};
+    std::vector<Return> returns;
+    [[nodiscard]] std::size_t root_bend(std::size_t bend)const;
+    [[nodiscard]] std::size_t return_bend(std::size_t root)const;
+    [[nodiscard]] int forming_group(std::size_t bend)const;
     [[nodiscard]] double base_span(std::size_t bend)const;
     [[nodiscard]] double punch_span(std::size_t bend)const;
     void validate()const;
@@ -119,7 +125,8 @@ struct Backgauge {
 struct BoxSection {
     Strip route;
     std::vector<double> state;
-    std::array<std::size_t,5> indices;
+    std::vector<std::size_t> indices;
+    std::size_t root{};
     std::size_t far_bend{},near_bend{};
     double travel_mm{};
 };

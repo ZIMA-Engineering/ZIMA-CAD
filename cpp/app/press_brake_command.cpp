@@ -66,7 +66,8 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
     tools.height_mm=std::max(60.,set.opening_mm);
     tools.slim_punch=station.punches.front().source=="slim-punch";
     tools.die78=station.dies.front().source=="die-78";
-    if(!tools.slim_punch)tools.punch=resolve(station.punches.front().source,"ideal-punch");
+    tools.gooseneck=station.punches.front().source=="gooseneck-78";
+    if(!tools.slim_punch&&!tools.gooseneck)tools.punch=resolve(station.punches.front().source,"ideal-punch");
     if(!tools.die78)tools.die=resolve(station.dies.front().source,"ideal-die");
     if(stock::segmented(station.punches)){
         tools.layout=stock::read(station.punches).value();
@@ -80,7 +81,7 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
     return tools;
 }
 bool supported(const Station& s){
-    return !s.punches.empty()&&stock::read(s.punches)&&s.dies.size()==1&&(s.punches[0].source=="slim-punch"||s.punches[0].source=="ideal-punch"||s.punches[0].source.starts_with("body:"))&&
+    return !s.punches.empty()&&stock::read(s.punches)&&s.dies.size()==1&&(s.punches[0].source=="slim-punch"||s.punches[0].source=="ideal-punch"||s.punches[0].source=="gooseneck-78"||s.punches[0].source.starts_with("body:"))&&
         (s.dies[0].source=="die-78"||s.dies[0].source=="ideal-die"||s.dies[0].source.starts_with("body:"))&&s.dies[0].variant.empty()&&
         !s.punches[0].reverse&&!s.dies[0].reverse;
 }
@@ -202,7 +203,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     QString tooling_name(int i)const{return tr("Tool")+" "+QString::number(i+1);}
     QString bend_name(std::size_t i)const{
         const auto& b=strip().bands[i];
-        return QString("%1   %2°").arg(1+static_cast<int>(i/2)).arg(locale().toString(b.turn_rad*180./std::numbers::pi,'f',1));
+        const auto label=!strip().returns.empty()&&i>=9?tr("Return %1").arg(1+(i-9)/2):QString::number(1+i/2);
+        return QString("%1   %2°").arg(label).arg(locale().toString(b.turn_rad*180./std::numbers::pi,'f',1));
     }
     void invalidate(){
         if(filling_)return;
@@ -263,9 +265,13 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     double station_span(const Station& s)const{
         if(!strip().converted)return strip().width_mm;
         if(const auto it=target_spans_.find(s.id);it!=target_spans_.end())return it->second;
-        const auto a=strip().punch_span(1),b=strip().punch_span(3);
         const auto length=setup(s).punch_length_mm;
-        return std::abs(length-a)<=std::abs(length-b)?a:b;
+        double best=strip().punch_span(1);
+        for(std::size_t n=3;n<strip().bands.size();n+=2){
+            const auto span=strip().punch_span(n);
+            if(std::abs(length-span)<std::abs(length-best))best=span;
+        }
+        return best;
     }
     QString layout_text(const pb::PunchLayout& layout,double span)const{
         if(layout.stock.empty())return tr("One piece")+" · "+mm(span);
@@ -284,7 +290,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         segments_->clear();
         const bool available=s.punches.front().source=="slim-punch";
         segments_->setEnabled(available);
-        segments_->addItem(available?layout_text(row,station_span(s)):QString("—"),-5);
+        segments_->addItem((available||s.punches.front().source=="gooseneck-78")?layout_text(row,station_span(s)):QString("—"),-5);
         segments_->setToolTip(segments_->currentText());
         const auto suggestion=pb::suggest_punch(station_span(s));
         if(!suggestion.stock.empty()&&suggestion.gap_mm<25.)
@@ -355,6 +361,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             if(box==upper_){
                 box->addItem(tr("Straight 78° · 12 mm"),"slim-punch");
                 box->addItem(tr("Full wedge 80°"),"ideal-punch");
+                box->addItem(tr("Gooseneck 78° · 18 mm offset"),"gooseneck-78");
             }else{
                 box->addItem(tr("V 78° · H 90 mm"),"die-78");
                 box->addItem(tr("V 80°"),"ideal-die");
@@ -378,6 +385,10 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     }
     void update_note(){
         show_frame_->setText(prototype()?tr("Backgauge"):tr("Fixed press frame"));
+        if(body_->currentIndex()>=0&&!strip().returns.empty()){
+            note_->setText(tr("Returns first, then plain walls, then walls with returns. Straight withdrawal only. Press frame, force and springback are not checked."));
+            return;
+        }
         if(prototype()){
             note_->setText(tr("1000 mm die. [ ] marks a punch gap. Automatic backgauge spacing. Frame, force and forming across gaps are not checked."));
             return;
@@ -391,8 +402,19 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         if(strip().converted){
             s.support_span_mm=std::max(16.,8.*strip().gauge_mm);
             s.nose_mm=strip().bands[1].inside_mm;
-            for(std::size_t n=2;n<strip().bands.size();n+=2)
-                s.lift_mm=std::max(s.lift_mm,1.6*(strip().bands[n].developed_mm+s.nose_mm+strip().gauge_mm));
+            for(std::size_t n=2;n<9;n+=2){
+                double height=strip().bands[n].developed_mm+strip().bands[1].inside_mm+strip().gauge_mm;
+                if(const auto j=strip().return_bend(n-1)){
+                    height+=strip().bands[j].inside_mm+strip().gauge_mm;
+                    if(std::abs(span-strip().punch_span(j))<1.e-7){
+                        s.nose_mm=strip().bands[j].inside_mm;
+                        // Initial opening for a short lip. The continuous
+                        // support test still has to verify both shoulders.
+                        s.support_span_mm=std::min(s.support_span_mm,16.);
+                    }
+                }
+                s.lift_mm=std::max(s.lift_mm,1.6*height);
+            }
         }
         target_spans_[s.id]=span;
         stock::fit(s,span,prototype());
@@ -436,6 +458,9 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             for(const auto& row:rows)ids.push_back(row.bend_id);
             std::ranges::sort(ids);return ids;
         };
+        if(!strip().returns.empty())std::stable_sort(order.begin(),order.end(),[&](const auto& a,const auto& b){
+            return strip().forming_group(strip().index(a.bend_id))<strip().forming_group(strip().index(b.bend_id));
+        });
         if(sorted(order)!=sorted(draft_.order))draft_.order=std::move(order);
         station_list(0);
     }
@@ -447,10 +472,15 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         })){
             report("Select built-in tools for Prototype 1000.");return;
         }
-        if(prototype()&&strip().width_mm>pb::prototype_width_mm){
+        double shortest=strip().width_mm,longest=shortest;
+        if(strip().converted)for(std::size_t n=1;n<strip().bands.size();n+=2){
+            shortest=std::min(shortest,strip().punch_span(n));
+            longest=std::max(longest,strip().punch_span(n));
+        }
+        if(prototype()&&longest>pb::prototype_width_mm){
             report("Bend length exceeds 1000 mm.");return;
         }
-        if(prototype()&&pb::prototype_gauge.pitch(std::min(strip().punch_span(1),strip().punch_span(3)))<=0.){
+        if(prototype()&&pb::prototype_gauge.pitch(shortest)<=0.){
             report("The bend is too short for both backgauge stops.");return;
         }
         for(const auto& s:draft_.stations)if(stock::segmented(s.punches)&&
@@ -797,7 +827,7 @@ public:
             auto span=strip().punch_span(1);
             if(strip().converted){
                 span=station_span(draft_.stations.at(station_->currentIndex()));
-                for(auto n:{1,3})if(std::ranges::none_of(draft_.stations,[&](const auto& s){
+                for(std::size_t n=1;n<strip().bands.size();n+=2)if(std::ranges::none_of(draft_.stations,[&](const auto& s){
                     return std::abs(station_span(s)-strip().punch_span(n))<1.e-7;
                 })){span=strip().punch_span(n);break;}
             }
