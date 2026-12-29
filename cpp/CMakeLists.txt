@@ -3161,6 +3161,12 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_component_properties_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_COMPONENT_REFERENCE_ONLY=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/component-edge-mate")
+    add_test(NAME zima_cpp_component_edge_mate_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/component-edge-mate")
+    set_tests_properties(zima_cpp_component_edge_mate_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW=1;ZIMA_VERIFY_EDGE_MATES=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     foreach(drag_fixture_kind independent repeated)
         set(drag_fixture_dir "${CMAKE_SOURCE_DIR}/../build/verification/purple-mixed-${drag_fixture_kind}")
         add_test(NAME zima_cpp_component_drag_${drag_fixture_kind}_ui_contract COMMAND zima-cad-cpp --verify-startup

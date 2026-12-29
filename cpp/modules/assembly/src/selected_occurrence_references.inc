@@ -26,7 +26,9 @@ static kernel::ViewerReferenceGeometry selected_occurrence_references(
             // transforms, retaining the original tolerance/branch behavior.
             reference.owner_id=edge->owner_id;reference.semantic_key=edge->semantic_key;
         }
-        return document::PlacementReferenceGeometryIndex(input,references).select(references);
+        auto geometry=document::PlacementReferenceGeometryIndex(input,references).select(references);
+        for(auto& edge:geometry.edges)complete_line_endpoints(edge,input);
+        return geometry;
     };
     if(!descend)return select(component.calculated_source->mesh.original_references,requested);
     if(!local.empty()) {

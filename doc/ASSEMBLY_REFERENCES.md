@@ -43,6 +43,14 @@ prevents types incompatible with the geometry. Changing reference kind clears an
 incompatible opposite side. On opening, the dialog also normalizes an incorrect
 type in a pending row; only **OK** saves that change.
 
+During component placement, pick a straight original edge in the View as
+either side of a coaxial mate. Two edges align their supporting lines.
+A straight edge can also align with an existing axis. A single such mate
+leaves sliding along the line and rotation around it free. Use a second
+reference to set the end position. Flip reverses the requested direction.
+The axis reference retains the edge owner, key and occurrence path.
+A missing or curved replacement leaves the mate unresolved.
+
 Sphere–sphere reference pairs retain the existing coincident-centre mate. A
 spherical or cylindrical face paired with a planar face or datum plane instead selects
 **Tangent**. Either support can belong to the moving component. The exact

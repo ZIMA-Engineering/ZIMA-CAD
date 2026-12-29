@@ -1,4 +1,5 @@
 #include <zima/assembly/frame_copy_sources.hpp>
+#include <zima/assembly/edge_axis.hpp>
 #include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/cfd_study_storage.hpp>
 #include "scene_validation.hpp"
@@ -738,6 +739,35 @@ Vec3 unrotate(const RotationMatrix& r,Vec3 v) {
         r.value[0][1]*v.x+r.value[1][1]*v.y+r.value[2][1]*v.z,
         r.value[0][2]*v.x+r.value[1][2]*v.y+r.value[2][2]*v.z};
 }
+// The compact original-reference cache keeps the vertices separately
+// from the edge. Recover their stable IDs before trimming the reference
+// scene so cold and newly calculated occurrences agree on Flip.
+void complete_line_endpoints(kernel::ViewerEdge& edge,const kernel::ViewerReferenceGeometry& source) {
+    if(edge.edge_treatment_endpoint_references.size()==2||edge.points.size()!=2||!edge_axis(edge))return;
+    const auto vertex=[&](Vec3 p) -> const kernel::VertexReference* {
+        const kernel::VertexReference* found=nullptr;
+        for(const auto& v:source.points) {
+            const auto& id=v.reference;
+            if(id.instance_path!=edge.reference.instance_path||id.owner_id!=edge.reference.owner_id||
+                !id.valid()||length(subtract(v.position,p))>1.e-7)continue;
+            if(found&&found->semantic_key!=id.semantic_key)return nullptr;
+            found=&id;
+        }
+        return found;
+    };
+    const auto* a=vertex(edge.points.front());
+    const auto* b=vertex(edge.points.back());
+    if(a&&b&&a->semantic_key!=b->semantic_key)edge.edge_treatment_endpoint_references={*a,*b};
+}
+
+std::optional<ResolvedAxis> resolve_edge_axis(const kernel::ViewerEdge& edge,
+        const kernel::ViewerReferenceGeometry& source) {
+    if(edge.edge_treatment_endpoint_references.size()==2||source.points.empty())return edge_axis(edge);
+    auto copy=edge;
+    complete_line_endpoints(copy,source);
+    return edge_axis(copy);
+}
+
 using ReferenceSources = std::initializer_list<const zima::kernel::ViewerReferenceGeometry*>;
 std::optional<Vec3> reference_direction(const MateReference& reference, ReferenceSources sources) {
     const auto matches = [&](const auto& key) { return key.owner_id == reference.owner_id &&
@@ -745,6 +775,8 @@ std::optional<Vec3> reference_direction(const MateReference& reference, Referenc
     for (const auto* geometry : sources) {
         if (reference.kind == MateReferenceKind::Axis) {
             for (const auto& axis : geometry->axes) if (matches(axis.reference)) return axis.direction;
+            for (const auto& edge : geometry->edges) if (matches(edge.reference))
+                if (const auto axis=resolve_edge_axis(edge,*geometry)) return axis->direction;
         } else if (reference.kind == MateReferenceKind::CylinderFace) {
             for (const auto& face : geometry->triangle_references)
                 if (matches(face) && face.surface && face.surface->kind == kernel::SurfaceGeometry::Kind::Cylinder)
@@ -871,8 +903,19 @@ AxisResolution resolve_axis_in_scene(
                 axis.reference.owner_id == reference.owner_id &&
                 axis.reference.semantic_key == reference.semantic_key;
         });
-    if (found == axes.end()) return {MateStatus::MissingReference, {}};
-    return {MateStatus::Valid, {found->point, found->direction}};
+    if (found != axes.end()) return {MateStatus::Valid, {found->point, found->direction}};
+    // Keep the existing axis mate and the exact occurrence/owner/edge key.
+    // Losing the segment or changing it into a curve invalidates the mate.
+    std::optional<ResolvedAxis> line;
+    for(const auto& edge:scene.original_references.edges){
+        const auto& r=edge.reference;
+        if(r.instance_path!=path||r.owner_id!=reference.owner_id||r.semantic_key!=reference.semantic_key)continue;
+        if(line)return {MateStatus::UnsupportedGeometry,{}};
+        line=resolve_edge_axis(edge,scene.original_references);
+        if(!line)return {MateStatus::UnsupportedGeometry,{}};
+    }
+    if(!line)return {MateStatus::MissingReference,{}};
+    return {MateStatus::Valid,*line};
 }
 
 CylinderResolution resolve_cylinder_in_scene(const MateReference& reference, const kernel::ViewerMesh& scene) {

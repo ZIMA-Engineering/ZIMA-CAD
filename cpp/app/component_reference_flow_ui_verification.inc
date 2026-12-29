@@ -10,13 +10,16 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
             }
             flush();
         };
-        auto part=document::PartDocument::create_default();const auto feature=test::circular_feature(part,5,20);
+        const bool edges=qEnvironmentVariableIsSet("ZIMA_VERIFY_EDGE_MATES");
+        auto part=document::PartDocument::create_default();
+        const auto feature=edges?test::rectangular_feature(part,{16,12,20}):test::circular_feature(part,5,20);
         part.insert_history_entry(document::PartHistoryKind::Feature,feature.id);part.history.push_back(feature);
         kernel::OcctKernel kernel;const auto calculated=kernel.evaluate_history(part.kernel_operations());
         const auto source=directory/"reference-flow.prtz";part.save(source,calculated);
         auto group=assembly::AssemblyDocument::create_default();
         auto fixed=assembly::AssemblyDocument::create_part_occurrence("Fixed",part.document_id,source,calculated.back());fixed.grounded=true;
         auto moving=fixed;moving.occurrence_id=kernel::make_stable_id();moving.name="Moving";moving.grounded=false;moving.placement.x=35;
+        if(edges){moving.placement.z=4.;moving.placement.rotation_x=12.;}
         group.components={fixed,moving};const auto file=directory/"reference-flow.asmz";group.save(file);
         window.showMaximized();check(window.open_document_path(QString::fromStdString(file.string())),"Reference flow fixture did not open");flush();
         auto* tree=window.findChild<QTreeWidget*>("documentTree");auto* view=window.findChild<QOpenGLWidget*>();
@@ -64,6 +67,104 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
         };
         const auto calls=kernel::body_calculation_count.load();
         const auto before=window.execute_console_command("documents").data;
+        if(edges) {
+            auto* mesh=dynamic_cast<viewer::MeshView*>(view);check(mesh,"Edge mate View missing");
+            mesh->set_projection_mode(viewer::ProjectionMode::Orthographic);
+            mesh->fit_points({{-13.,-15.,-15.},{48.,15.,15.}});flush();
+            const auto select_edge=[&](const std::string& path) {
+                const auto base=mesh->ray_at({0,0})->first;
+                const auto right=mesh->ray_at({100,0})->first,down=mesh->ray_at({0,100})->first;
+                for(const auto& edge:mesh->mesh().original_references.edges) {
+                    const auto line=assembly::edge_axis(edge);
+                    if(edge.reference.instance_path!=path||!line||std::abs(line->direction.z)<.9)continue;
+                    const auto& ends=edge.exact_spline?edge.exact_spline->poles:edge.points;
+                    const auto a=ends.front(),b=ends.back();
+                    const auto coordinate=[&](kernel::Vec3 q) {
+                        const kernel::Vec3 d{q.x-base.x,q.y-base.y,q.z-base.z};
+                        return 100*(((a.x+b.x)/2-base.x)*d.x+((a.y+b.y)/2-base.y)*d.y+
+                            ((a.z+b.z)/2-base.z)*d.z)/(d.x*d.x+d.y*d.y+d.z*d.z);
+                    };
+                    const QPointF pos(coordinate(right),coordinate(down));
+                    const auto candidates=mesh->selection_candidates_at(pos);
+                    if(candidates.empty()||candidates.front().kind!=viewer::CandidateKind::Edge||
+                        candidates.front().semantic_key!=edge.reference.semantic_key||candidates.front().instance_path!=path)continue;
+                    const auto key=edge.reference.semantic_key;
+                    click(view,pos);return key;
+                }
+                throw std::runtime_error("No pickable straight component edge in View for "+path);
+            };
+            const auto verify=[&](const assembly::AssemblyDocument& doc,const char* stage) {
+                std::cout<<"Verifying "<<stage<<std::endl;
+                const auto& component=doc.components.at(1);
+                const auto& row=component.placement_references.at(0);
+                const auto a=doc.resolve_axis(row.component_reference),b=doc.resolve_axis(row.target_reference);
+                check(component.placement_valid&&a.status==assembly::MateStatus::Valid&&b.status==assembly::MateStatus::Valid,
+                    "Edge axis did not resolve");
+                const auto u=a.axis.direction,v=b.axis.direction;
+                const auto p=a.axis.point,q=b.axis.point;
+                const kernel::Vec3 d{p.x-q.x,p.y-q.y,p.z-q.z};
+                check(std::abs(u.x*v.x+u.y*v.y+u.z*v.z-(row.flip?-1.:1.))<1e-8&&
+                    std::hypot(d.y*v.z-d.z*v.y,d.z*v.x-d.x*v.z,d.x*v.y-d.y*v.x)<1e-6,
+                    "The two supporting lines do not coincide");
+            };
+            for(const bool target_first:{false,true}) {
+                arm(0,target_first?2:1);
+                const auto first=select_edge(target_first?fixed_path:moving_path);
+                active(0,target_first?1:2);
+                const auto second=select_edge(target_first?moving_path:fixed_path);
+                const auto refs=dialog->placement_references();
+                check(refs.size()==1&&refs.front().mate_type==assembly::MateKind::AxisCoincident&&
+                    refs.front().component_reference.instance_path.encoded()==moving_path&&
+                    refs.front().target_reference.instance_path.encoded()==fixed_path&&
+                    refs.front().component_reference.semantic_key==(target_first?second:first)&&
+                    refs.front().target_reference.semantic_key==(target_first?first:second),"Incorrect edge mate identity");
+                auto probe=group;probe.components[1]=dialog->pending_value();
+                // Combine the reopened moving occurrence with a freshly calculated
+                // target. A cache without preview metadata must keep the same direction.
+                verify(probe,"fresh target with reopened component");
+                const auto draft=probe.components[1].placement;
+                probe.calculate_placement_references();verify(probe,"regeneration");
+                const auto solved=probe.components[1].placement;
+                check(std::hypot(draft.x-solved.x,draft.y-solved.y,draft.z-solved.z)<1.e-6&&
+                    std::hypot(draft.rotation_x-solved.rotation_x,draft.rotation_y-solved.rotation_y,
+                        draft.rotation_z-solved.rotation_z)<1.e-6,"Regeneration changed an aligned pose");
+                check(kernel::body_calculation_count.load()==calls,"Edge selection recalculated material");
+                dialog->buttons()->button(target_first?QDialogButtonBox::Ok:QDialogButtonBox::Cancel)->click();flush();
+                if(!target_first) {
+                    check(window.execute_console_command("documents").data==before,"Edge mate Cancel modified the document");
+                    dialog=open();table=dialog->findChild<QTableWidget*>("componentPlacementTable");continue;
+                }
+                check(window.execute_console_command("save").ok,"Edge mate save failed");
+                auto restored=assembly::AssemblyDocument::load(file);
+                check(restored.components[1].placement_references==refs,"Edge mate did not persist");verify(restored,"save");
+                check(window.execute_console_command("undo").ok&&window.execute_console_command("save").ok&&
+                    assembly::AssemblyDocument::load(file).components[1].placement_references.empty(),"Edge mate Undo failed");
+                check(window.execute_console_command("redo").ok&&window.execute_console_command("save").ok,"Edge mate Redo failed");
+                verify(assembly::AssemblyDocument::load(file),"redo");
+                auto& row=restored.components[1].placement_references.front();
+                row.flip=!row.flip;restored.calculate_placement_references();verify(restored,"flip");
+                test::resize_rectangular_feature(part,part.history.front(),{19,17,26});
+                restored.components[1].calculated_source=kernel.evaluate_history(part.kernel_operations()).back();
+                restored.calculate_placement_references();verify(restored,"resize");
+                row.target_reference.owner_id=part.document_id+":origin";
+                row.target_reference.semantic_key="origin:axis:z";
+                restored.calculate_placement_references();verify(restored,"mixed");
+                const auto retained=restored.components[1].placement;
+                row.component_reference.semantic_key="missing-edge";restored.calculate_placement_references();
+                check(!restored.components[1].placement_valid&&restored.components[1].placement==retained,
+                    "Missing edge changed the last valid pose");
+            }
+            kernel::ViewerEdge invalid;
+            invalid.reference.owner_id="test";invalid.reference.semantic_key="curve";
+            invalid.points={{0.,0.,0.},{0.,0.,0.}};
+            check(!assembly::edge_axis(invalid),"Zero-length edge became an axis");
+            invalid.points.back().x=5.;
+            invalid.exact_spline.emplace();invalid.exact_spline->degree=2;
+            invalid.exact_spline->poles={{0.,0.,0.},{2.,1.,0.},{5.,0.,0.}};
+            check(!assembly::edge_axis(invalid),"A chord of a curved edge became an axis");
+            std::cout<<"Straight edge placement: both pick orders, Cancel, save, Undo/Redo, Flip, resize, mixed axis and lost edge passed\n";
+            return 0;
+        }
         #include "component_placement_controls_ui_verification.inc"
         arm(0,1);
         auto* origin=dialog->findChild<QPushButton*>("containerOriginSelectionButton");check(origin,"Component Origin button missing");

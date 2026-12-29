@@ -1,5 +1,5 @@
 #pragma once
-#include <zima/assembly/assembly_document.hpp>
+#include <zima/assembly/edge_axis.hpp>
 #include <zima/viewer/picking.hpp>
 #include <map>
 #include <set>
@@ -11,10 +11,14 @@ namespace zima::app {
 class ComponentReferenceKindIndex {
     using Key=std::tuple<std::string,std::string,std::string>;
     std::map<Key,assembly::MateReferenceKind> faces_;
-    std::set<Key> planes_;
+    std::set<Key> planes_,lines_;
 public:
     void rebuild(const kernel::ViewerReferenceGeometry& source) {
-        faces_.clear();planes_.clear();
+        faces_.clear();planes_.clear();lines_.clear();
+        for(const auto& edge:source.edges)if(assembly::edge_axis(edge)){
+            const auto& r=edge.reference;
+            lines_.emplace(r.instance_path,r.owner_id,r.semantic_key);
+        }
         const kernel::FaceReference* previous{};
         for(const auto& face:source.triangle_references) {
             const auto surface=face.surface?face.surface:face.contour_surface;
@@ -34,11 +38,15 @@ public:
     }
     [[nodiscard]] assembly::MateReferenceKind kind(const viewer::ViewerCandidate& candidate) const {
         if(candidate.kind==viewer::CandidateKind::Vertex)return assembly::MateReferenceKind::Point;
-        if(candidate.kind==viewer::CandidateKind::Axis)return assembly::MateReferenceKind::Axis;
+        if(candidate.kind==viewer::CandidateKind::Axis||candidate.kind==viewer::CandidateKind::Edge)
+            return assembly::MateReferenceKind::Axis;
         if(candidate.kind==viewer::CandidateKind::Face)
             if(const auto found=faces_.find({candidate.instance_path,candidate.owner_id,candidate.semantic_key});found!=faces_.end())
                 return found->second;
         return assembly::MateReferenceKind::Face;
+    }
+    [[nodiscard]] bool is_line(const viewer::ViewerCandidate& candidate) const {
+        return lines_.contains({candidate.instance_path,candidate.owner_id,candidate.semantic_key});
     }
     [[nodiscard]] bool is_plane(const viewer::ViewerCandidate& candidate) const {
         return planes_.contains({candidate.instance_path,candidate.owner_id,candidate.semantic_key});

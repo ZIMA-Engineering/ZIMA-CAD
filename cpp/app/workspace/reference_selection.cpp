@@ -1837,8 +1837,10 @@ bool AssemblyWorkspaceWindow::component_placement_reference_candidate_allowed(
         !placement_reference_candidate_has_stable_geometry(candidate) ||
         candidate.owner_id.empty() || candidate.semantic_key.empty()) return false;
     if (candidate.kind != CandidateKind::Vertex && candidate.kind != CandidateKind::Axis &&
-        candidate.kind != CandidateKind::Face && candidate.kind != CandidateKind::Plane) return false;
+        candidate.kind != CandidateKind::Face && candidate.kind != CandidateKind::Plane &&
+        candidate.kind != CandidateKind::Edge) return false;
     const auto kind = component_reference_kind(candidate);
+    if(candidate.kind==CandidateKind::Edge&&!component_reference_kind_index_.is_line(candidate))return false;
     const auto& rows = component_placement_dialog_->placement_references();
     bool tangent_entry=false;
     if(*pending_component_placement_index_<rows.size()) {
@@ -1883,7 +1885,7 @@ void AssemblyWorkspaceWindow::start_component_placement_reference_selection(
     tree_->setProperty("commandSelectionActive", true);
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Vertex,
         zima::viewer::CandidateKind::Axis, zima::viewer::CandidateKind::Plane,
-        zima::viewer::CandidateKind::Face, zima::viewer::CandidateKind::Dimension});
+        zima::viewer::CandidateKind::Edge, zima::viewer::CandidateKind::Face, zima::viewer::CandidateKind::Dimension});
     viewer_->set_placement_reference_selection();
     viewer_->set_candidate_priority([this](const auto& candidate) {
         return visible_reference_pick_priority(candidate,viewer_->selection_filter());
@@ -1928,7 +1930,7 @@ void AssemblyWorkspaceWindow::accept_component_placement_reference(
         candidate.owner_id, candidate.semantic_key};
     const auto semantic_label = kind == zima::assembly::MateReferenceKind::SphereFace ? tr("Kulová plocha") : kind == zima::assembly::MateReferenceKind::CylinderFace ? tr("Válcová plocha") : candidate.kind == zima::viewer::CandidateKind::Vertex
         ? tr("Bod") : candidate.kind == zima::viewer::CandidateKind::Axis
-            ? tr("Osa") : tr("Plocha");
+            ? tr("Osa") : candidate.kind == zima::viewer::CandidateKind::Edge ? tr("Hrana") : tr("Plocha");
     // Preserve the nearest orientation when a new pair is picked, but persist
     // that choice in Flip. Subsequent toggles/recalculations use its absolute
     // value and can therefore return from the opposite orientation reliably.
