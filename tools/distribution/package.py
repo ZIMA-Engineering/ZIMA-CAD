@@ -145,6 +145,20 @@ def probe_msvc_include_prefix(stage):
     return prefix
 
 
+def stage_factory_file(source, destination):
+    """Share read-only Part bytes within one disposable archive assembly."""
+    # Both names are below the same temporary root, never the checkout.
+    # ZIP records still carry independent bytes. In particular config.ini
+    # must be a private copy because prepare_factory_config edits it.
+    if Path(source).suffix.lower() == '.prtz' and not Path(destination).exists():
+        try:
+            os.link(source, destination)
+            return destination
+        except OSError:
+            pass  # Filesystems without hard links use the regular copy.
+    return shutil.copy2(source, destination)
+
+
 def prepare_factory_config(runtime):
     """Set portable release defaults without modifying source or user config."""
     config = runtime / 'config/config.ini'
@@ -672,11 +686,18 @@ def package(args):
     run([args.cmake, '--build', build, '--target', 'zima-cad-cpp', 'zima-cad-cli', 'zima-cad-launcher', 'zima-cad-update',
          'zima_cpp_sheet_branch_tests', 'zima_cpp_sheet_exchange_tests', 'zima_cpp_sheet_transform_tests',
          'zima_cpp_sheet_transition_command_tests', 'zima_cpp_bend_command_tests',
+         'zima_cpp_brep_edge_tests', 'zima_cpp_occt_planar_edge_fillet_tests',
+         'zima_cpp_occt_planar_edge_chamfer_tests', 'zima_cpp_edge_treatment_command_tests',
+         'zima_cpp_planar_spline_treatment_tests',
          '--parallel', str(args.jobs)])
     ctest = Path(args.cmake).with_name('ctest.exe')
     # Execute the committed tests against the same freshly built native code.
     # A failure stops packaging before a candidate archive is created.
     branch_acceptance = sheet_branch_gate(ctest, build, stage, clean_environment(build))
+    for test in ('brep_edge', 'occt_planar_edge_fillet', 'occt_planar_edge_chamfer',
+                 'edge_treatment_command', 'planar_spline_treatment'):
+        run([ctest, '--test-dir', build, '-R', '^zima_cpp_' + test + '_tests$',
+             '--no-tests=error', '--output-on-failure'], env=clean_environment(build))
     if args.gmsh_sdk:
         run([args.cmake, '--build', build, '--target', 'zima_cpp_fem_shaft_tests', '--parallel', str(args.jobs)])
         run([ctest, '--test-dir', build, '-R', '^zima_cpp_fem_(body_ui_contract|shaft_ui_contract|shaft_tests)$', '--output-on-failure'],
@@ -706,6 +727,7 @@ def package(args):
         deploy_dependencies(runtime, args.installed, args.redist, args.dumpbin, args.qt_sdk)
         for name in ('config', 'resources'):
             shutil.copytree(committed_source / name, runtime / name, dirs_exist_ok=True,
+                            copy_function=stage_factory_file,
                             ignore=shutil.ignore_patterns('.gitkeep', '*.ini.[0-9]*', '*.frmz.[0-9]*', '*.tblz.[0-9]*'))
         # Keep each demonstration together with its relative native dependencies.
         for name in ('Spot-lap', 'Mitred-frame', 'Hollow-tee', 'HEA-table'):

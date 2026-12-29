@@ -139,7 +139,8 @@ std::vector<SelectionComponent> disjoint_components(
 struct NodeConnector {
     TopoDS_Shape solid;
     bool adds_material{};
-    std::vector<std::size_t> curved_face_owners;
+    std::vector<std::size_t> face_owners;
+    bool planar_cap{};
 };
 
 struct ContinuousRoute {
@@ -302,6 +303,71 @@ gp_Dir outgoing_tangent(const TopoDS_Edge& edge,
         throw std::invalid_argument(
             "ZIMA Chamfer node has a degenerate branch");
     return gp_Dir(direction);
+}
+
+// On a four-valent convex corner, adjacent bevel limits meet on their
+// shared support. Their intersections define the cap when coplanar.
+// Recover the cyclic order from face incidence, independent of selection.
+NodeConnector four_branch_cap(const SelectedNode& node,
+        std::span<const OcctPlanarEdgeChamferSelection> selections,
+        const std::vector<Tool>& tools,double distance,double tolerance) {
+    const auto unsupported=[] {return std::invalid_argument(
+        "ZIMA Chamfer supports only two- or three-branch nodes");};
+    const auto& material=tools[node.tools.front()].material;
+    const auto origin=BRep_Tool::Pnt(node.vertex);
+    std::array<gp_Vec,4> ray;
+    std::array<gp_Pnt,4> limit;
+    std::array<std::size_t,4> order{};
+    order[0]=node.tools.front();
+    for(std::size_t i=0;i<4;++i) {
+        const auto j=order[i];
+        const auto& tool=tools[j];
+        const auto& edge=selections[j].edge;
+        if(tool.adds_material||!tool.material.IsSame(material)||
+            BRepAdaptor_Curve(edge).GetType()!=GeomAbs_Line||
+            BRepAdaptor_Surface(tool.first_support).GetType()!=GeomAbs_Plane||
+            BRepAdaptor_Surface(tool.second_support).GetType()!=GeomAbs_Plane)
+            throw unsupported();
+        ray[i]=gp_Vec(outgoing_tangent(edge,node.vertex,tolerance));
+        const auto adjacent=[&](auto index) {
+            const auto& candidate=tools[index];
+            return tool.first_support.IsSame(candidate.first_support)||
+                tool.first_support.IsSame(candidate.second_support)||
+                tool.second_support.IsSame(candidate.first_support)||
+                tool.second_support.IsSame(candidate.second_support);
+        };
+        if(i==3) {
+            if(!adjacent(order[0]))throw unsupported();
+            break;
+        }
+        const auto next=std::ranges::find_if(node.tools,[&](auto index) {
+            return std::find(order.begin(),order.begin()+i+1,index)==order.begin()+i+1&&
+                adjacent(index);
+        });
+        if(next==node.tools.end())throw unsupported();
+        order[i+1]=*next;
+    }
+    for(int i=0;i<4;++i) {
+        const auto& u=ray[i];
+        const auto& v=ray[(i+1)%4];
+        const auto sine=u.Crossed(v).Magnitude();
+        if(sine<=1.e-9)throw unsupported();
+        limit[i]=origin.Translated((distance/sine)*(u+v));
+    }
+    const auto normal=gp_Vec(limit[0],limit[1]).Crossed(gp_Vec(limit[0],limit[2])).Normalized();
+    const auto height=normal.Dot(gp_Vec(limit[0],origin));
+    if(std::abs(height)<=tolerance||
+       std::abs(normal.Dot(gp_Vec(limit[0],limit[3])))>tolerance)throw unsupported();
+    BRepBuilderAPI_MakeWire loop;
+    for(int i=0;i<4;++i) {
+        if(height*normal.Dot(ray[i])>=0.)throw unsupported();
+        loop.Add(BRepBuilderAPI_MakeEdge(limit[i],limit[(i+1)%4]).Edge());
+    }
+    const auto cap=BRepBuilderAPI_MakeFace(loop.Wire()).Face();
+    BRepPrimAPI_MakePrism prism(cap,normal*height);
+    if(!prism.IsDone()||!BRepCheck_Analyzer(prism.Shape()).IsValid())
+        throw std::runtime_error("ZIMA Chamfer could not construct a valid node connector");
+    return {prism.Shape(),false,node.tools,true};
 }
 
 TopoDS_Solid make_three_branch_connector(const TopoDS_Vertex& vertex,
@@ -2451,6 +2517,10 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
     std::vector<NodeConnector> node_connectors;
     for(const auto& node:selected_nodes) {
         if(node.tools.size()<2)continue;
+        if(node.tools.size()==4&&mode==OcctPlanarEdgeChamferMode::EqualDistance) {
+            node_connectors.push_back(four_branch_cap(node,selections,tools,distance_a,tolerance));
+            continue;
+        }
         if(node.tools.size()>3)
             throw std::invalid_argument(
                 "ZIMA Chamfer supports only two- or three-branch nodes");
@@ -2774,10 +2844,10 @@ OcctPlanarEdgeChamferResult occt_planar_edge_chamfer(
                 for(const auto& descendant:*descendants)append(descendant);
         }
         for(const auto& connector:node_connectors) {
-            if(std::ranges::find(connector.curved_face_owners,index)==
-                    connector.curved_face_owners.end())continue;
+            if(std::ranges::find(connector.face_owners,index)==
+                    connector.face_owners.end())continue;
             for(TopExp_Explorer face(connector.solid,TopAbs_FACE);face.More();face.Next()) {
-                if(BRepAdaptor_Surface(TopoDS::Face(face.Current()),true).GetType()==GeomAbs_Plane)continue;
+                if(!connector.planar_cap&&BRepAdaptor_Surface(TopoDS::Face(face.Current()),true).GetType()==GeomAbs_Plane)continue;
                 append(face.Current());
                 for(const auto* descendants:{&result.history->Modified(face.Current()),
                         &result.history->Generated(face.Current())})

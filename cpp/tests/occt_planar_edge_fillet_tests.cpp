@@ -2496,6 +2496,72 @@ int main() try {
         require(changed_volume_in(after_end)<=1.0e-7,
             "Automatic Fillet left a tail beyond its intersected planar and curved terminal");
     }
+    // The apex of a triangular pocket has two non-perpendicular walls.
+    // Test both material senses on exactly the same three outgoing rays.
+    for(const double degrees:{60.,115.}) {
+        const auto wedge=triangular_prism(degrees,30.,35.);
+        const auto block=BRepPrimAPI_MakeBox(gp_Pnt(-40,-40,-10),80.,80.,40.).Shape();
+        const auto pocket=BRepAlgoAPI_Cut(block,wedge).Shape();
+        for(const auto& part:{wedge,pocket}) {
+            const auto corner=edges_at_point(part,{0,0,0});
+            require(corner.size()==3,"Missing triangular corner edges");
+            verify_node(part,corner,2.,"Oblique three-branch Fillet failed");
+        }
+    }
+    {
+        // A four-way ridge above a re-entrant wall, including the three
+        // non-right prism corners. Keep the floor sharp.
+        for(double rise:{40.,25.}) {
+            const std::array<gp_Pnt,5> pts{{{0,-50,0},{0,-50,80-rise},
+                {50,-50,80},{100,-50,80},{100,-50,0}}};
+            BRepBuilderAPI_MakeWire wire;
+            for(std::size_t i=0;i<pts.size();++i)
+                wire.Add(BRepBuilderAPI_MakeEdge(pts[i],pts[(i+1)%pts.size()]).Edge());
+            const auto ramp=BRepPrimAPI_MakePrism(
+                BRepBuilderAPI_MakeFace(wire.Wire()).Face(),gp_Vec(0,50,0)).Shape();
+            BRepAlgoAPI_Fuse join(ramp,
+                BRepPrimAPI_MakeBox(gp_Pnt(50,-100,0),50,50,80).Shape());
+            join.SimplifyResult();
+            const auto part=join.Shape();
+            std::vector<TopoDS_Edge> edges;
+            NCollection_IndexedMap<TopoDS_Shape,TopTools_ShapeMapHasher> map;
+            TopExp::MapShapes(part,TopAbs_EDGE,map);
+            for(int i=1;i<=map.Extent();++i) {
+                const auto edge=TopoDS::Edge(map(i));
+                const BRepAdaptor_Curve c(edge);
+                if(c.Value(.5*(c.FirstParameter()+c.LastParameter())).Z()>1.e-7)
+                    edges.push_back(edge);
+            }
+            require(edges.size()==14,"Wrong number of ridge edges");
+            const std::vector<std::size_t> routes(edges.size(),1);
+            double previous{};
+            for(int pass=0;pass<2;++pass) {
+                std::ranges::reverse(edges);
+                const auto result=zima::kernel::occt_planar_edge_fillet(
+                    part,edges,5.,1.e-7,{},
+                    zima::kernel::OcctPlanarEdgeFilletEndMode::AutomaticBodyEnvelope,routes);
+                require(BRepCheck_Analyzer(result.Shape()).IsValid()&&
+                    result.fillet_faces.size()==14,"Invalid ridge corner");
+                if(pass)near(volume(result.Shape()),previous,"Ridge depends on selection order");
+                previous=volume(result.Shape());
+                // Centre of the sphere in simultaneous contact with both
+                // offset planes and the cylinder concentric to the inner wall.
+                const double t=rise/(50.+std::hypot(50.,rise));
+                const gp_Pnt expected(50.+5.*t,-55.+5.*std::sqrt(4.-(1.+t)*(1.+t)),75.);
+                int owners=0;
+                for(const auto& faces:result.fillet_faces) {
+                    require(!faces.empty(),"Lost ridge ancestry");
+                    if(std::ranges::any_of(faces,[&](const auto& face) {
+                        const BRepAdaptor_Surface s(face);
+                        return s.GetType()==GeomAbs_Sphere&&
+                            s.Sphere().Location().Distance(expected)<1.e-6&&
+                            std::abs(s.Sphere().Radius()-5.)<1.e-7;
+                    }))++owners;
+                }
+                require(owners==4,"Wrong ridge sphere or missing incident branch");
+            }
+        }
+    }
     {
         std::cerr<<"fillet-test: wedge\n";
         const auto wedge=triangular_prism(60.,30.,35.);

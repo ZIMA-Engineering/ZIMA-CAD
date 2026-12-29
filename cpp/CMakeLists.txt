@@ -1288,6 +1288,10 @@ if(ZIMA_BUILD_TESTS)
         PRIVATE zima_kernel_occt TKPrim TKTopAlgo)
     add_test(NAME zima_cpp_occt_edge_treatment_support_tests
         COMMAND zima_cpp_occt_edge_treatment_support_tests)
+    add_executable(zima_cpp_brep_edge_tests tests/brep_edge_tests.cpp)
+    target_link_libraries(zima_cpp_brep_edge_tests
+        PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo TKDESTEP)
+    add_test(NAME zima_cpp_brep_edge_tests COMMAND zima_cpp_brep_edge_tests)
     add_executable(zima_cpp_occt_planar_edge_fillet_tests
         tests/occt_planar_edge_fillet_tests.cpp)
     target_link_libraries(zima_cpp_occt_planar_edge_fillet_tests
@@ -1306,6 +1310,11 @@ if(ZIMA_BUILD_TESTS)
         PRIVATE zima_kernel_occt TKPrim TKBool TKTopAlgo TKGeomAlgo)
     add_test(NAME zima_cpp_occt_planar_edge_chamfer_tests
         COMMAND zima_cpp_occt_planar_edge_chamfer_tests)
+    set_tests_properties(zima_cpp_brep_edge_tests
+        zima_cpp_occt_planar_edge_fillet_tests
+        zima_cpp_occt_planar_edge_chamfer_tests
+        zima_cpp_planar_spline_treatment_tests
+        PROPERTIES LABELS "mandatory;modeling;topology")
     enable_testing()
     add_test(NAME zima_cpp_symbol_library COMMAND zima_symbol_library_tool
         "${CMAKE_SOURCE_DIR}/../config/symbols/drawing-conventions/ZE-PROJECTION-METHOD.symz"

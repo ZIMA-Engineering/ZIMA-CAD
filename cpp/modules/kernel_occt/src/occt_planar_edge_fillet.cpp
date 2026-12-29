@@ -43,6 +43,7 @@
 #include <Geom_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
+#include <Geom_SphericalSurface.hxx>
 #include <Geom_Line.hxx>
 #include <Geom_Surface.hxx>
 #include <GProp_GProps.hxx>
@@ -183,25 +184,50 @@ gp_Dir node_outgoing_tangent(const TopoDS_Edge& edge,
 NodeConnector make_fillet_corner_connector(
         const TopoDS_Vertex& vertex,
         std::array<gp_Dir,3> branches,double radius,double tolerance,
-        std::vector<std::size_t> jobs,bool adds_material) {
-    for(std::size_t first=0;first<branches.size();++first)
-        for(std::size_t second=first+1;second<branches.size();++second)
-            if(std::abs(branches[first].Dot(branches[second]))>1.0e-7)
-                throw std::invalid_argument(
-                    "ZIMA Fillet requires orthogonal three-branch nodes");
-    // Reorder only the local axes into a right-handed frame. The three
-    // physical outgoing directions and their persisted jobs remain intact.
-    if(gp_Vec(branches[0]).Crossed(gp_Vec(branches[1])).Dot(
-            gp_Vec(branches[2]))<0.)
-        std::swap(branches[1],branches[2]);
+        std::vector<std::size_t> jobs,bool adds_material,bool planar_supports) {
     const auto origin=BRep_Tool::Pnt(vertex);
-    const gp_Ax2 frame(origin,branches[2],branches[0]);
-    BRepPrimAPI_MakeBox corner(frame,radius,radius,radius);
-    const auto center=origin.Translated(radius*(gp_Vec(branches[0])+
-        gp_Vec(branches[1])+gp_Vec(branches[2])));
+    TopoDS_Shape block;
+    gp_Pnt center;
+    // In a right prism the planar angle need not be a right angle. The
+    // projections of the rolling centre onto the two rays bound its cell.
+    // Keep the historical box construction for perpendicular trihedra.
+    for(std::size_t i=0;i<3;++i) {
+        const auto& a=branches[i];
+        const auto& b=branches[(i+1)%3];
+        const auto& axis=branches[(i+2)%3];
+        if(std::abs(a.Dot(b))<=1.e-7)continue;
+        if(!planar_supports||std::abs(a.Dot(axis))>1.e-7||std::abs(b.Dot(axis))>1.e-7||
+           std::abs(a.Dot(b))>=1.-1.e-12)
+            throw std::invalid_argument(
+                "ZIMA Fillet requires orthogonal three-branch nodes");
+        const auto offset=(gp_Vec(a)+gp_Vec(b)).Normalized()*
+            (radius/std::sin(.5*a.Angle(b)));
+        const auto rise=gp_Vec(axis)*radius;
+        const std::array<gp_Pnt,4> section{origin,
+            origin.Translated(gp_Vec(a)*offset.Dot(gp_Vec(a))),
+            origin.Translated(offset),
+            origin.Translated(gp_Vec(b)*offset.Dot(gp_Vec(b)))};
+        BRepBuilderAPI_MakeWire loop;
+        for(std::size_t side=0;side<4;++side)
+            loop.Add(BRepBuilderAPI_MakeEdge(section[side],section[(side+1)%4]).Edge());
+        block=BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(loop.Wire()).Face(),rise).Shape();
+        center=origin.Translated(offset+rise);
+        break;
+    }
+    if(block.IsNull()) {
+        // Reorder only the local axes into a right-handed frame. The three
+        // physical outgoing directions and their persisted jobs remain intact.
+        if(gp_Vec(branches[0]).Crossed(gp_Vec(branches[1])).Dot(
+                gp_Vec(branches[2]))<0.)
+            std::swap(branches[1],branches[2]);
+        const gp_Ax2 frame(origin,branches[2],branches[0]);
+        block=BRepPrimAPI_MakeBox(frame,radius,radius,radius).Shape();
+        center=origin.Translated(radius*(gp_Vec(branches[0])+
+            gp_Vec(branches[1])+gp_Vec(branches[2])));
+    }
     BRepPrimAPI_MakeSphere sphere(center,radius);
     BRepAlgoAPI_Cut connector;
-    connector.SetArguments({corner.Shape()});
+    connector.SetArguments({block});
     connector.SetTools({sphere.Shape()});
     connector.SetNonDestructive(true);
     connector.SetRunParallel(false);
@@ -250,35 +276,34 @@ struct MixedFilletCorner {
     std::array<gp_Pnt,2> stops;
 };
 
-MixedFilletCorner inclined_corner(const gp_Pnt& origin,const gp_Pnt& axis_point,
-        const gp_Dir& axis,const std::array<gp_Dir,2>& legs,
-        double radius,double tolerance) {
-    const auto fail=[] {return std::runtime_error(
-        "ZIMA Fillet could not construct a valid node connector");};
-    const gp_Vec up(axis);
-    gp_Vec n=gp_Vec(legs[0]).Crossed(gp_Vec(legs[1])).Normalized();
-    if(n.Dot(up)<0.)n.Reverse();
-    const double incidence=n.Dot(up);
-    if(incidence<=1.e-9)throw fail();
-    const auto on_plane=[&](gp_Pnt p,double height=0.) {
-        return p.Translated(up*((height-gp_Vec(origin,p).Dot(n))/incidence));
+struct RollingPatch {
+    occ::handle<Geom_BezierSurface> surface;
+    TopoDS_Edge bottom,top;
+    std::array<gp_Pnt,2> centers,feet;
+};
+
+auto connector_error() {
+    return std::runtime_error("ZIMA Fillet could not construct a valid node connector");
+}
+
+RollingPatch rolling_patch(const gp_Pnt& origin,const gp_Pnt& axis_point,
+        const gp_Vec& up,const gp_Vec& a,const gp_Vec& b,const gp_Vec& n,
+        const gp_Vec& floor_normal,double radius) {
+    const auto on_plane=[&](gp_Pnt p,const gp_Vec& normal,double height=0.) {
+        const double incidence=normal.Dot(up);
+        if(incidence<=1.e-9)throw connector_error();
+        return p.Translated(up*((height-gp_Vec(origin,p).Dot(normal))/incidence));
     };
-    const auto radial=[&](const gp_Dir& leg) {
-        gp_Vec r=gp_Vec(leg).Crossed(up).Normalized();
-        if(r.Dot(gp_Vec(axis_point,origin))<0.)r.Reverse();
-        return r;
-    };
-    const auto a=radial(legs[0]),b=radial(legs[1]);
     const double mid_weight=std::sqrt(.5*(1.+a.Dot(b)));
-    if(mid_weight<=1.e-9)throw fail();
+    if(mid_weight<=1.e-9)throw connector_error();
     const std::array<double,3> w{1.,mid_weight,1.};
     const std::array<gp_Vec,3> r{a,(a+b)/(2.*mid_weight*mid_weight),b};
     std::array<gp_Pnt,3> centers;
     NCollection_Array1<gp_Pnt> feet(1,3);
     NCollection_Array1<double> weights(1,3);
     for(int i=0;i<3;++i) {
-        centers[i]=on_plane(axis_point.Translated(2.*radius*r[i]),radius);
-        feet(i+1)=on_plane(axis_point.Translated(radius*r[i]));
+        centers[i]=on_plane(axis_point.Translated(2.*radius*r[i]),n,radius);
+        feet(i+1)=on_plane(axis_point.Translated(radius*r[i]),floor_normal);
         weights(i+1)=w[i];
     }
 
@@ -303,7 +328,7 @@ MixedFilletCorner inclined_corner(const gp_Pnt& origin,const gp_Pnt& axis_point,
             sum[0]+=factor*h;sum[1]+=factor*h;sum[2]+=2.*factor;
         }
         for(int t=0;t<3;++t) {
-            if(sum[t]<=0.)throw fail();
+            if(sum[t]<=0.)throw connector_error();
             poles(k+1,t+1)=gp_Pnt(xyz[t]/sum[t]);
             patch_weights(k+1,t+1)=sum[t];
         }
@@ -311,71 +336,180 @@ MixedFilletCorner inclined_corner(const gp_Pnt& origin,const gp_Pnt& axis_point,
     occ::handle<Geom_BezierSurface> patch=new Geom_BezierSurface(poles,patch_weights);
     const auto bottom=BRepBuilderAPI_MakeEdge(new Geom_BezierCurve(feet,weights)).Edge();
     const auto top=BRepBuilderAPI_MakeEdge(patch->VIso(1.)).Edge();
-    const auto line=[](const gp_Pnt& x,const gp_Pnt& y) {
-        return BRepBuilderAPI_MakeEdge(x,y).Edge();
+    return {patch,bottom,top,{centers.front(),centers.back()},{feet(1),feet(3)}};
+}
+
+TopoDS_Edge connector_line(const gp_Pnt& x,const gp_Pnt& y) {
+    return BRepBuilderAPI_MakeEdge(x,y).Edge();
+}
+TopoDS_Wire connector_wire(std::initializer_list<TopoDS_Edge> edges) {
+    BRepBuilderAPI_MakeWire builder;
+    for(const auto& edge:edges)builder.Add(edge);
+    return builder.Wire();
+}
+
+void sew_rolling_leg(BRepBuilderAPI_Sewing& sewing,const RollingPatch& strip,
+        int i,const gp_Pnt& origin,const gp_Dir& direction,const gp_Vec& n,
+        const gp_Vec& radial,double radius,gp_Pnt& stop,gp_Pnt& outer) {
+    const auto center=strip.centers[i];
+    const gp_Vec along(direction);
+    const auto foot=strip.feet[i];
+    const auto p=strip.surface->Value(i,0.),q=strip.surface->Value(i,1.);
+    const auto shift=along*(.5*radius+std::max(0.,gp_Vec(q,foot).Dot(along)));
+    const auto end=p.Translated(shift),side=q.Translated(shift);
+    stop=origin.Translated(along*gp_Vec(origin,end).Dot(along));
+    outer=end;
+    const auto mid=center.Translated(-radius*(n+radial).Normalized());
+    const auto arc=[&](const gp_Vec& move) {
+        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p.Translated(move),
+            mid.Translated(move),q.Translated(move)).Value()).Edge();
     };
-    const auto wire=[](std::initializer_list<TopoDS_Edge> edges) {
-        BRepBuilderAPI_MakeWire builder;
-        for(const auto& edge:edges)builder.Add(edge);
-        return builder.Wire();
-    };
-    MixedFilletCorner result;
-    BRepBuilderAPI_Sewing sewing(tolerance);
-    sewing.Add(BRepBuilderAPI_MakeFace(patch,tolerance).Face());
-    // The seams on the cylinder follow generators. End the connector
-    // beyond both seam endpoints in a full circular strip section.
-    std::array<gp_Pnt,2> floor_contact,outer;
-    for(int i=0;i<2;++i) {
-        const auto center=centers[2*i];
-        const gp_Vec along(legs[i]);
-        const auto foot=feet(2*i+1);
-        const auto p=patch->Value(i,0.),q=patch->Value(i,1.);
-        const auto shift=along*(.5*radius+std::max(0.,gp_Vec(q,foot).Dot(along)));
-        const auto end=p.Translated(shift),side=q.Translated(shift);
-        const auto stop=origin.Translated(along*gp_Vec(origin,end).Dot(along));
-        result.stops[i]=stop;
-        floor_contact[i]=p;outer[i]=end;
-        const auto mid=center.Translated(-radius*(n+r[2*i]).Normalized());
-        const auto arc=[&](const gp_Vec& move) {
-            return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p.Translated(move),
-                mid.Translated(move),q.Translated(move)).Value()).Edge();
-        };
-        const auto rail=arc(gp_Vec(0.,0.,0.));
-        const auto circle=BRepAdaptor_Curve(rail).Circle();
-        const auto sweep=gp_Vec(circle.Axis().Direction()).Dot(shift);
-        sewing.Add(BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(circle.Position()),radius),
-            BRepAdaptor_Curve(rail).FirstParameter(),BRepAdaptor_Curve(rail).LastParameter(),
-            std::min(0.,sweep),std::max(0.,sweep)).Face());
-        sewing.Add(BRepBuilderAPI_MakeFace(wire({arc(shift),line(side,stop),
-            line(stop,end)})).Face());
-        sewing.Add(BRepBuilderAPI_MakeFace(wire({line(foot,q),line(q,side),
-            line(side,stop),line(stop,foot)})).Face());
-    }
-    sewing.Add(BRepBuilderAPI_MakeFace(wire({bottom,line(feet(3),result.stops[1]),
-        line(result.stops[1],outer[1]),line(outer[1],floor_contact[1]),
-        BRepBuilderAPI_MakeEdge(patch->VIso(0.)).Edge(),
-        line(floor_contact[0],outer[0]),line(outer[0],result.stops[0]),
-        line(result.stops[0],feet(1))})).Face());
-    const auto cylinder_wire=wire({bottom,line(feet(3),patch->Value(1.,1.)),
-        top,line(patch->Value(0.,1.),feet(1))});
-    const gp_Ax3 frame(axis_point,axis,gp_Dir(-(a+b)));
-    const occ::handle<Geom_Surface> cylinder=new Geom_CylindricalSurface(frame,radius);
-    const auto wall=BRepBuilderAPI_MakeFace(cylinder,cylinder_wire,true).Face();
+    const auto rail=arc(gp_Vec(0.,0.,0.));
+    const auto circle=BRepAdaptor_Curve(rail).Circle();
+    const auto sweep=gp_Vec(circle.Axis().Direction()).Dot(shift);
+    sewing.Add(BRepBuilderAPI_MakeFace(gp_Cylinder(gp_Ax3(circle.Position()),radius),
+        BRepAdaptor_Curve(rail).FirstParameter(),BRepAdaptor_Curve(rail).LastParameter(),
+        std::min(0.,sweep),std::max(0.,sweep)).Face());
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({arc(shift),connector_line(side,stop),
+        connector_line(stop,end)})).Face());
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({connector_line(foot,q),connector_line(q,side),
+        connector_line(side,stop),connector_line(stop,foot)})).Face());
+}
+
+void sew_curved_band(BRepBuilderAPI_Sewing& sewing,
+        const occ::handle<Geom_Surface>& surface,const TopoDS_Wire& boundary,double tolerance) {
+    const auto wall=BRepBuilderAPI_MakeFace(surface,boundary,true).Face();
     for(TopExp_Explorer it(wall,TopAbs_EDGE);it.More();it.Next()) {
         ShapeFix_Edge fix;
         fix.FixAddPCurve(TopoDS::Edge(it.Current()),wall,false,tolerance);
     }
     ShapeFix_Face fix(wall);fix.SetPrecision(tolerance);fix.Perform();
-    const auto band=BRepBuilderAPI_MakeFace(cylinder,BRepTools::OuterWire(fix.Face()),true).Face();
+    const auto band=BRepBuilderAPI_MakeFace(surface,BRepTools::OuterWire(fix.Face()),true).Face();
     for(TopExp_Explorer it(band,TopAbs_EDGE);it.More();it.Next())
         support_driven_fillet::precise_pcurve(TopoDS::Edge(it.Current()),band,tolerance);
     sewing.Add(band);
+}
+
+TopoDS_Solid close_corner(BRepBuilderAPI_Sewing& sewing) {
     sewing.Perform();
     if(sewing.NbFreeEdges()||sewing.NbMultipleEdges()||
-       sewing.SewedShape().ShapeType()!=TopAbs_SHELL)throw fail();
+       sewing.SewedShape().ShapeType()!=TopAbs_SHELL)throw connector_error();
     auto solid=BRepBuilderAPI_MakeSolid(TopoDS::Shell(sewing.SewedShape())).Solid();
-    if(!BRepLib::OrientClosedSolid(solid)||!BRepCheck_Analyzer(solid).IsValid())throw fail();
-    result.solid=solid;
+    if(!BRepLib::OrientClosedSolid(solid)||!BRepCheck_Analyzer(solid).IsValid())throw connector_error();
+    return solid;
+}
+
+MixedFilletCorner inclined_corner(const gp_Pnt& origin,const gp_Pnt& axis_point,
+        const gp_Dir& axis,const std::array<gp_Dir,2>& legs,
+        double radius,double tolerance) {
+    const gp_Vec up(axis);
+    gp_Vec n=gp_Vec(legs[0]).Crossed(gp_Vec(legs[1])).Normalized();
+    if(n.Dot(up)<0.)n.Reverse();
+    const auto radial=[&](const gp_Dir& leg) {
+        gp_Vec r=gp_Vec(leg).Crossed(up).Normalized();
+        if(r.Dot(gp_Vec(axis_point,origin))<0.)r.Reverse();
+        return r;
+    };
+    const auto a=radial(legs[0]),b=radial(legs[1]);
+    const auto strip=rolling_patch(origin,axis_point,up,a,b,n,n,radius);
+    MixedFilletCorner result;
+    BRepBuilderAPI_Sewing sewing(tolerance);
+    sewing.Add(BRepBuilderAPI_MakeFace(strip.surface,tolerance).Face());
+    std::array<gp_Pnt,2> floor_contact,outer;
+    for(int i=0;i<2;++i) {
+        floor_contact[i]=strip.surface->Value(i,0.);
+        sew_rolling_leg(sewing,strip,i,origin,legs[i],n,i==0?a:b,radius,
+            result.stops[i],outer[i]);
+    }
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({strip.bottom,connector_line(strip.feet[1],result.stops[1]),
+        connector_line(result.stops[1],outer[1]),connector_line(outer[1],floor_contact[1]),
+        BRepBuilderAPI_MakeEdge(strip.surface->VIso(0.)).Edge(),
+        connector_line(floor_contact[0],outer[0]),connector_line(outer[0],result.stops[0]),
+        connector_line(result.stops[0],strip.feet[0])})).Face());
+    const auto cylinder_wire=connector_wire({strip.bottom,connector_line(strip.feet[1],strip.surface->Value(1.,1.)),
+        strip.top,connector_line(strip.surface->Value(0.,1.),strip.feet[0])});
+    const gp_Ax3 frame(axis_point,axis,gp_Dir(-(a+b)));
+    const occ::handle<Geom_Surface> cylinder=new Geom_CylindricalSurface(frame,radius);
+    sew_curved_band(sewing,cylinder,cylinder_wire,tolerance);
+    result.solid=close_corner(sewing);
+    return result;
+}
+
+// A re-entrant wall runs into two roof faces whose crease continues one
+// of the two eaves. All four edges carry the same radius. The centre of
+// the rolling ball runs on the 2R cylinder and touches both offset roof
+// planes at the changeover. The three contact arcs bound a sphere there.
+struct RidgeCorner {
+    TopoDS_Solid solid;
+    std::array<gp_Pnt,3> stops;
+    gp_Dir slope_normal;
+};
+
+RidgeCorner ridge_corner(const gp_Pnt& origin,const gp_Pnt& axis_point,
+        const gp_Dir& wall,const std::array<gp_Dir,3>& rays,double radius,double tolerance) {
+    const gp_Vec up(wall),along(rays[1]),y(rays[2]);
+    const double sine=along.Dot(up);
+    if(sine<=0.||sine>=1.||!rays[0].IsOpposite(rays[2],1.e-9)||
+        std::abs(y.Dot(up))>1.e-9||std::abs(y.Dot(along))>1.e-9)
+        throw connector_error();
+    const auto x=(sine*up-along).Normalized();
+    if(axis_point.Distance(origin.Translated(-radius*(x+y)))>tolerance)
+        throw connector_error();
+    const double cosine=-along.Dot(x);
+    const auto slope=sine*x+cosine*up;
+    const double mx=.5*(1.+sine/(1.+cosine));
+    const auto m=mx*x+std::sqrt(1.-mx*mx)*y;
+    const auto center=axis_point.Translated(radius*(2.*m+up));
+    const double setback=gp_Vec(origin,center).Dot(y);
+    if(setback<=tolerance)throw connector_error();
+    RidgeCorner result;
+    result.slope_normal=gp_Dir(slope);
+    const auto crease=origin.Translated(setback*y);
+    result.stops[2]=crease;
+    BRepBuilderAPI_Sewing sewing(tolerance);
+    const gp_Ax3 frame(axis_point,wall,gp_Dir(-(x+y)));
+    const occ::handle<Geom_Surface> cylinder=new Geom_CylindricalSurface(frame,radius);
+    std::array<gp_Pnt,2> foot,end,contact,join;
+    std::array<TopoDS_Edge,2> bottom,roof;
+    for(int i=0;i<2;++i) {
+        const auto& radial=i==0?x:y;
+        const auto& normal=i==0?up:slope;
+        // The entire added cylindrical sector lies under the sloping roof.
+        const auto strip=rolling_patch(origin,axis_point,up,radial,m,normal,slope,radius);
+        sewing.Add(BRepBuilderAPI_MakeFace(strip.surface,tolerance).Face());
+        sew_rolling_leg(sewing,strip,0,origin,rays[i],normal,radial,radius,
+            result.stops[i],end[i]);
+        contact[i]=strip.surface->Value(0.,0.);
+        join[i]=strip.surface->Value(1.,0.);
+        foot[i]=strip.feet[0];
+        bottom[i]=strip.bottom;
+        roof[i]=BRepBuilderAPI_MakeEdge(strip.surface->VIso(0.)).Edge();
+        sew_curved_band(sewing,cylinder,connector_wire({strip.bottom,
+            connector_line(strip.feet[1],strip.surface->Value(1.,1.)),strip.top,
+            connector_line(strip.surface->Value(0.,1.),foot[i])}),tolerance);
+    }
+    const auto& stop=result.stops;
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({
+        connector_line(foot[0],stop[0]),connector_line(stop[0],end[0]),
+        connector_line(end[0],contact[0]),roof[0],connector_line(join[0],crease),
+        connector_line(crease,foot[0])})).Face());
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({bottom[0],bottom[1],
+        connector_line(foot[1],stop[1]),connector_line(stop[1],end[1]),
+        connector_line(end[1],contact[1]),roof[1],connector_line(join[1],crease),
+        connector_line(crease,foot[0])})).Face());
+    const auto arc=[&](const gp_Vec& a,const gp_Vec& b) {
+        return BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(
+            center.Translated(-radius*a),center.Translated(-radius*(a+b).Normalized()),
+            center.Translated(-radius*b)).Value()).Edge();
+    };
+    const auto crown=arc(up,slope);
+    sewing.Add(BRepBuilderAPI_MakeFace(connector_wire({crown,
+        connector_line(join[1],crease),connector_line(crease,join[0])})).Face());
+    // Put both poles and the parameter seam outside the contact triangle.
+    const gp_Ax3 sphere_frame(center,gp_Dir(up.Crossed(m)),gp_Dir(-(up+m)));
+    sew_curved_band(sewing,new Geom_SphericalSurface(sphere_frame,radius),
+        connector_wire({crown,arc(slope,m),arc(m,up)}),tolerance);
+    result.solid=close_corner(sewing);
     return result;
 }
 
@@ -2297,8 +2431,17 @@ Cutter make_cutter(const TopoDS_Edge& edge,
             if(generated.ShapeType()==TopAbs_FACE)
                 circular_faces.push_back(TopoDS::Face(generated));
     } else {
+        // A complete ring can be swept either way. Make its seam follow
+        // the face normal even when the source circle runs the other way
+        // (e.g. opposite lips of a bore). STEP readers can otherwise take
+        // the complementary region of the torus. Never reverse a partial arc.
+        auto sweep_axis=path.revolution_axis;
+        if(std::abs(path.sweep_angle-2.*std::numbers::pi)<1.e-12&&
+           path.first.Distance(path.last)<=tolerance&&
+           gp_Vec(path.first,source_center).Dot(gp_Vec(sweep_axis.Direction()))>tolerance)
+            sweep_axis.Reverse();
         BRepPrimAPI_MakeRevol revolution(section.Face(),
-            path.revolution_axis,
+            sweep_axis,
             path.sweep_angle+(first_extension+last_extension)/
                 path.path_radius,true);
         revolution.Build();
@@ -2416,6 +2559,80 @@ bool route_stays_in_retained_halfspace(
         if(minimum<-boundary_tolerance)return false;
     }
     return true;
+}
+
+// If both selected rounds overrun their shared planar land, the rolling
+// circle touches the two outside supports directly. For a prismatic land
+// with common end planes it is one cylinder, owned by both authored edges.
+std::optional<Cutter> consumed_land(const CutterJob& a,const CutterJob& b,
+        double radius,double tolerance) {
+    if(!a.material.IsSame(b.material))return {};
+    const auto side=[&](const TopoDS_Face& f) {
+        return f.IsSame(b.first_face)||f.IsSame(b.second_face);
+    };
+    if(side(a.first_face)==side(a.second_face))return {};
+    const auto& middle=side(a.first_face)?a.first_face:a.second_face;
+    const auto& first=side(a.first_face)?a.second_face:a.first_face;
+    const auto& last=middle.IsSame(b.first_face)?b.second_face:b.first_face;
+    const auto normal=[](const TopoDS_Face& face) {
+        const auto plane=BRepAdaptor_Surface(face).Plane();
+        auto n=plane.Axis().Direction();
+        if(!plane.Position().Direct())n.Reverse();
+        if(face.Orientation()==TopAbs_REVERSED)n.Reverse();
+        return gp_Vec(n);
+    };
+    const auto u=normal(first),v=normal(last),w=normal(middle);
+    const auto cosine=u.Dot(v);
+    if(std::abs(cosine)>=1.-1.e-10)return {};
+    const auto pa=edge_path(a.edge,tolerance),pb=edge_path(b.edge,tolerance);
+    const auto span=gp_Vec(pa.first,pa.last);
+    const auto axis=span.Normalized();
+    if(!pa.first_tangent.IsParallel(pb.first_tangent,1.e-10))return {};
+    const bool direct=axis.Dot(gp_Vec(pb.first,pb.last))>0.;
+    const auto start=direct?pb.first:pb.last,end=direct?pb.last:pb.first;
+    if(std::abs(gp_Vec(pa.first,start).Dot(axis))>tolerance||
+       std::abs(gp_Vec(pa.last,end).Dot(axis))>tolerance)return {};
+    const auto apex=pa.first.Translated((v-cosine*u)*
+        (gp_Vec(pa.first,start).Dot(v)/(1.-cosine*cosine)));
+    const auto center=apex.Translated(-radius*(u+v)/(1.+cosine));
+    const auto p=center.Translated(radius*u),q=center.Translated(radius*v);
+    // The land has to face outwards, lie wholly beyond the new arc
+    // and end strictly between the two contact lines.
+    if(gp_Vec(pa.first,apex).Dot(w)<=BRep_Tool::Tolerance(middle)||
+       gp_Vec(center,pa.first).Dot(w)<radius-tolerance||
+       gp_Vec(p,pa.first).Dot(v)<=tolerance||
+       gp_Vec(q,start).Dot(u)<=tolerance)return {};
+    int boundaries=0;
+    for(TopExp_Explorer it(middle,TopAbs_EDGE);it.More();it.Next()) {
+        const auto e=TopoDS::Edge(it.Current());
+        if(e.IsSame(a.edge)||e.IsSame(b.edge))continue;
+        if(BRepAdaptor_Curve(e).GetType()!=GeomAbs_Line)return {};
+        bool capped=false;
+        for(TopExp_Explorer faces(a.material,TopAbs_FACE);faces.More();faces.Next()) {
+            const auto face=TopoDS::Face(faces.Current());
+            if(face.IsSame(middle)||BRepAdaptor_Surface(face).GetType()!=GeomAbs_Plane||
+               !BRepAdaptor_Surface(face).Plane().Axis().Direction().IsParallel(
+                   pa.first_tangent,1.e-10))continue;
+            for(TopExp_Explorer edges(face,TopAbs_EDGE);edges.More();edges.Next())
+                if(edges.Current().IsSame(e))capped=true;
+        }
+        if(!capped)return {};
+        ++boundaries;
+    }
+    if(boundaries!=2)return {};
+    const auto mid=center.Translated(radius*(u+v).Normalized());
+    const auto arc=BRepBuilderAPI_MakeEdge(GC_MakeArcOfCircle(p,mid,q).Value()).Edge();
+    const auto wire=connector_wire({arc,connector_line(q,apex),connector_line(apex,p)});
+    BRepPrimAPI_MakePrism prism(BRepBuilderAPI_MakeFace(wire).Face(),span,false,true);
+    if(!prism.IsDone()||!BRepCheck_Analyzer(prism.Shape()).IsValid())return {};
+    Cutter result;
+    result.solid=prism.Shape();
+    result.has_analytic_domain=false;
+    result.source_jobs={0,1};
+    for(const auto& face:prism.Generated(arc))
+        if(face.ShapeType()==TopAbs_FACE)result.circular_faces.push_back(TopoDS::Face(face));
+    if(result.circular_faces.size()!=1)return {};
+    return result;
 }
 
 Cutter make_route_cutter(const std::vector<CutterJob>& jobs,
@@ -4158,6 +4375,17 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
         cutter.source_jobs={index};
         cutters[r]=std::move(cutter);
     }
+    if(jobs.size()==2&&cutters.size()==2&&!cutters[0].adds_material&&
+       !cutters[1].adds_material&&std::ranges::all_of(jobs,[&](const auto& job) {
+            return planar_job(job)&&BRepAdaptor_Curve(job.edge).GetType()==GeomAbs_Line;
+       })&&std::ranges::all_of(end_faces,[](const auto& end) {
+            return end.first.IsNull()&&end.last.IsNull();
+       })) {
+        if(auto merged=consumed_land(jobs[0],jobs[1],radius,tolerance)) {
+            cutters.clear();
+            cutters.push_back(std::move(*merged));
+        }
+    }
     // Every selected fragment owns its exact tool.  Adjacent fragments may
     // change support faces and CUT/FUSE sense at their stable shared vertex;
     // forcing equal endpoint profiles would incorrectly reject a legitimate
@@ -4208,7 +4436,7 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
     const double node_angular_tolerance=std::max(1.0e-9,tolerance);
     for(const auto& node:selected_nodes) {
         if(node.jobs.size()<2)continue;
-        if(node.jobs.size()>3)
+        if(node.jobs.size()>4)
             throw std::invalid_argument(
                 "ZIMA Fillet supports only two- or three-branch nodes");
         std::vector<gp_Dir> directions;
@@ -4225,6 +4453,54 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             }))
             throw std::invalid_argument(
                 "ZIMA Fillet node has no signed branch tool");
+        if(node.jobs.size()==4) {
+            const auto unsupported=[] {return std::invalid_argument(
+                "ZIMA Fillet supports only two- or three-branch nodes");};
+            const auto adding=[&](auto j) {return *job_adds_material[j];};
+            if(std::ranges::count_if(node.jobs,adding)!=1||
+               !std::ranges::all_of(node.jobs,[&](auto j) {
+                   return planar_job(jobs[j])&&job_is_single_route[j]&&
+                       jobs[j].material.IsSame(jobs[node.jobs.front()].material)&&
+                       BRepAdaptor_Curve(jobs[j].edge).GetType()==GeomAbs_Line;
+               }))throw unsupported();
+            const auto wall=*std::ranges::find_if(node.jobs,adding);
+            std::optional<NodeTerminalAxis> terminal;
+            for(const auto& cutter:cutters)
+                if(std::ranges::find(cutter.source_jobs,wall)!=cutter.source_jobs.end())
+                    terminal=terminal_axis(wall,node.vertex,cutter);
+            if(!terminal)throw unsupported();
+            const auto up=node_outgoing_tangent(jobs[wall].edge,node.vertex,tolerance);
+            std::array<std::size_t,3> ordered{wall,wall,wall};
+            std::array<gp_Dir,3> rays;
+            for(std::size_t i=0;i<4;++i) {
+                const auto j=node.jobs[i];
+                if(j==wall)continue;
+                const auto touches=[&](const TopoDS_Face& f) {
+                    return f.IsSame(jobs[wall].first_face)||f.IsSame(jobs[wall].second_face);
+                };
+                const int slot=!(touches(jobs[j].first_face)||touches(jobs[j].second_face))
+                    ?2:std::abs(up.Dot(directions[i]))<=1.e-9?0:1;
+                if(ordered[slot]!=wall)throw unsupported();
+                ordered[slot]=j;
+                rays[slot]=directions[i];
+            }
+            const auto origin=BRep_Tool::Pnt(node.vertex);
+            const auto corner=ridge_corner(origin,terminal->center,up,rays,radius,tolerance);
+            for(auto& cutter:cutters) {
+                for(const auto j:cutter.source_jobs) {
+                    if(std::ranges::find(node.jobs,j)==node.jobs.end())continue;
+                    const auto k=std::ranges::find(ordered,j)-ordered.begin();
+                    const auto& at=j==wall?origin:corner.stops[k];
+                    const auto& normal=j==wall?corner.slope_normal:rays[k];
+                    const auto trim=BRepBuilderAPI_MakeFace(gp_Pln(at,normal)).Face();
+                    clip_fillet_tool(cutter.solid,cutter.circular_faces,trim,
+                        at.Translated(radius*gp_Vec(normal)),tolerance);
+                }
+            }
+            has_mixed_node=true;
+            node_connectors.push_back({corner.solid,std::nullopt,node.jobs,false});
+            continue;
+        }
         const bool adds_material=
             *job_adds_material[node.jobs.front()];
         if(std::ranges::any_of(node.jobs,[&](const auto job) {
@@ -4295,7 +4571,8 @@ OcctPlanarEdgeFilletResult occt_planar_edge_fillet(
             node_connectors.push_back(
                 make_fillet_corner_connector(node.vertex,
                     {directions[0],directions[1],directions[2]},
-                    radius,tolerance,node.jobs,adds_material));
+                    radius,tolerance,node.jobs,adds_material,
+                    std::ranges::all_of(node.jobs,[&](auto job){return planar_job(jobs[job]);})));
         else {
             const auto& material=jobs[node.jobs.front()].material;
             if(std::ranges::any_of(node.jobs,[&](const auto job) {

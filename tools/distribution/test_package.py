@@ -12,6 +12,31 @@ import zipfile
 import package
 
 
+class FactoryStagingTests(unittest.TestCase):
+    def test_temporary_part_links_and_private_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, runtime = root / 'source', root / 'runtime'
+            source.mkdir()
+            (source / 'part.prtz').write_bytes(b'body')
+            (source / 'config.ini').write_bytes(b'original')
+            shutil.copytree(source, runtime, copy_function=package.stage_factory_file)
+            (runtime / 'config.ini').write_bytes(b'private')
+            self.assertEqual((source / 'config.ini').read_bytes(), b'original')
+            with patch.object(package.os, 'link', side_effect=OSError) as link:
+                package.stage_factory_file(source / 'part.prtz', runtime / 'copy.prtz')
+                link.assert_called_once()
+            self.assertFalse((runtime / 'copy.prtz').samefile(source / 'part.prtz'))
+            with zipfile.ZipFile(root / 'test.zip', 'w') as archive:
+                for path in (source, runtime):
+                    archive.write(path / 'part.prtz', path.name + '/part.prtz')
+            shutil.rmtree(source)
+            with zipfile.ZipFile(root / 'test.zip') as archive:
+                for name in ('source', 'runtime'):
+                    self.assertEqual(archive.read(name + '/part.prtz'), b'body')
+            self.assertEqual((runtime / 'copy.prtz').read_bytes(), b'body')
+
+
 class SolidWorksReaderTests(unittest.TestCase):
     def test_verify_deployed_reader(self):
         with tempfile.TemporaryDirectory() as tmp:
