@@ -17,6 +17,18 @@
                 assembly_doc.sketch_containers.push_back(feature);
                 assembly_doc.history_order.push_back({assembly::AssemblyDocument::HistoryKind::Sketch,feature.id});
             }
+            const auto example=qEnvironmentVariable("ZIMA_VERIFY_FRAME_EXAMPLE");
+            if(!example.isEmpty())assembly_doc=assembly::AssemblyDocument::load(std::filesystem::path(example.toStdWString()));
+            else if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_FEATURE")){
+                auto& sk=assembly_doc.sketches.front();
+                auto f=document::PartDocument::create_feature_container(sk.id);
+                f.feature.type=document::FeatureType::Sketch;
+                f.combine_mode=document::CombineMode::Subtract;
+                sk.owner_container_id=f.id;
+                assembly_doc.sketch_containers.erase(assembly_doc.sketch_containers.begin());
+                assembly_doc.cuts.push_back({f,{}});
+                assembly_doc.history_order.front()={assembly::AssemblyDocument::HistoryKind::Cut,f.id};
+            }
             const auto file=directory/"planar-frame.asmz";assembly_doc.save(file);
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open frame example");flush();
             auto* owner=window.workspace_.open_assembly(window.workspace_.active_document_id());
@@ -103,10 +115,56 @@
                 };
                 const auto& a=assembly_doc.sketches.front();
                 const auto& b=assembly_doc.sketches.back();
-                tree_pick(a.owner_container_id,"assembly-sketch-container");
+                const auto* role=assembly_doc.find_cut(a.owner_container_id)?"assembly-cut":"assembly-sketch-container";
+                tree_pick(a.owner_container_id,role);
                 check(refs->rowCount()==2,"Assembly sketch container not selected");
                 tree_pick(a.id,"assembly-sketch");
                 check(refs->rowCount()==2,"Duplicate assembly sketch selection");
+                if(!route){
+                    d->reject();flush();
+                    window.selection_filter_combo_->setCurrentIndex(int(start_filter));flush();
+                    const auto verify_preselection=[&]{
+                        window.findChild<QAction*>("frameLayoutAction")->trigger();flush();
+                        d=window.findChild<QDialog*>("frameLayoutDialog");
+                        refs=d?d->findChild<QTableWidget*>("frameSketchReferences"):nullptr;
+                        check(refs&&refs->rowCount()==2,"Frame preselection lost");
+                        d->reject();flush();
+                    };
+                    tree_pick(a.owner_container_id,role);verify_preselection();
+                    window.tree_->clearSelection();view->clear_selection();
+                    window.selection_filter_combo_->setCurrentIndex(int(viewer::SelectionFilter::Faces));flush();
+                    window.show_frame_layout();flush();
+                    d=window.findChild<QDialog*>("frameLayoutDialog");
+                    refs=d->findChild<QTableWidget*>("frameSketchReferences");
+                    clicks.clear();pick(a.id);
+                    check(refs->rowCount()==2,"Frame sketch click failed");
+                    d->reject();flush();
+                    window.selection_filter_combo_->setCurrentIndex(int(start_filter));flush();
+                    pick(a.id);verify_preselection();
+                    window.tree_->clearSelection();view->clear_selection();
+                    window.selection_filter_combo_->setCurrentIndex(int(viewer::SelectionFilter::Faces));flush();
+                    window.show_frame_layout();flush();
+                    d=window.findChild<QDialog*>("frameLayoutDialog");
+                    refs=d->findChild<QTableWidget*>("frameSketchReferences");
+                    pick(a.id);
+                    if(!example.isEmpty()){
+                        auto* members=d->findChild<QTreeWidget*>("frameSources")->topLevelItem(0);
+                        check(members->childCount()==int(a.segments.size()+a.arcs.size()),"Lost frame members");
+                        std::cout<<"Frame sketch selected, members "<<members->childCount()<<std::endl;
+                        check(owner->session.revision()==before,"Frame selection edited source");
+                        choose40(d);d->findChild<QPushButton*>("frameAssignAll")->click();flush();
+                        QPointer<QDialog> pending=d;
+                        d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                        if(pending)throw std::runtime_error(d->findChild<QLabel*>("frameStatus")->text().toStdString());
+                        const auto& built=owner->session.document();
+                        check(built.frames.size()==1&&built.components.size()==7,"Real frame output");
+                        built.save(file);
+                        const auto cold=assembly::AssemblyDocument::load(file);
+                        check(cold.frames.front().positions.size()==7,"Frame lost members");
+                        check(owner->session.undo()&&owner->session.redo(),"Frame Undo/Redo");
+                        return 0;
+                    }
+                }
                 tree_pick(b.id,"assembly-sketch");
                 check(refs->rowCount()==3,"Missing second assembly sketch");
                 d->reject();flush();
@@ -121,6 +179,7 @@
                 clicks.clear();
                 check(owner->session.revision()==before,"Source selection mutated Assembly");
                 std::cout<<"Assembly sketch tree and view selection passed"<<std::endl;
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_FEATURE"))return 0;
             }
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT")){
                 auto& session=owner->session;

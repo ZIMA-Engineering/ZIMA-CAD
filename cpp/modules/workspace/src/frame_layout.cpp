@@ -84,7 +84,11 @@ double Member::rim_reach(int end,double across,double depth) const {
     const auto radial=angle==0.?across:across*std::cos(angle)+depth*std::sin(angle);
     double reach=reach_mm[end]+slope[end]*radial;
     if(const auto& plane=second_cut[end])reach=std::min(reach,plane->reach+plane->slope*across);
-    if(circular_cut[end])return circular_cut[end]->reach(across);
+    if(const auto& arc=circular_cut[end]){
+        const double limit=arc->reach(across);
+        if(const auto& plane=second_cut[end])return std::min(limit,plane->reach+plane->slope*across);
+        return limit;
+    }
     if(const auto& cope=copes[end]){
         const auto d=cope->depth_sign*(depth-cope->depth_shift);
         double near=0.;
@@ -209,6 +213,24 @@ Layout prepare(std::span<const Line> lines,bool routing){
         if(std::ranges::any_of(n.sources,[&](auto j){return lines[j].arc.sweep!=0.;})){
             // Square, radial end faces meet exactly at a tangent transition.
             // Never silently cut an oblique intersection on a chord.
+            // One continuous arch, a radial post and two flanking braces.
+            // Retain the single authored rail and post. Both diagonals must
+            // stop at the nearer of the post side and the circular seat.
+            if(!routing&&continuous[i]==1&&n.sources.size()==4&&lines[*n.through].arc.sweep){
+                const auto radial=dimension_unit(dimension_sub(lines[*n.through].arc.center,n.location));
+                const auto across=dimension_cross(g.normal,radial);
+                int left=0,right=0;
+                for(auto j:n.sources)if(j!=*n.through&&!lines[j].arc.sweep){
+                    const auto ray=dimension_scale(direction(lines[j]),g.stations[j].front()==i?1.:-1.);
+                    if(dimension_dot(radial,ray)<=angular)continue;
+                    const auto x=dimension_dot(across,ray);
+                    if(std::abs(x)<=angular)n.crown_post=j;
+                    else if(x>0.)++right;
+                    else ++left;
+                }
+                if(n.crown_post&&left==1&&right==1){n.kind=Joint::Tee;continue;}
+                n.crown_post.reset();
+            }
             n.kind=Joint::Manual;n.through.reset();
             if(n.sources.size()==2&&!continuous[i]){
                 const auto ray=[&](auto j){
@@ -508,9 +530,26 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 // The selected circular branch must cover the whole section.
                 if(r<=std::abs(y)+half+tolerance_mm||std::abs(c)<=tolerance_mm){m.manual=true;continue;}
                 const Member::EndCircle cut{m.reach_mm[end]-c,y,r,side};
+                if(node.crown_post&&key.source!=*node.crown_post){
+                    const auto& post=members[*node.crown_post];
+                    const double cosine=dimension_dot(inward,post.transverse);
+                    if(std::abs(cosine)<=angular||m.copes[end]||post.settings.section.tube()){
+                        m.manual=true;continue;
+                    }
+                    const auto h=m.reach_mm[end]-(.5*width(post.settings)+node.gap_mm)/std::abs(cosine);
+                    const auto slope=dimension_dot(m.transverse,post.transverse)/cosine;
+                    // Inside the arch the circular reach is concave. A plane
+                    // below both ends is therefore sufficient on its own.
+                    if(h-half*slope<=cut.reach(-half)&&h+half*slope<=cut.reach(half)){
+                        m.reach_mm[end]=h;m.slope[end]=slope;continue;
+                    }
+                    const auto y0=std::clamp(cut.across-slope*r/std::hypot(1.,slope),-half,half);
+                    if(h+slope*y0<cut.reach(y0)-tolerance_mm)
+                        m.second_cut[end]=Member::EndPlane{h,slope};
+                }
                 if(!m.copes[end]){
                     m.circular_cut[end]=cut;
-                    m.reach_mm[end]=cut.reach(0.);
+                    m.reach_mm[end]=m.rim_reach(end,0.,0.);
                 }
                 const auto& stops=g.stations[other];
                 if(id==stops.front()||id==stops.back()){
@@ -640,6 +679,17 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
                 std::vector<double> samples{-half,half};
                 if(cut){
                     if(std::abs(cut->across)<half)samples.push_back(cut->across);
+                    if(const auto& plane=m.second_cut[e]){
+                        // Exact line/circle breakpoints for the preview outline.
+                        const double h=plane->reach+plane->slope*cut->across-cut->axial;
+                        const double q=1.+plane->slope*plane->slope;
+                        const double delta=std::sqrt(std::max(0.,q*cut->radius*cut->radius-h*h));
+                        for(double d:{-delta,delta}){
+                            const double y=cut->across+(d-plane->slope*h)/q;
+                            if(std::abs(y)<half&&std::abs(cut->reach(y)-plane->reach-plane->slope*y)<tolerance_mm)
+                                samples.push_back(y);
+                        }
+                    }
                     for(int i=1;i<8;++i)samples.push_back(std::lerp(-half,half,i/8.));
                 }else if(const auto& plane=m.second_cut[e]){
                     const auto y=(plane->reach-m.reach_mm[e])/(m.slope[e]-plane->slope);

@@ -369,6 +369,42 @@ void brace(){
     near(m.blank_mm(),40.-20.*std::sqrt(2.));
 }
 void junctions(){
+    // Three separate straight pieces meeting in a T keep their identities.
+    for(int reverse=0;reverse<8;++reverse){
+        std::array bars{segment(0,{}, {-500,0,0}),segment(1,{}, {500,0,0}),segment(2,{}, {0,500,0})};
+        for(int j=0;j<3;++j)if(reverse&(1<<j))std::swap(bars[j].a,bars[j].b);
+        auto g=prepare(bars);
+        check(node(g,Joint::Radial).sources.size()==3);
+        auto m=solve(g,shs);
+        check(m.size()==3);
+        for(const auto& part:m)check(!part.manual);
+    }
+    for(int reverse=0;reverse<16;++reverse){
+        const Point top{0,1000,0};
+        std::array bars{segment(0,{2000,-1000,0},{-2000,-1000,0}),segment(1,top,{}),
+                        segment(2,top,{-1500,0,0}),segment(3,top,{1500,0,0})};
+        bars[0].arc={{0,-1000,0},{0,0,1},std::numbers::pi};
+        for(int j=0;j<4;++j)if(reverse&(1<<j))std::swap(bars[j].a,bars[j].b);
+        if(reverse&1)bars[0].arc.sweep*=-1.;
+        auto g=prepare(bars);
+        auto& crown=node(g,Joint::Tee);
+        check(crown.through==0&&crown.crown_post==1);
+        for(double gap:{0.,1.5}){
+            crown.gap_mm=gap;
+            const auto m=solve(g,shs);
+            for(int j=1;j<=3;++j){
+                const int end=bool(reverse&(1<<j));
+                check(!m[j].manual&&m[j].circular_cut[end]&&bool(m[j].second_cut[end])==(j!=1));
+                for(double y=-20.;y<=20.;y+=.5){
+                    const auto p=dimension_add(dimension_add(m[j].midpoint,dimension_scale(m[j].transverse,y)),
+                        dimension_scale(m[j].tangent,(end?1.:-1.)*m[j].rim_reach(end,y,0.)));
+                    const auto arch=1980.-gap-std::hypot(p.x,p.y+1000.);
+                    const auto post=j==1?100.:std::abs(p.x)-20.-gap;
+                    near(std::min(arch,post),0.);
+                }
+            }
+        }
+    }
     for(double angle:{.96,1.5707963267948966,2.1})for(bool flip:{false,true})for(bool short_tip:{false,true}){
         const auto ray=[](double a){return Point{800*std::cos(a),800*std::sin(a),0};};
         const auto inside=ray(angle*(short_tip?.15:.5));

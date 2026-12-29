@@ -1595,7 +1595,7 @@ public:
     void pick_tree(QTreeWidgetItem* item){
         if(!item||!isEnabled()||active<0)return;
         const auto role=item->data(0,Qt::UserRole+3).toString();
-        if(role=="assembly-sketch-container"||role=="part-container"){
+        if(role=="assembly-sketch-container"||role=="assembly-cut"||role=="part-container"){
             // A feature row owns the container ID. Only its direct Sketch child
             // has the native ID used by the View and the frame definition.
             const auto child_role=role=="part-container"?"part-sketch":"assembly-sketch";
@@ -2354,6 +2354,14 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
         selection_filter_combo_->setCurrentIndex(int(filter));
         viewer_->set_selection_filter(filter);
     };
+    // Capture the ordinary selection before installing the command filter.
+    // Reuse the same occurrence-scoped source checks for preselection.
+    if(frame_id.empty()&&!routing){
+        const auto rows=tree_->selectedItems();
+        if(!rows.empty()){
+            for(auto* row:rows)dialog->pick_tree(row);
+        }else if(const auto c=viewer_->confirmed_candidate())dialog->pick(*c);
+    }
     viewer_->clear_selection();
     if(previous_filter!=viewer::SelectionFilter::Curves)set_filter(viewer::SelectionFilter::All);
     connect(tree_,&QTreeWidget::itemClicked,dialog,[this,dialog](QTreeWidgetItem* item,int){

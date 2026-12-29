@@ -456,7 +456,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.angle_degrees=blank[end]/m.bend_radius_mm*180./std::numbers::pi;
             continue;
         }
-        if(const auto& arc=m.circular_cut[end]){
+        if(const auto& arc=m.circular_cut[end];arc&&!m.second_cut[end]){
             const double half=.5*m.settings.width();
             side.length=std::max({arc->reach(-half),arc->reach(half),arc->reach(std::clamp(arc->across,-half,half))})+1.;
             continue;
@@ -485,6 +485,12 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
             side.targets.push_back({EndTargetKind::Plane,{plane.entity_id,"plane",{}},plane.name});
             part.constructions.push_back(std::move(plane));
         };
+        if(m.circular_cut[end]){
+            // First clip the diagonal to the post plane. The usual arch
+            // subtraction below then removes only the protruding corner.
+            add_limit(*m.second_cut[end]);
+            continue;
+        }
         add_limit({m.reach_mm[end],m.slope[end]});
         if(m.second_cut[end]){
             add_limit(*m.second_cut[end]);

@@ -16,9 +16,9 @@ namespace zima::workspace::truss {
 namespace {
 [[noreturn]] void unavailable(){throw std::invalid_argument("Unavailable truss sketch");}
 
-template<class Accept>
+template<class Owner,class Accept>
 std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
-    const std::vector<document::HistoryContainer>& owners, const Occurrence& source,
+    Owner resolve_owner, const Occurrence& source,
     const std::vector<kernel::KernelRigidPlacement>& frames, double mm, bool frame_normals, Accept accept) {
     std::vector<SketchInput> result;
     std::vector<kernel::ModelEnvelope> transforms;
@@ -27,13 +27,12 @@ std::vector<SketchInput> extract(const std::vector<sketcher::Sketch>& sketches,
     for(const auto& sketch:sketches) {
         if(sketch.suppressed || (sketch.segments.empty()&&sketch.arcs.empty()) ||
            std::ranges::any_of(sketch.external_references,[](const auto& r){return r.broken;}))continue;
-        if(!sketch.owner_container_id.empty()){
-            const auto owner=std::ranges::find(owners,sketch.owner_container_id,&document::HistoryContainer::id);
-            if(owner==owners.end()||owner->suppressed||!owner->placement.reference_valid)continue;
-        }
+        const auto* owner=sketch.owner_container_id.empty()?nullptr:resolve_owner(sketch);
+        if(!sketch.owner_container_id.empty()&&(!owner||owner->suppressed||!owner->placement.reference_valid))continue;
         auto body=kernel::annotation_frame({},{});
         SketchInput input{sketch.name,sketch.id,{},sketch.owner_container_id,{},{},{}};
         if(!accept(sketch,body,input))continue;
+        if(frame_normals&&owner&&!owner->name.empty())input.name=owner->name;
         // Transform directions without subtracting large world coordinates.
         const auto rotate=[](const auto& frame,Point p){
             using namespace kernel;
@@ -172,12 +171,20 @@ static std::vector<SketchInput> collect_sketches(const Workspace& live,const std
         if(source.document!=root)unavailable();
         if(assembly){
             const auto& top=refreshed?*refreshed:assembly->session.document();
-            return extract(top.sketches,top.sketch_containers,source,frames,
-                document::length_unit_mm(top.document_units.at("Length")),scope==SourceScope::Frame,[&](const auto& sketch,auto&,SketchInput& input){
-                    if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
-                        const auto owner=std::ranges::find(top.sketch_containers,sketch.owner_container_id,&document::HistoryContainer::id);
-                        if(owner!=top.sketch_containers.end()&&!owner->name.empty())input.name=owner->name;
-                    }
+            // A standalone Sketch can also occupy a feature row in Assembly
+            // history. A material operation's private profile is never a frame input.
+            const auto resolve=[&](const auto& sk)->const document::HistoryContainer*{
+                if(const auto* owner=top.find_sketch_container(sk.owner_container_id))return owner;
+                if(scope!=SourceScope::Frame)return nullptr;
+                const auto* cut=top.find_cut(sk.owner_container_id);
+                if(!cut||cut->definition.feature_kind!=document::FeatureKind::Feature||
+                   cut->definition.feature.type!=document::FeatureType::Sketch||
+                   cut->definition.feature.sketch_id!=sk.id||!cut->target_occurrence_ids.empty()||
+                   cut->reference_result->calculation_errors.contains(cut->definition.id))return nullptr;
+                return &cut->definition;
+            };
+            return extract(top.sketches,resolve,source,frames,
+                document::length_unit_mm(top.document_units.at("Length")),scope==SourceScope::Frame,[&](const auto& sketch,auto&,SketchInput&){
                     return top.history_visible(sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id);
                 });
         }
@@ -204,7 +211,7 @@ static std::vector<SketchInput> collect_sketches(const Workspace& live,const std
     if(!part||part->document_id!=source.document)unavailable();
     const auto mm=document::length_unit_mm(part->document_units.at("Length"));
     if(assembly&&document::length_unit_mm(assembly->session.document().document_units.at("Length"))!=mm)unavailable();
-    auto choices=extract(part->sketches,part->history,source,frames,mm,scope==SourceScope::Frame,[&](const auto& sketch,auto& frame,SketchInput& input){
+    auto choices=extract(part->sketches,[&](const auto& sk){return part->find_container(sk.owner_container_id);},source,frames,mm,scope==SourceScope::Frame,[&](const auto& sketch,auto& frame,SketchInput& input){
         const auto& owner=sketch.owner_container_id.empty()?sketch.id:sketch.owner_container_id;
         if(part->reference_errors.contains(owner)||part->reference_errors.contains(sketch.id))return false;
         if(scope==SourceScope::Frame&&!sketch.owner_container_id.empty()){
@@ -213,7 +220,6 @@ static std::vector<SketchInput> collect_sketches(const Workspace& live,const std
             if(!container||(container->feature_kind!=document::FeatureKind::Sketch&&
                     !(container->feature_kind==document::FeatureKind::Feature&&
                       container->feature.type==document::FeatureType::Sketch)))return false;
-            if(!container->name.empty())input.name=container->name;
         }
         if(const auto* body=part->body_owner_for_object(owner)){
             if(body->suppressed||!body->scope.placement.reference_valid)return false;

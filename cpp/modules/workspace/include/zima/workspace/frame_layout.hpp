@@ -40,6 +40,7 @@ struct Node {
     std::optional<std::size_t> extended; // At a two-end corner, this source reaches the outside of its peer.
     std::size_t station{}; // Two complementary arcs can share both endpoints.
     std::optional<std::size_t> corner_arc; // Terminal line/arc junction, through by default.
+    std::optional<std::size_t> crown_post; // Radial post between two braces under a continuous arch.
     void set_arc_mitre(bool enabled){
         kind=enabled?Joint::Mitre:Joint::Tee;
         through=enabled?std::nullopt:corner_arc;
