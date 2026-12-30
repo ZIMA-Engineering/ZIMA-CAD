@@ -1,5 +1,6 @@
 #include "../model_tree.hpp"
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <cstdio>
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/component_copy.hpp>
@@ -286,7 +287,19 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         if(own_view&&viewer_&&viewer_->isVisible()&&!write_model_thumbnail(path,frame,file_manager_tabs_))
             state_->setText(tr("Dokument je uložen, ale miniaturu nelze vytvořit."));
     };
+    // Keep the existing elapsed-time overlay and present this operation's
+    // phase above the frozen frame, also during synchronous preparation.
+    const auto place_progress=[this] {
+        const auto width=std::min(620,std::max(1,viewer_->width()-24));
+        operation_progress_->setGeometry(QRect(viewer_->mapTo(this,QPoint((viewer_->width()-width)/2,12)),
+            QSize(width,operation_progress_->height())));
+        operation_progress_->show();
+        operation_progress_->raise();
+    };
+    const auto retire=qScopeGuard([this]{operation_progress_->hide();});
     begin_status_operation(tr("Ukládám sestavu %1…").arg(QFileInfo(path).fileName()),true);
+    place_progress();
+    operation_progress_->repaint();
     std::optional<workspace::DocumentSave> pending;
     try {pending=workspace::prepare_document_save_if_needed(
         workspace_,id,std::filesystem::u8path(path.toStdString()));}
@@ -298,11 +311,26 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
     phase("prepared");
     if(!pending){thumbnail();finish_status_operation(tr("Sestava uložena: %1").arg(QFileInfo(path).fileName()));return;}
     try {
-        update_status_operation(
-            tr("Zapisuji komponenty, vazby a uloženou geometrii…"), -1, 0);
         auto job = std::move(*pending);
-        const auto saved = run_background_task([job = std::move(job)] { return job.write(); });
+        std::size_t total=0;
+        static_cast<void>(job.allows_targets([&](const auto&){++total;return true;}));
+        std::atomic_size_t written{};
+        QTimer poll;
+        const auto writing=[&] {
+            const auto done=written.load(std::memory_order_relaxed);
+            const auto message=tr("Writing files · %1/%2").arg(done).arg(total);
+            // Do not pump a nested event loop from this timer.
+            operation_progress_->setProperty("operationMessage",message);
+            operation_progress_->setFormat(ui::operation_elapsed_text(message,
+                ui::operation_elapsed_milliseconds(*operation_activity_)));
+            place_progress();
+        };
+        connect(&poll,&QTimer::timeout,this,writing);
+        writing();poll.start(125);
+        const auto saved = run_background_task([job = std::move(job),&written] { return job.write(&written); });
+        poll.stop();
         phase("written");
+        update_status_operation(tr("Aktualizuji stav dokumentu…"));
         if (!workspace::complete_document_save(workspace_, saved))
             throw std::runtime_error(tr("Uložený dokument byl mezitím zavřen nebo změnil cestu.").toStdString());
         phase("completed");
@@ -310,7 +338,6 @@ void AssemblyWorkspaceWindow::save_active_assembly() {
         phase("thumbnail");
         change_working_directory(workspace_.open_assembly(id)->path.parent_path());
         phase("directory");
-        update_status_operation(tr("Aktualizuji stav dokumentu…"));
         refresh_tabs();
         phase("tabs");
         finish_status_operation(tr("Sestava uložena: %1").arg(

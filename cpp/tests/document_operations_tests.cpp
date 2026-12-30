@@ -420,6 +420,77 @@ int main() {
             require(imported.remove(top_id)&&imported.displayed_document_id()==other_id&&
                 imported.active_document_id()==other_id,"Close chose the in-place source over a visible tab");
         }
+        {
+            // A single plan over an imported tree captures the workspace just
+            // once, even when both branches require private publication.
+            Workspace imported;
+            auto root=assembly::AssemblyDocument::create_default();
+            const auto root_path=directory/"branches.asmz";
+            auto unrelated=document::PartDocument::create_default();
+            imported.add_part(unrelated);
+            std::string first;
+            for(int i=0;i<2;++i) {
+                auto leaf=document::PartDocument::create_default();
+                if(!i)first=leaf.document_id;
+                const auto leaf_path=directory/("branch-"+std::to_string(i)+".prtz");
+                auto child=assembly::AssemblyDocument::create_default();
+                const auto child_path=directory/("branch-"+std::to_string(i)+".asmz");
+                child.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+                    "Leaf",leaf.document_id,leaf_path,{}));
+                if(i)child.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+                    "Shared",first,directory/"branch-0.prtz",{}));
+                root.components.push_back(assembly::AssemblyDocument::create_assembly_occurrence(
+                    "Branch",child.document_id,child_path,child));
+                imported.add_part(leaf,{},leaf_path);
+                imported.open_part(leaf.document_id)->background_import_source=true;
+                imported.add_assembly(child,child_path);
+                imported.open_assembly(child.document_id)->background_import_source=true;
+            }
+            imported.add_assembly(root,root_path);
+            const auto identity=imported.open_part(unrelated.document_id)->runtime_identity;
+            const auto before=identity.use_count();
+            const auto plan=prepare_document_save(imported,root.document_id,root_path);
+            require(identity.use_count()==before+1,"Nested Save copied unrelated models per branch");
+            std::size_t expected=0;
+            require(plan.allows_targets([&](const auto&){++expected;return true;})&&expected==5,
+                "Nested Save plan omitted a source");
+            std::atomic_size_t written{};
+            auto edit=imported.open_part(first)->session.document();
+            edit.name="after capture";
+            imported.open_part(first)->session.commit(edit,{});
+            const auto receipt=plan.write(&written);
+            require(written.load()==expected&&complete_document_save(imported,receipt),
+                "Nested Save progress or receipt mismatch");
+            written.store(0);
+            static_cast<void>(plan.write(&written));
+            require(written.load()==expected,"Repeated plan execution reused writes or wrote a shared source twice");
+            require(document_needs_save(imported,root.document_id)&&document_needs_save(imported,first),
+                "Nested Save cleared an intervening edit");
+            require(complete_document_save(imported,prepare_document_save(imported,root.document_id,root_path).write())
+                &&!prepare_document_save_if_needed(imported,root.document_id,root_path),
+                "Nested Save did not settle after the pending edit");
+            const auto reopened=assembly::AssemblyDocument::load(root_path);
+            require(reopened.components.size()==2&&reopened.components.front().nested_snapshot.size()==1
+                &&reopened.components.front().nested_snapshot.front().source_document_id==first
+                &&reopened.components.back().nested_snapshot.size()==2
+                &&reopened.components.back().nested_snapshot.back().source_document_id==first,
+                "Nested Save lost the leaf identity");
+        }
+        {
+            Workspace many;
+            for(int i=0;i<130;++i)many.add_part(document::PartDocument::create_default());
+            const auto part_id=[](const auto& state){return std::get<PartState>(state).session.document().document_id;};
+            auto& states=many.documents();
+            const auto a=part_id(states.front()),b=part_id(states.back());
+            require(many.find(a)==&states.front()&&many.find(b)==&states.back(),"Large workspace source lookup failed");
+            std::swap(states.front(),states.back());
+            require(many.find(a)==&states.back()&&many.find(b)==&states.front(),"Lookup reused an obsolete model slot");
+            states.pop_back();
+            require(!many.find(a)&&many.find(b)==&states.front(),"Lookup retained a closed model");
+            const auto copy=many.snapshot_assembly_save_sources();
+            require(copy.find(b)==&copy.documents().front()&&many.find(b)==&states.front(),
+                "Lookup returned another workspace's model");
+        }
         // Deep activation opens only the editable source. None of the four
         // intermediate Assemblies has a session or tab in this workspace.
         for(const bool edit_part:{true,false}) {

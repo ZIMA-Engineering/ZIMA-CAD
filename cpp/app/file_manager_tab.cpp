@@ -201,11 +201,25 @@ protected:
 };
 
 bool path_belongs_to(const QString& path,const QString& root);
+// The tree only exposes directory names and icons. Qt asks for an icon
+// and a MIME description even for excluded files on each watcher update.
+// Let the independent file list handle files, without reading their content.
+class DirectoryIcons final : public QObject, public QFileIconProvider {
+public:
+    using QObject::QObject;
+    using QFileIconProvider::icon;
+    QIcon icon(const QFileInfo& entry) const override {
+        return entry.isDir()?QFileIconProvider::icon(entry):QIcon{};
+    }
+    QString type(const QFileInfo&) const override { return {}; }
+};
+
 // QFileSystemModel owns the asynchronous directory scan. Track actual requests,
 // including expansion, instead of guessing completion from a row count or timer.
 class DirectoryFileSystemModel final : public QFileSystemModel {
 public:
     explicit DirectoryFileSystemModel(QObject* parent):QFileSystemModel(parent) {
+        setIconProvider(new DirectoryIcons(this));
         connect(this,&QFileSystemModel::directoryLoaded,this,[this](const QString& path){
             pending_.remove(QDir::cleanPath(path));if(loading_changed)loading_changed();
         });

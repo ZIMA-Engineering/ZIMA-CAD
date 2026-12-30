@@ -261,8 +261,9 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             const auto metrics=progress->fontMetrics();
             const auto widthLeft=std::max(1,progress->width()-20);
             QString text;
-            if(steps){
-                const auto phase=step_import_status(steps->snapshot());
+            const auto finalPhase=panel->property("finalPhase").toString();
+            if(steps||!finalPhase.isEmpty()){
+                const auto phase=finalPhase.isEmpty()?step_import_status(steps->snapshot()):finalPhase;
                 const auto timed=ui::operation_elapsed_text(phase,ms);
                 const auto free=widthLeft-metrics.horizontalAdvance(timed+" — ");
                 // Elide long paths before the counters and elapsed time.
@@ -273,6 +274,13 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             }else text=ui::operation_elapsed_text(message,ms);
             progress->setFormat(metrics.elidedText(text,Qt::ElideMiddle,widthLeft));
             panel->raise();
+        };
+        const auto final_phase=[panel,position,visible](const QString& text) {
+            if(auto* cancel=panel->findChild<QPushButton*>("stepImportCancel"))cancel->hide();
+            panel->setProperty("finalPhase",text);
+            if(!visible())return;
+            position();
+            panel->repaint();
         };
         connect(tabs_,&QTabBar::currentChanged,panel,position);
         auto task=std::make_shared<std::future<void>>(tab_import::submit(std::move(job.calculate),stop->get_token()));
@@ -299,11 +307,18 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                     *task=tab_import::submit(std::move(job.write),stop->get_token());
                     poll->start();return;
                 }
+                // Publication is synchronous and no longer cancellable. Never
+                // announce completion before the model is ready for navigation.
+                if(options.step_progress)final_phase(tr("Finishing STEP import"));
                 auto result=job.commit(workspace_);
-                poll->setObjectName({});panel->hide();
+                poll->setObjectName({});
                 const bool current=visible();
+                final_phase(tr("Aktualizuji stav dokumentu…"));
                 refresh_tabs();
-                if(current)refresh_scene();
+                if(current){
+                    final_phase(tr("Připravuji pohled…"));
+                    refresh_scene();
+                }
                 else {
                     const auto displayed=tab.toStdString();
                     document_presented_frames_.erase(displayed);
@@ -312,6 +327,10 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                     if(workspace_.displayed_document_id()==displayed)
                         viewer_->setProperty("preImportPublication",QVariant::fromValue<qulonglong>(viewer_->base_mesh_revision()));
                 }
+                // Release staging links while feedback is still visible, not
+                // later from a deferred timer destructor after "completed".
+                job.commit={};
+                panel->hide();
                 completed(result,current);
             } catch(const kernel::StepImportCancelled&) {
                 if(visible())state_->setText(cancelled);

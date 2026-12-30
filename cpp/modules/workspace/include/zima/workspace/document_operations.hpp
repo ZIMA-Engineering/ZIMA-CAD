@@ -1,6 +1,9 @@
 #pragma once
 #include <zima/workspace/workspace.hpp>
 #include <zima/symbols/definition.hpp>
+#include <atomic>
+#include <map>
+#include <set>
 
 namespace zima::workspace {
 
@@ -25,8 +28,9 @@ class SavedDocument {
     std::size_t kind_{};
     std::uint64_t revision_{}, generation_{}, allocations_{};
     document::NativeCalculatedCachePtr native_cache_;
-    std::vector<SavedDocument> sources_;
+    std::vector<std::shared_ptr<const SavedDocument>> sources_;
     std::variant<std::monostate,SavedPartAnalysis,SavedAssemblyAnalysis> analysis_;
+    struct Publication;
     SavedDocument() = default;
 };
 
@@ -34,18 +38,27 @@ class SavedDocument {
 // native data; it needs no live Workspace, Qt or event loop.
 class DocumentSave {
 public:
-    [[nodiscard]] SavedDocument write() const;
+    // A counter belongs to one execution, never to the reusable plan.
+    [[nodiscard]] SavedDocument write(std::atomic_size_t* written = nullptr) const;
     // Inspect the exact, immutable plan before publishing any source.
     template<class Check>
     [[nodiscard]] bool allows_targets(const Check& check) const {
-        if (!check(receipt_.target_)) return false;
-        for (const auto& source : sources_)
-            if (!source.allows_targets(check)) return false;
-        return true;
+        std::set<const DocumentSave*> seen;
+        const auto visit=[&](auto& self,const DocumentSave& plan)->bool {
+            if(!seen.insert(&plan).second)return true;
+            if(!check(plan.receipt_.target_))return false;
+            for(const auto& source:plan.sources_)if(!self(self,*source))return false;
+            return true;
+        };
+        return visit(visit,*this);
     }
 private:
     friend DocumentSave prepare_document_save(const Workspace&, const std::string&,
                                               const std::filesystem::path&);
+    struct Preparation;
+    static DocumentSave prepare(const Workspace&,const std::string&,const std::filesystem::path&,Preparation&);
+    using Writes=std::map<const DocumentSave*,std::shared_ptr<const SavedDocument>>;
+    SavedDocument write_once(Writes&,std::atomic_size_t*) const;
     struct Part {
         document::PartDocument document;
         std::vector<kernel::BodyResult> boundaries;
@@ -53,7 +66,7 @@ private:
     };
     std::variant<Part, assembly::AssemblyDocument, drawing::DrawingDocument, symbols::Definition> snapshot_;
     SavedDocument receipt_;
-    std::vector<DocumentSave> sources_;
+    std::vector<std::shared_ptr<const DocumentSave>> sources_;
     std::shared_ptr<const Workspace> context_;
 };
 

@@ -286,9 +286,11 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             std::cout<<"Editor windows: menu, drag, independent view, shared edit, close, Undo/Redo and Save passed\n";
             return 0;
         }
-        // The isolated gear check captures the framebuffer directly and
-        // returns before any navigation timing. Keep real exposure mandatory for timing.
-        if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")||!window.testAttribute(Qt::WA_DontShowOnScreen))
+        // Hidden diagnostics explicitly render the framebuffer. They cannot
+        // measure presentation latency or take the user's mouse cursor.
+        const bool diagnostic=qEnvironmentVariableIsSet("ZIMA_VERIFY_UNPRESENTED_RENDER");
+        if(diagnostic)std::cout<<"Offscreen diagnostic only, timings include GPU readback, no presentation"<<std::endl;
+        if(!diagnostic&&(!qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")||!window.testAttribute(Qt::WA_DontShowOnScreen)))
             check(window.windowHandle()&&window.windowHandle()->isExposed(),
             "Navigation timing requires an exposed window; a hidden repaint is not a rendered frame");
         auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());check(view,"Assembly navigation View is missing");
@@ -300,7 +302,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             view->setFixedSize(requested_viewport);flush();
             check(view->size()==requested_viewport,"Cannot establish the requested navigation viewport");
         }
-        QCursor::setPos(window.mapToGlobal(QPoint(5,5)));
+        if(!diagnostic)QCursor::setPos(window.mapToGlobal(QPoint(5,5)));
         const auto drag_fixture=qEnvironmentVariable("ZIMA_VERIFY_DRAG_FIXTURE_KIND");
         if(!drag_fixture.isEmpty()) {
             check(drag_fixture=="independent"||drag_fixture=="repeated","Unknown drag fixture kind");
@@ -328,6 +330,49 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             document.save(std::filesystem::path(target.absoluteFilePath().toStdWString()));
         }
         QElapsedTimer timer;timer.start();
+        const auto step=qEnvironmentVariable("ZIMA_VERIFY_NAVIGATION_STEP");
+        if(!step.isEmpty()) {
+            const auto directory=QFileInfo(step).canonicalPath();
+            const auto target=QFileInfo(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE"));
+            check(diagnostic&&QDir::fromNativeSeparators(directory).contains("/build/verification/",Qt::CaseInsensitive)
+                &&directory==QFileInfo(QString::fromStdWString(window.working_directory_.wstring())).canonicalFilePath()
+                &&directory==QFileInfo(target.absolutePath()).canonicalFilePath()
+                &&QDir(directory).entryList(QDir::Files|QDir::Hidden).size()==1&&!target.exists(),
+                "STEP navigation requires a fresh private verification folder");
+            check(window.execute_console_command("new assembly "+target.completeBaseName()).ok,"Cannot make STEP owner");
+            flush();
+            const auto id=window.workspace_.active_document_id();
+            auto* assembly=window.workspace_.open_assembly(id);
+            check(assembly,"No active STEP owner");
+            assembly->path=std::filesystem::path(target.absoluteFilePath().toStdWString());
+            window.import_selected_file(step,1.0,true,true,false);
+            check(window.findChild<QTimer*>("documentImportTask"),"No STEP import task");
+            QElapsedTimer heartbeat;heartbeat.start();qint64 gap=0;
+            while(window.findChild<QTimer*>("documentImportTask")&&timer.elapsed()<1200000) {
+                application.processEvents();QThread::msleep(8);
+                gap=std::max(gap,heartbeat.restart());
+            }
+            flush();
+            check(!window.findChild<QTimer*>("documentImportTask")&&!view->mesh().triangles.empty(),"STEP did not populate the scene");
+            check(!view->grabFramebuffer().isNull(),"STEP first frame missing");
+            std::cout<<"STEP first frame ms="<<timer.elapsed()<<" max interval ms="<<gap<<" documents="<<window.workspace_.size()<<std::endl;
+            timer.restart();
+            for(int i=0;i<5;++i){
+                view->navigate_camera({},QQuaternion::fromAxisAndAngle(0,1,0,2),0,{});
+                flush();check(!view->grabFramebuffer().isNull(),"STEP rotation missing");
+                std::cout<<"STEP rotation "<<i<<" ms="<<timer.restart()<<std::endl;
+            }
+            int ticks=0;
+            QTimer pulse;
+            QObject::connect(&pulse,&QTimer::timeout,[&] {++ticks;});
+            pulse.start(100);
+            window.save_active_assembly();flush();pulse.stop();
+            std::cout<<"STEP save and return ms="<<timer.elapsed()<<" timer ticks="<<ticks<<std::endl;
+            check(target.exists()&&!window.workspace_.open_assembly(id)->session.is_dirty(),"STEP owner was not saved");
+            timer.restart();window.save_active_assembly();flush();
+            std::cout<<"STEP repeated save ms="<<timer.elapsed()<<std::endl;
+            return 0;
+        }
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
         flush();
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_ASSEMBLY_VIEWS")) {
@@ -509,7 +554,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         NavigationPaintCounter paint_counter;view->installEventFilter(&paint_counter);
         const auto finish=[&]{view->makeCurrent();check(view->context(),"Missing GL context");view->context()->functions()->glFinish();view->doneCurrent();};
         const auto render_frame=[&] {
-            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_UNPRESENTED_RENDER")) {
+            if(diagnostic) {
                 // Correctness diagnostics may run while the user covers the
                 // test window. These timings are explicitly not presentation
                 // latency; normal performance gates still require frameSwapped.

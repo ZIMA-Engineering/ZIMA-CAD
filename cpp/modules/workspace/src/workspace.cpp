@@ -33,6 +33,8 @@
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
+#include <array>
+#include <utility>
 #include <unordered_set>
 
 namespace zima::workspace {
@@ -477,21 +479,35 @@ void Workspace::require_part_write(const std::string& id,const std::filesystem::
 std::size_t Workspace::size() const { return models().documents.size(); }
 
 DocumentState* Workspace::find(const std::string& document_id) {
-    const auto found = std::find_if(models().documents.begin(), models().documents.end(),
-        [&](const DocumentState& state) { return id_of(state) == document_id; });
-    if(found==models().documents.end())return nullptr;
-    if(auto* part=std::get_if<PartState>(&*found)) {
+    auto* found=const_cast<DocumentState*>(std::as_const(*this).find(document_id));
+    if(!found)return nullptr;
+    if(auto* part=std::get_if<PartState>(found)) {
         part->session.commit_interceptor=[this,id=document_id](auto& next,auto& calculated){require_part_write(id);return commit_family_part(*this,id,next,calculated);};
         part->session.metadata_commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_part_metadata(*this,id,next);};
     }
-    else if(auto* assembly=std::get_if<AssemblyState>(&*found))assembly->session.commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_assembly(*this,id,next);};
-    return &*found;
+    else if(auto* assembly=std::get_if<AssemblyState>(found))assembly->session.commit_interceptor=[this,id=document_id](auto& next){require_part_write(id);return commit_family_assembly(*this,id,next);};
+    return found;
 }
 
 const DocumentState* Workspace::find(const std::string& document_id) const {
-    const auto found = std::find_if(models().documents.begin(), models().documents.end(),
-        [&](const DocumentState& state) { return id_of(state) == document_id; });
-    return found == models().documents.end() ? nullptr : &*found;
+    const auto& items=models().documents;
+    // Thousands of hidden STEP sources are looked up repeatedly while
+    // publishing, checking dirty state and saving. Keep only a slot hint,
+    // never a pointer into a session. Validate the complete ID on every hit,
+    // including after close, reorder, undo or switching workspaces.
+    if(items.size()>=128) {
+        static thread_local std::array<std::size_t,32768> slots{};
+        auto& slot=slots[std::hash<std::string>{}(document_id)%slots.size()];
+        if(slot<items.size()&&id_of(items[slot])==document_id)return &items[slot];
+        const auto found=std::find_if(items.begin(),items.end(),
+            [&](const DocumentState& state){return id_of(state)==document_id;});
+        if(found==items.end())return nullptr;
+        slot=static_cast<std::size_t>(found-items.begin());
+        return &*found;
+    }
+    const auto found=std::find_if(items.begin(),items.end(),
+        [&](const DocumentState& state){return id_of(state)==document_id;});
+    return found==items.end()?nullptr:&*found;
 }
 
 const std::string& Workspace::active_document_id() const {

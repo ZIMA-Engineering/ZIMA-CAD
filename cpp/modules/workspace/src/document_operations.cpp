@@ -43,8 +43,24 @@ bool visit_save_sources(const Workspace& live,const AssemblyState& owner,Visit v
 }
 }
 
+struct DocumentSave::Preparation {
+    std::shared_ptr<const Workspace> models;
+    std::map<std::string,std::shared_ptr<const DocumentSave>> sources;
+    std::map<std::string,bool> needs_save;
+};
+
 DocumentSave prepare_document_save(const Workspace& workspace,
     const std::string& requested, const std::filesystem::path& target) {
+    // All children belong to this same owner-thread capture. A separate copy
+    // of every open model per nested Assembly made memory grow quadratically.
+    DocumentSave::Preparation plan;
+    return DocumentSave::prepare(workspace,requested,target,plan);
+}
+
+DocumentSave DocumentSave::prepare(const Workspace& workspace,
+    const std::string& requested, const std::filesystem::path& target,
+    Preparation& plan) {
+    auto& models=plan.models;
     const auto id=family_owner(workspace,requested);
     if(id!=requested) {
         const auto* parent=workspace.find(id);
@@ -59,6 +75,15 @@ DocumentSave prepare_document_save(const Workspace& workspace,
     workspace.require_part_write(id,target);
     workspace.reserve_file(target);
     DocumentSave job;
+    // The same native owner can occur in many branches. Share the immutable
+    // plan, but publish its receipt to every dependent working context.
+    const auto include_source=[&](const std::string& source_id,const std::filesystem::path& path) {
+        auto [it,inserted]=plan.sources.try_emplace(source_id);
+        if(inserted)
+            it->second=std::make_shared<const DocumentSave>(prepare(workspace,source_id,path,plan));
+        else if(!it->second)throw std::invalid_argument("Cyclic Assembly source dependency");
+        job.sources_.push_back(it->second);
+    };
     job.receipt_.id_=id;job.receipt_.target_=target;job.receipt_.kind_=state->index();
     std::visit([&](const auto& value) {
         using State=std::decay_t<decltype(value)>;
@@ -90,16 +115,20 @@ DocumentSave prepare_document_save(const Workspace& workspace,
         // The worker needs the current native model graph including edited
         // sources, but no Drawing tabs or Undo/Redo history. Use the same
         // isolated model copying path as Drawing preparation.
-        job.context_=std::make_shared<const Workspace>(workspace.snapshot_assembly_save_sources());
+        if(!models)models=std::make_shared<const Workspace>(workspace.snapshot_assembly_save_sources());
+        job.context_=models;
         std::set<std::string> included;
         visit_save_sources(workspace,*assembly,[&](const auto& source) {
             const auto source_id=family_owner(workspace,source);
             if(source_id==id || !included.insert(source_id).second)return false;
             const auto* state=workspace.find(source_id);
-            if(!state || !document_needs_save(workspace,source_id))return false;
+            if(!state)return false;
+            auto [needed,first]=plan.needs_save.try_emplace(source_id);
+            if(first)needed->second=document_needs_save(workspace,source_id);
+            if(!needed->second)return false;
             const auto source_path=std::visit([](const auto& value){return value.path;},*state);
             if(source_path.empty())throw std::invalid_argument("An edited Assembly source has no native filename. Save the source model first.");
-            job.sources_.push_back(prepare_document_save(workspace,source_id,source_path));
+            include_source(source_id,source_path);
             return false;
         });
     }
@@ -114,7 +143,7 @@ DocumentSave prepare_document_save(const Workspace& workspace,
                     throw std::invalid_argument("Edited Drawing source is no longer open. Save the source model first.");
                 const auto source_path=std::visit([](const auto& value){return value.path;},*model);
                 if(source_path.empty())throw std::invalid_argument("Edited Drawing source has no native filename. Save the source model first.");
-                job.sources_.push_back(prepare_document_save(workspace,source_id,source_path));
+                include_source(source_id,source_path);
             }
         }
     }
@@ -128,7 +157,67 @@ std::optional<DocumentSave> prepare_document_save_if_needed(
     return prepare_document_save(workspace,document_id,target);
 }
 
-SavedDocument DocumentSave::write() const {
+namespace {
+// A hidden exchange subassembly normally has every descendant open in the
+// isolated capture. Refresh only those models in its private working copy.
+// Missing, closed and Family sources need the full resolver and cache context.
+Workspace save_context(const Workspace& models,const std::string& id) {
+    const auto* owner=models.open_assembly(id);
+    if(!owner||!owner->background_import_source)return models.snapshot_assembly_save_sources();
+    std::set<const DocumentState*> selected;
+    const auto collect=[&](auto& self,const std::string& source)->bool {
+        const auto* state=models.find(source);
+        if(!state)return false;
+        if(!selected.insert(state).second)return true;
+        if(const auto* part=std::get_if<PartState>(state)) {
+            const auto& family=part->session.document().family;
+            return family.parent_id.empty()&&family.evaluated.empty();
+        }
+        const auto* assembly=std::get_if<AssemblyState>(state);
+        if(!assembly)return false;
+        const auto& doc=assembly->session.document();
+        if(!doc.family.parent_id.empty()||!doc.family.evaluated.empty())return false;
+        for(const auto& child:doc.components)
+            if(!self(self,child.source_document_id))return false;
+        return true;
+    };
+    if(!collect(collect,id))return models.snapshot_assembly_save_sources();
+    Workspace result;
+    result.part_write_error=models.part_write_error;
+    result.documents().reserve(selected.size());
+    // Pointers are to elements of one immutable vector, preserving model order.
+    for(const auto* state:selected)result.documents().push_back(*state);
+    return result;
+}
+}
+
+// One publication per independent workspace, including each private worker
+// context. A shared receipt must still reach every context that consumes it.
+struct SavedDocument::Publication {
+    Workspace& workspace;
+    std::map<std::string,std::vector<DocumentState*>> families;
+    std::map<const SavedDocument*,bool> source_status;
+
+    explicit Publication(Workspace& live) : workspace(live) {
+        // Completing a save only updates sessions in place. Family membership
+        // does not change and no documents are inserted or removed.
+        for(auto& state:workspace.documents())std::visit([&](const auto& model) {
+            if constexpr(requires{model.session;}) {
+                const auto& parent=model.session.document().family.parent_id;
+                if(!parent.empty())families[parent].push_back(&state);
+            }
+        },state);
+    }
+
+    bool complete(const SavedDocument& saved);
+};
+
+SavedDocument DocumentSave::write(std::atomic_size_t* written) const {
+    Writes writes;
+    return write_once(writes,written);
+}
+
+SavedDocument DocumentSave::write_once(Writes& writes,std::atomic_size_t* written) const {
     const bool profiling=std::getenv("ZIMA_CPP_PROFILE_DOCUMENT_SAVE")!=nullptr;
     auto started=std::chrono::steady_clock::now(),previous=started;
     const auto phase=[&](const char* name) {
@@ -141,7 +230,11 @@ SavedDocument DocumentSave::write() const {
     };
     auto result=receipt_;
     // A source failure prevents publication of its dependent document.
-    for(const auto& source:sources_)result.sources_.push_back(source.write());
+    for(const auto& source:sources_) {
+        auto [it,first]=writes.try_emplace(source.get());
+        if(first)it->second=std::make_shared<const SavedDocument>(source->write_once(writes,written));
+        result.sources_.push_back(it->second);
+    }
     phase("edited sources");
     std::visit([&](const auto& snapshot) {
         using Snapshot=std::decay_t<decltype(snapshot)>;
@@ -156,9 +249,10 @@ SavedDocument DocumentSave::write() const {
                     UnchangedCalculatedPacket);
             if(changed)result.analysis_=SavedPartAnalysis{std::move(candidate.document),std::move(candidate.boundaries)};
         } else if constexpr(std::is_same_v<Snapshot,assembly::AssemblyDocument>) {
-            auto context=context_->snapshot_assembly_save_sources();
+            auto context=save_context(*context_,receipt_.id_);
             phase("isolated model sources");
-            for(const auto& source:result.sources_)static_cast<void>(complete_document_save(context,source));
+            SavedDocument::Publication publication(context);
+            for(const auto& source:result.sources_)static_cast<void>(publication.complete(*source));
             // Reuse the ordinary current-source publication contract. This
             // shares already calculated data and preserves Assembly-owned cuts;
             // it does not calculate geometry or solve component placements.
@@ -176,22 +270,29 @@ SavedDocument DocumentSave::write() const {
         } else snapshot.save(receipt_.target_);
     },snapshot_);
     phase("complete");
+    if(written)written->fetch_add(1,std::memory_order_relaxed);
     return result;
 }
 
 bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
+    return SavedDocument::Publication(workspace).complete(saved);
+}
+
+bool SavedDocument::Publication::complete(const SavedDocument& saved) {
     bool sources_current=true;
     for(const auto& source:saved.sources_) {
-        if(!complete_document_save(workspace,source)||document_needs_save(workspace,source.id_))sources_current=false;
+        auto [it,first]=source_status.try_emplace(source.get());
+        if(first)it->second=complete(*source)&&!document_needs_save(workspace,source->id_);
+        if(!it->second)sources_current=false;
     }
     auto* state=workspace.find(saved.id_);
     if(!state || state->index()!=saved.kind_)return false;
     return std::visit([&](auto& value) {
         if(value.path!=saved.original_path_ || value.runtime_identity!=saved.runtime_identity_)return false;
         value.path=saved.target_;
-        for(auto& member:workspace.documents())std::visit([&](auto& other){
-            if constexpr(requires{other.session;})if(other.session.document().family.parent_id==saved.id_)other.path=saved.target_;
-        },member);
+        const auto rows=families.find(saved.id_);
+        if(rows!=families.end())for(auto* member:rows->second)
+            std::visit([&](auto& other){other.path=saved.target_;},*member);
         using State=std::decay_t<decltype(value)>;
         // A successful write of edited data supersedes the previous clean
         // revision even if Undo has returned to it during the write. Only a
@@ -214,8 +315,8 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
                 // Family edits route through their owning session. A matching
                 // owner/source generation therefore also guards the authored
                 // rows; merge only derived analysis into linked open tabs.
-                if(!std::holds_alternative<std::monostate>(saved.analysis_))
-                    for(auto& member:workspace.documents())std::visit([&](auto& child) {
+                if(rows!=families.end()&&!std::holds_alternative<std::monostate>(saved.analysis_))
+                    for(auto* member:rows->second)std::visit([&](auto& child) {
                         using Child=std::decay_t<decltype(child)>;
                         if constexpr(std::is_same_v<State,Child>) {
                             const auto& current=child.session.document();
@@ -233,7 +334,7 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
                             }
                             child.session.mark_saved();
                         }
-                    },member);
+                    },*member);
                 value.session.mark_saved();
                 for(auto& [drawing,sources]:workspace.drawing_edited_sources())
                     std::erase_if(sources,[&](const auto& source){return family_owner(workspace,source)==saved.id_;});

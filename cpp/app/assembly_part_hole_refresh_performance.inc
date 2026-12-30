@@ -23,12 +23,29 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
         path=requested.toStdString();
     }
     const auto source=run("component.get",{{"instance_path",path}}).at("source_document");
-    const auto hierarchy=run("component.list",{{"recursive",true},{"limit",10000}});
-    check(hierarchy.at("items").size()==hierarchy.at("total").template get<std::size_t>(),"Hole refresh hierarchy was truncated");
+    const auto source_id=source.template get<std::string>();
+    const auto* displayed=live.open_assembly(live.displayed_document_id());
+    check(displayed,"Hole refresh needs a displayed Assembly");
+    // The console's component.list is deliberately limited to 10,000 rows.
+    // Verify every occurrence against the complete native hierarchy instead.
     std::set<std::string> expected_paths;
-    for(const auto& occurrence:hierarchy.at("items"))if(occurrence.at("source_document")==source&&
-            occurrence.at("effective_visible").template get<bool>())
-        expected_paths.insert(occurrence.at("instance_path").template get<std::string>());
+    const auto descendants=[&](auto& self,const auto& nodes,const assembly::InstancePath& parent)->void {
+        for(const auto& child:nodes) {
+            if(!child.visible||child.manually_suppressed||child.dependency_suppressed)continue;
+            const auto part_path=parent.child(child.occurrence_id);
+            if(child.source_document_id==source_id)expected_paths.insert(part_path.encoded());
+            self(self,child.children,part_path);
+        }
+    };
+    const auto& assembly_doc=displayed->session.document();
+    const auto suppressed=assembly_doc.effectively_suppressed_occurrences();
+    for(const auto& component:assembly_doc.components) {
+        if(!component.visible||suppressed.contains(component.occurrence_id))continue;
+        const auto part_path=assembly::InstancePath{}.child(component.occurrence_id);
+        if(component.source_document_id==source_id)expected_paths.insert(part_path.encoded());
+        descendants(descendants,component.nested_snapshot,part_path);
+    }
+    check(expected_paths.contains(path),"Requested Part is not visible in the native hierarchy");
     const bool active_edit=qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_ACTIVE_PART");
     const auto enter_source=[&] {
         check(active_edit?window.activate_occurrence_for_test(path):window.open_component_source(path),

@@ -8767,7 +8767,13 @@ void MeshView::paintGL() {
                            impl_->curve3d_point_owners.contains({point.display_owner_id,point.reference.instance_path}))));
                     const bool selected = (ordinary_sketch_point&&impl_->confirmed_candidate) || point.reference.owner_id ==
                             impl_->selected_container_origin_id ||
-                        (!authored_preview && !point.display_owner_id.empty() && impl_->confirmed_candidate &&
+                        // Tree synchronization can replace a Point hit with
+                        // its whole owner. The authored marker remains the
+                        // selection even when the owner has no preview wire.
+                        (!point.display_owner_id.empty() && impl_->confirmed_candidate &&
+                         (!authored_preview || (point.always_visible && point.reference.semantic_key=="point" &&
+                          point.display_owner_id==point.reference.owner_id &&
+                          (impl_->confirmed_candidate->semantic_key.empty()||impl_->confirmed_candidate->semantic_key=="point"))) &&
                          impl_->confirmed_candidate->semantic_key!="component:body" &&
                          impl_->confirmed_candidate->semantic_key!="component:document-result" &&
                          impl_->confirmed_candidate->kind == CandidateKind::Container &&
