@@ -191,14 +191,14 @@ See the [Windows verification record](doc/verification/20261228-hoses-and-seams.
 
 The C++ build requires CMake 3.24+, a C++20 compiler, Qt 6.5+ (Core, Gui,
 Widgets, OpenGL, OpenGLWidgets, Svg and Network, plus CorePrivate), OpenSSL 3,
-OpenCASCADE 8.0+, and nlohmann_json 3.11+. On Windows, use the pinned vcpkg setup through the repository script:
+the patched OpenCASCADE 8.0.2 SDK, and nlohmann_json 3.11+. On Windows, use the pinned vcpkg setup through the repository script:
 
 ```powershell
 ./tools/build-windows.ps1 -Configuration Release
 ./zima-cad.bat -w Projects
 ```
 
-Linux `linux-runtime-*` presets use the native SDK under `build/native-sdk/occt-8.0.1`;
+Linux `linux-runtime-*` presets use the native SDK under `build/native-sdk/occt-8.0.2`;
 the historical preset names do not imply a Python runtime. Provision the native
 Qt/OCCT dependencies on the supported Linux host before configuring. Follow the [Linux handoff](doc/LINUX_RELEASE_HANDOFF.md)
 on Linux to select compatible native Qt/OCCT dependencies and verify the build.
@@ -232,7 +232,7 @@ See [release notes](doc/releases/2026121101.md) and
 [public acceptance](doc/verification/20261212-windows-1101-public.md) for scope and remaining limits.
 `main` is the normal development and push branch. Release tags and portable
 packages retain their exact committed source. Shared Windows/Linux code remains
-pinned to OCCT 8.0.1.
+pinned to OCCT 8.0.2.
 The [current status](doc/PROJECT_STATUS.md) separates released scope and remaining
 work. Linux verification follows the separate handoff.
 

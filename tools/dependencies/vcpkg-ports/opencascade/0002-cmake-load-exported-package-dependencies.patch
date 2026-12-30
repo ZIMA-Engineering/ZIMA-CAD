@@ -102,6 +102,6 @@ index a4796b2dc1..fef12e3163 100644
 +  find_dependency(VTK)
 +endif()
 +
- # Import OpenCASCADE compile definitions, C and C++ flags for each installed configuration.
- file(GLOB CONFIG_FILES "${CMAKE_CURRENT_LIST_DIR}/OpenCASCADECompileDefinitionsAndFlags-*.cmake")
- foreach(f ${CONFIG_FILES})
+ # Validate each request before importing targets or applying build flags.
+ set (OpenCASCADE_FOUND TRUE)
+ unset (OpenCASCADE_NOTFOUND_MESSAGE)

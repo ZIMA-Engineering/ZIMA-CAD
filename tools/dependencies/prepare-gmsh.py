@@ -67,7 +67,7 @@ def main():
     subprocess.run(['git', 'apply', str(patch)], cwd=source, check=True)
     record = {'version': VERSION, 'source_url': SOURCE_URL,
               'source_sha256': SOURCE_SHA256, 'patch_sha256': PATCH_SHA256,
-              'required_occt': '8.0.1', 'status': 'prepared, not built or accepted'}
+              'required_occt': '8.0.2', 'status': 'prepared, not built or accepted'}
     (root / 'source-provenance.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
     print(source)
 

@@ -1,9 +1,9 @@
 # Native FEM mesher probe
 
 This standalone C++ probe tests Gmsh 4.15.2 against the product's patched OCCT
-8.0.1. It does not add FEM commands or dependencies to the released application.
+8.0.2. It does not add FEM commands or dependencies to the released application.
 Windows results are in
-[the finite verification record](../../../doc/verification/20261120-fem-mesher.json).
+[the finite verification record](../../../doc/verification/20261230-fem-mesher.json).
 Linux execution remains required before cross-platform acceptance.
 
 Download the [official source archive](https://gmsh.info/src/gmsh-4.15.2-source.tgz),
@@ -29,7 +29,7 @@ prefix, pass its actual verified UTF-8 text as `ZIMA_MSVC_SHOWINCLUDES_PREFIX`, 
 in the ordinary Windows builder. Verify the generated Ninja prefix. Use a
 separate build directory; do not overwrite `build/cpp-windows-release`.
 
-Check that configuration reports OCCT **8.0.1**, using the intended SDK and its
+Check that configuration reports OCCT **8.0.2**, using the intended SDK and its
 `share/opencascade/zima-sdk.json` provenance. Do not combine a prebuilt Gmsh SDK
 with another OCCT binary. The shared patch updates C++17, relocated OCCT headers,
 the 2D curve-properties type and Handle spelling. It changes no meshing or

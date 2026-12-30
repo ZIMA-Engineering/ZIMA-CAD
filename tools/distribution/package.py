@@ -664,14 +664,14 @@ def package(args):
         raise ValueError('Supply the verified Gmsh SDK and its corresponding source together')
     gmsh_options = ['-DZIMA_ENABLE_FEM_MESHER=OFF']
     if args.gmsh_sdk:
-        gmsh_record = json.loads((source / 'doc/verification/20261120-fem-mesher.json').read_text(encoding='utf-8'))
+        gmsh_record = json.loads((source / 'doc/verification/20261230-fem-mesher.json').read_text(encoding='utf-8'))
         gmsh_source = args.gmsh_source.resolve()
         if sha(gmsh_source) != gmsh_record['source_sha256']:
             raise ValueError('Gmsh source does not match the verified source archive')
         gmsh_sdk = args.gmsh_sdk.resolve()
         gmsh_dll = gmsh_sdk / 'build/gmsh.dll'
         if sha(gmsh_dll) != gmsh_record['gmsh_dll_sha256']:
-            raise ValueError('Gmsh runtime does not match the verified OCCT 8.0.1 build')
+            raise ValueError('Gmsh runtime does not match the verified OCCT 8.0.2 build')
         gmsh_options = ['-DZIMA_ENABLE_FEM_MESHER=ON',
             '-DZIMA_GMSH_RUNTIME=' + str(gmsh_dll),
             '-DZIMA_GMSH_LIBRARY=' + str(gmsh_sdk / 'build/gmsh.dll.lib'),

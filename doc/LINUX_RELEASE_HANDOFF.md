@@ -1,5 +1,15 @@
 # Linux build and distribution handoff - 2026-09-15
 
+## OCCT 8.0.2 transition (2026-12-30)
+
+Build a fresh SDK using `tools/distribution/build-linux-sdk.sh` and the
+[Linux build instructions](LINUX_BUILD.md). Keep the prior SDK for comparisons.
+Rebuild Gmsh 4.15.2 against the patched 8.0.2 installation before enabling FEM.
+Run the verification matrix described in the 8.0.1 transition below, the
+[mesher probe](../tools/verification/fem_gmsh/README.md) and the historical
+fastener recovery checks. Record Linux results independently of the
+[Windows checks](verification/20261230-occt-802-upgrade.md).
+
 ## Pending 3D controller verification (2026-11-28)
 
 The shared controller service, internal settings window, camera integration and

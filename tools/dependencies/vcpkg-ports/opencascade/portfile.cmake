@@ -10,13 +10,12 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO Open-Cascade-SAS/OCCT
     REF "${VERSION_STR}"
-    SHA512 bbe7099071cbf5397940ebc6e66ec05f8023d5e5aae6142870e14b93aa6f8f94c30980ef421e717f0fbfbc23b3520c3ccfe8a939c4caba3ccbf325060e26eb52
+    SHA512 f6ab81a28ea2779c15a7e4d6fca7ee999a82b17bcfab13192b6fe335be9d4c1f5ef074cbca638ca755049d8bfcfef79e4e758a421f592468c5089a70befad3b7
     HEAD_REF master
     PATCHES
         0001-cmake-keep-build-use-vcpkg-explicit.patch
         0002-cmake-load-exported-package-dependencies.patch
         0003-image-remove-freeimage-msvc-autolink.patch
-        0004-cmake-add-additional-path-extraction-for-OpenCASCADE.patch
         0005-drop-bin-letter.patch
         "${CMAKE_CURRENT_LIST_DIR}/../../occt-gauss-large-spans.patch"
 )

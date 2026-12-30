@@ -226,7 +226,7 @@ checkpoint can regenerate the mesh after reopening instead of requiring a
 sidecar or a persisted mesh. A results workspace belongs to the solver stage.
 
 Development builds enable the native mesher with `ZIMA_ENABLE_FEM_MESHER=ON`
-and the Gmsh 4.15.2 SDK built against the same patched OCCT 8.0.1 as CAD. Set
+and the Gmsh 4.15.2 SDK built against the same patched OCCT 8.0.2 as CAD. Set
 `ZIMA_GMSH_INCLUDE_DIR` and `ZIMA_GMSH_LIBRARY` to that SDK. On Windows set
 `ZIMA_GMSH_RUNTIME` to its matching DLL. The pinned native probe documents
 [preparing and building that SDK](../tools/verification/fem_gmsh/README.md).
@@ -370,7 +370,7 @@ normal Body calculation callbacks to obtain this behavior.
 
 ## Acceptance gates
 
-1. Build the same Gmsh source/patch against OCCT 8.0.1. Exercise boxes, holes,
+1. Build the same Gmsh source/patch against OCCT 8.0.2. Exercise boxes, holes,
    fillets, thin and twisted volumes. Check positive sampled Jacobians, mesh
    volume, exact face bindings, source immutability and refinement. Expand to
    actual ZIMA native Bodies; a synthetic fixture is not full CAD acceptance.

@@ -175,7 +175,7 @@ def main():
         gmsh_archive = gmsh_root / 'gmsh-4.15.2-source.tgz'
         gmsh_source = gmsh_root / 'source/gmsh-4.15.2-source'
         gmsh_library = (gmsh_root / 'build/libgmsh.so').resolve(strict=True)
-        gmsh_record = json.loads((source / 'doc/verification/20261120-fem-mesher.json').read_text())
+        gmsh_record = json.loads((source / 'doc/verification/20261230-fem-mesher.json').read_text())
         if shared.sha(gmsh_archive) != gmsh_record['source_sha256']:
             raise ValueError('Gmsh archive does not match the pinned corresponding source')
         gmsh_options = ['-DZIMA_ENABLE_FEM_MESHER=ON',
