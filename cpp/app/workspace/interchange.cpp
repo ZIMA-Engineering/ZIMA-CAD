@@ -8,6 +8,7 @@
 #include <QScopeGuard>
 #include "tab_import.hpp"
 #include "status_operation_progress_bar.hpp"
+#include "step_import_status.hpp"
 #include <zima/ui/operation_elapsed.hpp>
 #include <QElapsedTimer>
 #include <zima/workspace/import_job.hpp>
@@ -215,6 +216,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
     options.recover_history=recover_history;
     options.transfer_source=std::filesystem::path(transfer_source.toStdU16String());
     if(cancellable)options.step_stop=stop->get_token();
+    if(format==interchange::Format::Step)options.step_progress=std::make_shared<kernel::StepImportProgress>();
     const auto start=[=,this](auto job,auto completed) {
         auto* poll=new QTimer(this);
         poll->setObjectName("documentImportTask");
@@ -225,8 +227,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         panel->setAutoFillBackground(true);
         panel->setFrameShape(QFrame::StyledPanel);
         auto* line=new QHBoxLayout(panel);
-        // The worker has no percentage callback. Keep its timer and busy
-        // indicator independent of foreground operations in other tabs.
+        // Counts belong to one phase of one tab. The full import has no
+        // meaningful percentage, so keep its busy indicator independent.
         QElapsedTimer elapsed;
         elapsed.start();
         const auto message=tr("Importuji %1…").arg(name);
@@ -249,15 +251,27 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             });
         }
         const auto visible=[this,tab]{return tabs_->tabData(tabs_->currentIndex()).toString()==tab;};
-        const auto position=[this,panel,visible,progress,elapsed,message]{
+        const auto position=[this,panel,visible,progress,elapsed,message,name,steps=options.step_progress]{
             if(!visible()){panel->hide();return;}
             const int width=std::min(620,std::max(1,viewer_->width()-24));
             panel->resize(width,panel->sizeHint().height());
             panel->move(std::max(0,(viewer_->width()-panel->width())/2),12);
             panel->show();
-            const auto text=ui::operation_elapsed_text(message,elapsed.elapsed());
-            progress->setFormat(progress->fontMetrics().elidedText(text,Qt::ElideMiddle,
-                std::max(1,progress->width()-20)));
+            const auto ms=elapsed.elapsed();
+            const auto metrics=progress->fontMetrics();
+            const auto widthLeft=std::max(1,progress->width()-20);
+            QString text;
+            if(steps){
+                const auto phase=step_import_status(steps->snapshot());
+                const auto timed=ui::operation_elapsed_text(phase,ms);
+                const auto free=widthLeft-metrics.horizontalAdvance(timed+" — ");
+                // Elide long paths before the counters and elapsed time.
+                const auto file=metrics.elidedText(name,Qt::ElideMiddle,std::max(0,free));
+                text=file.isEmpty()?timed:ui::operation_elapsed_text(phase+" — "+file,ms);
+                const auto hint=phase+" — "+name;
+                if(progress->toolTip()!=hint)progress->setToolTip(hint);
+            }else text=ui::operation_elapsed_text(message,ms);
+            progress->setFormat(metrics.elidedText(text,Qt::ElideMiddle,widthLeft));
             panel->raise();
         };
         connect(tabs_,&QTabBar::currentChanged,panel,position);

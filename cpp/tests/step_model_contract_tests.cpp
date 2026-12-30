@@ -176,18 +176,25 @@ void check_shared_source(kernel::OcctKernel& kernel,const std::filesystem::path&
     kernel::StepRequest request{document::path_to_utf8(path),leaf->definition_id,{},{},"shared-source-proof"};
     const auto baseline=preparation_result(kernel,request,true);
     std::stop_source stop;
+    using Progress=kernel::StepImportProgress;
+    Progress progress,other;
     auto cancellable=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(path),
-        "STEP fixture transfer failed",stop.get_token());
+        "STEP fixture transfer failed",stop.get_token(),&progress);
+    require(progress.snapshot()==Progress::Snapshot{Progress::Phase::Structure},"STEP structure status");
     const auto completed=preparation_result(kernel,request,true,std::move(cancellable));
+    require(progress.snapshot()==Progress::Snapshot{Progress::Phase::Geometry,1,1}
+            &&other.snapshot()==Progress::Snapshot{},"STEP count or import isolation");
     require(document::serialize_body_result(baseline)==document::serialize_body_result(completed),
         "Enabling STEP cancellation changed the imported geometry or identities");
     auto interrupted=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(path),
-        "STEP fixture transfer failed",stop.get_token());
+        "STEP fixture transfer failed",stop.get_token(),&other);
     stop.request_stop();
     bool cancelled=false;
     try {static_cast<void>(kernel.freeze_step_components({request},interrupted.get(),true));}
     catch(const kernel::StepImportCancelled&) {cancelled=true;}
     require(cancelled,"Cancellation was treated as a skippable invalid STEP component");
+    require(other.snapshot()==Progress::Snapshot{Progress::Phase::Geometry,0,1}
+            &&progress.snapshot().done==1,"Cancelled import advanced its counter or another document");
     interrupted.reset();
     auto foreign=request;foreign.source_path+=".other";
     bool rejected=false;
@@ -951,7 +958,10 @@ int main(int argc,char** argv) {
         require(extended.document.body_history.bodies().size()==10&&std::abs(extended.calculated.back().volume-2*imported.calculated.back().volume)<1e-6,
             "A second STEP import fused or replaced existing Bodies");
         const auto part_path=directory/"model.prtz";imported.document.save(part_path,imported.calculated);
-        const auto package=interchange::import_step_assembly(source,directory,imported.document.document_precision);
+        kernel::StepImportProgress progress;
+        const auto package=interchange::import_step_assembly(source,directory,imported.document.document_precision,
+            {},false,{},{},&progress);
+        require(progress.snapshot().phase==kernel::StepImportProgress::Phase::Hierarchy,"Assembly phase missing");
         require(package.parts.size()==2&&package.assemblies.size()==2,"Assembly import duplicated definitions or flattened subassemblies");
         for(const auto& part:package.parts) {
             require(part.document.body_history.bodies().size()==1&&part.document.history.size()==1,"Imported STEP Part is outside a Body");

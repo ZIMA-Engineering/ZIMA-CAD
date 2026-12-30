@@ -159,7 +159,7 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
         } else if((format==interchange::Format::Step&&!grouped_ifc) || format==interchange::Format::SolidWorks) {
             imported=format==interchange::Format::SolidWorks?
                 interchange::import_solidworks_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.step_stop):
-                interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop,geometry.transfer_source);
+                interchange::import_step_assembly(source,directory.path,precision,geometry.mesh_deflection,geometry.allow_invalid_step_geometry,geometry.step_stop,geometry.transfer_source,geometry.step_progress.get());
             report.skipped_step_parts=imported->skipped_parts;
             for(auto& part:imported->parts)part.document.document_units=units;
             for(auto& assembly:imported->assemblies)assembly.document.document_units=units;
@@ -168,7 +168,7 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
             doc.name=document::path_to_utf8(interchange::exchange_stem(source));doc.document_precision=precision;doc.document_units=units;
             interchange::StepImportedPart part;
             if(grouped_ifc)
-                part=interchange::import_step_part(std::move(doc),{},source,geometry.mesh_deflection,false,geometry.step_stop,geometry.transfer_source);
+                part=interchange::import_step_part(std::move(doc),{},source,geometry.mesh_deflection,false,geometry.step_stop,geometry.transfer_source,nullptr,geometry.step_progress.get());
             else if(format==interchange::Format::Iges)
                 part=interchange::import_iges_part(std::move(doc),{},source,
                     geometry.mesh_deflection);
@@ -186,6 +186,7 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
             part.path=directory.path/"part-1.prtz";
             imported.emplace();imported->parts.push_back(std::move(part));
         }
+        if(geometry.step_progress)geometry.step_progress->publish(kernel::StepImportProgress::Phase::Preparing);
         // Imported definitions are new Parts; retain inherited precision while
         // snapshotting the configured Part-only calculation default.
         for(auto& part:imported->parts) {
@@ -280,16 +281,25 @@ ImportJob<AssemblyImportReport> prepare_assembly_import(const Workspace& live,st
             report.occurrence_ids.push_back(report.occurrence_id);
         }
     };
-    job.write=[state,check_cancelled] {
+    job.write=[state,check_cancelled,progress=options.geometry.step_progress] {
         auto& report=state->report;auto& prepared=state->prepared;
+        const auto count=report.part_ids.size()+report.assembly_ids.size();
+        std::size_t done=0;
+        const auto update=[&]{
+            if(progress)progress->publish(kernel::StepImportProgress::Phase::Writing,done,count);
+        };
+        update();
         for(const auto& id:report.part_ids) {
             check_cancelled();
             const auto& part=*prepared.open_part(id);part.session.document().save(state->output->stages.at(part.path),part.session.calculated_boundaries());
+            ++done;update();
         }
         for(const auto& id:report.assembly_ids) {
             check_cancelled();
             const auto& assembly=*prepared.open_assembly(id);assembly.session.document().save(state->output->stages.at(assembly.path),{},assembly.path);
+            ++done;update();
         }
+        if(progress)progress->publish(kernel::StepImportProgress::Phase::Publishing);
         state->saved=true;
     };
     job.commit=[state,check_cancelled,unchanged,owner](Workspace& live) {

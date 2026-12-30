@@ -127,14 +127,14 @@ std::optional<kernel::StepProduct> snapshot_product(const assembly::OccurrenceSn
 }
 StepImportedPart import_step_part(document::PartDocument doc,
         const std::vector<kernel::BodyResult>& previous,const std::filesystem::path& source, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
-        std::stop_token stop, const std::filesystem::path& original_source, HistoryRecovery* inferred_history) {
+        std::stop_token stop, const std::filesystem::path& original_source, HistoryRecovery* inferred_history, kernel::StepImportProgress* progress) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
     const bool profile=std::getenv("ZIMA_CPP_IMPORT_PROFILE")!=nullptr;
     auto started=std::chrono::steady_clock::now();
     const auto phase=[&](const char* name){const auto now=std::chrono::steady_clock::now();if(profile)std::fprintf(stderr,"STEP Part %s: %.3f ms\n",name,std::chrono::duration<double,std::milli>(now-started).count());started=now;};
-    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop);
+    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop,progress);
     auto nodes=inspect_step_parts(*prepared);
     if(!original_source.empty() && QString::fromStdU16String(original_source.extension().u16string()).compare(".ifc",Qt::CaseInsensitive)==0)
         label_ifc_products(nodes,absolute);
@@ -163,6 +163,7 @@ StepImportedPart import_step_part(document::PartDocument doc,
     auto frozen=kernel.freeze_step_components(requests,prepared.get());
     phase("topology capture and native archive");
     prepared.reset();
+    if(progress)progress->publish(kernel::StepImportProgress::Phase::Bodies,0,containers.size());
     if(inferred_history)*inferred_history={};
     if(inferred_history && nodes.size()==1 && frozen.size()==1) {
         const auto& node=nodes.front();
@@ -194,7 +195,9 @@ StepImportedPart import_step_part(document::PartDocument doc,
         const auto body_id=insert_body(doc,graph,std::move(container),node,true,index);
         apply_imported_appearance(doc,body_id,std::move(appearance));
         ++index;
+        if(progress)progress->publish(kernel::StepImportProgress::Phase::Bodies,index,containers.size());
     }
+    if(progress)progress->publish(kernel::StepImportProgress::Phase::Evaluating);
     doc.set_body_history(std::move(graph));
     phase("source disposal and history ownership");
     kernel::check_step_cancelled(stop);
@@ -204,11 +207,11 @@ StepImportedPart import_step_part(document::PartDocument doc,
 }
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         const std::filesystem::path& directory,const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection, bool allow_invalid_geometry,
-        std::stop_token stop, const std::filesystem::path& original_source) {
+        std::stop_token stop, const std::filesystem::path& original_source, kernel::StepImportProgress* progress) {
     if (mesh_deflection && (!std::isfinite(*mesh_deflection) || *mesh_deflection<=0))
         throw std::invalid_argument("Import mesh deflection must be positive");
     const auto absolute=std::filesystem::absolute(source);
-    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop);
+    auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(absolute),"STEP produktovou strukturu nelze načíst",stop,progress);
     const auto nodes=inspect_step_parts(*prepared);
     if(nodes.empty())throw std::runtime_error("STEP neobsahuje produktovou strukturu");
     StepAssemblyImport result;
@@ -230,6 +233,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     auto frozen=kernel.freeze_step_components(requests,prepared.get(),true);
     prepared.reset();
     for(std::size_t i=0;i<unique_parts.size();++i) {
+        if(progress)progress->publish(kernel::StepImportProgress::Phase::Parts,i,unique_parts.size());
         kernel::check_step_cancelled(stop);
         if(!frozen[i].error.empty()) {
             const auto occurrences=std::ranges::count(
@@ -255,6 +259,7 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         auto calculated=kernel.evaluate_history(doc.kernel_operations());
         result.parts.push_back({std::move(doc),std::move(calculated),directory/("part-"+std::to_string(i+1)+".prtz")});
     }
+    if(progress)progress->publish(kernel::StepImportProgress::Phase::Hierarchy);
     std::map<std::string, kernel::BodySnapshot> source_snapshots;
     const auto assembled=[&](const StepImportedAssembly& generated,const std::string& name) {
         if (const auto found=source_snapshots.find(generated.document.document_id);

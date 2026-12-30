@@ -1,6 +1,7 @@
 #include <zima/sketcher/sketch_check.hpp>
 #include <QElapsedTimer>
 #include "document_tools_dialogs.hpp"
+#include "workspace/step_import_status.hpp"
 #include "application_settings.hpp"
 #include "k_factor_calibration.hpp"
 #include "../tests/native_property_fixture.hpp"

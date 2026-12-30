@@ -6361,5 +6361,16 @@
   "None": "Žádná",
   "Show": "Zobrazit",
   "Hide": "Skrýt",
-  "Reverse": "Zpětně"
+  "Reverse": "Zpětně",
+  "Reading STEP file": "Načítám soubor STEP",
+  "Transferring geometry in OCCT": "Převádím geometrii v OCCT",
+  "Reading product structure": "Načítám strukturu výrobku",
+  "Converting geometry · parts %1/%2": "Převádím geometrii · díly %1/%2",
+  "Processing parts · %1/%2": "Zpracovávám díly · %1/%2",
+  "Preparing bodies · %1/%2": "Připravuji tělesa · %1/%2",
+  "Calculating part geometry": "Počítám geometrii dílu",
+  "Building assembly hierarchy": "Sestavuji strom sestavy",
+  "Preparing documents": "Připravuji dokumenty",
+  "Writing files · %1/%2": "Zapisuji soubory · %1/%2",
+  "Finishing STEP import": "Dokončuji import STEP"
 }

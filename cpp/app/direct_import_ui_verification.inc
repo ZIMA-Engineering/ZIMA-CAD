@@ -215,6 +215,11 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         }
         return 0;
     }
+    using Phase=kernel::StepImportProgress::Phase;
+    for(auto phase:{Phase::Geometry,Phase::Parts,Phase::Bodies,Phase::Writing}){
+        const auto text=workspace_detail::step_import_status({phase,42,170});
+        check(text.contains("42/170")&&!text.contains('%'),"Incorrect STEP phase counters");
+    }
     const auto externalFixture=qEnvironmentVariable("ZIMA_VERIFY_EXTERNAL_STEP_DIRECTORY");
     if(externalFixture.isEmpty())for(bool use_iges:{false,true}) {
         input=use_iges?iges:step;
@@ -240,7 +245,11 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
                             event==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
                         QApplication::sendEvent(cancel,&click);
                     }
-                    requested=!cancel->isEnabled()&&cancel->text()==QObject::tr("Cancelling STEP import…");
+                    auto* bar=window.findChild<QProgressBar*>("tabImportProgressBar");
+                    requested=!cancel->isEnabled()&&cancel->text()==QObject::tr("Cancelling STEP import…")
+                        &&bar&&bar->format().contains(QString::fromStdString(stem))
+                        &&bar->toolTip().contains(QString::fromStdString(stem))
+                        &&bar->toolTip()!=QObject::tr("Importuji %1…").arg(QFileInfo(QString::fromStdU16String(step.u16string())).fileName());
                 });
                 interrupt.start(1);
                 options->buttons()->button(QDialogButtonBox::Ok)->click();flush();wait_for_import();chooser.stop();interrupt.stop();

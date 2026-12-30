@@ -10887,6 +10887,7 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
     results.reserve(requests.size());
     StepTransferIndex transfers;
     auto* index_cache=source&&requests.size()>1?&transfers:nullptr;
+    if(source)source->report_geometry(0,requests.size());
     for(std::size_t index=0;index<requests.size();++index) {
         if(source)source->check_cancelled();
         const auto& request=requests[index];
@@ -10926,6 +10927,7 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
             const auto* message=error.GetMessageString();
             results.push_back({{},{},{},message?message:"OCCT STEP component failure"});
         }
+        if(source)source->report_geometry(index+1,requests.size());
     }
     return results;
 }

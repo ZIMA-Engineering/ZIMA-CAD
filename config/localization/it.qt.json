@@ -6361,5 +6361,16 @@
   "None": "Nessuna",
   "Show": "Mostra",
   "Hide": "Nascondi",
-  "Reverse": "Al contrario"
+  "Reverse": "Al contrario",
+  "Reading STEP file": "Lettura del file STEP",
+  "Transferring geometry in OCCT": "Trasferimento della geometria in OCCT",
+  "Reading product structure": "Lettura della struttura del prodotto",
+  "Converting geometry · parts %1/%2": "Conversione della geometria · parti %1/%2",
+  "Processing parts · %1/%2": "Elaborazione delle parti · %1/%2",
+  "Preparing bodies · %1/%2": "Preparazione dei corpi · %1/%2",
+  "Calculating part geometry": "Calcolo della geometria della parte",
+  "Building assembly hierarchy": "Creazione della gerarchia dell’assieme",
+  "Preparing documents": "Preparazione dei documenti",
+  "Writing files · %1/%2": "Scrittura dei file · %1/%2",
+  "Finishing STEP import": "Completamento dell’importazione STEP"
 }

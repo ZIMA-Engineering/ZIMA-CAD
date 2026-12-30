@@ -1,6 +1,7 @@
 #include <zima/interchange/model_import.hpp>
 #include <zima/interchange/external_step.hpp>
 #include <zima/workspace/assembly_import_operations.hpp>
+#include <zima/workspace/import_job.hpp>
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFileInfo>
@@ -687,8 +688,28 @@ int main(int argc,char** argv) {
         pair.definition_id="pair";pair.name="Pair";pair.children={leaf,second};
         const auto repeated=temp/"repeated-colored.step";
         kernel.export_step(pair,document::path_to_utf8(repeated));
+        using Progress=kernel::StepImportProgress;
+        workspace::Workspace progressWorkspace;
+        auto owner=assembly::AssemblyDocument::create_default();
+        progressWorkspace.add_assembly(owner,temp/"progress.asmz");
+        workspace::AssemblyImportOptions options;
+        options.output_directory=temp/"progress-files";
+        options.geometry.step_progress=std::make_shared<Progress>();
+        auto job=workspace::prepare_assembly_import(progressWorkspace,owner.document_id,repeated,options);
+        job.calculate();
+        require(options.geometry.step_progress->snapshot().phase==Progress::Phase::Preparing,
+                "STEP assembly preparation phase");
+        job.prepare_write(progressWorkspace);
+        job.write();
+        require(options.geometry.step_progress->snapshot().phase==Progress::Phase::Publishing,
+                "STEP assembly publish phase");
+        const auto report=job.commit(progressWorkspace);
+        require(report.part_ids.size()==1&&report.files.size()==report.part_ids.size()+report.assembly_ids.size(),
+                "Repeated STEP product counted as multiple native parts");
+        Progress progress;
         auto result=interchange::import_step_part(
-            document::PartDocument::create_default(),{},repeated);
+            document::PartDocument::create_default(),{},repeated,{},false,{},{},nullptr,&progress);
+        require(progress.snapshot().phase==Progress::Phase::Evaluating,"STEP Part evaluation phase");
         const auto& doc=result.document;
         const auto& bodies=doc.body_history.bodies();
         require(bodies.size()==2&&doc.history.size()==2&&

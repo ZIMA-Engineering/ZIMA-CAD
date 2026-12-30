@@ -6361,5 +6361,16 @@
   "None": "Brak",
   "Show": "Pokaż",
   "Hide": "Ukryj",
-  "Reverse": "Wstecz"
+  "Reverse": "Wstecz",
+  "Reading STEP file": "Odczytywanie pliku STEP",
+  "Transferring geometry in OCCT": "Przenoszenie geometrii w OCCT",
+  "Reading product structure": "Odczytywanie struktury produktu",
+  "Converting geometry · parts %1/%2": "Konwertowanie geometrii · części %1/%2",
+  "Processing parts · %1/%2": "Przetwarzanie części · %1/%2",
+  "Preparing bodies · %1/%2": "Przygotowywanie brył · %1/%2",
+  "Calculating part geometry": "Obliczanie geometrii części",
+  "Building assembly hierarchy": "Tworzenie drzewa złożenia",
+  "Preparing documents": "Przygotowywanie dokumentów",
+  "Writing files · %1/%2": "Zapisywanie plików · %1/%2",
+  "Finishing STEP import": "Kończenie importu STEP"
 }

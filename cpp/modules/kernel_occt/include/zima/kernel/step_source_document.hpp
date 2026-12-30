@@ -1,6 +1,7 @@
 #pragma once
 
 #include <exception>
+#include <zima/kernel/step_import_progress.hpp>
 #include <memory>
 #include <stop_token>
 #include <string>
@@ -25,13 +26,14 @@ class StepSourceDocument final {
 public:
     explicit StepSourceDocument(std::string path,
         const char* failure_message = "OCCT STEP product structure import failed",
-        std::stop_token stop = {});
+        std::stop_token stop = {}, StepImportProgress* progress = nullptr);
     ~StepSourceDocument();
     StepSourceDocument(const StepSourceDocument&) = delete;
     StepSourceDocument& operator=(const StepSourceDocument&) = delete;
     StepSourceDocument(StepSourceDocument&&) noexcept;
     StepSourceDocument& operator=(StepSourceDocument&&) noexcept;
     void check_cancelled() const;
+    void report_geometry(std::size_t done, std::size_t total) const;
     [[nodiscard]] const std::string& source_path() const;
     [[nodiscard]] const STEPCAFControl_Reader& reader() const;
     [[nodiscard]] TDocStd_Document* document() const;

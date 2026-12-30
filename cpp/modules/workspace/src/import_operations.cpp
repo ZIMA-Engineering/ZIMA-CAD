@@ -119,7 +119,7 @@ ImportJob<PartImportReport> prepare_part_import(const Workspace& live,std::strin
             imported = std::move(result.part);
         } else if (format == interchange::Format::Step) {
             imported = interchange::import_step_part(std::move(document), previous, source, options.mesh_deflection, options.allow_invalid_step_geometry, options.step_stop, options.transfer_source,
-                options.recover_history&&!options.transfer_source.empty()?&report.recovery:nullptr);
+                options.recover_history&&!options.transfer_source.empty()?&report.recovery:nullptr,options.step_progress.get());
             report.body_calculated = true;
         } else if(format==interchange::Format::SolidWorks) {
             imported=interchange::import_solidworks_part(std::move(document),previous,source,

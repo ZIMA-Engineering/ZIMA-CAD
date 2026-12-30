@@ -6361,5 +6361,16 @@
   "None": "Нет",
   "Show": "Показать",
   "Hide": "Скрыть",
-  "Reverse": "В обратном направлении"
+  "Reverse": "В обратном направлении",
+  "Reading STEP file": "Чтение файла STEP",
+  "Transferring geometry in OCCT": "Преобразование геометрии в OCCT",
+  "Reading product structure": "Чтение структуры изделия",
+  "Converting geometry · parts %1/%2": "Преобразование геометрии · детали %1/%2",
+  "Processing parts · %1/%2": "Обработка деталей · %1/%2",
+  "Preparing bodies · %1/%2": "Подготовка тел · %1/%2",
+  "Calculating part geometry": "Расчёт геометрии детали",
+  "Building assembly hierarchy": "Построение дерева сборки",
+  "Preparing documents": "Подготовка документов",
+  "Writing files · %1/%2": "Запись файлов · %1/%2",
+  "Finishing STEP import": "Завершение импорта STEP"
 }

@@ -1,4 +1,5 @@
 #include "parameter_value_labels.hpp"
+#include "workspace/step_import_status.hpp"
 #include "reference_repair_dialog.hpp"
 #include "drawing_dimension_dialog.hpp"
 #include <zima/viewer/dimension_units.hpp>
@@ -162,6 +163,15 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        {
+            using Phase=kernel::StepImportProgress::Phase;
+            const auto phase=app::workspace_detail::step_import_status({Phase::Geometry,42,170});
+            check(phase==settings.qt_translations.value("Converting geometry · parts %1/%2").arg(42).arg(170)
+                  &&phase.contains("42/170"),"STEP progress lost translated phase or counts");
+            check(app::workspace_detail::step_import_status({Phase::Transfer})==
+                  settings.qt_translations.value("Transferring geometry in OCCT"),
+                  "STEP transfer label did not follow language change");
+        }
         {
             const auto path=directory.filePath("Spruce-"+settings.language+".matz");
             const auto source=factory/"materials/07_wood/solid_timber/Spruce-MC12.matz";

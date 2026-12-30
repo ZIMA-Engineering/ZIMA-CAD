@@ -3,6 +3,7 @@
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/kernel/geometry_kernel.hpp>
 #include <stdexcept>
+#include <zima/kernel/step_import_progress.hpp>
 #include <stop_token>
 namespace zima::interchange {
 class StepProductError : public std::runtime_error {
@@ -38,10 +39,11 @@ struct StepAssemblyImport {
 StepImportedPart import_step_part(document::PartDocument document,
     const std::vector<kernel::BodyResult>& previous, const std::filesystem::path& source, std::optional<double> mesh_deflection = {}, bool allow_invalid_geometry = false,
     std::stop_token stop = {}, const std::filesystem::path& original_source = {},
-    HistoryRecovery* inferred_history = nullptr);
+    HistoryRecovery* inferred_history = nullptr, kernel::StepImportProgress* progress = nullptr);
 StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     const std::filesystem::path& directory, const std::map<std::string,std::string>& precision, std::optional<double> mesh_deflection = {}, bool allow_invalid_geometry = false,
-    std::stop_token stop = {}, const std::filesystem::path& original_source = {});
+    std::stop_token stop = {}, const std::filesystem::path& original_source = {},
+    kernel::StepImportProgress* progress = nullptr);
 kernel::StepProduct step_product(const document::PartDocument& document,
     const std::vector<kernel::BodyResult>& calculated);
 kernel::StepProduct step_product(const assembly::AssemblyDocument& document,

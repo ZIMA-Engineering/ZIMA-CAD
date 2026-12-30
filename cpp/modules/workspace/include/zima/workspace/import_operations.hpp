@@ -3,6 +3,8 @@
 #include <zima/interchange/model_import.hpp>
 #include <zima/interchange/history_recovery.hpp>
 #include <functional>
+#include <memory>
+#include <zima/kernel/step_import_progress.hpp>
 #include <stdexcept>
 #include <stop_token>
 
@@ -21,6 +23,7 @@ struct PartImportOptions {
     std::stop_token step_stop;
     bool recover_history{};
     std::filesystem::path transfer_source;
+    std::shared_ptr<kernel::StepImportProgress> step_progress;
 };
 struct PartImportReport {
     std::vector<std::string> body_ids, container_ids;
