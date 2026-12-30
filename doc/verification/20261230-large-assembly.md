@@ -39,3 +39,32 @@ The activated Part tests kept the assembly in view. The circular profile was see
 The interactive rectangle run covered activation, two mouse clicks, two corner drags, two native driving-dimension edits, inspection, selection cycling, reopening, cancellation, unchanged confirmation, editing the existing Sketch, repeated inline edits and Undo/Redo. The rectangle equations and command checks passed before the harness timeout during shutdown. Existing inline confirmations still took about 24–25 s. This exercised assembly interaction only. Reference and locked dimensions, every contact orientation, trimming and the full Sketcher matrix were not tested. No Sketcher solver or manipulation contract changed.
 
 The automated tests also cover stale save receipts, changed revisions, two branches sharing a source, reuse of the same save plan, position hints after document reordering, origin visibility, point selection, placement handles and directory filtering. The filter fixture now waits for asynchronous model delivery before checking the actual proxy row. All seven translation catalogs contain the reused progress strings and matching placeholders. Native Linux performance and physical dual-monitor presentation were not measured.
+
+## Windows shutdown follow-up
+
+The long pause in the second STEP trial occurred after both Save calls returned. From the first sample after the last Save through the last sample, the process read and write counters stayed constant for 19 min 37 s across 115 samples. Private memory fell from 35,334 to 704 MiB. The process used 1,153 more CPU seconds. That probe returned from its verification function without an explicit window close event. Its last sample was about 19 min 45 s after the last Save. This is an estimate of teardown time.
+
+A separate reproduction reopened a saved copy of that import on Windows 11 x64. During teardown, 18 sampled main-thread stacks included the mesh view destructor and 26 included destruction of prepared Assembly reference snapshots. The samples showed heap frees of cached view data, mesh records and nested source geometry. The Windows GUI executable now requests the segment heap through its build manifest. The ordinary close checks, document ownership, cleanup and native formats are unchanged.
+
+The paired Release navigation probes used the same saved copy and the same offscreen rendering setup. The timer for the final column starts at the last navigation log line, with approximately one second of polling uncertainty.
+
+| GUI heap | Open through first frame | Peak sampled private memory | Remaining time to process exit |
+| --- | ---: | ---: | ---: |
+| Previous | 54.66 s | 27.86 GiB | ~269 s |
+| Segment | 62.19 s | 25.38 GiB | ~12 s |
+
+Both runs reported 2,413,484 vertices, 3,050,524 triangles, 327,917 display edges, 268,617 reference edges, 218,855 points and 54,543 axes. Navigation preserved the documents, base scene and kernel calculation count. The first frame took longer in the paired run. Loads varied across runs, so these results support a shutdown improvement only. On a smaller 1,728-triangle subassembly, both processes exited within about 0.4 s of the final navigation log line.
+
+The navigation verifier accepts `ZIMA_VERIFY_ASSEMBLY_SHUTDOWN=tab` or `window` with `ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE`. Tab mode closes the last document, checks that the workspace is empty and separately waits for queued work before closing the window. Window mode directly exercises the Qt close event. Measure the process outside the application to include destruction after that event. For the import path, use `ZIMA_VERIFY_NAVIGATION_STEP` with only the STEP copy in a fresh private verification folder.
+
+On the saved crane the last tab took 1.199 s to close, with 0.874 s of additional waiting for background work. In a separate run the regular development executable accepted the window close in 5 ms and exited about 14 s later. A normal startup with the native file and a subsequent quit request in an isolated instance took 12.17 s from quit to exit.
+
+A command lifecycle run reopened the same private copy, entered and cancelled commands, opened a source and closed it without changes. The first retained Assembly frame appeared in 42 ms. Return completed in 1.889 s with the same camera and triangle count, zero GPU mesh uploads, zero source refreshes and zero reference rebuilds.
+
+### Fresh STEP import and normal exit
+
+The new run used the same STEP input with invalid geometry allowed. It reached the first frame in 389.850 s, with a longest heartbeat gap of 42.002 s. Five rotations took 58–77 ms each. Save returned in 97.494 s with 2,841 writes. Repeated Save returned in 2.091 s with no further writes. The normal window close event with 6,721 documents took 4.604 s. The process exited successfully about 19.1 s later, about 23.8 s after the close request. This interval includes the close event omitted by the earlier STEP probe. The parent sampled progress every 150 ms.
+
+An independent walk compared both native output directories. It matched every relative filename and checked each stored source ID against its target in that import. All 8,891 ordered component references matched in source path, kind, placement, placement validity, grounding, visibility and suppression. Both trees expanded to 18,181 nodes over 12 levels. All 5,746 Parts matched in frozen BREP, source component path, invalid geometry setting and 267,903 stored topology entries. This checks equivalence to the previous conversion, including retained invalid geometry.
+
+The regular Windows build passed direct import, STEP save and last tab closure, nested presentation with dirty Cancel and Discard, two-editor sharing and closure, tolerance dialogs and exploded view playback with Undo and Redo. Its embedded manifest includes the segment heap setting. No UI strings changed. All seven catalogues matched the English key and placeholder sets. Linux was not run and its allocator selection did not change.

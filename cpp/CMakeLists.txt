@@ -1020,7 +1020,9 @@ if(WIN32)
             "-DOUTPUT_DIRECTORY=$<TARGET_FILE_DIR:zima-cad-cpp>"
             "-DCONFIGURATION=$<CONFIG>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/../tools/deploy-qt-webengine.cmake")
-    target_sources(zima-cad-cpp PRIVATE app/windows/zima-cad.rc)
+    # The GUI can retain millions of small topology and selection records.
+    # Windows' segment heap avoids long heap walks when releasing those scenes.
+    target_sources(zima-cad-cpp PRIVATE app/windows/zima-cad.rc app/windows/segment-heap.manifest)
     set_source_files_properties(app/windows/zima-cad.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app/windows/app-icon.ico")
 endif()
 if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)

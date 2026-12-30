@@ -330,6 +330,27 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             document.save(std::filesystem::path(target.absoluteFilePath().toStdWString()));
         }
         QElapsedTimer timer;timer.start();
+        // Time tab closure and the normal application close event separately.
+        // The parent test process measures remaining teardown after the last line.
+        const auto shutdown=qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_SHUTDOWN");
+        const auto check_shutdown=[&] {
+            check(shutdown=="tab"||shutdown=="window","Unknown assembly shutdown test");
+            check(window.workspace_.open_assembly(window.workspace_.active_document_id()),
+                "No active Assembly for shutdown");
+            std::cout<<"Assembly shutdown begin mode="<<shutdown.toStdString()
+                <<" documents="<<window.workspace_.size()<<std::endl;
+            QElapsedTimer clock;clock.start();
+            if(shutdown=="tab") {
+                window.close_document();
+                flush();
+                check(window.workspace_.size()==0,"Last tab retained Assembly documents");
+                std::cout<<"Assembly last tab closed ms="<<clock.restart()<<std::endl;
+                QThreadPool::globalInstance()->waitForDone();
+                std::cout<<"Assembly source retirement ms="<<clock.restart()<<std::endl;
+            }
+            check(window.close()&&!window.isVisible(),"Assembly window close was rejected");
+            std::cout<<"Assembly window closed ms="<<clock.elapsed()<<std::endl;
+        };
         const auto step=qEnvironmentVariable("ZIMA_VERIFY_NAVIGATION_STEP");
         if(!step.isEmpty()) {
             const auto directory=QFileInfo(step).canonicalPath();
@@ -371,6 +392,7 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             check(target.exists()&&!window.workspace_.open_assembly(id)->session.is_dirty(),"STEP owner was not saved");
             timer.restart();window.save_active_assembly();flush();
             std::cout<<"STEP repeated save ms="<<timer.elapsed()<<std::endl;
+            if(!shutdown.isEmpty())check_shutdown();
             return 0;
         }
         check(window.open_document_path(qEnvironmentVariable("ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE")),"Cannot open Assembly navigation fixture");
@@ -596,6 +618,11 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
             <<" original_indexed="<<mesh.original_references.triangle_references.indexed()
             <<" original_records="<<mesh.original_references.triangle_references.record_count()<<std::endl;
         check(!mesh.triangles.empty(),"Assembly fixture has no displayed geometry");
+        if(!shutdown.isEmpty()) {
+            view->removeEventFilter(&paint_counter);
+            check_shutdown();
+            return 0;
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PICKING"))return qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_PICKING_SWEEP")
             ?verify_assembly_picking_sweep(*view):verify_assembly_picking_performance(*view);
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ASSEMBLY_LOADING_ONLY"))return 0;
