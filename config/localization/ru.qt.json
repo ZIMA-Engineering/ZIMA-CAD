@@ -1,4 +1,10 @@
 {
+  "Relink to a local copy": "Перепривязать к локальной копии",
+  "Relink entire subassembly “%1” to a local copy": "Перепривязать всю подсборку «%1» к локальной копии",
+  "The part belongs to a linked subassembly. Copy the entire subassembly first.": "Деталь входит в связанную подсборку. Сначала скопируйте всю подсборку.",
+  "Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.": "Скопировать в %1 и перепривязать все одинаковые вхождения в родительской сборке. Исходные файлы останутся без изменений.",
+  "Linked to local copy %1": "Выполнена привязка к локальной копии %1",
+  "Cannot copy the files. Check folder permissions and free space.": "Не удалось скопировать файлы. Проверьте права доступа к папке и свободное место на диске.",
   "Copy selected model": "Копировать выбранную модель",
   "Collapse variants": "Свернуть варианты",
   "Expand variants": "Развернуть варианты",

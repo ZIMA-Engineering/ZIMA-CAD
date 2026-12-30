@@ -1,4 +1,10 @@
 {
+  "Relink to a local copy": "Relink to a local copy",
+  "Relink entire subassembly “%1” to a local copy": "Relink entire subassembly “%1” to a local copy",
+  "The part belongs to a linked subassembly. Copy the entire subassembly first.": "The part belongs to a linked subassembly. Copy the entire subassembly first.",
+  "Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.": "Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.",
+  "Linked to local copy %1": "Linked to local copy %1",
+  "Cannot copy the files. Check folder permissions and free space.": "Cannot copy the files. Check folder permissions and free space.",
   "Copy selected model": "Copy selected model",
   "Collapse variants": "Collapse variants",
   "Expand variants": "Expand variants",

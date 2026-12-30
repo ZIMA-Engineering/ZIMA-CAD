@@ -1,6 +1,7 @@
 #include "profile_command_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/local_component_copy.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/sketch_properties.hpp>
@@ -15,6 +16,118 @@ namespace {
 void require(bool yes,const char* message){if(!yes)throw std::runtime_error(message);}
 commands::Result run(command_host::Host& host,const char* name,Json args=Json::object()) {
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
+}
+void verify_local_copy(const fs::path& dir,const assembly::AssemblyDocument& middle,const assembly::AssemblyDocument& root) {
+    const auto project=dir/"project";fs::create_directory(project);
+    const auto file=project/"local.asmz";
+    auto project_doc=root;
+    auto repeated=project_doc.components.front();
+    repeated.name="Custom occurrence";repeated.occurrence_id="other";repeated.placement.x=127;
+    repeated.grounded=true;repeated.visible=false;
+    project_doc.components.push_back(repeated);
+    auto bolt=middle.components.front();
+    project_doc.components.push_back(bolt);
+    const auto branch=assembly::InstancePath{}.child(repeated.occurrence_id);
+    const auto leaf=branch.child(bolt.occurrence_id);
+    const auto direct=assembly::InstancePath{}.child(bolt.occurrence_id);
+    assembly::ComponentPlacementReference mate;
+    mate.component_reference={assembly::MateReferenceKind::Point,branch,middle.document_id+":origin","origin"};
+    mate.target_reference={assembly::MateReferenceKind::Point,direct,bolt.source_document_id+":origin","origin"};
+    project_doc.components[1].placement_references.push_back(mate);
+    project_doc.save(file);
+    const auto original=assembly::AssemblyDocument::load(file);
+    const auto middle_file=dir/"source-middle.asmz",part_file=dir/"source-part.prtz";
+    const auto stamp=fs::last_write_time(middle_file),part_stamp=fs::last_write_time(part_file);
+    workspace::Workspace w;
+    const auto parent=project_doc.document_id;
+    w.add_assembly(original,file);w.activate(parent);
+    const auto choice=workspace::local_copy_target(w,leaf,dir);
+    require(choice&&choice->path==branch&&choice->directory==project,"Did not offer the first linked assembly");
+    auto& session=w.open_assembly(parent)->session;
+    const auto rev=session.revision();
+    const auto calculations=kernel::body_calculation_count.load();
+    const auto reject=[&](auto task) {
+        bool rejected=false;try{task();}catch(const std::exception&){rejected=true;}
+        require(rejected,"A forbidden relink was accepted");
+    };
+    {
+        auto other=w;
+        static_cast<void>(workspace::activate_component_source(other,parent,branch));
+        require(workspace::local_copy_target(other,leaf,dir)==choice,"Activation bypassed linked owner");
+        workspace::LocalCopyTarget forged{leaf,middle.document_id,bolt.source_document_id,project,part_file};
+        reject([&]{(void)workspace::copy_and_relink_component(other,forged,dir);});
+        require(!other.open_assembly(middle.document_id)->session.can_undo(),"Linked Assembly was edited");
+    }
+    {
+        auto other=w;
+        reject([&]{(void)workspace::copy_and_relink_component(other,*choice,dir,[&](auto prepare){
+            prepare();auto* current=other.open_assembly(parent);auto changed=current->session.document();
+            changed.components.back().placement.y=22;current->session.commit(std::move(changed));
+        });});
+        require(other.open_assembly(parent)->session.document().components.back().placement.y==22,"Stale command replaced another edit");
+    }
+    {
+        auto blocked=w;
+        blocked.part_write_error=[&](const fs::path& path)->std::string {
+            return path==file?"The destination is read-only or protected.":"";
+        };
+        require(!workspace::local_copy_target(blocked,leaf,dir),"Protected owner offered a local copy");
+        reject([&]{(void)workspace::copy_and_relink_component(blocked,*choice,dir);});
+        blocked.part_write_error={};
+        const auto missing=dir/"missing-test.asmz";
+        auto incomplete=middle;
+        incomplete.components.front().source_path=dir/"missing-test.prtz";
+        incomplete.save(missing);
+        auto changed=original;
+        for(auto& c:changed.components)if(c.source_document_id==middle.document_id)c.source_path=missing;
+        blocked.open_assembly(parent)->session.commit(std::move(changed));
+        const auto unavailable=workspace::local_copy_target(blocked,branch,dir);
+        require(unavailable.has_value(),"Missing-source fixture was not eligible");
+        reject([&]{(void)workspace::copy_and_relink_component(blocked,*unavailable,dir);});
+        require(!fs::exists(project/missing.filename()),"Missing child published an incomplete Assembly");
+    }
+    const auto occupied=project/part_file.filename();
+    reject([&]{(void)workspace::copy_and_relink_component(w,*choice,dir,[&](auto prepare){
+        prepare();fs::copy_file(part_file,occupied);
+    });});
+    require(fs::exists(occupied)&&!fs::exists(project/middle_file.filename())&&session.revision()==rev,
+        "An interrupted publication overwrote a file or published some of the copy");
+    w.part_write_error=[&](const fs::path& path)->std::string {
+        return path.parent_path()==dir?"The destination is read-only or protected.":"";
+    };
+    const auto result=workspace::copy_and_relink_component(w,*choice,dir);
+    const auto& copied=session.document();
+    const auto& first=copied.components.front();const auto& second=copied.components.at(1);
+    require(result==project/middle_file.filename()&&first.source_document_id!=middle.document_id&&
+        first.source_document_id==second.source_document_id&&first.source_path==result&&second.source_path==result&&
+        first.occurrence_id==original.components[0].occurrence_id&&second.occurrence_id==repeated.occurrence_id&&
+        second.name==repeated.name&&second.placement.x==127&&!second.visible&&second.grounded,
+        "Repeated subassembly, placement or occurrence metadata changed");
+    const auto group=assembly::AssemblyDocument::load(result);
+    const auto& child=group.components.front();
+    require(!child.source_missing&&child.source_document_id!=bolt.source_document_id&&
+        child.source_document_id==first.nested_snapshot.front().source_document_id&&
+        fs::equivalent(project/child.source_path,project/"source-part_2.prtz")&&
+        copied.components.back().source_document_id==bolt.source_document_id&&
+        document::PartDocument::load(occupied).document_id==bolt.source_document_id,
+        "Subassembly did not own an isolated local link or overwrote an unrelated file");
+    const auto& row=second.placement_references.front();
+    require(row.component_reference.owner_id==first.source_document_id+":origin"&&row.target_reference==mate.target_reference,
+        "Origin ownership leaked into a different branch");
+    require(!workspace::local_copy_target(w,branch,dir)&&session.undo()&&!session.can_undo()&&
+        session.document().components.front().source_document_id==middle.document_id&&session.redo(),
+        "Local copy did not use a single history entry");
+    const auto part=workspace::local_copy_target(w,direct,dir);
+    require(part&&workspace::copy_and_relink_component(w,*part,dir)==project/"source-part_3.prtz",
+        "Direct link collided with the previously copied branch");
+    session.document().save(file);
+    const auto reopened=assembly::AssemblyDocument::load(file);
+    require(!reopened.components.front().source_missing&&!reopened.components.back().source_missing&&
+        reopened.components[1].placement_references.front().target_reference.owner_id==reopened.components.back().source_document_id+":origin"&&
+        fs::last_write_time(middle_file)==stamp&&fs::last_write_time(part_file)==part_stamp&&
+        assembly::AssemblyDocument::load(middle_file).components.front().source_document_id==bolt.source_document_id&&
+        kernel::body_calculation_count.load()==calculations,"Copy changed originals, lost references or calculated geometry");
+    std::cout<<"Local copy, linked-owner guard, shared occurrences, collision, delayed edit, history and reopen passed\n";
 }
 void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     {
@@ -66,6 +179,7 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
     const auto box=zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"length_mm","10"},{"width_mm","20"},{"height_mm","30"}}).data.at("container").get<std::string>();run(host,"save");
     run(host,"new",{{"type","assembly"},{"name","source-middle"}});const auto middle_id=live.active_document_id();const auto leaf=run(host,"component.insert",{{"source",part_id}}).data.at("occurrence").get<std::string>();run(host,"save");
     run(host,"new",{{"type","assembly"},{"name","source-top"}});const auto top=live.active_document_id();const auto root=run(host,"component.insert",{{"source",middle_id}}).data.at("occurrence").get<std::string>();run(host,"save");
+    verify_local_copy(dir,live.open_assembly(middle_id)->session.document(),live.open_assembly(top)->session.document());
     const auto path=assembly::InstancePath{}.child(root).child(leaf);
     run(host,"close",{{"document",part_id}});run(host,"close",{{"document",middle_id}});
     const auto revision=live.open_assembly(top)->session.revision();

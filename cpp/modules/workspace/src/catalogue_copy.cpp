@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <zima/workspace/catalogue_copy.hpp>
+#include "catalogue_copy_tree.hpp"
 #include <zima/workspace/component_copy.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
@@ -14,13 +15,14 @@
 namespace zima::workspace {
 namespace {
 namespace fs=std::filesystem;
-struct PublishedSource { fs::path file;std::string id; };
+using detail::PublishedSource;
 struct CatalogueTree {
     Workspace& sources;
     fs::path root;
     std::map<std::string,PublishedSource> published;
     std::set<std::string> visiting;
     unsigned serial{};
+    detail::CatalogueTarget local_target;
 
     std::string load(const fs::path& file,const std::string& expected) {
         const auto row=expected.find(":family:");
@@ -51,6 +53,7 @@ struct CatalogueTree {
     PublishedSource stage(const std::string& id,const fs::path& source,fs::path target={}) {
         if(const auto i=published.find(id);i!=published.end())return i->second;
         if(!visiting.insert(id).second)throw std::invalid_argument("Cyclic document dependency.");
+        if(target.empty()&&local_target)target=local_target(sources,source,id);
         if(target.empty()) {
             target=root/"components"/std::to_string(++serial)/source.filename();
             sources.require_part_write({},target);
@@ -72,6 +75,12 @@ struct CatalogueTree {
                 const auto file=(source.parent_path()/occurrence.source_path).lexically_normal();
                 const auto& child=occurrence.source_document_id;
                 if(!children.contains(child))children.emplace(child,stage(load(file,child),file));
+                else if(local_target) {
+                    // A reused ID from a different source folder is ambiguous.
+                    const auto& original=std::visit([](const auto& s)->const fs::path&{return s.path;},*sources.find(child));
+                    if(file!=original&&!fs::equivalent(file,original))
+                        throw std::invalid_argument("Invalid component source.");
+                }
             }
             result.id=document::PartDocument::create_default().document_id;
             for(auto& occurrence:doc.components) {
@@ -96,6 +105,15 @@ struct CatalogueTree {
         return result;
     }
 };
+}
+
+detail::CatalogueFiles detail::stage_local_tree(Workspace sources,const fs::path& file,
+        const std::string& id,const CatalogueTarget& allocate) {
+    sources.file_reservation={};
+    CatalogueTree tree{sources,{}};
+    tree.local_target=allocate;
+    tree.stage(tree.load(file,id),file);
+    return std::move(tree.published);
 }
 
 void stage_catalogue_copy(Workspace sources,const kernel::OcctKernel& kernel,

@@ -129,6 +129,69 @@ int verify_nested_activation_menu(QApplication& application,const std::filesyste
                 check(window.active_occurrence_path_for_test().empty(),"Nested context menu did not deactivate");
             }
         }
+        // Exercise both actions on real Tree rows. The working directory is
+        // deliberately different from the saved owner's destination folder.
+        for(const bool nested:{false,true}) {
+            QTemporaryDir project;
+            check(project.isValid(),"Local copy project unavailable");
+            const auto directory2=std::filesystem::path(project.path().toStdU16String());
+            const auto local=directory2/"project.asmz";
+            (nested?root:inner).save(local);
+            const auto target_file=directory2/(nested?middle_file:part_file).filename();
+            app::AssemblyWorkspaceWindow window(QString::fromStdWString(directory.wstring()));
+            window.setAttribute(Qt::WA_DontShowOnScreen);window.resize(1100,850);window.show();
+            const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);};
+            check(window.open_document_path(QString::fromStdWString(local.wstring())),"Cannot open local copy fixture");flush();
+            auto* tree=window.findChild<QTreeWidget*>("documentTree");
+            auto* view=dynamic_cast<viewer::MeshView*>(window.findChild<QOpenGLWidget*>());
+            check(tree&&view,"Copy context missing");
+            const auto original=material(view->mesh());
+            const auto calculations=kernel::body_calculation_count.load();
+            const auto before=window.execute_console_command("component.list").data;
+            QTreeWidgetItem* row{};
+            for(QTreeWidgetItemIterator it(tree);*it;++it)
+                if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"){row=*it;break;}
+            check(row,"Missing local copy row");
+            for(auto* parent=row->parent();parent;parent=parent->parent())parent->setExpanded(true);
+            tree->setCurrentItem(row);tree->scrollToItem(row);flush();
+            bool offered=false;
+            QTimer::singleShot(0,&window,[&] {
+                for(auto* menu:window.findChildren<QMenu*>())if(menu->isVisible()) {
+                    auto* direct=menu->findChild<QAction*>("localComponentCopyAction");
+                    auto* group=menu->findChild<QAction*>("localSubassemblyCopyAction");
+                    auto* action=nested?group:direct;
+                    offered=direct&&direct->isEnabled()!=nested&&action&&action->isEnabled()&&
+                        !action->icon().pixmap(24,24).isNull()&&(!nested||action->text().contains("activation-middle.asmz"));
+                    if(!offered){menu->close();return;}
+                    std::cout<<"Local copy action "<<action->text().toStdString()<<std::endl;
+                    menu->setActiveAction(action);
+                    QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                    QApplication::sendEvent(menu,&enter);return;
+                }
+            });
+            std::string modal_error;
+            QTimer guard;guard.setInterval(100);
+            QObject::connect(&guard,&QTimer::timeout,&window,[&]{
+                for(auto* box:window.findChildren<QMessageBox*>())if(box->isVisible()) {
+                    modal_error=box->text().toStdString();box->accept();
+                }
+            });
+            guard.start();tree->customContextMenuRequested(tree->visualItemRect(row).center());guard.stop();flush();
+            if(!modal_error.empty())throw std::runtime_error(modal_error);
+            check(offered&&std::filesystem::exists(target_file),"Copy action or redirected file missing");
+            const auto after=window.execute_console_command("component.list").data;
+            check(before!=after&&material(view->mesh())==original,"Copy did not change link or changed triangle geometry");
+            check(kernel::body_calculation_count.load()==calculations,"Copy calculated a Body");
+            check(window.execute_console_command("undo").ok&&window.execute_console_command("component.list").data==before,
+                "Undo did not restore external source");
+            check(window.execute_console_command("redo").ok&&window.execute_console_command("component.list").data==after,
+                "Redo did not restore the local copy");
+            check(window.execute_console_command("save").ok,"Local link save failed");
+            const auto reopened=assembly::AssemblyDocument::load(local);
+            check(std::ranges::all_of(reopened.components,[&](const auto& c){
+                return !c.source_missing&&std::filesystem::equivalent(directory2/c.source_path,target_file);
+            }),"Copied file did not reopen as a shared local source");
+        }
         check(document::PartDocument::load(part_file).serialized()==part.serialized()&&
             assembly::AssemblyDocument::load(inner_file).serialized()==inner.serialized()&&
             assembly::AssemblyDocument::load(middle_file).serialized()==middle.serialized()&&

@@ -1,4 +1,10 @@
 {
+  "Relink to a local copy": "Přepojit na místní kopii",
+  "Relink entire subassembly “%1” to a local copy": "Přepojit celou podsestavu „%1“ na místní kopii",
+  "The part belongs to a linked subassembly. Copy the entire subassembly first.": "Díl patří do odkazované podsestavy. Nejprve zkopírujte celou podsestavu.",
+  "Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.": "Zkopíruje do složky %1 a přepojí všechny stejné výskyty v nadřazené sestavě. Původní soubory zůstanou beze změny.",
+  "Linked to local copy %1": "Přepojeno na místní kopii %1",
+  "Cannot copy the files. Check folder permissions and free space.": "Soubory nelze zkopírovat. Zkontrolujte oprávnění ke složce a volné místo na disku.",
   "Copy selected model": "Zkopírovat vybraný model",
   "Collapse variants": "Sbalit varianty",
   "Expand variants": "Rozbalit varianty",

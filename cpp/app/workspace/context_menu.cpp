@@ -1,6 +1,7 @@
 #include <zima/workspace/component_properties.hpp>
 #include "workspace_internal.hpp"
 #include <zima/workspace/component_source_operations.hpp>
+#include <zima/workspace/local_component_copy.hpp>
 #include <zima/workspace/component_operations.hpp>
 #include <zima/document/file_path.hpp>
 #include "../file_dialog.hpp"
@@ -691,6 +692,54 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         });
     };
+    const auto copy_target=workspace::local_copy_target(workspace_,selected_path,working_directory_);
+    const auto add_local_copy=[&](QMenu& menu) {
+        const auto icon=resource_icon("local-copy");
+        auto* action=menu.addAction(icon,tr("Relink to a local copy"));
+        action->setObjectName("localComponentCopyAction");
+        action->setEnabled(false);
+        if(!copy_target)return action;
+        const auto& target=*copy_target;
+        const bool ancestor=target.path!=selected_path;
+        if(ancestor) {
+            action->setToolTip(tr("The part belongs to a linked subassembly. Copy the entire subassembly first."));
+            action=menu.addAction(icon,tr("Relink entire subassembly “%1” to a local copy")
+                .arg(QString::fromStdString(document::path_to_utf8(target.file.filename())).replace("&","&&")));
+            action->setObjectName("localSubassemblyCopyAction");
+        }
+        const auto parent=target.path.parent().value_or(assembly::InstancePath{});
+        const bool active=workspace_.active_document_id()==target.owner&&workspace_.active_occurrence_path()==parent.encoded();
+        action->setEnabled(active_sketch_id_.empty()&&(active||ancestor));
+        action->setToolTip(!active&&!ancestor?tr("Nejprve aktivujte sestavu, která tuto komponentu vlastní."):
+            tr("Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.")
+                .arg(QDir::toNativeSeparators(QString::fromStdString(document::path_to_utf8(target.directory)))));
+        return action;
+    };
+    const auto make_local=[&] {
+        if(!copy_target)return;
+        try {
+            const auto& target=*copy_target;
+            if(workspace::local_copy_target(workspace_,selected_path,working_directory_)!=copy_target)
+                throw std::invalid_argument("Invalid component source.");
+            // A linked ancestor may itself be active. Leave that editing
+            // context before changing the link in its local parent.
+            const auto parent=target.path.parent().value_or(assembly::InstancePath{});
+            if(workspace_.active_occurrence_path()!=parent.encoded()) {
+                if(parent.occurrence_ids.empty())deactivate_active_occurrence_for_test();
+                else if(!activate_occurrence_for_test(parent.encoded()))throw std::invalid_argument("Invalid component source.");
+            }
+            ui::OperationActivity::Scope activity(operation_activity_,tr("Relink to a local copy"),nullptr,
+                ui::OperationActivity::Presentation::Immediate);
+            const auto path=workspace::copy_and_relink_component(workspace_,target,working_directory_,
+                [this](auto task){run_background_task(std::move(task),viewer_);});
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+            state_->setText(tr("Linked to local copy %1").arg(QString::fromStdString(document::path_to_utf8(path.filename()))));
+        } catch(const std::filesystem::filesystem_error&) {
+            QMessageBox::warning(this,tr("Relink to a local copy"),tr("Cannot copy the files. Check folder permissions and free space."));
+        } catch(const std::exception& error) {
+            QMessageBox::warning(this,tr("Relink to a local copy"),tr(error.what()));
+        }
+    };
     if(assembly==nullptr||copied_context) {
         const auto path=selected_path;
         const auto source=workspace_.derived_source_path(workspace_.displayed_document_id(),path);
@@ -706,6 +755,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         auto* locate=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
         locate->setObjectName("componentSourceFileAction");locate->setEnabled(false);
         locate->setToolTip(tr("Nejprve aktivujte sestavu, která tuto komponentu vlastní."));
+        auto* local_copy=add_local_copy(menu);
         menu.addSeparator();
         auto* parent=menu.addAction(resource_icon("select-parent"),tr("Vybrat rodiče"));
         parent->setObjectName("selectParentOccurrenceAction");
@@ -714,7 +764,8 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         add_copy(menu);
         add_component_rename_action(menu,source.encoded());
         const auto* selected=menu.exec(global_position);
-        if(selected==open)static_cast<void>(open_component_source(instance_path));
+        if(selected==local_copy)make_local();
+        else if(selected==open)static_cast<void>(open_component_source(instance_path));
         else if(properties&&selected==properties)show_component_properties(source.encoded());
         else if(selected==parent)select_parent_occurrence();
         else if(activate_or_deactivate&&selected==activate_or_deactivate) {
@@ -740,6 +791,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     add_parameters(menu);
     auto* source_file=menu.addAction(resource_icon("open"),tr("Zdrojový soubor…"));
     source_file->setObjectName("componentSourceFileAction");
+    auto* local_copy=add_local_copy(menu);
     source_file->setEnabled(!occurrence->derived_copy && address->owner_assembly_document_id==workspace_.active_document_id());
     if(paths.size()==1&&paths.front()==instance_path) {
         update_body_color_actions();menu.addAction(custom_body_color_action_);
@@ -787,6 +839,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         return;
     }
     if(insert_skeleton && selected==insert_skeleton) { insert_component_from_file(true); return; }
+    if(selected==local_copy){make_local();return;}
     if(selected==source_file) {
         choose_component_source_file(instance_path);
         return;

@@ -1,6 +1,8 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/workspace/catalogue_copy.hpp>
 #include <zima/workspace/component_copy.hpp>
+#include <zima/workspace/local_component_copy.hpp>
+#include <zima/workspace/native_documents.hpp>
 #include <zima/document/catalogue.hpp>
 #include <zima/document/native_read_capture.hpp>
 #include <fstream>
@@ -70,6 +72,44 @@ void catalogue_test(const kernel::OcctKernel& kernel,const fs::path& directory) 
             copy.user_parameter_values.at("name")==base.values.at("name")&&copy.family.parent_id.empty()&&
             document::parse_family_table(copy.family_table).instances.empty()&&fs::last_write_time(bolt)==stamp,
             "Incorrect configured M16 copy or modified catalogue source");
+        // Two evaluated rows share a catalogue file, but only equal rows
+        // should be redirected. A detached row keeps its actual dimensions.
+        const auto project=directory/"local-fasteners";fs::create_directory(project);
+        auto owner=assembly::AssemblyDocument::create_default();
+        const auto add=[&](const auto& member) {
+            const auto id=metadata.document_id+":family:"+member.id;
+            std::vector<kernel::BodyResult> bodies;
+            const auto model=workspace::read_family_part(nullptr,bolt,id,bodies);
+            owner.components.push_back(assembly::AssemblyDocument::create_part_occurrence(
+                member.name,id,bolt,bodies.back()));
+        };
+        for(unsigned n=0;n<10;++n)add(row);
+        add(family.instances.at(6));
+        const auto file=project/"fasteners.asmz";owner.save(file);
+        workspace::Workspace live;
+        live.part_write_error=[&](const fs::path& path)->std::string {
+            return path==bolt?"The destination is read-only or protected.":"";
+        };
+        live.add_assembly(owner,file);live.activate(owner.document_id);
+        const auto selected=assembly::InstancePath{}.child(owner.components.at(3).occurrence_id);
+        const auto choice=workspace::local_copy_target(live,selected,directory);
+        require(choice.has_value(),"Catalogue variant cannot be copied locally");
+        const auto path=workspace::copy_and_relink_component(live,*choice,directory);
+        const auto actual=document::PartDocument::load(path);
+        const auto& edited=live.open_assembly(owner.document_id)->session.document();
+        require(actual.family.parent_id.empty()&&actual.user_parameters.at("stock")=="M16x80"&&
+            actual.user_parameters.at("standard")=="ISO 4014"&&path.parent_path()==project&&
+            std::ranges::count(edited.components,actual.document_id,&assembly::PartOccurrence::source_document_id)==10&&
+            edited.components.back().source_document_id==owner.components.back().source_document_id&&
+            fs::last_write_time(bolt)==stamp,"Family copy lost length, changed catalogue or relinked another row");
+        edited.save(file);
+        workspace::Workspace cold;
+        cold.part_write_error=live.part_write_error;
+        const auto check=assembly::AssemblyDocument::load(file,workspace::native_source_resolver(cold));
+        require(check.components.front().source_document_id==actual.document_id&&
+            check.components.back().source_document_id==owner.components.back().source_document_id&&
+            std::ranges::none_of(check.components,[](const auto& c){return c.source_missing;}),
+            "Copied Family member did not survive reopen");
     }
     const auto root=fs::absolute("config/lib/02-ENGINEERING-TABLES/12-PIPES-VALVES/01-HEATING");
     for(bool elbow:{true,false}) {

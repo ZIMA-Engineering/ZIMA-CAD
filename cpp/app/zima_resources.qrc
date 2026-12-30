@@ -30,6 +30,7 @@
     <file alias="icons/clean.svg">../../resources/icons/clean.svg</file>
     <file alias="icons/web.svg">../../resources/icons/web.svg</file>
     <file alias="icons/file-manager.svg">../../resources/icons/file-manager.svg</file>
+    <file alias="icons/local-copy.svg">../../resources/icons/local-copy.svg</file>
     <file alias="icons/file-copy.svg">../../resources/icons/file-copy.svg</file>
     <file alias="icons/file-move.svg">../../resources/icons/file-move.svg</file>
     <file alias="icons/web-folder.svg">../../resources/icons/web-folder.svg</file>

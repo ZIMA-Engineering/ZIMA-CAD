@@ -462,6 +462,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/loft_operations.cpp
     modules/workspace/src/document_copy.cpp
     modules/workspace/src/catalogue_copy.cpp
+    modules/workspace/src/local_component_copy.cpp
     modules/workspace/src/document_operations.cpp
     modules/workspace/src/save_properties.cpp
     modules/workspace/src/file_removal_operations.cpp

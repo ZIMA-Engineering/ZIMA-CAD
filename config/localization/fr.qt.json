@@ -1,4 +1,10 @@
 {
+  "Relink to a local copy": "Relier à une copie locale",
+  "Relink entire subassembly “%1” to a local copy": "Relier tout le sous-assemblage « %1 » à une copie locale",
+  "The part belongs to a linked subassembly. Copy the entire subassembly first.": "La pièce appartient à un sous-assemblage lié. Copiez d’abord tout le sous-assemblage.",
+  "Copy to %1 and relink all matching occurrences in the owning assembly. The original files stay unchanged.": "Copier dans %1 et relier toutes les occurrences identiques de l’assemblage parent. Les fichiers d’origine restent intacts.",
+  "Linked to local copy %1": "Liaison établie avec la copie locale %1",
+  "Cannot copy the files. Check folder permissions and free space.": "Impossible de copier les fichiers. Vérifiez les autorisations du dossier et l’espace disponible.",
   "Copy selected model": "Copier le modèle sélectionné",
   "Collapse variants": "Réduire les variantes",
   "Expand variants": "Développer les variantes",
