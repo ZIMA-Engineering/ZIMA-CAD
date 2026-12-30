@@ -62,11 +62,11 @@ def notes(v,lang):
         ('(e)',('skutečný rozměr přes vrcholy','actual width across corners','tatsächliches Eckmaß','largeur réelle sur angles','фактический размер по вершинам'))]
     texts=[dict(text=v['standard']+' · '+v['names'][lang],x_mm=190,y_mm=198,height_mm=2.3)]
     for j,(symbol,values) in enumerate(labels):texts.append(dict(text=symbol+' — '+values[i],x_mm=190 if j%2==0 else 103,y_mm=188-5*(j//2),height_mm=2.1))
-    detail=('Jeden ocelový Part · vložka symbolicky barvou · hmotnost celá z oceli.',
-        'One steel Part · insert indicated by color · all volume uses steel density.',
-        'Ein Stahl-Part · Einsatz farblich angedeutet · gesamte Masse als Stahl.',
-        'Un Part en acier · insert indiqué par sa couleur · toute la masse en acier.',
-        'Один стальной Part · вставка обозначена цветом · весь объём считается сталью.')
+    detail=('Ocelová matice · modrá vložka PA66 · dvě hustoty',
+        'Steel nut · blue PA66 insert · two densities',
+        'Stahlmutter · blauer PA66-Einsatz · zwei Dichten',
+        'Écrou en acier · insert bleu en PA66 · deux masses volumiques',
+        'Стальная гайка · синяя вставка из PA66 · две плотности')
     texts.append(dict(text=detail[i],x_mm=190,y_mm=165,height_mm=2.1))
     return dict(locale=lang,texts=texts)
 

@@ -7,16 +7,15 @@ archived CSN 02 1492 dimensions remain visible in their own table.
 
 ## Representation and material
 
-The user selected one steel Part on 2026-10-20, replacing the proposed steel/PA6
-Assembly. Each `.prtz` contains an ordinary main metal Body and an ordinary blue
-symbolic insert Body. Both use the document's steel density, 7,850 kg/m³. No
-external component documents, material sidecars or native format changes are
-required.
+One Part contains a steel nut body and a separate blue locking insert. The
+insert now carries the factory PA66 material card. Each body's volume contributes
+at its own density, 7,850 kg/m³ for steel and 1,140 kg/m³ for PA66. This choice
+follows a [manufacturer's example of a nylon 66 locking ring](https://www.trojansf.co.uk/blog2/m16x15-din985-nyloc-nuts-in-brass5).
+The card is embedded in the native Part. Color alone does not determine mass.
 
-**The BOM mass is a homogeneous-steel approximation**, including the insert
-volume. It is not the physical mass of a real steel/PA6 product. This distinction
-appears in the library notes and localized reference drawings in all five
-languages. Color changes appearance only, never material density or mass.
+The 2026-12-30 migration verified all thirteen sizes in both standalone and
+Family Table form, the parent and the M8 reference. The modeled M8 mass is
+4.08143 g. The older checks below used one steel density throughout.
 
 The hexagon is seated at Z=0. Its two outer bevels are 30 degrees and its bottom
 thread mouth is 120 degrees. The retained native thread is schematic. The
