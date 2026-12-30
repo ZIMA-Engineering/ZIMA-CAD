@@ -81,6 +81,28 @@ private:
 class DocumentTabBar final : public QTabBar {
 public:
     using QTabBar::QTabBar;
+    std::function<void(QString,QPoint)> detach;
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        pressed_=event->button()==Qt::LeftButton?tabData(tabAt(event->pos())).toString():QString{};
+        start_=event->globalPosition().toPoint();
+        previous_=tabData(currentIndex()).toString();
+        QTabBar::mousePressEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        const auto id=std::exchange(pressed_,QString{});
+        const auto global=event->globalPosition().toPoint();
+        const bool outside=!rect().adjusted(-12,-24,12,24).contains(event->pos());
+        QTabBar::mouseReleaseEvent(event);
+        if(id.isEmpty()||!outside||!detach||event->button()!=Qt::LeftButton||
+                (global-start_).manhattanLength()<QApplication::startDragDistance())return;
+        if(!previous_.isEmpty()&&id!=previous_)
+            for(int i=0;i<count();++i)if(tabData(i).toString()==previous_){setCurrentIndex(i);break;}
+        detach(id,global);
+    }
+private:
+    QPoint start_;
+    QString pressed_,previous_;
 protected:
     void tabLayoutChange() override {
         QTabBar::tabLayoutChange();
@@ -123,7 +145,9 @@ void AssemblyWorkspaceWindow::create_layout() {
     auto* layout = new QVBoxLayout(central);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    tabs_ = new DocumentTabBar(central);
+    auto* documents=new DocumentTabBar(central);
+    tabs_=documents;
+    documents->detach=[this](const auto& id,const QPoint& at){detach_document(id,at);};
     tabs_->setObjectName("documentTabs");
     tabs_->setTabsClosable(false); // Explicit styled buttons below, independent of native tab-close painting.
     tabs_->setMovable(false);

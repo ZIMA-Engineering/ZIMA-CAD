@@ -17,6 +17,9 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS")) {
     distance.target_reference={assembly::MateReferenceKind::Face,assembly::InstancePath{{fixed.occurrence_id}},part.document_id+":origin","origin:plane:xy"};
     distance.offset=12.;dialog->set_placement_references({distance});flush();
     check(qobject_cast<QComboBox*>(table->cellWidget(0,3))->currentText()==QObject::tr("Vzdálenost"),"Plane mate did not use Distance label");
+    check(std::ranges::any_of(mesh->mesh().dimensions,[](const auto& dimension){
+        return dimension.reference.semantic_key.starts_with("placement-reference:")&&std::abs(dimension.value-12.)<1e-8;
+    }),"Component Properties hid the distance mate");
     choose(100);
     check(dialog->pending_value().placement_references[0].mate_type==assembly::MateKind::PlaneAngle&&
         dialog->pending_value().placement_references[0].offset==0&&dialog->pending_value().placement_references[0].offset_locked,
@@ -45,27 +48,21 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS")) {
     dialog->set_placement_references({axis});check(dialog->set_inline_placement_value("z",12.),"Coaxial slider is not free");
     check(dialog->set_inline_placement_value("rotation_z",30.),"Coaxial rotation is not free");flush();
     mesh->set_reference_visibility(viewer::ReferenceVisibility::Origins,false);
+    mesh->set_reference_visibility(viewer::ReferenceVisibility::Sketches,true);
     mesh->set_projection_mode(viewer::ProjectionMode::Orthographic);mesh->set_camera_state({.9238795,.3826834,0,0,70,0,0,15});
     mesh->repaint();mesh->grabFramebuffer();flush();arm(1,2);
     const auto edit_coordinate=[&](const std::string& key,double value) {
-        std::optional<viewer::ViewerCandidate> candidate;
-        for(std::size_t i=0;i<32;++i) {
-            viewer::ViewerCandidate probe{viewer::CandidateKind::Dimension,0,i,moving.occurrence_id,"parameter:placement:"+key,moving_path};
+        check(dialog->set_inline_placement_value(key,value),"Component coordinate is not editable in Properties");
+        flush();
+        for(std::size_t i=0;;++i) {
+            viewer::ViewerCandidate probe{viewer::CandidateKind::Dimension,0,i};
             const auto source=mesh->dimension_source(probe);
-            if(source&&source->reference.owner_id==probe.owner_id&&source->reference.semantic_key==probe.semantic_key){candidate=probe;break;}
+            if(!source)break;
+            check(source->reference.owner_id!=moving.occurrence_id||
+                !source->reference.semantic_key.starts_with("parameter:placement:"),"Component coordinate leaked into the View");
         }
-        check(candidate.has_value(),"Free coordinate dimension missing");mesh->repaint();
-        const auto label=mesh->candidate_dimension_label_position(*candidate);check(label.has_value(),"Coordinate label missing");
-        const auto offered=mesh->selection_candidates_at(*label);
-        check(std::ranges::any_of(offered,[&](const auto& c){return c.kind==candidate->kind&&c.owner_id==candidate->owner_id&&c.semantic_key==candidate->semantic_key;}),
-            "Reference entry filtered out an editable coordinate dimension");
-        mouse(QEvent::MouseMove,*label,Qt::NoButton,Qt::NoButton);
-        mouse(QEvent::MouseButtonPress,*label,Qt::LeftButton,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,*label,Qt::LeftButton,Qt::NoButton);
-        mouse(QEvent::MouseButtonDblClick,*label,Qt::LeftButton,Qt::LeftButton);mouse(QEvent::MouseButtonRelease,*label,Qt::LeftButton,Qt::NoButton);
-        auto* input=view->findChild<QLineEdit*>("inlineDimensionValueEdit");check(input&&input->isVisible(),"Coordinate double-click did not open the inline editor");
-        input->setText(QString::number(value,'f',3));QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(input,&enter);flush();
         const auto pose=dialog->pending_value().placement;
-        check(std::abs((key=="z"?pose.z:pose.rotation_z)-value)<1e-8,"Inline coordinate did not update the private placement");
+        check(std::abs((key=="z"?pose.z:pose.rotation_z)-value)<1e-8,"Dialog coordinate did not update the private placement");
         active(1,2);
     };
     edit_coordinate("z",22.);edit_coordinate("z",16.);edit_coordinate("rotation_z",47.);edit_coordinate("rotation_z",25.);
@@ -85,9 +82,31 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS")) {
     const auto image=mesh->grabFramebuffer();const auto pixel=image.pixelColor((grip->x()*image.devicePixelRatio()),(grip->y()*image.devicePixelRatio()));
     check(pixel.red()>140&&pixel.blue()>170&&pixel.green()<150,"Component manipulation point is not visibly purple");
     const auto drag_camera=mesh->camera_state();const auto drag_ray=mesh->ray_at({37,53});
+    const auto patch=[&](const QImage& frame,kernel::Vec3 p) {
+        const auto center=(project(p)*frame.devicePixelRatio()).toPoint();
+        return frame.copy(center.x()-7,center.y()-7,15,15);
+    };
+    const auto profile=patch(image,{-18.,0.,0.});
+    const auto stationary=patch(image,{2.,0.,2.});
+    mesh->set_reference_visibility(viewer::ReferenceVisibility::Sketches,false);
+    const auto hidden=patch(mesh->grabFramebuffer(),{-18.,0.,0.});
+    check(profile!=hidden,"Assembly sketch fixture has no visible stroke");
+    mesh->set_reference_visibility(viewer::ReferenceVisibility::Sketches,true);
     mouse(QEvent::MouseMove,*grip,Qt::NoButton,Qt::NoButton);mouse(QEvent::MouseButtonPress,*grip,Qt::LeftButton,Qt::LeftButton);
-    for(int i=1;i<=5;++i)mouse(QEvent::MouseMove,*grip+QPointF(0,-i*7),Qt::NoButton,Qt::LeftButton);
+    for(int i=1;i<=5;++i) {
+        mouse(QEvent::MouseMove,*grip+QPointF(0,-i*7),Qt::NoButton,Qt::LeftButton);
+        const auto frame=mesh->grabFramebuffer();
+        check(mesh->rigid_motion_active(),"Purple grip lost the GPU preview");
+        check(profile==patch(frame,{-18.,0.,0.}),"Assembly Sketch disappeared during component drag");
+        check(stationary==patch(frame,{2.,0.,2.}),"Stationary component changed during drag");
+        if(i==3) {
+            mesh->set_reference_visibility(viewer::ReferenceVisibility::Sketches,false);
+            check(hidden==patch(mesh->grabFramebuffer(),{-18.,0.,0.}),"Hidden sketch appeared during drag");
+            mesh->set_reference_visibility(viewer::ReferenceVisibility::Sketches,true);
+        }
+    }
     mouse(QEvent::MouseButtonRelease,*grip+QPointF(0,-35),Qt::LeftButton,Qt::NoButton);
+    check(profile==patch(mesh->grabFramebuffer(),{-18.,0.,0.}),"Assembly Sketch lost after grip release");
     check(mesh->camera_state()==drag_camera&&mesh->ray_at({37,53})==drag_ray,"Component Properties drag fitted or moved the camera");
     const auto dragged=dialog->pending_value().placement;
     check(std::abs(dragged.z-pose.z)>1.&&std::abs(dragged.x-pose.x)<1e-8&&std::abs(dragged.y-pose.y)<1e-8&&
@@ -111,6 +130,6 @@ if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS")) {
     }
     apply_application_translations(application,original_settings);
     check(kernel::body_calculation_count.load()==calls,"Component placement interaction calculated material");
-    std::cout<<"Component placement: Distance/Direction, exact parallel/opposite normals, free translation, native reopen/Undo/Redo, repeated View Z/RZ edits during reference entry, purple grip with hidden datums, coaxial drag and Cancel passed\n";
+    std::cout<<"Component placement: Distance/Direction, exact parallel/opposite normals, free translation, native reopen/Undo/Redo, repeated dialog-only Z/RZ edits during reference entry, purple grip with hidden datums, coaxial drag and Cancel passed\n";
     return 0;
 }

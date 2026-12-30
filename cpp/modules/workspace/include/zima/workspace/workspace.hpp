@@ -138,7 +138,9 @@ public:
     Workspace(const Workspace&);
     Workspace& operator=(const Workspace&);
     Workspace(Workspace&&) noexcept = default;
-    Workspace& operator=(Workspace&&) noexcept = default;
+    Workspace& operator=(Workspace&&) noexcept;
+    // Explicit editor peer. Ordinary copies are still isolated transactions.
+    [[nodiscard]] Workspace editor_view() const;
     // The desktop host reserves writable native paths across processes.
     std::function<void(const std::filesystem::path&)> file_reservation;
     void reserve_file(const std::filesystem::path& path) const {
@@ -152,7 +154,9 @@ public:
     // Internal recursion guard for an explicitly committed family transaction.
     bool family_transaction_active{};
     // Pending source edits authored from a Drawing; runtime save coordination.
-    std::map<std::string,std::set<std::string>> drawing_edited_sources;
+    using DrawingEdits = std::map<std::string,std::set<std::string>>;
+    DrawingEdits& drawing_edited_sources() { return models().drawing_edits; }
+    const DrawingEdits& drawing_edited_sources() const { return models().drawing_edits; }
     void add_part(
         zima::document::PartDocument document,
         std::vector<zima::kernel::BodyResult> calculated_boundaries = {},
@@ -312,7 +316,6 @@ public:
 private:
     [[nodiscard]] Workspace snapshot_model_sources(bool require_native_reads) const;
     friend std::string insert_native_document(Workspace&, PreparedNativeDocument);
-    std::vector<DocumentState> documents_;
     struct NativeAssemblyCache {
         std::filesystem::file_time_type modified;
         std::optional<std::uint64_t> source_generation;
@@ -328,8 +331,15 @@ private:
         std::shared_ptr<const zima::document::NativeReadCapture> native_reads;
     };
     using NativeSourceKey = std::pair<std::filesystem::path,std::string>;
-    std::map<NativeSourceKey,NativePartCache> native_part_cache_;
-    std::map<NativeSourceKey,NativeAssemblyCache> native_assembly_cache_;
+    struct Models {
+        std::vector<DocumentState> documents;
+        std::map<NativeSourceKey,NativePartCache> parts;
+        std::map<NativeSourceKey,NativeAssemblyCache> assemblies;
+        DrawingEdits drawing_edits;
+    };
+    std::shared_ptr<Models> models_ = std::make_shared<Models>();
+    Models& models() { return *models_; }
+    const Models& models() const { return *models_; }
     std::string active_document_id_;
     std::string displayed_document_id_;
     std::string active_occurrence_path_;

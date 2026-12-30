@@ -91,6 +91,7 @@ class SketchOffsetDialog;
 class FileManagerTab;
 class CadRain;
 struct FileManagerNativeParameters;
+struct FileManagerChoice;
 
 class WireFemWorkspace;
 class AssemblyWorkspaceWindow final : public QMainWindow {
@@ -109,7 +110,8 @@ class AssemblyWorkspaceWindow final : public QMainWindow {
     friend int verify_pdf_preview_ui(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
 public:
     explicit AssemblyWorkspaceWindow(
-        const QString& working_directory = {}, const QString& settings_directory = {});
+        const QString& working_directory = {}, const QString& settings_directory = {},
+        AssemblyWorkspaceWindow* main_editor = nullptr);
     ~AssemblyWorkspaceWindow() override;
     struct RestartState { QString working_directory; QString settings_directory; QStringList documents; };
     [[nodiscard]] const std::optional<RestartState>& restart_state() const { return restart_state_; }
@@ -270,7 +272,13 @@ private:
     QString console_operation_error_;
 
     zima::workspace::Workspace workspace_;
-    ApplicationInstance instance_;
+    std::shared_ptr<ApplicationInstance> instance_;
+    QPointer<AssemblyWorkspaceWindow> main_editor_, second_editor_;
+    bool syncing_editor_{};
+    bool editor_busy() const;
+    void detach_document(const QString& id, const QPoint& global);
+    void synchronize_editor();
+    void install_editor_switching();
     void change_working_directory(const std::filesystem::path& path, bool required = false);
     void synchronize_instance_files();
     zima::kernel::OcctKernel kernel_;
@@ -1098,7 +1106,8 @@ private:
     void rebuild_insert_menu();
     [[nodiscard]] bool has_insertable_component() const;
     void insert_component_from_file(bool skeleton_only = false);
-    void insert_component_path(const std::filesystem::path& path, const std::string& requested = {});
+    void insert_component_path(const std::filesystem::path& path, const std::string& requested = {},
+        const FileManagerChoice* selection = nullptr);
     void insert_component(const std::string& source_document_id, bool activate_after = false);
     void choose_component_variant(const std::string& source_document_id,
         const std::string& replaced_instance_path = {});

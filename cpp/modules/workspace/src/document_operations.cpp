@@ -104,7 +104,7 @@ DocumentSave prepare_document_save(const Workspace& workspace,
         });
     }
     if(std::holds_alternative<DrawingState>(*state)) {
-        if(const auto pending=workspace.drawing_edited_sources.find(id);pending!=workspace.drawing_edited_sources.end()) {
+        if(const auto pending=workspace.drawing_edited_sources().find(id);pending!=workspace.drawing_edited_sources().end()) {
             std::set<std::string> included;
             for(const auto& source:pending->second) {
                 const auto source_id=family_owner(workspace,source);
@@ -199,7 +199,7 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
         // repeated source in the same save may already have established it.
         if constexpr(std::is_same_v<State, DrawingState>) {
             if(sources_current&&value.revision()==saved.revision_ && value.data_generation()==saved.generation_) {
-                value.mark_saved();workspace.drawing_edited_sources.erase(saved.id_);
+                value.mark_saved();workspace.drawing_edited_sources().erase(saved.id_);
             } else value.invalidate_superseded_revision(saved.revision_);
         } else {
             if(sources_current && value.session.revision()==saved.revision_ &&
@@ -235,7 +235,7 @@ bool complete_document_save(Workspace& workspace, const SavedDocument& saved) {
                         }
                     },member);
                 value.session.mark_saved();
-                for(auto& [drawing,sources]:workspace.drawing_edited_sources)
+                for(auto& [drawing,sources]:workspace.drawing_edited_sources())
                     std::erase_if(sources,[&](const auto& source){return family_owner(workspace,source)==saved.id_;});
             } else value.session.invalidate_superseded_revision(saved.revision_);
         }
@@ -254,7 +254,7 @@ bool document_needs_save_impl(const Workspace& workspace, const std::string& req
         visit_save_sources(workspace,*assembly,[&](const auto& source) {
             return document_needs_save_impl(workspace,source,visited);
         }))return true;
-    if(const auto pending=workspace.drawing_edited_sources.find(id);pending!=workspace.drawing_edited_sources.end()&&!pending->second.empty())return true;
+    if(const auto pending=workspace.drawing_edited_sources().find(id);pending!=workspace.drawing_edited_sources().end()&&!pending->second.empty())return true;
     return std::visit([&](const auto& value) {
         using State=std::decay_t<decltype(value)>;
         const bool dirty=[&] {
@@ -284,8 +284,8 @@ bool document_has_unsaved_authored_changes_impl(const Workspace& workspace,
         visit_save_sources(workspace,*assembly,[&](const auto& source) {
             return document_has_unsaved_authored_changes_impl(workspace,source,visited);
         }))return true;
-    if(const auto pending=workspace.drawing_edited_sources.find(id);
-            pending!=workspace.drawing_edited_sources.end()&&!pending->second.empty())return true;
+    if(const auto pending=workspace.drawing_edited_sources().find(id);
+            pending!=workspace.drawing_edited_sources().end()&&!pending->second.empty())return true;
     return std::visit([](const auto& value) {
         using State=std::decay_t<decltype(value)>;
         const bool dirty=[&] {
@@ -317,7 +317,7 @@ CloseDocumentResult close_document(Workspace& workspace, const std::string& id,
         if constexpr(requires{value.session;})if(value.session.document().family.parent_id==id)members.push_back(value.session.document().document_id);
     },state);
     for(const auto& member:members)static_cast<void>(workspace.remove(member,release));
-    workspace.drawing_edited_sources.erase(id);
+    workspace.drawing_edited_sources().erase(id);
     return workspace.remove(id,release)?CloseDocumentResult::Closed:CloseDocumentResult::NotOpen;
 }
 

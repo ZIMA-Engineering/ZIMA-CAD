@@ -571,7 +571,7 @@ void AssemblyWorkspaceWindow::refresh_document_display() {
     transition.setProperty("retainedFrame",retained!=document_presented_frames_.end());
     const int tab=tabs_->currentIndex();
     if(tab>=0&&tabs_->tabData(tab).toString().toStdString()==id)
-        setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),tabs_->tabText(tab)));
+        setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_->label(),tabs_->tabText(tab)));
     document_splitter_->show();
     workspace_stack_->setCurrentWidget(workspace_.open_drawing(id)
         ?static_cast<QWidget*>(drawing_workspace_):model_workspace_);
@@ -694,7 +694,7 @@ void AssemblyWorkspaceWindow::synchronize_instance_files() {
     for(const auto& state:workspace_.documents())std::visit([&](const auto& value) {
         if(!value.path.empty())reserved_paths.push_back(QString::fromStdString(document::path_to_utf8(value.path)));
     },state);
-    instance_.retain_files(reserved_paths);
+    instance_->retain_files(reserved_paths);
 }
 void AssemblyWorkspaceWindow::refresh_tabs() {
     QElapsedTimer tabs_timer;tabs_timer.start();
@@ -852,9 +852,30 @@ void AssemblyWorkspaceWindow::refresh_tabs() {
         else if(render_tabs_.contains(id))select_render_tab(id);
     }
     setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2")
-        .arg(instance_.label(), displayed_label));
+        .arg(instance_->label(), displayed_label));
     update_document_area_visibility();
     tabs_phase("display visibility");
+    auto* peer=main_editor_?main_editor_.data():second_editor_.data();
+    if(peer&&!syncing_editor_&&!peer->syncing_editor_) {
+        // A tab switch may pump Qt events while it is still publishing the
+        // new scene. Coalesce pending notifications until the publisher exits.
+        auto* pending=peer->findChild<QTimer*>("editorRefresh",Qt::FindDirectChildrenOnly);
+        if(!pending) {
+            pending=new QTimer(peer);
+            pending->setObjectName("editorRefresh");
+            pending->setSingleShot(true);
+            connect(pending,&QTimer::timeout,peer,[peer,pending] {
+                auto* source=peer->main_editor_?peer->main_editor_.data():peer->second_editor_.data();
+                if(!source)return;
+                if(source->status_activity_token_||source->document_display_transition_||source->console_executing_) {
+                    pending->start(30);
+                    return;
+                }
+                peer->synchronize_editor();
+            });
+        }
+        pending->start(0);
+    }
 }
 
 void AssemblyWorkspaceWindow::update_document_kind_button() {

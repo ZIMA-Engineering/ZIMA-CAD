@@ -2734,9 +2734,14 @@ void FileManagerTab::build_ui(){
             auto* item=files_->itemAt(point);
             if(item&&item->parent()&&item->data(0,familyRowRole).isValid()) {
                 files_->setCurrentItem(item);
-                QMenu menu(this);
+                QMenu menu(this);menu.setObjectName("fileManagerComponentMenu");
                 auto* open=menu.addAction(resource_icon("open"),tr("Otevřít"));
                 auto* copy=menu.addAction(resource_icon("file-copy"),tr("Kopírovat do pracovního adresáře"));
+                const auto path=item->parent()->data(0,Qt::UserRole).toString();
+                if(component_menu_requested&&accepts_component(path)) {
+                    FileManagerChoice choice;
+                    if(catalogue_choice(item,choice))component_menu_requested(&menu,path,choice);
+                }
                 const auto* picked=menu.exec(files_->viewport()->mapToGlobal(point));
                 if(picked==open||picked==copy)activate_choice(files_->currentItem(),picked==copy);
                 return;
@@ -2809,7 +2814,7 @@ void FileManagerTab::build_ui(){
                 dialog->show();
             });
             if(single)proe_actions(menu,this,settings_,file);
-            if(single&&accepts_component(path)&&component_menu_requested){menu.addSeparator();component_menu_requested(&menu,path);}
+            if(single&&accepts_component(path)&&component_menu_requested){menu.addSeparator();component_menu_requested(&menu,path,{});}
             menu.exec(files_->viewport()->mapToGlobal(point));
         });
     }
@@ -3748,7 +3753,14 @@ void FileManagerTab::activate_choice(QTreeWidgetItem* item,bool copy) {
         if(!copy)open_entry(path);
         return;
     }
-    FileManagerChoice choice{owner,item->data(0,familyRowRole).toString(),{},item->data(0,Qt::UserRole+33).toString()};
+    FileManagerChoice choice;
+    if(catalogue_choice(item,choice))catalogue_requested(path,choice,copy);
+}
+
+bool FileManagerTab::catalogue_choice(QTreeWidgetItem* item,FileManagerChoice& choice) {
+    auto* original=item->parent()?item->parent():item;
+    choice={original->data(0,familyOwnerRole).toString(),item->data(0,familyRowRole).toString(),{},
+        item->data(0,Qt::UserRole+33).toString()};
     if(files_->currentItem()==item)for(int i=0;i<inputs_->count();++i) {
         auto* field=inputs_->itemAt(i)->widget();
         const auto key=field->property("catalogueParameter").toString();
@@ -3760,7 +3772,7 @@ void FileManagerTab::activate_choice(QTreeWidgetItem* item,bool copy) {
         if(!valid||!std::isfinite(number)) {
             field->setFocus();
             QMessageBox::warning(this,tr("Správce souborů"),tr("Enter a valid number for %1.").arg(key));
-            return;
+            return false;
         }
         bool known=false;
         const auto initial=field->property("catalogueInitial").toString().toDouble(&known);
@@ -3773,7 +3785,7 @@ void FileManagerTab::activate_choice(QTreeWidgetItem* item,bool copy) {
                 choice.row_name.truncate(suffix.capturedStart());
         }
     }
-    catalogue_requested(path,choice,copy);
+    return true;
 }
 
 void FileManagerTab::refresh_files(){

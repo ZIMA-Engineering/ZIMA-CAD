@@ -114,46 +114,6 @@ ComponentVertexSpan insertion_vertex_span(const workspace::Workspace& workspace,
     return id==preview.document_id?result:ComponentVertexSpan{};
 }
 
-std::vector<zima::kernel::ViewerDimension> component_placement_dimensions(
-        const zima::assembly::PartOccurrence& component,
-        const zima::assembly::ComponentConstraintState& state,
-        const std::string& instance_path) {
-    zima::document::Placement placement;
-    placement.x = component.placement.x;
-    placement.y = component.placement.y;
-    placement.z = component.placement.z;
-    placement.rotation_x = component.placement.rotation_x;
-    placement.rotation_y = component.placement.rotation_y;
-    placement.rotation_z = component.placement.rotation_z;
-    placement.absolute_rotation_x = component.placement.rotation_x;
-    placement.absolute_rotation_y = component.placement.rotation_y;
-    placement.absolute_rotation_z = component.placement.rotation_z;
-    auto result = zima::document::container_placement_dimensions(
-        component.occurrence_id, placement, {});
-    std::erase_if(result, [&](auto& dimension) {
-        constexpr std::string_view prefix{"parameter:placement:"};
-        if (!dimension.reference.semantic_key.starts_with(prefix)) return true;
-        const auto key = std::string_view{dimension.reference.semantic_key}.substr(
-            prefix.size());
-        const std::array keys{
-            std::string_view{"x"}, std::string_view{"y"},
-            std::string_view{"z"}, std::string_view{"rotation_x"},
-            std::string_view{"rotation_y"}, std::string_view{"rotation_z"}};
-        const auto found = std::ranges::find(keys, key);
-        if (found == keys.end() || std::abs(dimension.value) <= 1.0e-12)
-            return true;
-        const auto index = static_cast<std::size_t>(found - keys.begin());
-        const auto lock_key = std::string("placement:") + std::string(key);
-        const bool locked = component.value_locks.contains(lock_key);
-        if (!state.coordinate_free[index] && !locked) return true;
-        dimension.reference.instance_path = instance_path;
-        dimension.value_lock_key = lock_key;
-        dimension.locked = locked;
-        return false;
-    });
-    return result;
-}
-
 } // namespace
 
 
@@ -558,7 +518,6 @@ void AssemblyWorkspaceWindow::show_component_properties(
     viewer_->set_editing_origin_visible(true);
     preserve_view_on_refresh_ = true;
     refresh_scene({},true,retain_initial_scene);
-    const auto dimensions_in_overlay=std::make_shared<bool>(false);
     const auto displayed_preview=std::make_shared<assembly::AssemblyDocument>(assembly->session.document());
     auto placement_context=std::make_shared<assembly::ComponentPlacementContext>(assembly->session.document());
     auto preview_input=retain_active_assembly_input(workspace_,*viewer_);
@@ -584,7 +543,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
     gear_status->hide();
     dialog->content_layout()->addWidget(gear_status);
     dialog->set_preview_callback(
-        [this, dialog, gear_status, reference_scene_prefix, instance_path, retain_initial_scene, dimensions_in_overlay,
+        [this, dialog, gear_status, reference_scene_prefix, instance_path, retain_initial_scene,
          replacement,displayed_preview,preview_input,insertion,label_scene,placement_context=std::move(placement_context),source_identity=assembly->runtime_identity,
          source_generation=assembly->session.data_generation(),
          assembly_id = address->owner_assembly_document_id,
@@ -656,36 +615,11 @@ void AssemblyWorkspaceWindow::show_component_properties(
                 const auto state = next.component_constraint_state(occurrence_id);
                 dialog->set_solved_placement(solved->placement, state);
                 if(!component_drag_document_)set_component_translation_handle(next,*solved,instance_path,component_translation_control(*solved,state,&next));
-                auto dimensions = component_placement_dimensions(
-                    *solved, state, instance_path);
                 if(component_drag_document_) {
                     std::string label;for(const auto& row:solved->placement_references)if(bounded_translation_row(row)){if(!label.empty())label+=" / ";label+=motion_value_label(*viewer_,row.offset,false);}
                     if(label.empty())label=motion_value_label(*viewer_,std::hypot(solved->placement.x-component_drag_start_local_origin_.x,solved->placement.y-component_drag_start_local_origin_.y,solved->placement.z-component_drag_start_local_origin_.z),false);
                     if(update_component_motion_preview(next,{solved->placement.x,solved->placement.y,solved->placement.z},component_drag_control_guides_,std::move(label)))return;
                     set_component_translation_handle(next,*solved,instance_path,true);
-                }
-                if (!reference_scene_prefix.occurrence_ids.empty()) {
-                    const auto top = workspace_.displayed_document_id();
-                    const auto point = [this, &top, &reference_scene_prefix](auto value) {
-                        return workspace_.occurrence_point_to_scene(
-                            top, reference_scene_prefix, value);
-                    };
-                    const auto direction = [this, &top, &reference_scene_prefix](auto value) {
-                        return workspace_.occurrence_direction_to_scene(
-                            top, reference_scene_prefix, value);
-                    };
-                    for (auto& dimension : dimensions) {
-                        dimension.witness_first = point(dimension.witness_first);
-                        dimension.witness_second = point(dimension.witness_second);
-                        dimension.line_first = point(dimension.line_first);
-                        dimension.line_second = point(dimension.line_second);
-                        dimension.plane_normal = direction(dimension.plane_normal);
-                        if (dimension.measurement_direction)
-                            dimension.measurement_direction = direction(
-                                *dimension.measurement_direction);
-                        if (dimension.label_position)
-                            dimension.label_position = point(*dimension.label_position);
-                    }
                 }
                 // Reuse the same verified rigid presentation as purple-point
                 // dragging after each solved translation. The native solver
@@ -721,7 +655,6 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     }
                     if(reused) {
                         insertion->publication=viewer_->base_mesh_revision();
-                        viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;
                         *displayed_preview=std::move(next);
                         preview_input=retain_active_assembly_input(workspace_,*viewer_);
                         if(insertion->eligible)*label_scene=preview_input;
@@ -737,13 +670,7 @@ void AssemblyWorkspaceWindow::show_component_properties(
                         viewer_->mesh().dimensions.empty() &&
                         std::ranges::equal(next.components,assembly->session.document().components,
                             [](const auto& a,const auto& b){return a.placement==b.placement;})) {
-                    viewer_->set_transient_dimensions(std::move(dimensions));
-                    *dimensions_in_overlay=true;
                     return;
-                }
-                if(*dimensions_in_overlay) {
-                    viewer_->set_transient_dimensions({});
-                    *dimensions_in_overlay=false;
                 }
                 auto scene = reference_scene_prefix.occurrence_ids.empty()
                     ? next.build_scene()
@@ -757,15 +684,9 @@ void AssemblyWorkspaceWindow::show_component_properties(
                     keep_only_inactive_sketch_profile(wire,owner->id);
                     append_mesh(scene,std::move(wire));
                 }
-                // Keep the command's temporary coordinates out of the native
-                // packet even when passive siblings have mate dimensions.
-                const bool overlay_dimensions=std::ranges::all_of(scene.dimensions,[](const auto& dimension) {
-                    return dimension.reference.semantic_key.starts_with("placement-reference:");
-                });
-                if(!overlay_dimensions)scene.dimensions.insert(scene.dimensions.end(),
-                    std::make_move_iterator(dimensions.begin()),std::make_move_iterator(dimensions.end()));
+                // Component coordinates are edited in Properties. The native
+                // scene still supplies the independently authored mate dimensions.
                 viewer_->set_mesh(std::move(scene), false);
-                if(overlay_dimensions){viewer_->set_transient_dimensions(std::move(dimensions));*dimensions_in_overlay=true;}
                 *displayed_preview=std::move(next);preview_input=retain_active_assembly_input(workspace_,*viewer_);
             } catch (const std::exception& error) {
                 if(*replacement&&!unchanged_presentation) {
@@ -774,15 +695,13 @@ void AssemblyWorkspaceWindow::show_component_properties(
                         workspace_.build_scene_with_assembly_override(workspace_.displayed_document_id(),reference_scene_prefix,next);
                     viewer_->set_transient_dimensions({});
                     viewer_->set_mesh(std::move(scene),false);
-                    *dimensions_in_overlay=false;
                     insertion->eligible=false;
                 }
                 dialog->set_placement_error(QObject::tr(error.what()));
             }
         });
     if(!pending_source_file.isEmpty())select_source(pending_source_file);
-    connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, dimensions_in_overlay, restore_cancelled_insertion, insertion, displayed_preview] {
-        if(*dimensions_in_overlay)viewer_->set_transient_dimensions({});
+    connect(dialog, &QObject::destroyed, this, [this, retain_initial_scene, restore_cancelled_insertion, insertion, displayed_preview] {
         properties_dialog_ = nullptr;
         properties_dialog_instance_path_.clear();
         component_placement_dialog_ = nullptr;

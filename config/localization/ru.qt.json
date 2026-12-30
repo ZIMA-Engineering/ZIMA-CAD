@@ -5112,6 +5112,7 @@
   "Zobrazit vše": "Показать всё",
   "Zobrazí všechny přímé komponenty této sestavy. Potlačené komponenty zůstanou potlačené.": "Показать все непосредственные компоненты этой сборки. Подавленные компоненты остаются подавленными.",
   "Insert into Assembly": "Вставить в сборку",
+  "Show in other window": "Показать в другом окне",
   "Select a plane or a source Sketch in the View.": "Выберите плоскость или исходный эскиз в окне модели.",
   "Remove the source Sketch assignment.": "Удалить связь с исходным эскизом.",
   "Take an independent copy of the source Sketch and edit it?": "Создать независимую копию исходного эскиза и отредактировать её?",

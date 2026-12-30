@@ -8,6 +8,8 @@
 #include "../component_insertion_staging.hpp"
 #include "../component_file_dialog.hpp"
 #include "../component_origin_dialog.hpp"
+#include "../file_manager_tab.hpp"
+#include "../catalogue_publication.hpp"
 #include <zima/workspace/component_copy.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include "../component_source_file.hpp"
@@ -116,14 +118,16 @@ void AssemblyWorkspaceWindow::choose_component_variant(const std::string& reques
     else insert_component(requested);
 }
 
-void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path& path,const std::string& requested) {
+void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path& path,const std::string& requested,
+        const FileManagerChoice* selection) {
     const auto assembly=workspace_.active_document_id(),occurrence=workspace_.active_occurrence_path();
     if(properties_dialog_||!workspace_.open_assembly(assembly))return;
     const auto source=QString::fromStdU16String(path.u16string());
     const auto working=QString::fromStdU16String(working_directory_.u16string());
     const QFileInfo file(source);
     const bool locked=!path.empty()&&workspace_.part_write_error&&!workspace_.part_write_error(path).empty();
-    const auto place=[this,assembly,occurrence,path,requested,working](const QString& target,bool copy) {
+    const auto choice_data=selection?*selection:FileManagerChoice{};
+    const auto place=[this,assembly,occurrence,path,requested,working,choice_data](const QString& target,bool copy) {
         const auto current=[&] {
             return workspace_.active_document_id()==assembly&&workspace_.active_occurrence_path()==occurrence&&
                 working_directory_==std::filesystem::path(working.toStdU16String())&&!properties_dialog_;
@@ -131,9 +135,10 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
         if(!current())return;
         try {
             const auto selected=target.isEmpty()?path:std::filesystem::path(target.toStdU16String());
-            std::string row;
+            std::string row=choice_data.row.toStdString();
             const auto choose=[&](const document::PartDocument& part) {
                 if(!current())return false;
+                if(!choice_data.row.isEmpty())return true;
                 if(part.family_table.empty())return true;
                 const auto table=document::parse_family_table(part.family_table);
                 if(table.instances.empty())return true;
@@ -151,6 +156,21 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
                 if(!file_manager_can_write(application_settings_,working,working)||
                     QFileInfo(target).absoluteDir()!=QDir(working))
                     throw std::invalid_argument(tr("The working directory is read only.").toStdString());
+                if(!choice_data.row.isEmpty()) {
+                    // Materialize the chosen member with its relation inputs, exactly as Open/Copy does.
+                    const bool group=QString::fromStdU16String(path.extension().u16string()).compare(".asmz",Qt::CaseInsensitive)==0;
+                    const auto file=QFileInfo(target).fileName()+(group?".asmz":"");
+                    const auto finalPath=group?QDir(target).filePath(file):target;
+                    workspace::CatalogueSelection config{choice_data.document.toStdString(),row,{}};
+                    for(auto it=choice_data.inputs.cbegin();it!=choice_data.inputs.cend();++it)
+                        config.inputs[it.key().toStdString()]=it.value().toStdString();
+                    publish_catalogue_copy(workspace_,path,config,working,target,file,group,[&]{
+                        return current()&&file_manager_can_write(application_settings_,working,working);
+                    });
+                    const auto member=open_component_source_file(workspace_,std::filesystem::path(finalPath.toStdU16String()));
+                    if(current())insert_component(member);
+                    return;
+                }
                 if(!requested.empty())if(const auto* part=workspace_.open_part(requested))
                     row=part->session.document().family.row_id;
                 // Resolve in a private snapshot. A copy must not leave the
@@ -174,7 +194,7 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
                 const auto* generic=workspace_.open_part(id);
                 if(!generic||!choose(generic->session.document()))return;
             } else {
-                id=open_component_source_file(workspace_,selected,{},choose);
+                id=open_component_source_file(workspace_,selected,choice_data.document.toStdString(),choose);
             }
             if(id.empty()||!current())return;
             if(!row.empty()) {
@@ -189,11 +209,15 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
             report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));
         }
     };
-    if(file.suffix().compare("prtz",Qt::CaseInsensitive)||(!locked&&file.absoluteDir()==QDir(working))) {
+    if(!selection&&(file.suffix().compare("prtz",Qt::CaseInsensitive)||(!locked&&file.absoluteDir()==QDir(working)))) {
         place({},false);return;
     }
+    auto member_name=choice_data.row_name;
+    for(auto it=choice_data.inputs.cbegin();it!=choice_data.inputs.cend();++it)
+        member_name+="-"+it.key()+"-"+it.value();
     auto* choice=new ComponentOriginDialog(source,working,locked,
-        file_manager_can_write(application_settings_,working,working),this);
+        file_manager_can_write(application_settings_,working,working),this,
+        member_name,!choice_data.inputs.isEmpty());
     choice->setAttribute(Qt::WA_DeleteOnClose);
     properties_dialog_=choice;
     connect(choice,&QObject::destroyed,this,[this,choice]{if(properties_dialog_==choice)properties_dialog_=nullptr;});

@@ -69,7 +69,7 @@ void verify_unchanged_value_ui(zima::app::DrawingWindow& window,
     const auto drawing_id=window.document_for_test().document_id;
     const auto drawing_revision=live.open_drawing(drawing_id)->revision();
     const auto annotation=workspace::drawing_annotation(window.document_for_test(),view,ref);
-    const auto edited_sources=live.drawing_edited_sources;
+    const auto edited_sources=live.drawing_edited_sources();
     for(int form=0;form<3;++form) {
         canvas->grab();flush();const auto label=window.model_annotation_handle_for_test(ref,0,view);
         require(label.has_value(),"Unchanged value label is missing");
@@ -86,7 +86,7 @@ void verify_unchanged_value_ui(zima::app::DrawingWindow& window,
             now.can_undo()==undo&&now.can_redo()==redo&& &now.calculated_boundaries().back()==packet,
             "Unchanged Drawing value changed source history or geometry");
         require(kernel::body_calculation_count.load()==count,"Unchanged Drawing value calculated geometry");
-        require(live.open_drawing(drawing_id)->revision()==drawing_revision&&live.drawing_edited_sources==edited_sources&&
+        require(live.open_drawing(drawing_id)->revision()==drawing_revision&&live.drawing_edited_sources()==edited_sources&&
             workspace::drawing_annotation(window.document_for_test(),view,ref)==annotation,
             "Unchanged value changed Drawing history, annotation or source save list");
     }
@@ -232,7 +232,7 @@ void verify_driving_value_ui() {
         const auto& a=workspace::drawing_annotation(window.document_for_test(),v.id,ref);
         require(std::abs(a.value-30)<1e-7,"Another view retained old dimension value");
     }
-    require(live.drawing_edited_sources[doc.document_id].contains(part.document_id),"Drawing value edit did not register its source for Save");
+    require(live.drawing_edited_sources()[doc.document_id].contains(part.document_id),"Drawing value edit did not register its source for Save");
     verify_unchanged_value_ui(window,live,view.id,ref);
     auto& source_session=live.open_part(part.document_id)->session;
     require(source_session.undo()&&source_session.can_redo(),"Driving edit has no Undo/Redo state");

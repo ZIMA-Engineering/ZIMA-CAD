@@ -78,6 +78,7 @@
 #include <QMenu>
 #include <QTabBar>
 #include <QThreadPool>
+#include <QThread>
 #include <QTreeWidget>
 #include <QTableWidget>
 #include <QSettings>
@@ -214,6 +215,77 @@ int verify_assembly_navigation_ui(QApplication& application,AssemblyWorkspaceWin
         });modal_errors.start(100);
         window.resize(1300,qEnvironmentVariableIsSet("ZIMA_VERIFY_TALL_FEATURE_WINDOW")?1700:900);
         window.show();window.showNormal();window.raise();flush();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_EDITOR_WINDOWS")) {
+            auto part=document::PartDocument::create_default();
+            auto group=assembly::AssemblyDocument::create_default();
+            const auto part_file=directory/"dual-part.prtz",group_file=directory/"dual-assembly.asmz";
+            part.save(part_file,{});
+            group.save(group_file);
+            check(window.open_document_path(QString::fromStdString(group_file.string()))&&
+                  window.open_document_path(QString::fromStdString(part_file.string())),"Cannot open two editor fixtures");
+            flush();
+            const auto generation=window.workspace_.open_assembly(group.document_id)->session.data_generation();
+            auto* menu=window.findChild<QMenu*>("windowMenu");
+            check(menu&&QMetaObject::invokeMethod(menu,"aboutToShow",Qt::DirectConnection),"Window menu missing");
+            auto* action=menu->findChild<QAction*>("showInOtherWindowAction");
+            check(action&&action->isEnabled(),"Missing second editor action");
+            action->trigger();flush();
+            auto* right=window.second_editor_.data();
+            check(right&&right->isVisible()&&window.tree_!=right->tree_&&window.viewer_!=right->viewer_&&
+                window.workspace_.displayed_document_id()==group.document_id&&
+                right->workspace_.displayed_document_id()==part.document_id,"Editors have no independent view");
+            const auto edit=[&](AssemblyWorkspaceWindow& editor) {
+                auto& session=editor.workspace_.open_part(part.document_id)->session;
+                auto changed=session.document();
+                changed.name="edited in second window";
+                session.commit_metadata(std::move(changed));
+                editor.refresh_tabs();flush();
+            };
+            edit(*right);
+            check(window.workspace_.open_part(part.document_id)->session.is_dirty()&&
+                 window.workspace_.open_part(part.document_id)==right->workspace_.open_part(part.document_id),
+                 "Second editor forked unsaved Part");
+            check(right->close(),"Cannot close the extra editor");
+            flush();
+            check(!window.second_editor_&&window.workspace_.open_part(part.document_id)->session.is_dirty(),
+                 "Auxiliary window close dropped unsaved changes");
+            auto* bar=window.tabs_;
+            int index=0;
+            while(index<bar->count()&&bar->tabData(index).toString().toStdString()!=part.document_id)++index;
+            check(index<bar->count(),"Shared tab was lost");
+            const auto point=bar->tabRect(index).center();
+            const auto end=point+QPoint(0,120);
+            QMouseEvent press(QEvent::MouseButtonPress,point,bar->mapToGlobal(point),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease,end,bar->mapToGlobal(end),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(bar,&press);QApplication::sendEvent(bar,&release);flush();
+            right=window.second_editor_.data();
+            check(right&&right->workspace_.active_document_id()==part.document_id&&
+                  window.workspace_.displayed_document_id()==group.document_id,"Drag did not send the correct tab");
+            check(right->execute_console_command("undo").ok&&!window.workspace_.open_part(part.document_id)->session.is_dirty(),
+                  "Second editor Undo not shared");
+            check(right->execute_console_command("redo").ok&&right->execute_console_command("save").ok,
+                  "Second editor Redo/Save failed");
+            flush();
+            check(!window.workspace_.open_part(part.document_id)->session.is_dirty()&&
+                document::PartDocument::load(part_file).name=="edited in second window","Second editor Save diverged");
+            check(window.workspace_.open_assembly(group.document_id)->session.data_generation()==generation,
+                  "Switching editors refreshed the Assembly");
+            check(right->execute_console_command("close").ok,"Cannot close shared tab");flush();
+            check(!window.workspace_.find(part.document_id),"Closed Part still in the shared model");
+            const auto open_tab=[&] {
+                for(int i=0;i<window.tabs_->count();++i)
+                    if(window.tabs_->tabData(i).toString().toStdString()==part.document_id)return true;
+                return false;
+            };
+            QElapsedTimer settle;settle.start();
+            while(open_tab()&&settle.elapsed()<2000) {QThread::msleep(10);flush();}
+            check(!open_tab(),"Closed Part left a stale tab");
+            check(window.workspace_.open_assembly(group.document_id)->session.data_generation()==generation,
+                  "Closing the shared tab refreshed the Assembly");
+            check(right->close(),"Second editor did not close");flush();
+            std::cout<<"Editor windows: menu, drag, independent view, shared edit, close, Undo/Redo and Save passed\n";
+            return 0;
+        }
         // The isolated gear check captures the framebuffer directly and
         // returns before any navigation timing. Keep real exposure mandatory for timing.
         if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_GEAR_EXAMPLE_MOTOR_ONLY")||!window.testAttribute(Qt::WA_DontShowOnScreen))

@@ -5112,6 +5112,7 @@
   "Zobrazit vše": "Tout afficher",
   "Zobrazí všechny přímé komponenty této sestavy. Potlačené komponenty zůstanou potlačené.": "Afficher tous les composants directs de cet assemblage. Les composants supprimés restent supprimés.",
   "Insert into Assembly": "Insérer dans un assemblage",
+  "Show in other window": "Afficher dans l’autre fenêtre",
   "Select a plane or a source Sketch in the View.": "Sélectionnez un plan ou une esquisse source dans la vue.",
   "Remove the source Sketch assignment.": "Supprimer la liaison à l’esquisse source.",
   "Take an independent copy of the source Sketch and edit it?": "Créer une copie indépendante de l’esquisse source et la modifier ?",

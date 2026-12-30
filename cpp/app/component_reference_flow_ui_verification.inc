@@ -20,6 +20,11 @@ static int verify_component_reference_flow(QApplication& application,AssemblyWor
         auto fixed=assembly::AssemblyDocument::create_part_occurrence("Fixed",part.document_id,source,calculated.back());fixed.grounded=true;
         auto moving=fixed;moving.occurrence_id=kernel::make_stable_id();moving.name="Moving";moving.grounded=false;moving.placement.x=35;
         if(edges){moving.placement.z=4.;moving.placement.rotation_x=12.;}
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS")) {
+            auto profile=sketcher::Sketch::create_default();
+            static_cast<void>(profile.add_segment(-18.,-10.,-18.,12.));
+            group.insert_sketch(std::move(profile));
+        }
         group.components={fixed,moving};const auto file=directory/"reference-flow.asmz";group.save(file);
         window.showMaximized();check(window.open_document_path(QString::fromStdString(file.string())),"Reference flow fixture did not open");flush();
         auto* tree=window.findChild<QTreeWidget*>("documentTree");auto* view=window.findChild<QOpenGLWidget*>();

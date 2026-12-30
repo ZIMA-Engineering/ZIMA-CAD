@@ -7404,11 +7404,163 @@ void MeshView::paintGL() {
     paint_phase("main GL scene");
     impl_->vertex_array.release();
 
+    // The purple grip moves the solid packet on the GPU. Keep passive
+    // Sketch strokes in that same frame without mutating native references.
+    const auto paint_sketch_wires=[&](QPainter& painter,const auto& project_world,
+            std::vector<QLineF>* sketch_strokes) {
+        qulonglong painted_transient_sketch_edges{};
+        // All references first; native construction/profile strokes retain
+        // their existing relative order above read-only reference strokes.
+        for (const bool reference_pass : {true, false})
+        for (const bool construction_pass : {false, true})
+        for (const auto* sketch_edges : {&impl_->mesh.edges,
+                                         &impl_->transient_context_mesh.edges})
+        for (std::size_t edge_index=0;edge_index<(sketch_edges==&impl_->mesh.edges
+                ?impl_->presentation_sketch_edges.size():sketch_edges->size());++edge_index) {
+            const bool base=sketch_edges==&impl_->mesh.edges;
+            const auto& edge=(*sketch_edges)[base?impl_->presentation_sketch_edges[edge_index]:edge_index];
+            if (!base&&!is_sketch_wire_edge(edge)) continue;
+            if (edge.construction != construction_pass) continue;
+            if(!impl_->sketch_wire_visible(edge))continue;
+            if(edge.filled_text)continue; // Filled annotation; selection still draws its exact wire.
+            const bool text = edge.reference.semantic_key.starts_with("text:");
+            const bool external = edge.reference.semantic_key.starts_with(
+                    "external_edge:") ||
+                edge.reference.semantic_key.starts_with("external_axis:");
+            const bool external_face = edge.reference.semantic_key.starts_with(
+                "external_face:");
+            if ((external || external_face) != reference_pass) continue;
+            if (sketch_edges == &impl_->transient_context_mesh.edges)
+                ++painted_transient_sketch_edges;
+            const auto* motion=impl_->rigid_motion.get();
+            const auto slot=motion&&!edge.reference.instance_path.empty()
+                ?motion->slot(edge.reference.instance_path):0;
+            const auto project=[&](kernel::Vec3 p) {
+                return project_world(slot?motion->poses[slot].point(p):p);
+            };
+            if(impl_->tangent&&impl_->active_sketch_geometry(edge.reference)&&
+               impl_->tangent->owner==edge.reference.owner_id&&
+               impl_->tangent->curve==edge.reference.semantic_key) {
+                painter.save();
+                painter.setPen(QPen(interaction::selected,2.,edge.construction?Qt::DashLine:Qt::SolidLine));
+                QPolygonF path;
+                for(const auto& p:impl_->tangent->wire)path<<project(p);
+                painter.drawPolyline(path);
+                painter.restore();
+                continue;
+            }
+            const bool candidate_match=highlighted&&candidate_recolors_wire_edge(*highlighted,edge);
+            const bool direct_profile=direct_sketch&&candidate_match&&sketch_edges==&impl_->mesh.edges&&
+                !edge.display_owner_id.empty()&&!external&&!external_face;
+            const bool ordinary_sketch_highlight=direct_profile||(ordinary_preview_candidate&&!external&&!external_face&&
+                candidate_recolors_wire_edge(*ordinary_preview_candidate,edge));
+            const QColor text_color = edge.reference.semantic_key.ends_with(":red") ? QColor(255,0,0)
+                : edge.reference.semantic_key.ends_with(":yellow")
+                ? QColor(245, 205, 80)
+                : edge.reference.semantic_key.ends_with(":white")
+                    ? theme.foreground : QColor(77, 216, 17);
+            const QColor external_color = edge.reference.semantic_key.ends_with(
+                ":broken") ? QColor(179, 74, 60) : QColor(145, 105, 72);
+            QPen edge_pen = text ? QPen(text_color, 1.8)
+                : (external || external_face)
+                    ? QPen(external_color, 1.5, Qt::DashLine)
+                : edge.construction
+                    ? QPen(edge.dash_dot ? interaction::axis : interaction::auxiliary, 1.5, Qt::DashLine)
+                    : QPen(theme.foreground,interaction::curve_wire_width);
+            if (!edge.color.empty()) {const QColor color(QString::fromStdString(edge.color));edge_pen.setColor(color==QColor(Qt::white)?theme.foreground:color);}
+            if (edge.construction && !external && !external_face &&
+                edge.reference.owner_id==impl_->active_sketch_owner_id &&
+                edge.reference.instance_path==impl_->editing_curve_path)
+                edge_pen.setColor(edge.dash_dot?interaction::sketch_construction:interaction::auxiliary);
+            const auto key = edge_key(edge.reference);
+            const bool selected =
+                (candidate_match && impl_->confirmed_candidate) ||
+                impl_->edge_treatment_selection_edges.contains(key) ||
+                impl_->feature_selected_edges.contains(key) ||
+                impl_->constraint_reference_edges.contains(key) ||
+                impl_->assembly_reference_edges.contains(key) ||
+                impl_->selected_container_content_ids.contains(
+                    edge.reference.owner_id) ||
+                impl_->constraint_reference_owner_ids.contains(
+                    edge.reference.owner_id);
+            const bool hovered =
+                (candidate_match && !impl_->confirmed_candidate) ||
+                impl_->feature_hover_edges.contains(key) ||
+                impl_->object_overlay_main_edge_keys.contains(key);
+            const bool preview =
+                impl_->feature_preview_owner_ids.contains(
+                    edge.reference.owner_id);
+            if (ordinary_sketch_highlight) {
+                // A preview provider may remap the wire owner to its
+                // container. Markers still belong to the native profile.
+                if(sketch_edges==&impl_->mesh.edges)ordinary_sketch_point_owners.insert(edge.reference.owner_id);
+                edge_pen=QPen(interaction::selected,interaction::curve_highlight_wire_width,
+                    Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
+            } else if (selected) {
+                edge_pen.setColor(interaction::selected);
+                if (!edge.construction && !external && !external_face) edge_pen.setWidthF(interaction::selected_wire_width);
+            } else if (hovered) {
+                edge_pen.setColor(interaction::hover);
+                if (!edge.construction && !external && !external_face) edge_pen.setWidthF(interaction::curve_wire_width);
+            } else if (preview && !(edge.construction && !external && !external_face &&
+                (edge.color == interaction::sketch_construction.name().toStdString() ||
+                 edge.color == interaction::auxiliary.name().toStdString()))) {
+                // Editing-profile annotations retain their explicit green;
+                // the feature's ordinary preview wires remain cyan.
+                edge_pen.setColor(interaction::selected);
+            }
+            if (edge.construction && !edge.dash_dot) {
+                // Qt's default dash pattern is dense enough that construction
+                // geometry reads as a solid line at ordinary sketch zoom levels.
+                edge_pen.setStyle(Qt::CustomDashLine);
+                edge_pen.setDashPattern({10.0, 7.0});
+            }
+            if (edge.dash_dot) {
+                edge_pen.setStyle(Qt::CustomDashLine);
+                edge_pen.setDashPattern({9.0, 4.0, 2.0, 4.0});
+            }
+            painter.setPen(edge_pen);
+            if (edge.infinite && edge.points.size() >= 2) {
+                painter.drawLine(zima::viewer::screen_infinite_line(
+                    project(edge.points.front()), project(edge.points.back()),QSizeF(width(),height())));
+                continue;
+            }
+            if (!edge.points.empty()) {
+                // Stroke the complete sampled curve as one path. Calling
+                // drawLine for every chord restarts a custom dash pattern
+                // on every chord, which makes construction circles/arcs/
+                // ellipses look almost solid while a one-chord segment
+                // has the intended spacing.
+                const auto overhang=edge.construction?kernel::axis_curve_overhang(edge):std::nullopt;
+                QPainterPath path(project(overhang?(*overhang)[0]:edge.points.front()));
+                if(overhang)path.lineTo(project(edge.points.front()));
+                for (std::size_t index = 1;
+                     index < edge.points.size(); ++index) {
+                    path.lineTo(project(edge.points[index]));
+                }
+                if(overhang)path.lineTo(project((*overhang)[1]));
+                if(sketch_strokes&&!text&&impl_->active_sketch_geometry(edge.reference))
+                    for(int i=1;i<path.elementCount();++i)
+                        sketch_strokes->emplace_back(path.elementAt(i-1),path.elementAt(i));
+                painter.drawPath(path);
+            }
+        }
+        if (property("paintedTransientSketchEdgeCount").toULongLong() !=
+            painted_transient_sketch_edges)
+            setProperty("paintedTransientSketchEdgeCount",
+                painted_transient_sketch_edges);
+    };
+
     if(impl_->rigid_motion||impl_->deformation) {
         // Manual operation exposes its prepared controls. Ordinary construction
         // annotations and reference entry resume together on leaving this mode.
         QOpenGLPaintDevice device(QSize(framebuffer_width,framebuffer_height));device.setDevicePixelRatio(pixel_ratio);
         QPainter painter(&device);painter.setRenderHint(QPainter::Antialiasing);
+        if(impl_->rigid_motion&&impl_->component_origin_handle&&!impl_->deformation) {
+            painter.save();
+            paint_sketch_wires(painter,overlay_projection(),nullptr);
+            painter.restore();
+        }
         if (impl_->deformation && !impl_->rigid_motion && impl_->editing_origin_visible && impl_->show_origins) {
             painter.save();
             paint_passive_origins(painter, overlay_projection(), 2.0);
@@ -7932,138 +8084,7 @@ void MeshView::paintGL() {
             (!impl_->mesh.dimensions.empty()||!impl_->transient_dimensions.empty())&&
             !impl_->active_sketch_owner_id.empty();
         if (sketch_geometry_visible) {
-            qulonglong painted_transient_sketch_edges{};
-            // All references first; native construction/profile strokes retain
-            // their existing relative order above read-only reference strokes.
-            for (const bool reference_pass : {true, false})
-            for (const bool construction_pass : {false, true})
-            for (const auto* sketch_edges : {&impl_->mesh.edges,
-                                             &impl_->transient_context_mesh.edges})
-            for (const auto& edge : *sketch_edges) {
-                if (!is_sketch_wire_edge(edge)) continue;
-                if (edge.construction != construction_pass) continue;
-                if(!impl_->sketch_wire_visible(edge))continue;
-                if(edge.filled_text)continue; // Filled annotation; selection still draws its exact wire.
-                const bool text = edge.reference.semantic_key.starts_with("text:");
-                const bool external = edge.reference.semantic_key.starts_with(
-                        "external_edge:") ||
-                    edge.reference.semantic_key.starts_with("external_axis:");
-                const bool external_face = edge.reference.semantic_key.starts_with(
-                    "external_face:");
-                if ((external || external_face) != reference_pass) continue;
-                if (sketch_edges == &impl_->transient_context_mesh.edges)
-                    ++painted_transient_sketch_edges;
-                if(impl_->tangent&&impl_->active_sketch_geometry(edge.reference)&&
-                   impl_->tangent->owner==edge.reference.owner_id&&
-                   impl_->tangent->curve==edge.reference.semantic_key) {
-                    painter.save();
-                    painter.setPen(QPen(interaction::selected,2.,edge.construction?Qt::DashLine:Qt::SolidLine));
-                    QPolygonF path;
-                    for(const auto& p:impl_->tangent->wire)path<<project(p);
-                    painter.drawPolyline(path);
-                    painter.restore();
-                    continue;
-                }
-                const bool candidate_match=highlighted&&candidate_recolors_wire_edge(*highlighted,edge);
-                const bool direct_profile=direct_sketch&&candidate_match&&sketch_edges==&impl_->mesh.edges&&
-                    !edge.display_owner_id.empty()&&!external&&!external_face;
-                const bool ordinary_sketch_highlight=direct_profile||(ordinary_preview_candidate&&!external&&!external_face&&
-                    candidate_recolors_wire_edge(*ordinary_preview_candidate,edge));
-                const QColor text_color = edge.reference.semantic_key.ends_with(":red") ? QColor(255,0,0)
-                    : edge.reference.semantic_key.ends_with(":yellow")
-                    ? QColor(245, 205, 80)
-                    : edge.reference.semantic_key.ends_with(":white")
-                        ? theme.foreground : QColor(77, 216, 17);
-                const QColor external_color = edge.reference.semantic_key.ends_with(
-                    ":broken") ? QColor(179, 74, 60) : QColor(145, 105, 72);
-                QPen edge_pen = text ? QPen(text_color, 1.8)
-                    : (external || external_face)
-                        ? QPen(external_color, 1.5, Qt::DashLine)
-                    : edge.construction
-                        ? QPen(edge.dash_dot ? interaction::axis : interaction::auxiliary, 1.5, Qt::DashLine)
-                        : QPen(theme.foreground,interaction::curve_wire_width);
-                if (!edge.color.empty()) {const QColor color(QString::fromStdString(edge.color));edge_pen.setColor(color==QColor(Qt::white)?theme.foreground:color);}
-                if (edge.construction && !external && !external_face &&
-                    edge.reference.owner_id==impl_->active_sketch_owner_id &&
-                    edge.reference.instance_path==impl_->editing_curve_path)
-                    edge_pen.setColor(edge.dash_dot?interaction::sketch_construction:interaction::auxiliary);
-                const auto key = edge_key(edge.reference);
-                const bool selected =
-                    (candidate_match && impl_->confirmed_candidate) ||
-                    impl_->edge_treatment_selection_edges.contains(key) ||
-                    impl_->feature_selected_edges.contains(key) ||
-                    impl_->constraint_reference_edges.contains(key) ||
-                    impl_->assembly_reference_edges.contains(key) ||
-                    impl_->selected_container_content_ids.contains(
-                        edge.reference.owner_id) ||
-                    impl_->constraint_reference_owner_ids.contains(
-                        edge.reference.owner_id);
-                const bool hovered =
-                    (candidate_match && !impl_->confirmed_candidate) ||
-                    impl_->feature_hover_edges.contains(key) ||
-                    impl_->object_overlay_main_edge_keys.contains(key);
-                const bool preview =
-                    impl_->feature_preview_owner_ids.contains(
-                        edge.reference.owner_id);
-                if (ordinary_sketch_highlight) {
-                    // A preview provider may remap the wire owner to its
-                    // container. Markers still belong to the native profile.
-                    if(sketch_edges==&impl_->mesh.edges)ordinary_sketch_point_owners.insert(edge.reference.owner_id);
-                    edge_pen=QPen(interaction::selected,interaction::curve_highlight_wire_width,
-                        Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin);
-                } else if (selected) {
-                    edge_pen.setColor(interaction::selected);
-                    if (!edge.construction && !external && !external_face) edge_pen.setWidthF(interaction::selected_wire_width);
-                } else if (hovered) {
-                    edge_pen.setColor(interaction::hover);
-                    if (!edge.construction && !external && !external_face) edge_pen.setWidthF(interaction::curve_wire_width);
-                } else if (preview && !(edge.construction && !external && !external_face &&
-                    (edge.color == interaction::sketch_construction.name().toStdString() ||
-                     edge.color == interaction::auxiliary.name().toStdString()))) {
-                    // Editing-profile annotations retain their explicit green;
-                    // the feature's ordinary preview wires remain cyan.
-                    edge_pen.setColor(interaction::selected);
-                }
-                if (edge.construction && !edge.dash_dot) {
-                    // Qt's default dash pattern is dense enough that construction
-                    // geometry reads as a solid line at ordinary sketch zoom levels.
-                    edge_pen.setStyle(Qt::CustomDashLine);
-                    edge_pen.setDashPattern({10.0, 7.0});
-                }
-                if (edge.dash_dot) {
-                    edge_pen.setStyle(Qt::CustomDashLine);
-                    edge_pen.setDashPattern({9.0, 4.0, 2.0, 4.0});
-                }
-                painter.setPen(edge_pen);
-                if (edge.infinite && edge.points.size() >= 2) {
-                    painter.drawLine(screen_infinite_line(
-                        project(edge.points.front()), project(edge.points.back())));
-                    continue;
-                }
-                if (!edge.points.empty()) {
-                    // Stroke the complete sampled curve as one path. Calling
-                    // drawLine for every chord restarts a custom dash pattern
-                    // on every chord, which makes construction circles/arcs/
-                    // ellipses look almost solid while a one-chord segment
-                    // has the intended spacing.
-                    const auto overhang=edge.construction?kernel::axis_curve_overhang(edge):std::nullopt;
-                    QPainterPath path(project(overhang?(*overhang)[0]:edge.points.front()));
-                    if(overhang)path.lineTo(project(edge.points.front()));
-                    for (std::size_t index = 1;
-                         index < edge.points.size(); ++index) {
-                        path.lineTo(project(edge.points[index]));
-                    }
-                    if(overhang)path.lineTo(project((*overhang)[1]));
-                    if(mask_witnesses&&!text&&impl_->active_sketch_geometry(edge.reference))
-                        for(int i=1;i<path.elementCount();++i)
-                            sketch_strokes.emplace_back(path.elementAt(i-1),path.elementAt(i));
-                    painter.drawPath(path);
-                }
-            }
-            if (property("paintedTransientSketchEdgeCount").toULongLong() !=
-                painted_transient_sketch_edges)
-                setProperty("paintedTransientSketchEdgeCount",
-                    painted_transient_sketch_edges);
+            paint_sketch_wires(painter,project,mask_witnesses?&sketch_strokes:nullptr);
         } else {
             if (property("paintedTransientSketchEdgeCount").toULongLong() != 0)
                 setProperty("paintedTransientSketchEdgeCount", qulonglong{});

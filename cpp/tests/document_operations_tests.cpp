@@ -91,6 +91,32 @@ int main() {
         const auto directory=fs::canonical(fs::temp_directory_path())/("zima-document-operations-"+id);
         fs::create_directory(directory);
         verify_undo_during_save(directory);
+        // Two editors share native history. Ordinary staged workspaces are
+        // still private until they explicitly publish a completed command.
+        {
+            Workspace left;
+            left.add_part(part);
+            auto group=assembly::AssemblyDocument::create_default();
+            left.add_assembly(group);
+            left.display_top_level(group.document_id);
+            auto right=left.editor_view();
+            right.display_top_level(id);
+            right.activate(id);
+            require(left.displayed_document_id()==group.document_id&&right.displayed_document_id()==id,
+                "Switching editors changed the other view");
+            Workspace pending=right;
+            auto edited=part;
+            edited.name="second editor";
+            pending.open_part(id)->session.commit_metadata(edited);
+            require(left.open_part(id)->session.document().name==part.name,"Draft leaked across editors");
+            right=std::move(pending);
+            require(left.open_part(id)==right.open_part(id)&&left.open_part(id)->session.document().name==edited.name,
+                "Transaction detached editor history");
+            require(left.open_part(id)->session.undo()&&right.open_part(id)->session.document().name==part.name&&
+                    right.open_part(id)->session.redo()&&left.open_part(id)->session.document().name==edited.name,
+                "Shared Undo/Redo diverged");
+        }
+
         const auto part_path=directory/fs::path(u8"díl s mezerou.prtz");
         auto box=zima::test::rectangular_feature(part);part.history.push_back(box);
         kernel::OcctKernel kernel;
@@ -322,7 +348,7 @@ int main() {
         workspace.open_part(id)->session.commit(touched,boundaries);
         auto unrelated=document::PartDocument::create_default();const auto unrelated_path=directory/"unrelated.prtz";
         workspace.add_part(unrelated,{},unrelated_path);
-        workspace.drawing_edited_sources[drawing_id].insert(id);
+        workspace.drawing_edited_sources()[drawing_id].insert(id);
         auto together=prepare_document_save_if_needed(workspace,drawing_id,drawing_path);
         require(together.has_value(),"Pending source was ignored by Drawing Save");
         require(complete_document_save(workspace,together->write()),"Combined source/Drawing save failed");
@@ -330,7 +356,7 @@ int main() {
         require(!document_needs_save(workspace,id)&&!document_needs_save(workspace,drawing_id),"Combined Save retained dirty state");
         require(!fs::exists(unrelated_path)&&document_needs_save(workspace,unrelated.document_id),"Drawing Save wrote an unrelated model");
         touched.name="snapshot source";workspace.open_part(id)->session.commit(touched,boundaries);
-        workspace.drawing_edited_sources[drawing_id].insert(id);
+        workspace.drawing_edited_sources()[drawing_id].insert(id);
         auto older=prepare_document_save(workspace,drawing_id,drawing_path);
         touched.name="newer source";workspace.open_part(id)->session.commit(touched,boundaries);
         require(complete_document_save(workspace,older.write()),"Older combined receipt rejected");
@@ -343,7 +369,7 @@ int main() {
         require(bytes(drawing_path)==unchanged_drawing&&document_needs_save(workspace,drawing_id),"Source write failure published the Drawing");
         workspace.open_part(id)->path=part_path;
         require(complete_document_save(workspace,prepare_document_save(workspace,id,part_path).write()),"Independent source Save failed");
-        require(workspace.drawing_edited_sources[drawing_id].empty(),"Independent source Save left a stale dependency");
+        require(workspace.drawing_edited_sources()[drawing_id].empty(),"Independent source Save left a stale dependency");
 
         auto retargeted=prepare_document_save(workspace,id,part_path);
         workspace.open_part(id)->path=directory/"retargeted.prtz";

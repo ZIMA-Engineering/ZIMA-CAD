@@ -84,7 +84,7 @@ public:
     std::function<QString(const QString&,const QString&,const QString&)> native_parameter_edit_requested;
     std::function<void(const QString&)> component_selection_changed;
     std::function<void(const QString&)> component_file_activated;
-    std::function<void(QMenu*,const QString&)> component_menu_requested;
+    std::function<void(QMenu*,const QString&,const FileManagerChoice&)> component_menu_requested;
     std::function<void(const QString&)> native_file_rename_requested;
     std::function<void(const QStringList&)> batch_file_rename_requested;
     std::function<bool(const QString&)> restore_target_open;
@@ -185,6 +185,7 @@ private:
     QWidget* configuration_{};
     QHBoxLayout* inputs_{};
     void configure_selection(QTreeWidgetItem*);
+    bool catalogue_choice(QTreeWidgetItem*,FileManagerChoice&);
     void activate_choice(QTreeWidgetItem*,bool copy);
     void add_variants(QTreeWidgetItem*,const FileManagerNativeParameters&);
     void edit_filters();

@@ -3172,6 +3172,22 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_component_reference_flow_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/component-placement-controls")
+    add_test(NAME zima_cpp_component_placement_controls_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/component-placement-controls")
+    set_tests_properties(zima_cpp_component_placement_controls_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_COMPONENT_REFERENCE_FLOW=1;ZIMA_VERIFY_COMPONENT_PLACEMENT_CONTROLS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/editor-windows")
+    add_test(NAME zima_cpp_editor_windows_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/editor-windows")
+    set_tests_properties(zima_cpp_editor_windows_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_ASSEMBLY_NAVIGATION_FILE=1;ZIMA_VERIFY_EDITOR_WINDOWS=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
+    add_test(NAME zima_cpp_variant_insert_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_variant_insert_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_HIDDEN_WINDOWS=1;ZIMA_VERIFY_FILE_MANAGER_ONLY=1;ZIMA_VERIFY_VARIANT_INSERT=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." TIMEOUT 120 RUN_SERIAL TRUE)
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/component-edge-mate")
     add_test(NAME zima_cpp_component_edge_mate_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/component-edge-mate")

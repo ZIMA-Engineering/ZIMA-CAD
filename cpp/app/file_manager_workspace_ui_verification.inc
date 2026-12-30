@@ -15,7 +15,8 @@ int verify_file_manager_workspace(QApplication& application) {
         QMouseEvent release(QEvent::MouseButtonRelease,point,bar->mapToGlobal(point),Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
         QApplication::sendEvent(bar,&release);flush();
         check(menu->isVisible(),"Clicking Window did not open its menu");
-        const auto actions=menu->actions();
+        auto actions=menu->actions();
+        actions.removeIf([](QAction* item){return item->isSeparator()||item->objectName()=="showInOtherWindowAction";});
         if(tabs->count()==0){check(actions.size()==1&&!actions.front()->isEnabled(),"Empty Window menu is not disabled");menu->hide();return;}
         check(actions.size()==tabs->count(),"Window menu does not list every native and utility tab");
         for(int index=0;index<tabs->count();++index){
@@ -266,6 +267,85 @@ int verify_file_manager_workspace(QApplication& application) {
             };
             auto* generic=boltRow();
             check(generic&&generic->childCount()==22,"ISO 4014 sizes missing");
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_VARIANT_INSERT")) {
+                const auto before=bytes(bolt);
+                check(host.execute_console_command("new assembly variant-target").ok,"No Assembly target");
+                flush();
+                const auto select_bolt=[&](int size) {
+                    auto* page=host.open_file_manager(library);flush();
+                    page->findChild<QTabWidget*>("fileManagerViews")->setCurrentIndex(1);flush();
+                    auto* files=page->findChild<QTreeWidget*>("fileManagerFiles");
+                    QTreeWidgetItem* entry=nullptr;
+                    for(int i=0;i<files->topLevelItemCount();++i) {
+                        auto* item=files->topLevelItem(i);
+                        if(item->data(0,Qt::UserRole).toString()!=bolt)continue;
+                        item->setExpanded(true);
+                        for(int k=0;k<item->childCount();++k)if(item->child(k)->text(0)=="M22x110")entry=item->child(k);
+                    }
+                    check(entry,"M22 Family row missing");
+                    files->setCurrentItem(entry);files->scrollToItem(entry);flush();
+                    auto* length=page->findChild<QComboBox*>("fileManagerInput_L");
+                    check(length&&length->currentData().toString()=="110","M22 default not loaded");
+                    length->setCurrentIndex(length->findData(QString::number(size)));
+                    check(length->currentData().toInt()==size,"M22 selection unavailable");
+                    const auto point=files->visualItemRect(entry).center();
+                    QTimer::singleShot(0,&host,[&host]{
+                        auto* menu=host.findChild<QMenu*>("fileManagerComponentMenu");
+                        if(!menu)return;
+                        auto* action=menu->findChild<QAction*>("fileManagerInsertAssemblyTarget");
+                        menu->close();
+                        if(action)action->trigger();
+                    });
+                    QContextMenuEvent context(QContextMenuEvent::Mouse,point,files->viewport()->mapToGlobal(point));
+                    QApplication::sendEvent(files->viewport(),&context);flush();
+                    auto* dialog=host.findChild<QDialog*>("componentOriginDialog");
+                    check(dialog&&dialog->isVisible(),"Child row did not offer Insert into Assembly");
+                    return dialog;
+                };
+                select_bolt(110)->reject();flush();
+                for(int size:{110,130}) {
+                    auto* option=select_bolt(size);
+                    auto* link=option->findChild<QRadioButton*>("componentOriginLink");
+                    auto* copy=option->findChild<QRadioButton*>("componentOriginCopy");
+                    check(link&&copy&&(size==110?link->isChecked():copy->isChecked()&&!link->isEnabled()),
+                            "Variant insertion lost link or selected length");
+                    if(size==130)option->findChild<QLineEdit*>("componentOriginName")->setText("project-bolt");
+                    bool repeated=false;
+                    QTimer watcher;
+                    QObject::connect(&watcher,&QTimer::timeout,&host,[&]{
+                        if(auto* picker=host.findChild<QDialog*>("componentFamilyDialog");picker&&picker->isVisible()){
+                            repeated=true;picker->reject();
+                        }
+                        if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                            std::cerr<<box->text().toStdString()<<std::endl;box->reject();
+                        }
+                    });
+                    watcher.start(50);
+                    option->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                    zima::app::ComponentPropertiesDialog* placement=nullptr;
+                    for(auto* candidate:host.findChildren<QWidget*>())
+                        if(auto* d=dynamic_cast<zima::app::ComponentPropertiesDialog*>(candidate);d&&d->isVisible())placement=d;
+                    check(placement&&!repeated,"Variant insertion reprompted or lost placement");
+                    placement->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                    check(host.execute_console_command("save").ok,"Cannot save linked or copied occurrence");
+                    flush();
+                }
+                const auto read=[](const QString& name){return zima::document::PartDocument::load(std::filesystem::path(name.toStdU16String()));};
+                const auto base=read(bolt);
+                const auto family=zima::document::parse_family_table(base.family_table);
+                const auto row=std::ranges::find(family.instances,"M22x110",&zima::document::FamilyInstance::name);
+                const auto standalone=read(QDir(project).filePath("project-bolt.prtz"));
+                const auto result=zima::assembly::AssemblyDocument::load(
+                    std::filesystem::path(QDir(project).filePath("variant-target.asmz").toStdU16String()),{},false);
+                check(result.components.size()==2&&row!=family.instances.end()&&
+                    result.components[0].source_document_id==base.document_id+":family:"+row->id&&
+                    result.components[1].source_document_id==standalone.document_id&&
+                    std::stod(standalone.user_parameters.at("L"))==130&&
+                    zima::document::parse_family_table(standalone.family_table).instances.empty()&&
+                    before==bytes(bolt),"M22 link, configured project copy or library protection failed");
+                std::cout<<"Variant menu: Cancel, linked M22x110, standalone configured M22x130 and Save passed\n";
+                return 0;
+            }
             auto* m16=generic->child(5);
             QTreeWidgetItem* m8=nullptr;
             for(int k=0;k<generic->childCount();++k)if(generic->child(k)->text(7)=="M8x40")m8=generic->child(k);

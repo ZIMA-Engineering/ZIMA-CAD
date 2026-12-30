@@ -550,6 +550,8 @@ void AssemblyWorkspaceWindow::change_working_directory(const std::filesystem::pa
         apply_application_font(*qApp,application_settings_);
         reload_file_managers();
     }
+    auto* peer=main_editor_?main_editor_.data():second_editor_.data();
+    if(changed&&peer&&peer->working_directory_!=path)peer->change_working_directory(path,required);
     remember_working_directory(property("workspacePreferencesPath").toString(), directory);
 }
 

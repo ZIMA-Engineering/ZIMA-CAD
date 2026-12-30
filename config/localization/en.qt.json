@@ -5112,6 +5112,7 @@
   "Zobrazit vše": "Show all",
   "Zobrazí všechny přímé komponenty této sestavy. Potlačené komponenty zůstanou potlačené.": "Show all immediate components of this assembly. Suppressed components remain suppressed.",
   "Insert into Assembly": "Insert into Assembly",
+  "Show in other window": "Show in other window",
   "Select a plane or a source Sketch in the View.": "Select a plane or a source Sketch in the View.",
   "Remove the source Sketch assignment.": "Remove the source Sketch assignment.",
   "Take an independent copy of the source Sketch and edit it?": "Take an independent copy of the source Sketch and edit it?",

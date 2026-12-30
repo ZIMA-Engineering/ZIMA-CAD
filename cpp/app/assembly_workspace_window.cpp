@@ -14,14 +14,19 @@
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
 #include <QCloseEvent>
+#include <QScreen>
+#include <QWindow>
 #include <QAction>
 #include <QScopedValueRollback>
 #include <QStatusBar>
 
 namespace zima::app {
 using namespace workspace_detail;
-AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_directory, const QString& settings_directory) {
-    setProperty("applicationInstance", instance_.number());
+AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_directory, const QString& settings_directory,
+        AssemblyWorkspaceWindow* main_editor)
+    : instance_(main_editor ? main_editor->instance_ : std::make_shared<ApplicationInstance>()),
+      main_editor_(main_editor) {
+    setProperty("applicationInstance", instance_->number());
     const bool has_explicit_working_directory =
         !working_directory.trimmed().isEmpty();
     if (has_explicit_working_directory) {
@@ -53,12 +58,17 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     qApp->setProperty("zimaCadRoot",root);
     setProperty("instanceWorkingDirectory",QString::fromStdString(document::path_to_utf8(working_directory_)));
     workspace_.part_write_error=part_library_policy(application_settings_);
-    workspace_.file_reservation=[this](const auto& path) {
-        instance_.reserve_file(QString::fromStdString(document::path_to_utf8(path)));
+    workspace_.file_reservation=[reservation=instance_](const auto& path) {
+        reservation->reserve_file(QString::fromStdString(document::path_to_utf8(path)));
     };
-    apply_application_translations(*qApp, application_settings_);
-    apply_application_appearance(*qApp, application_settings_);
-    apply_application_font(*qApp, application_settings_);
+    if(main_editor) {
+        application_settings_=main_editor->application_settings_;
+        workspace_=main_editor->workspace_.editor_view();
+    } else {
+        apply_application_translations(*qApp, application_settings_);
+        apply_application_appearance(*qApp, application_settings_);
+        apply_application_font(*qApp, application_settings_);
+    }
     // Apply synchronously before child widgets copy and customize this font;
     // QApplication's queued font-change event arrives after their creation.
     setFont(qApp->font());
@@ -69,11 +79,12 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     create_actions();
     create_layout();
     create_command_console();
+    install_editor_switching();
     auto* updates = UpdateService::get();
-    updates->configure(application_settings_.installation_root.isEmpty()
+    if(!main_editor)updates->configure(application_settings_.installation_root.isEmpty()
         ? application_settings_.base_config_path
         : application_settings_.installation_root + "/config/config.ini", [this] {
-        if (properties_dialog_ || !active_sketch_id_.empty())
+        if (properties_dialog_ || !active_sketch_id_.empty() || (second_editor_&&second_editor_->editor_busy()))
             return tr("Nejprve dokončete nebo zrušte otevřenou úpravu modelu.");
         for (auto* dialog : findChildren<QDialog*>())
             if (dialog != global_settings_dialog_ && dialog->isVisible())
@@ -98,8 +109,9 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
         if (auto* settings = dynamic_cast<GlobalSettingsDialog*>(global_settings_dialog_)) settings->show_updates();
     };
     connect(update_notice, &QLabel::linkActivated, this, show_update_settings);
-    connect(updates, &UpdateService::showSettingsRequested, this, show_update_settings);
+    if(!main_editor)connect(updates, &UpdateService::showSettingsRequested, this, show_update_settings);
     refresh_tabs();
+    if(main_editor){refresh_document_display();return;}
     refresh_scene();
     initialize_controllers();
     documentation::install_command_capture(*this,application_settings_.language);
@@ -107,6 +119,8 @@ AssemblyWorkspaceWindow::AssemblyWorkspaceWindow(const QString& working_director
     remember_working_directory(preferences_path,
         QString::fromStdString(document::path_to_utf8(working_directory_)));
 }
+
+#include "workspace/editor_windows.inc"
 
 void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
     QMainWindow::changeEvent(event);
@@ -124,6 +138,7 @@ void AssemblyWorkspaceWindow::changeEvent(QEvent* event) {
 }
 
 AssemblyWorkspaceWindow::~AssemblyWorkspaceWindow() {
+    delete second_editor_.data();
     delete FlexibilityMotionController::find(this);
     delete MechanismMotionController::find(this);
     delete controller_settings_dialog_.data();
@@ -185,7 +200,7 @@ bool AssemblyWorkspaceWindow::confirm_application_close() {
     persist_sketch_views();
     std::vector<std::string> dirty;
     QStringList names;
-    for (const auto& state : workspace_.documents()) {
+    if(!main_editor_)for (const auto& state : workspace_.documents()) {
         const auto id = std::visit([](const auto& value) {
             if constexpr (std::is_same_v<std::decay_t<decltype(value)>, workspace::DrawingState>)
                 return value.document().document_id;
@@ -247,7 +262,15 @@ void AssemblyWorkspaceWindow::closeEvent(QCloseEvent* event) {
     event->ignore();
     if (closing_) return;
     QScopedValueRollback<bool> closing(closing_, true);
+    if(second_editor_&&!second_editor_->close())return;
     if (!confirm_application_close()) return;
+    if(main_editor_) {
+        auto* main=main_editor_.data();
+        main->synchronize_editor();
+        main->second_editor_.clear();
+        event->accept();
+        return;
+    }
     if (restart_requested_) {
         RestartState next;
         next.working_directory = QString::fromStdString(document::path_to_utf8(working_directory_));
@@ -268,6 +291,7 @@ void AssemblyWorkspaceWindow::closeEvent(QCloseEvent* event) {
 }
 
 void AssemblyWorkspaceWindow::request_language_restart() {
+    if(main_editor_){main_editor_->request_language_restart();return;}
     if (QMessageBox::question(this, tr("Změna jazyka"),
         tr("Pro sjednocení všech nabídek a panelů je nutné znovu otevřít aplikaci. Restartovat nyní?"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes) return;

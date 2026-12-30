@@ -63,7 +63,8 @@ void AssemblyWorkspaceWindow::report_operation_error(const QString& title,const 
     else QMessageBox::critical(this,title,message);
 }
 Result AssemblyWorkspaceWindow::execute_console_command(const QString& text) {
-    if(console_executing_)return Result::failure("busy",tr("Jiný příkaz právě probíhá.").toStdString());
+    const auto* peer=main_editor_?main_editor_.data():second_editor_.data();
+    if(console_executing_||(peer&&peer->editor_busy()))return Result::failure("busy",tr("Jiný příkaz právě probíhá.").toStdString());
     const QScopedValueRollback running(console_executing_,true);
     trail_console_command(this,text);
     ui::OperationActivity::Scope activity(operation_activity_, tr("Pracuji…"));

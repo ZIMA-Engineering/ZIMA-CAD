@@ -33,7 +33,7 @@
 #include <zima/document/metadata.hpp>
 #include <zima/document/catalogue.hpp>
 #include <zima/document/engineering_metadata.hpp>
-#include <zima/workspace/catalogue_copy.hpp>
+#include "../catalogue_publication.hpp"
 #include <zima/document/material_library.hpp>
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -377,7 +377,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         });
     };
     page->new_tab_requested=[this](const QString& path){open_file_manager(path);};
-    page->component_menu_requested=[this](QMenu* menu,const QString& file) {
+    page->component_menu_requested=[this](QMenu* menu,const QString& file,const FileManagerChoice& choice) {
         if(properties_dialog_||!active_sketch_id_.empty())return;
         struct Target {QString label;std::string root,path;};
         std::vector<Target> targets;
@@ -414,7 +414,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
             action->setData(QString::fromStdString(target.root));
             if(const auto* owner=workspace_.open_assembly(target.root))
                 action->setToolTip(QString::fromStdString(document::path_to_utf8(owner->path)));
-            connect(action,&QAction::triggered,this,[this,target,file] {
+            connect(action,&QAction::triggered,this,[this,target,file,choice] {
                 if(properties_dialog_||!active_sketch_id_.empty())return;
                 int tab=-1;
                 for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==target.root){tab=i;break;}
@@ -423,7 +423,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 if(workspace_.displayed_document_id()!=target.root)return;
                 if(!target.path.empty()&&!activate_occurrence_for_test(target.path))return;
                 if(!workspace_.open_assembly(workspace_.active_document_id()))return;
-                try {insert_component_path(native_path(file));}
+                try {insert_component_path(native_path(file),{},choice.row.isEmpty()?nullptr:&choice);}
                 catch(const std::exception& error){report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));}
             });
         }
@@ -484,18 +484,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         const auto finalPath=assembly?QDir(destination).filePath(file):destination;
         begin_status_operation(tr("Pracuji…"));
         try {
-            QTemporaryDir temp(QDir(working).filePath(".zc-copy-XXXXXX"));
-            if(!temp.isValid())throw std::runtime_error(temp.errorString().toStdString());
-            const auto staged=temp.filePath(file);
-            run_background_task([snapshot=workspace_,source=native_path(path),selection,target=native_path(staged)]()mutable{
-                kernel::OcctKernel calculator;
-                workspace::stage_catalogue_copy(std::move(snapshot),calculator,source,selection,target);
-                return true;
-            });
-            if(!canWrite()||QFileInfo::exists(destination)||workspace_.document_id_for_path(native_path(finalPath))||
-               !(assembly?QDir().rename(temp.path(),destination):QFile::rename(staged,destination)))
-                throw std::runtime_error("The destination is read-only or protected.");
-            if(assembly)temp.setAutoRemove(false);
+            publish_catalogue_copy(workspace_,native_path(path),selection,working,destination,file,assembly,canWrite);
             finish_status_operation(QDir::toNativeSeparators(finalPath),true);
             for(const auto& [key,manager]:file_manager_tabs_)manager->refresh_contents();
             if(!copy)static_cast<void>(open_document_path(finalPath));
@@ -518,7 +507,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
     page->native_parameter_edit_requested=[this](const QString& path,const QString& parameter,const QString& value){return edit_file_manager_native_parameter(path,parameter,value);};
     page->title_changed=[this,id,page](const QString& title){
         for(int index=0;index<tabs_->count();++index)if(tabs_->tabData(index)==id){page->update_document_tab(tabs_,index);break;}
-        if(active_file_manager_==page)setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),title));
+        if(active_file_manager_==page)setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_->label(),title));
     };
     page->refresh_contents();
     refresh_tabs();file_manager_stack_->setCurrentWidget(page);update_document_area_visibility();
@@ -532,7 +521,7 @@ void AssemblyWorkspaceWindow::select_file_manager(const QString& id) {
     active_browser_=nullptr;active_file_manager_=found->second;
     if(browser_stack_)browser_stack_->hide();
     file_manager_stack_->setCurrentWidget(found->second);update_document_area_visibility();
-    setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_.label(),found->second->tab_title()));
+    setWindowTitle(QStringLiteral("ZIMA-CAD — %1 — %2").arg(instance_->label(),found->second->tab_title()));
 }
 
 bool AssemblyWorkspaceWindow::close_file_manager(int index) {

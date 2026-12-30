@@ -825,6 +825,16 @@ void AssemblyWorkspaceWindow::create_actions() {
     window_menu->setObjectName("windowMenu");
     connect(window_menu, &QMenu::aboutToShow, this, [this, window_menu] {
         window_menu->clear();
+        if(tabs_&&tabs_->currentIndex()>=0) {
+            const auto id=tabs_->tabData(tabs_->currentIndex()).toString();
+            if(workspace_.find(id.toStdString())) {
+                auto* detach=window_menu->addAction(tr("Show in other window"));
+                detach->setObjectName("showInOtherWindowAction");
+                detach->setEnabled(!editor_busy());
+                connect(detach,&QAction::triggered,this,[this,id]{detach_document(id,{});});
+                window_menu->addSeparator();
+            }
+        }
         if (tabs_ == nullptr || tabs_->count() == 0) {
             auto* empty = window_menu->addAction(application_settings_.text(
                 "status.no_open_documents", tr("Není otevřen žádný dokument")));

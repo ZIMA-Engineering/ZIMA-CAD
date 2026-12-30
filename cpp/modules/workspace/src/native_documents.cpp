@@ -374,7 +374,7 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
         part.source_geometry=std::move(source.geometry);
         part.source_generation=part.session.data_generation();
         const auto key=Workspace::NativeSourceKey{source.path,part.session.document().document_id};
-        workspace.native_part_cache_.insert_or_assign(key,
+        workspace.models().parts.insert_or_assign(key,
             Workspace::NativePartCache{source.modified,std::nullopt,std::move(part),reads(source.path)});
     }
     // The same lifetime guard applies to hydrated nested Assemblies. Their
@@ -387,7 +387,7 @@ std::string insert_native_document(Workspace& workspace, PreparedNativeDocument 
         const auto modified=std::filesystem::last_write_time(source.path,error);
         if(error||modified!=source.modified)continue;
         const auto key=Workspace::NativeSourceKey{source.path,source_id};
-        workspace.native_assembly_cache_.insert_or_assign(key,
+        workspace.models().assemblies.insert_or_assign(key,
             Workspace::NativeAssemblyCache{source.modified,std::nullopt,std::move(source.document),{},{},reads(source.path)});
     }
     return id;
