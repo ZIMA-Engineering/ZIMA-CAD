@@ -80,7 +80,12 @@ struct PunchLayout {
     void centre_gap();
 };
 [[nodiscard]] PunchLayout suggest_punch(double width);
-// Derived on each solve. A zero tilt and zero shift select axial withdrawal.
+// A machine with a backgauge uses front transfer. Tool-only studies keep
+// their axial exchange. All distances are derived from this trial.
+struct FrontTransfer {
+    double stop_x{},feed_mm{},raise_mm{},pull_mm{};
+    bool operator==(const FrontTransfer&)const=default;
+};
 struct Withdrawal {
     double raise_mm{},tilt_rad{},pull_mm{};
     // Lift off the die and feed the box rearward during ram retraction.
@@ -94,6 +99,7 @@ struct Operation {
     std::size_t setup{};
     bool reversed{};
     Withdrawal withdrawal;
+    FrontTransfer front;
     bool operator==(const Operation&)const=default;
 };
 enum class Phase { Approach, Bend, Retract, Insert, Withdraw };
@@ -126,12 +132,21 @@ struct Backgauge {
     BackgaugeSpec spec;
     double x{},y{},offset_z{},park_x{};
     [[nodiscard]] std::array<GaugeBlock,3> blocks(double nose_x)const;
+    // A stroke starts with the stops moving to X. They hold through
+    // forming and clear the nose during the first half of ram return.
     [[nodiscard]] double position(double progress)const;
+    [[nodiscard]] double position(Phase phase,double fraction)const;
 };
 // Two fingers on symmetric Z tracks. X is the exact rear support plane
 // of the stationary blank before the ram moves.
 [[nodiscard]] Backgauge locate_backgauge(const Strip&,const std::vector<double>&,
                                          const Operation&,const Setup&,const BackgaugeSpec& =prototype_gauge);
+struct CyclePose {
+    Phase phase;
+    double fraction;
+    bool positioning{};
+};
+[[nodiscard]] CyclePose prototype_cycle(double progress);
 struct BoxSection {
     Strip route;
     std::vector<double> state;
@@ -158,6 +173,7 @@ struct Trial {
     Verdict verdict{Verdict::Unknown};
     std::optional<Witness> witness;
     Withdrawal withdrawal;
+    FrontTransfer front;
 };
 using Check=std::function<Trial(const std::vector<double>& before,const Operation&,bool forward)>;
 struct Search {
@@ -167,6 +183,8 @@ struct Search {
     std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::time_point::max()};
     bool first_valid{true};
     double setup_cost{1},reverse_cost{1};
+    // Opt in only with a thread-safe check on immutable inputs.
+    unsigned forward_workers{1};
 };
 struct Obstruction {
     Operation operation;

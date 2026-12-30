@@ -75,6 +75,48 @@ void motion_checks(){
         near(blocks[1].high.x,blocks[2].low.x);near(blocks[2].low.z,-500.);
         const auto run=[&]{return verify_stroke(wide,initial,op,set,tools,{},true).verdict;};
         require(run()==Verdict::Clear,"Mechanical gauge rejected flat blank");
+        for(bool reverse:{false,true}){
+            Operation step{"bend",0,reverse};
+            const auto checked=verify_stroke(wide,initial,step,set,tools,{},true);
+            require(checked.verdict==Verdict::Clear,"Front transfer failed");
+            step.front=checked.front;
+            const auto rear=reverse?0u:2u;
+            const auto start=stroke(wide,initial,step,set,Phase::Insert,0.);
+            const auto seated=stroke(wide,initial,step,set,Phase::Insert,1.);
+            const auto pulled=stroke(wide,initial,step,set,Phase::Withdraw,1.);
+            near(seated.point(rear,reverse?0.:1.,0.,0.).x,g.x);
+            for(unsigned n=0;n<3;++n){
+                near(start.point(n,0.,0.,0.).z,0.);
+                near(pulled.point(n,0.,0.,0.).z,0.);
+                near(start.point(n,0.,0.,0.).x+step.front.feed_mm,seated.point(n,0.,0.,0.).x);
+            }
+            // Check the underside of the rear cut through first contact,
+            // including the very small angles where the skin initially
+            // advances past the mid-surface. The stop stays at X.
+            for(int j=0;j<=1000;++j){
+                const double t=j/1000.;
+                const auto p=stroke(wide,initial,step,set,Phase::Bend,t);
+                near(p.stations[0].mid_length+p.stations[2].mid_length,64.);
+                near(g.position(Phase::Bend,t),g.x);
+                for(double d:{-.5,.5})
+                    require(p.point(rear,reverse?0.:1.,d,0.).x<=g.x+1.e-9,"Rear edge penetrated stop");
+                for(unsigned n=0;n<2;++n){
+                    const auto a=p.point(n,1.,0.,0.),b=p.point(n+1,0.,0.,0.);
+                    near(a.x,b.x);near(a.y,b.y);
+                }
+                if(!j||j==1000)near(p.stations[rear].mid_length,32.);
+            }
+            step.front.feed_mm-=1.;
+            require(verify_stroke(wide,initial,step,set,tools,{},false).verdict!=Verdict::Clear,"Accepted a stale front path");
+        }
+        // This fixture misses both the blank at the start and the seated
+        // blank. It intersects the incoming sheet between those poses.
+        tools.bed={{"front",BRepPrimAPI_MakeBox(gp_Pnt(-46.,.3,-1.),1.,.4,2.).Shape()}};
+        const auto blocked=verify_stroke(wide,initial,op,set,tools,{},true);
+        require(blocked.verdict==Verdict::Blocked&&blocked.witness&&blocked.witness->phase==Phase::Insert&&
+                blocked.witness->second=="front"&&blocked.witness->fraction>0.&&blocked.witness->fraction<1.,
+                "Missed a front loading obstruction");
+        tools.bed.clear();
         tools.backgauge->max_x=g.park_x-1.;
         require(run()==Verdict::Blocked,"Gauge retracted past travel limit");
         tools.backgauge=prototype_gauge;
@@ -228,11 +270,27 @@ void run(){
     const auto result=solve(strip,options,feasible);
     require(result.status==Status::Optimal&&result.operations.size()==2&&result.operations[0].bend==a&&
             result.operations[1].bend==b&&!result.obstruction,"Did not backtrack after failed withdrawal");
+    auto parallel=options;
+    parallel.forward_workers=4;
+    const auto concurrent=solve(strip,parallel,feasible);
+    require(concurrent.status==result.status&&concurrent.operations==result.operations&&
+            concurrent.cost==result.cost&&!concurrent.obstruction,"Concurrent checks changed the chosen route");
     options.locked={Operation{b,0,false},std::nullopt};
     const auto blocked=solve(strip,options,feasible);
     require(blocked.status==Status::Infeasible&&blocked.obstruction&&
             blocked.obstruction->before==strip.fractions(false)&&blocked.obstruction->operation.bend==b&&
             blocked.obstruction->contact.phase==Phase::Retract,"Lost the rejected trial or ignored locked order");
+    parallel.locked=options.locked;
+    const auto concurrent_blocked=solve(strip,parallel,feasible);
+    require(concurrent_blocked.status==blocked.status&&concurrent_blocked.obstruction&&
+            concurrent_blocked.obstruction->operation==blocked.obstruction->operation&&
+            concurrent_blocked.obstruction->before==blocked.obstruction->before&&
+            concurrent_blocked.obstruction->contact.phase==blocked.obstruction->contact.phase,
+            "Concurrent checks changed the first obstruction");
+    parallel.max_trials=3;
+    const auto limited=solve(strip,parallel,feasible);
+    require(limited.status==Status::Timeout&&limited.operations.empty()&&limited.trials<=parallel.max_trials,
+            "Concurrent forward checks exceeded their budget");
     options.max_trials=1;
     require(solve(strip,options,feasible).status==Status::Timeout,"Budget exhaustion reported infeasible");
     options.max_trials=100;

@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <zima/ui/operation_bubble.hpp>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QPainter>
@@ -89,14 +90,10 @@ protected:
         }
     }
 };
-class ActivityIndicator final : public QWidget {
+class ActivityIndicator final : public OperationBubble {
 public:
-    explicit ActivityIndicator(QWidget* parent, bool compact = false) : QWidget(parent) {
+    explicit ActivityIndicator(QWidget* parent, bool compact = false) : OperationBubble(parent,compact) {
         setAttribute(Qt::WA_TransparentForMouseEvents);
-        auto* row = new QHBoxLayout(this);
-        row->setContentsMargins(compact ? 0 : 18, compact ? 0 : 14,
-                               compact ? 6 : 18, compact ? 0 : 14);
-        row->setSpacing(10);
         spinner = new QWidget(this);
         spinner->setFixedSize(compact ? 20 : 26, compact ? 20 : 26);
         spinner->installEventFilter(this);
@@ -106,12 +103,7 @@ public:
         label->setWordWrap(!compact);
         label->setMaximumWidth(compact ? 180 : 320);
         row->addWidget(label);
-        if (!compact) {
-            setObjectName("operationActivityOverlay");
-            setStyleSheet("QWidget#operationActivityOverlay { background:#243448;"
-                          "border:1px solid #54718e;border-radius:10px; }"
-                          "QLabel { color:#edf5ff;font-weight:600; }");
-        }
+        if (!compact) setObjectName("operationActivityOverlay");
     }
     int angle{};
     QElapsedTimer elapsed;

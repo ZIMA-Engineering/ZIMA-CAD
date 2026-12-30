@@ -10,6 +10,7 @@
 #include "status_operation_progress_bar.hpp"
 #include "step_import_status.hpp"
 #include <zima/ui/operation_elapsed.hpp>
+#include <zima/ui/operation_bubble.hpp>
 #include <QElapsedTimer>
 #include <zima/workspace/import_job.hpp>
 #include <QHBoxLayout>
@@ -222,11 +223,9 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         poll->setObjectName("documentImportTask");
         poll->setProperty("target",tab);
         poll->setProperty("source",name);
-        auto* panel=new QFrame(viewer_);
+        auto* panel=new ui::OperationBubble(viewer_);
         panel->setObjectName("tabImportProgress");
-        panel->setAutoFillBackground(true);
-        panel->setFrameShape(QFrame::StyledPanel);
-        auto* line=new QHBoxLayout(panel);
+        auto* line=panel->row;
         // Counts belong to one phase of one tab. The full import has no
         // meaningful percentage, so keep its busy indicator independent.
         QElapsedTimer elapsed;
@@ -234,10 +233,12 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
         const auto message=tr("Importuji %1…").arg(name);
         auto* progress=new StatusOperationProgressBar(panel);
         progress->setObjectName("tabImportProgressBar");
+        progress->bubble_text_only=true;
         progress->setRange(0,0);
+        progress->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
         progress->setToolTip(message);
         progress->setTextVisible(true);
-        progress->setMinimumHeight(operation_progress_->height());
+        progress->setMinimumHeight(progress->fontMetrics().height()+2);
         line->addWidget(progress,1);
         if(cancellable){
             auto* cancel=new QPushButton(tr("Zrušit"),panel);
@@ -247,7 +248,7 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
                 stop->request_stop();cancel->setEnabled(false);
                 cancel->setText(sw?tr("Cancelling SolidWorks import…"):freecad?tr("Cancelling FreeCAD import…"):
                     neu?tr("Cancelling NEU import…"):tr("Cancelling STEP import…"));
-                panel->adjustSize();
+                panel->layout()->activate();
             });
         }
         const auto visible=[this,tab]{return tabs_->tabData(tabs_->currentIndex()).toString()==tab;};
@@ -259,7 +260,8 @@ void AssemblyWorkspaceWindow::import_selected_file(const QString& path, std::opt
             panel->show();
             const auto ms=elapsed.elapsed();
             const auto metrics=progress->fontMetrics();
-            const auto widthLeft=std::max(1,progress->width()-20);
+            panel->layout()->activate();
+            const auto widthLeft=std::max(1,progress->width()-4);
             QString text;
             const auto finalPhase=panel->property("finalPhase").toString();
             if(steps||!finalPhase.isEmpty()){

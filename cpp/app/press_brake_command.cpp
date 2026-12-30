@@ -24,7 +24,10 @@
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTabBar>
+#include <QThread>
 #include <QThreadPool>
+#include <zima/ui/operation_bubble.hpp>
+#include <zima/ui/operation_elapsed.hpp>
 #include <QTimer>
 #include <atomic>
 #include <algorithm>
@@ -41,7 +44,8 @@ struct Source { QString name; pb::Strip strip; };
 struct ToolSource {std::string id; QString name; kernel::BodySnapshot snapshot;};
 struct Work {
     std::map<std::size_t,pb::ToolMeshes> meshes;
-    std::atomic<bool> stop{},done{};
+    std::atomic<bool> stop{},done{},forward{},preparing{};
+    std::atomic<unsigned> trials{},checked{};
     pb::Plan plan;
 };
 Station standard_station(double width){
@@ -96,8 +100,8 @@ bool supported(const Station& s){
 struct Visibility {
     bool punch,die,frame;
 };
-// The gauge follows its own timed phase with the blank fully seated
-// and the ram up. The flat front faces touch the support plane at X.
+// Position the gauge before front loading. Its faces stay at X through
+// forming, then the beam retreats as the ram rises.
 void draw_gauge(kernel::ViewerMesh& mesh,const pb::Backgauge& gauge,double x){
     for(const auto& block:gauge.blocks(x)){
         const auto z=.5*(block.low.z+block.high.z);
@@ -193,6 +197,22 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     viewer::MeshView* view_{};
     std::vector<std::pair<QLabel*,const char*>> labels_;
     QTimer poll_,tick_;
+    ui::OperationBubble* bubble_{};
+    QLabel* progress_{};
+    QElapsedTimer calculation_;
+    void show_progress(){
+        const auto text=work_->preparing?tr("Preparing playback…"):
+            work_->forward?tr("Verifying bends · %1 checks completed").arg(work_->checked.load()):
+            tr("Finding bend order · %1 trials").arg(work_->trials.load());
+        const auto message=ui::operation_elapsed_text(text,calculation_.elapsed());
+        if(progress_->text()!=message)progress_->setText(message);
+        const int available=std::max(100,view_->width()-60);
+        progress_->setMaximumWidth(available);
+        progress_->setWordWrap(progress_->fontMetrics().horizontalAdvance(message)>available);
+        bubble_->adjustSize();
+        bubble_->move(view_->rect().center()-bubble_->rect().center());
+        bubble_->show();bubble_->raise();
+    }
     QElapsedTimer clock_;
     std::shared_ptr<Work> work_;
     std::vector<pb::Operation> plan_;
@@ -215,6 +235,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     void invalidate(){
         if(filling_)return;
         if(work_)work_->stop=true;
+        bubble_->hide();
         work_.reset();poll_.stop();tick_.stop();plan_.clear();meshes_.clear();
         obstruction_.reset();stops_.clear();
         view_->set_mesh({});phase_->clear();
@@ -531,6 +552,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             if(step.locked)options.locked.back()=pb::Operation{step.bend_id,std::size_t(it-draft_.stations.begin()),step.reverse};
         }
         auto task=work_=std::make_shared<Work>();
+        calculation_.start();show_progress();
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(false);
         report("Checking bend order and withdrawal…");
         run_->setText(tr("Stop"));
@@ -545,11 +567,22 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 std::vector<pb::Tooling> tools;
                 for(std::size_t i=0;i<stations.size();++i)
                     tools.push_back(tooling(options.setups[i],stations[i],solids,part,machine));
+                if(machine==pb::prototype_id&&std::ranges::all_of(tools,[](const auto& t){
+                    return !t.punch&&!t.die&&t.ram.empty()&&t.bed.empty();
+                }))options.forward_workers=std::max(1,QThread::idealThreadCount()-1);
                 task->plan=pb::solve(part,options,[&](const auto& state,const pb::Operation& op,bool forward){
-                    if(task->stop){options.deadline=std::chrono::steady_clock::time_point::min();return pb::Trial{};}
+                    if(task->stop){
+                        if(!forward)options.deadline=std::chrono::steady_clock::time_point::min();
+                        return pb::Trial{};
+                    }
                     const auto& s=options.setups[op.setup];
-                    return pb::verify_stroke(part,state,op,s,tools[op.setup],limits,forward);
+                    task->forward=forward;
+                    if(!forward)++task->trials;
+                    auto result=pb::verify_stroke(part,state,op,s,tools[op.setup],limits,forward);
+                    if(forward)++task->checked;
+                    return result;
                 });
+                task->preparing=true;
                 const auto prepare=[&](const pb::Operation& op){
                     if(!task->stop&&!task->meshes.contains(op.setup))
                         task->meshes.emplace(op.setup,pb::preview_tooling(part,options.setups[op.setup],tools[op.setup]));
@@ -562,7 +595,9 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         poll_.start(60);
     }
     void collect(){
-        if(!work_||!work_->done)return;
+        if(!work_)return;
+        if(!work_->done){show_progress();return;}
+        bubble_->hide();
         auto task=std::move(work_);poll_.stop();
         buttons()->button(QDialogButtonBox::Ok)->setEnabled(true);run_->setText(tr("Calculate"));
         const auto& result=task->plan;
@@ -592,6 +627,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         }
         if(uses_shift())report("Sheet motion during retraction and withdrawal checked. Free space outside the tools is assumed.");
         else if(uses_tilt())report("Stroke and tilted withdrawal checked. Free space outside the tools is assumed.");
+        else if(prototype())report("Front loading, forming against the stops and front removal checked. Free space outside the tools is assumed.");
         else report("Stroke and axial withdrawal checked. Free space outside the tools is assumed.");
         transport(true);show_frame(0.,true);
     }
@@ -602,24 +638,29 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         auto pose=pb::stroke(strip(),obstruction_->before,op,setup(draft_.stations.at(op.setup)),
                              contact.phase,contact.fraction);
         place_axially(pose,mesh,contact.phase);
-        view_->set_mesh(scene(strip(),pose,mesh,op.bend,visibility(),&contact),fit);
+        auto frame=scene(strip(),pose,mesh,op.bend,visibility(),&contact);
+        if(prototype()&&show_frame_->isChecked()){
+            const auto stops=pb::locate_backgauge(strip(),obstruction_->before,op,setup(draft_.stations.at(op.setup)));
+            draw_gauge(frame,stops,stops.position(contact.phase,contact.fraction));
+        }
+        view_->set_mesh(std::move(frame),fit);
         view_->set_transient_points({contact.location});
         if(fit)orient();
         show_obstruction();
     }
     void place_axially(pb::Placement& p,const pb::ToolMeshes& mesh,pb::Phase phase)const{
-        if(strip().four_wall_box||(phase!=pb::Phase::Insert&&phase!=pb::Phase::Withdraw))return;
+        if(prototype()||strip().four_wall_box||(phase!=pb::Phase::Insert&&phase!=pb::Phase::Withdraw))return;
         const double nominal=1.05*strip().width_mm;
         const double length=std::max(nominal,strip().width_mm*.55-mesh.minimum_z+draft_.clearance_mm);
         for(auto& row:p.stations)row.start.origin.z*=length/nominal;
     }
     QString phase_name(pb::Phase phase)const{
         switch(phase){
-        case pb::Phase::Insert:return tr("Axial feed");
+        case pb::Phase::Insert:return prototype()?tr("Front loading"):tr("Axial feed");
         case pb::Phase::Approach:return tr("Approach");
         case pb::Phase::Bend:return tr("Forming");
-        case pb::Phase::Retract:return tr("Retract");
-        case pb::Phase::Withdraw:return tr("Withdrawal");
+        case pb::Phase::Retract:return prototype()?tr("Ram and backgauge return"):tr("Retract");
+        case pb::Phase::Withdraw:return prototype()?tr("Front removal"):tr("Withdrawal");
         }
         return {};
     }
@@ -628,6 +669,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         const auto& contact=obstruction_->contact;
         const auto& s=draft_.stations.at(op.setup);
         auto label=[&](const std::string& id){
+            if(id=="gauge")return tr("Backgauge");
             if(auto it=std::ranges::find(s.punches,id,&document::BrakeTool::id);it!=s.punches.end())
                 return tr("Punch")+" "+QString::number(1+(it-s.punches.begin()));
             if(id==s.dies.front().id)return tr("V die");
@@ -663,15 +705,18 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                     for(double z:{-.5,.5}){
                         auto q=p.point(n,u,0.,width*z);
                         points.push_back(q);
-                        if(strip().four_wall_box&&(step==0||step==8)){
+                        if(!prototype()&&strip().four_wall_box&&(step==0||step==8)){
                             q.z-=p.travel_mm;
                             points.push_back(q);
                         }
                     }
                 }
             }
-            if(op.withdrawal.tilt_rad>0.||op.withdrawal.shift_mm>0.)for(double t:{0.,.25,.5,1.}){
-                const auto p=pb::stroke(strip(),state,op,s,pb::Phase::Withdraw,t);
+            if(prototype()||op.withdrawal.tilt_rad>0.||op.withdrawal.shift_mm>0.)
+            for(const auto phase:{pb::Phase::Insert,pb::Phase::Retract,pb::Phase::Withdraw})
+            for(double t:{0.,.25,.5,.75,1.}){
+                if(phase==pb::Phase::Insert&&(!prototype()||t!=0.))continue;
+                const auto p=pb::stroke(strip(),state,op,s,phase,t);
                 for(std::size_t n=0;n<p.stations.size();++n)for(double u:{0.,1.})for(double z:{-.5,.5})
                     points.push_back(p.point(n,u,0.,z*p.width(strip(),n,u)));
             }
@@ -686,7 +731,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         const double x=(low.x+high.x)*.5,y=(low.y+high.y)*.5,z=(low.z+high.z)*.5;
         const double aspect=double(view_->width())/std::max(1,view_->height());
         if(strip().four_wall_box){
-            // Include the complete axial travel in the same fixed camera.
+            // Keep the entire transfer in the same fixed camera.
             const auto rotation=initial_rotation();
             QVector3D lo(1.e20f,1.e20f,1.e20f),hi=-lo;
             for(const auto& q:points){
@@ -722,32 +767,31 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         const auto pos=cursor_*plan_.size();
         const auto i=std::min(static_cast<std::size_t>(pos),plan_.size()-1);
         const auto local=pos-i;
-        const bool gauging=prototype()&&local>=.16&&local<.36;
-        const auto fraction=!prototype()?local*5.:local<.16?local/.16:gauging?1.:1.+(local-.36)/.16;
-        const auto section=std::min(4,static_cast<int>(fraction));
+        const auto section=std::min(4,static_cast<int>(local*5.));
         static constexpr auto phases=std::array{pb::Phase::Insert,pb::Phase::Approach,pb::Phase::Bend,pb::Phase::Retract,pb::Phase::Withdraw};
+        const auto cycle=prototype()?pb::prototype_cycle(local):pb::CyclePose{phases[section],local*5.-section};
         auto state=strip().fractions(false);
         for(std::size_t n=0;n<i;++n)state[strip().index(plan_[n].bend)]=1.;
         const auto& op=plan_[i];
         const auto s=setup(draft_.stations.at(op.setup));
         try{
-            const auto p=pb::stroke(strip(),state,op,s,phases[section],std::clamp(fraction-section,0.,1.));
+            const auto p=pb::stroke(strip(),state,op,s,cycle.phase,std::clamp(cycle.fraction,0.,1.));
             auto placed=p;
             const auto& mesh=meshes_.at(op.setup);
-            place_axially(placed,mesh,phases[section]);
+            place_axially(placed,mesh,cycle.phase);
             auto frame=scene(strip(),placed,mesh,op.bend,visibility());
             if(prototype()&&show_frame_->isChecked()){
                 const auto& gauge=stops_.at(i);
-                draw_gauge(frame,gauge,gauging?gauge.position(std::clamp((local-.16)/.2,0.,1.)):gauge.park_x);
+                draw_gauge(frame,gauge,gauge.position(local));
             }
             view_->set_mesh(std::move(frame),false);
             if(fit)frame_sequence();
             const auto angle=std::abs(p.stations[strip().index(op.bend)].turn)*180./std::numbers::pi;
-            const auto withdrawing=(phases[section]==pb::Phase::Withdraw&&op.withdrawal.tilt_rad>0.)||
-                (op.withdrawal.shift_mm>0.&&(phases[section]==pb::Phase::Retract||phases[section]==pb::Phase::Withdraw));
+            const auto withdrawing=cycle.phase==pb::Phase::Withdraw&&
+                (op.withdrawal.tilt_rad>0.||op.withdrawal.shift_mm>0.);
             phase_->setText(QString("%1 / %2   ·   %3   ·   %4°   ·   %5").arg(i+1).arg(plan_.size())
-                .arg(gauging?tr("Backgauge"):withdrawing?exit_name(op.withdrawal):phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
-            if(prototype())phase_->setText(phase_->text()+" · X "+mm(stops_[i].x)+" · Y "+mm(stops_[i].y));
+                .arg(cycle.positioning?tr("Positioning backgauge"):withdrawing?exit_name(op.withdrawal):phase_name(cycle.phase),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
+            if(prototype())phase_->setText(phase_->text()+" · X "+mm(stops_[i].position(local))+" · Y "+mm(stops_[i].y));
         }catch(...){invalidate();report("Invalid press brake setup.");return;}
         if(cursor_>=1.)tick_.stop();
         if(order_->currentRow()!=int(i))order_->setCurrentCell(int(i),0);
@@ -897,6 +941,14 @@ public:
              {"\x1f" "gauge",kernel::SurfaceStyle{"#45DDAC"}},{"\x1f" "frame",kernel::SurfaceStyle{"#97A792"}},{"\x1f" "bend",kernel::SurfaceStyle{"#A5F45D"}},
              {"\x1f" "collision",kernel::SurfaceStyle{"#F24846"}}});
         right->addWidget(view_,1);
+        bubble_=new ui::OperationBubble(view_);
+        bubble_->setObjectName("brakeProgress");
+        bubble_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        progress_=new QLabel(bubble_);
+        progress_->setTextFormat(Qt::PlainText);
+        progress_->setAlignment(Qt::AlignCenter);
+        bubble_->row->addWidget(progress_);
+        bubble_->hide();
         phase_=new QLabel(this);phase_->setTextFormat(Qt::PlainText);phase_->setWordWrap(true);phase_->setObjectName("brakePhase");right->addWidget(phase_);
         auto* display=new QHBoxLayout;right->addLayout(display);
         const auto toggle=[&](const char* name){

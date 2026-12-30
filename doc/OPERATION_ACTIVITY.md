@@ -1,10 +1,34 @@
 # Shared operation activity
 
-User agreement: 2026-10-07. The primary indicator appears at the center of the
-visible model or Drawing View, above an overlapping Properties window. A shared
-Properties confirmation also shows a compact indicator beside OK. Both use the
-same restrained cyan animation. The label describes activity rather than an
-estimated time or invented completion percentage.
+The primary indicator shows elapsed seconds at the center of the visible
+model or Drawing View, above an overlapping Properties window. A shared
+Properties confirmation also shows a compact animated indicator beside OK.
+
+## Shared progress bubbles
+
+`ui::OperationBubble` owns the rounded background, border, text style and
+spacing for the three floating progress displays. The owner chooses the
+contents, position, timing and input policy.
+
+- Ordinary document activity shows seconds only. The compact inline
+  indicator beside OK retains its spinner.
+- A document import shows a bubble near the top of its own view. STEP
+  reports a phase, any available phase counts, the file name, elapsed
+  time and Cancel. Long names are shortened before the counters. Changing
+  tabs hides the panel and keeps the import running in its original tab.
+- [Press brake](PRESS_BRAKE.md) shows a bubble immediately on Calculate
+  in the playback area. It reports search trials, completed forward
+  checks or preparation for playback. Stop, a parameter change or
+  completion retires the bubble. No estimated percentage is displayed.
+
+Embedded status bars and numerical progress controls retain their roles.
+For a visual check, set `ZIMA_VERIFY_BUBBLE_CAPTURE` to a private output
+directory during the activity, direct import and press brake UI tests.
+The checks capture the actual Qt panels in that directory. The Windows
+check on 2026-12-30 covered STEP and IGES import, tab switching and
+completion, the ordinary time indicator and the first Calculate message
+in all seven languages. It also checked that Stop removed the message
+without changing the Part revision.
 
 ## Lifecycle
 
@@ -15,7 +39,7 @@ phases reuse the same controller. Nested phases update the message; completing a
 phase restores its parent. Exiting an owning operation retires unfinished child
 phases too. Success, rejected validation and exceptions retire scoped activity.
 
-Appearance is delayed by 250 ms so fast actions, including unchanged OK, do not
+Ordinary activity is delayed by 250 ms so fast actions, including unchanged OK, do not
 flash. Resize and workspace changes keep the panel centered on the visible View.
 The existing status progress bar retains real measured progress where available.
 The central activity panel itself never claims a completion percentage.
@@ -64,7 +88,7 @@ The focused regression covers delayed appearance, the panel's center and stackin
 over Properties, simultaneous OK activity, successive animation frames during a
 dispatched calculation job, blocked conflicting input, exception cleanup and nested
 phase retirement. It compares worker and synchronous geometry and preserves the
-read-only source document. Catalog and shared dialog tests cover all five languages.
+read-only source document. The press brake progress check covers all seven supported languages.
 
 The Windows focused activity, catalog and shared dialog regressions passed.
 The animation fixture includes a controlled 700 ms worker delay followed by a

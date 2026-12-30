@@ -377,8 +377,11 @@ int verify_direct_import_routing(QApplication& application,AssemblyWorkspaceWind
         check(targetTab!=filesId&&window.findChild<QTimer*>("documentImportTask"),"No independently loading tab");
         auto* bar=window.findChild<QProgressBar*>("tabImportProgressBar");
         check(tabs->currentIndex()==tabs->count()-1&&bar&&bar->isVisible()&&
+              bar->parentWidget()->property("operationBubble").toBool()&&
               bar->minimum()==0&&bar->maximum()==0&&bar->format().contains(QString::fromStdString(stem)),
               "Import did not append its tab with a named busy indicator");
+        if(const auto out=qEnvironmentVariable("ZIMA_VERIFY_BUBBLE_CAPTURE");!out.isEmpty())
+            check(bar->parentWidget()->grab().save(out+"/"+suffix+".png"),"Cannot capture import bubble");
         for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==filesId){tabs->setCurrentIndex(i);break;}
         flush();
         check(stack->isVisible()&&tabs->tabData(tabs->currentIndex())==filesId,"Loading blocked tab switching");

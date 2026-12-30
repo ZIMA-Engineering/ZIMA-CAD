@@ -179,9 +179,12 @@ int main(int argc, char** argv) {
         }
         wait(280); check(!activity.active()&&!activity.overlay()->isVisible(),"Retired delayed timer showed activity");
         {
+            check(activity.overlay()->property("operationBubble").toBool(),"Missing shared activity bubble");
             PaintCounter paints;activity.overlay()->installEventFilter(&paints);
             ui::OperationActivity::Scope immediate(&activity,"Closing document",nullptr,ui::OperationActivity::Presentation::Immediate);
             check(activity.overlay()->isVisible()&&paints.paints>0,"Synchronous work started before immediate activity was painted");
+            if(const auto out=qEnvironmentVariable("ZIMA_VERIFY_BUBBLE_CAPTURE");!out.isEmpty())
+                check(activity.overlay()->grab().save(out+"/activity.png"),"Cannot capture activity bubble");
             {
                 ui::OperationActivity::Scope nested(&activity,"Restoring Assembly view");
                 check(activity.overlay()->isVisible(),"Nested work hid immediate activity");

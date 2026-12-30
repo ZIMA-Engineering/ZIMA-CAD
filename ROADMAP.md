@@ -1,5 +1,30 @@
 # ZIMA-CAD Roadmap
 
+## Prototype 1000 and operation feedback, 2026-12-30
+
+- [x] Accept a single-bend Sheet Profile return attached to a converted
+  box wall. Select the eligible Body and keep the five actual bend IDs.
+- [x] Add the H163 and H250 deep R3 punches. Check the coordinated lift
+  and shift needed to release a long lip during ram return.
+- [x] Position the stops before front loading, keep them fixed through
+  forming, then retract them with the ram. Verify front withdrawal and
+  preserve axial transfer in tooling-only studies. See [press brake
+  studies](doc/PRESS_BRAKE.md).
+- [x] Check independent forward strokes concurrently for the built-in
+  prototype setup. Show progress immediately on Calculate and allow Stop.
+  Share the [rounded panel](doc/OPERATION_ACTIVITY.md) with document
+  activity and exchange imports, including STEP.
+- [ ] Check alternative handling paths for blanks that cannot slide in at
+  die height. Extend coverage to adjacent returns, actual holders and
+  frames. Keep unsupported combinations inconclusive.
+- [ ] Repeat the motion and GUI checks on Linux. Compare the simplified
+  punch sections and the gauge with measured prototype geometry.
+- [ ] Reproduce the transient black corner points immediately after
+  attaching a Profile to a Sheet from Body wall. The saved example and a
+  repeated creation on a copy displayed cleanly.
+- [ ] Profile cold file access during [large folder startup](doc/FILE_MANAGER.md).
+  The repeat timings improved, but one cold run still took 54.57 s.
+
 ## Simulations and assembly documentation, 2026-12-30
 
 - [x] Add named exploded views to Simulations. Suggest directions from Part

@@ -375,10 +375,9 @@ struct Interval {
         hit=Witness{a.solid.id,b.solid.id,phase,t,angle,tip,{p.X(),p.Y(),p.Z()}};
     }
 };
-// The blank is stationary during gauging. The front faces are bounded by
-// its exact support plane. During the stroke and axial exchange, park beyond
-// the full material reach. Only the raised tools can obstruct the gauge
-// sweep. Tool X extents stay fixed throughout the subsequent ram motion.
+// Position the fingers before the sheet enters. Check the full beam sweep
+// against the raised punch and the fixed bed. The intervals below check
+// the ram against the stationary gauge and the simultaneous return.
 Trial check_gauge(const Backgauge& stops,const Geometry& base,double tip,const Limits& limits){
     if(stops.offset_z<=0.||stops.park_x>stops.spec.max_x)return {Verdict::Blocked};
     const double gap=limits.gap_mm+limits.tolerance_mm;
@@ -401,6 +400,51 @@ Trial check_gauge(const Backgauge& stops,const Geometry& base,double tip,const L
     }
     return {test.refine?Verdict::Unknown:Verdict::Clear};
 }
+Solid gauge_block(const GaugeBlock& b){
+    return {"gauge",BRepPrimAPI_MakeBox(gp_Pnt(b.low.x,b.low.y,b.low.z),
+        gp_Pnt(b.high.x,b.high.y,b.high.z)).Shape()};
+}
+// X and Y bounds are evaluated on analytic bands. The material moves in
+// from -X at die height. Its rear support remains on or ahead of the
+// fixed stop during insertion and forming. No section crosses a tool end.
+FrontTransfer front_transfer(const Strip& strip,const std::vector<double>& before,
+        const Operation& op,const Setup& setup,const Tooling& tools,const Limits& limits,
+        const Backgauge& stops){
+    const auto active=strip.index(op.bend);
+    const auto start=stroke(strip,before,op,setup,Phase::Approach,0.);
+    const auto end=stroke(strip,before,op,setup,Phase::Bend,1.);
+    const auto gap=limits.gap_mm+limits.tolerance_mm;
+    const auto h=.5*strip.gauge_mm;
+    const auto half=.5*std::abs(strip.bands[active].turn_rad);
+    const auto allowance=.5*strip.bands[active].developed_mm;
+    double reach=0.,bottom=0.,tool_front=0.;
+    const auto baseline=tooling(strip,setup,tools);
+    for(const auto* group:{&baseline.ram,&baseline.bed})
+        for(const auto& item:*group)tool_front=std::min(tool_front,Object(item).bounds.CornerMin().X());
+    for(std::size_t n=0;n<strip.bands.size();++n){
+        const auto bounds=[&](const Placement& pose){
+            Solid band{"",band_solid(pose.stations[n],strip.width_mm,strip.gauge_mm)};
+            return Object(band).bounds;
+        };
+        const auto blank=bounds(start);
+        if(blank.CornerMin().Y()<-limits.tolerance_mm)return {};
+        if(n!=active&&((n<active)!=op.reversed)){
+            // Front wing rotates up and towards the stops. The free tip of
+            // the active arc stays in front of X=0. Bound the rotating wing
+            // relative to it, allowing for the tangent slide towards -X.
+            const auto x=blank.CornerMax().X()+allowance;
+            const auto y=blank.CornerMax().Y()-h;
+            if(std::max(x,x*std::cos(half))+std::max(0.,y*std::sin(half))+gap>=stops.x)return {};
+        }
+        const auto formed=bounds(end);
+        reach=std::max(reach,formed.CornerMax().X());
+        bottom=std::min(bottom,formed.CornerMin().Y());
+    }
+    // Reject a support that would still constrain the completed part.
+    if(reach>stops.x+limits.tolerance_mm)return {};
+    const auto margin=gap+10.-tool_front;
+    return {stops.x,stops.x+margin,-bottom+gap+1.,reach+margin};
+}
 Trial check_motion(const Strip& strip,const std::vector<double>& before,const Operation& op,
                    const Setup& setup,const Tooling& tools,const Limits& limits,bool forward,
                    const std::optional<Backgauge>& stops){
@@ -418,15 +462,37 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm+1.e-9)
         return {Verdict::Blocked};
     const auto baseline=tooling(strip,setup,tools);
+    std::vector<Solid> gauge_sweep;
     if(stops){
         auto gauge=check_gauge(*stops,baseline,setup.lift_mm+strip.gauge_mm,limits);
         if(gauge.verdict!=Verdict::Clear)return gauge;
+        // The entire outward excursion of both fingers and the beam
+        // bounds their travel even as the ram rises at the same time.
+        for(auto block:stops->blocks(stops->x)){
+            block.high.x+=stops->park_x-stops->x;
+            gauge_sweep.push_back(gauge_block(block));
+        }
     }
+    const auto gauge_solids=objects(gauge_sweep);
     const auto curved=2.*half*(active.inside_mm+.5*strip.gauge_mm);
     const double change=std::abs(curved-active.developed_mm);
     const double longest=std::max(curved,active.developed_mm);
     const double c=std::cos(half);
     const double available=std::min(strip.bands[index-1].developed_mm,strip.bands[index+1].developed_mm);
+    // For a positive tangent slide, R(1-cos b) <= H sin b + D t,
+    // where R is the seated reach past the active band, H half the
+    // thickness and D half the allowance change. This bounds both slide
+    // and its speed, including the switch between contact and release.
+    const double h=.5*strip.gauge_mm;
+    const double slack=stops?h+.5*change/std::sin(half):0.;
+    const double slide_speed=stops?(.5*change+.5*longest*half+
+        half*(h+2.*slack+slack*std::tan(half)))/c:0.;
+    const auto max_slide=[&](double lo,double hi){
+        if(!stops)return 0.;
+        const auto reach=stops->x-.5*active.developed_mm;
+        const double excess=.5*change*hi+h*std::sin(half*hi)-reach*(1.-std::cos(half*lo));
+        return std::max(0.,excess)/std::cos(half*hi);
+    };
     // Both contact points must remain on the incident walls. Refine the
     // support bound independently of broad-phase collision pruning.
     const auto support=[&](auto&& self,double lo,double hi,unsigned depth)->Verdict{
@@ -435,7 +501,7 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         const double a=half*lo,b=half*hi;
         const double low=.5*std::min(first,last)*(b==0.?1.:std::sin(b)/b)+extra*std::sin(a);
         const double high=.5*std::max(first,last)*(a==0.?1.:std::sin(a)/a)+extra*std::sin(b);
-        if(die_width>=high&&(die_width-low)/std::cos(b)<=available)return Verdict::Clear;
+        if(die_width>=high&&(die_width-low)/std::cos(b)+max_slide(lo,hi)<=available)return Verdict::Clear;
         if(die_width<low||(die_width-high)/std::cos(a)>available)return Verdict::Blocked;
         if(!depth)return Verdict::Unknown;
         const auto left=self(self,lo,(lo+hi)*.5,depth-1);
@@ -456,7 +522,7 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         for(auto j=static_cast<int>(index)+dir;j>=0&&j<static_cast<int>(speed.size());j+=dir){
             const auto& b=strip.bands[j];
             reach+=std::max(b.developed_mm,(b.inside_mm+.5*strip.gauge_mm)*std::abs(b.turn_rad));
-            speed[j]=bend_speed+half*reach;
+            speed[j]=bend_speed+half*(reach+slack*std::tan(half))+slide_speed;
         }
     }
     const auto interval=[&](auto&& self,Phase phase,double lo,double hi,unsigned depth)->Trial{
@@ -470,18 +536,38 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         const bool forming=phase==Phase::Bend;
         const auto& w=op.withdrawal;
         const bool shifting=w.shift_mm>0.&&phase==Phase::Retract;
-        const bool pulling=w.shift_mm>0.&&phase==Phase::Withdraw;
-        const double ram_travel=forming?drop_speed:pulling?0.:setup.lift_mm;
+        const bool exchange=phase==Phase::Insert||phase==Phase::Withdraw;
+        const bool pulling=phase==Phase::Withdraw&&(w.shift_mm>0.||lo>=.5);
+        const double ram_travel=forming?drop_speed:exchange?0.:setup.lift_mm;
         // Intervals are split at the velocity changes below. The rigid
         // motion of every band is affine on each interval after forming.
         double sheet_travel=0.;
-        if(pulling)sheet_travel=w.pull_mm;
+        if(phase==Phase::Insert)sheet_travel=op.front.feed_mm;
+        else if(phase==Phase::Withdraw)sheet_travel=w.shift_mm>0.?w.pull_mm:
+            2.*(pulling?op.front.pull_mm:op.front.raise_mm);
         else if(shifting&&lo>=w.shift_start&&hi<=w.shift_end)sheet_travel=w.shift_mm/(w.shift_end-w.shift_start);
         else if(shifting&&lo>=w.lift_start&&hi<=w.shift_start)sheet_travel=w.raise_mm/(w.shift_start-w.lift_start);
+        const auto gap=limits.gap_mm+limits.tolerance_mm;
         for(std::size_t i=0;i<sheet.size();++i){
-            for(std::size_t j=i+2;j<sheet.size();++j){
+            if(!exchange)for(std::size_t j=i+2;j<sheet.size();++j){
                 const bool relative=forming&&i<=index&&j>=index;
-                test.pair(sheet[i],sheet[j],relative?width*(speed[i]+speed[j]):0.);
+                const bool slides=forming&&stops&&(i==index+1||j==index-1);
+                test.pair(sheet[i],sheet[j],relative?width*(speed[i]+speed[j]):slides?width*slide_speed:0.);
+            }
+            if(exchange){
+                // During horizontal travel the Y separation is invariant.
+                // During the initial vertical lift the die contacts open.
+                for(const auto& item:ram){
+                    if((pulling||phase==Phase::Insert)&&
+                       sheet[i].bounds.CornerMax().Y()+gap<item.bounds.CornerMin().Y())continue;
+                    test.pair(sheet[i],item,width*sheet_travel);
+                }
+                for(std::size_t j=0;j<bed.size();++j){
+                    if(!j&&!pulling&&(phase==Phase::Insert||(i+1>=index&&i<=index+1)))continue;
+                    if(sheet[i].bounds.CornerMin().Y()>bed[j].bounds.CornerMax().Y()+gap)continue;
+                    test.pair(sheet[i],bed[j],width*sheet_travel);
+                }
+                continue;
             }
             // Only the ideal nose, V and the two immediate support walls
             // have analytic working contact. Additional solids are never
@@ -496,7 +582,12 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
             for(std::size_t j=pulling||(shifting&&lo>=w.shift_start)?0:first;j<bed.size();++j)
                 test.pair(sheet[i],bed[j],width*(forming?speed[i]+drop_speed:sheet_travel));
         }
-        for(const auto& a:ram)for(const auto& b:bed)test.pair(a,b,width*ram_travel);
+        for(const auto& a:ram){
+            for(const auto& b:bed)test.pair(a,b,width*ram_travel);
+            for(const auto& g:gauge_solids)
+                if(a.bounds.CornerMax().X()+gap>=g.bounds.CornerMin().X())
+                    test.pair(a,g,width*ram_travel);
+        }
         if(test.hit)return {Verdict::Blocked,test.hit};
         if(!test.refine)return {Verdict::Clear};
         if(!depth||lo==hi)return {};
@@ -536,6 +627,10 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         }
         return {Verdict::Clear};
     };
+    if(stops){
+        const auto feed=interval(interval,Phase::Insert,0.,1.,limits.subdivisions);
+        if(feed.verdict!=Verdict::Clear)return feed;
+    }
     for(int j=0;j<3;++j){
         const auto phase=static_cast<Phase>(forward?j:2-j);
         if(op.withdrawal.shift_mm>0.&&phase==Phase::Retract){
@@ -556,6 +651,15 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         }
         const auto check=interval(interval,phase,0.,1.,limits.subdivisions);
         if(check.verdict!=Verdict::Clear)return check;
+    }
+    if(stops){
+        if(op.withdrawal.shift_mm>0.)return {Verdict::Clear};
+        for(int i=0;i<2;++i){
+            const auto start=forward?.5*i:.5*(1-i);
+            const auto test=interval(interval,Phase::Withdraw,start,start+.5,limits.subdivisions);
+            if(test.verdict!=Verdict::Clear)return test;
+        }
+        return {Verdict::Clear};
     }
     for(auto phase:{Phase::Insert,Phase::Withdraw}){
         const auto test=exchange(phase);
@@ -681,6 +785,27 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
            check_motion(section.route,section.state,candidate,setup,tools,limits,forward,stops).verdict==Verdict::Clear)
             main={Verdict::Clear,{},w};
     }
+    if(stops){
+        // Front exchange preserves Z. The transverse flaps stay beyond
+        // the punch ends and outside both finger tracks. Flat wings on
+        // the first return stroke project into the base. Upright wings
+        // can lean towards the beam by at most their full height.
+        const double gap=limits.gap_mm+limits.tolerance_mm;
+        if(stops->offset_z+.5*stops->spec.bar_width+gap>=.5*part.base_span(section.root))return {};
+        for(auto j:{section.near_bend,section.far_bend}){
+            const auto lip=part.return_bend(j);
+            const double height=before[j]?part.bands[j].inside_mm+part.gauge_mm+
+                part.bands[j+1].developed_mm+(lip?part.bands[lip].inside_mm:0.):
+                lip&&before[lip]?part.bands[lip].inside_mm+part.gauge_mm+part.bands[lip+1].developed_mm:0.;
+            if(height+gap>=stops->spec.bar_length)return {};
+        }
+        if(main.verdict!=Verdict::Clear&&main.witness&&main.witness->phase==Phase::Withdraw&&!forming_return){
+            const auto p=stroke(part,before,op,setup,Phase::Retract,1.);
+            if(auto path=front_exit(part,section,before,op,setup,tools,limits,stops,p))
+                return {Verdict::Clear,{},*path};
+        }
+        return main;
+    }
     if(main.verdict!=Verdict::Clear)return main;
     // During return strokes all transverse wings are still flat. Their XY
     // projections are covered by the base and its two straight extensions.
@@ -762,16 +887,24 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
 Trial verify_stroke(const Strip& strip,const std::vector<double>& before,const Operation& op,
                     const Setup& s,const Tooling& tools,const Limits& limits,bool forward){
     try{
-        if(op.withdrawal.shift_mm!=0.){
-            if(!strip.four_wall_box)return {};
-            auto plain=op;plain.withdrawal={};
-            const auto trial=check_box(strip,before,plain,s,tools,limits,forward);
-            return trial.withdrawal==op.withdrawal?trial:Trial{};
-        }
-        if(strip.four_wall_box)return check_box(strip,before,op,s,tools,limits,forward);
+        Operation path{op.bend,op.setup,op.reversed};
         std::optional<Backgauge> stops;
-        if(tools.backgauge)stops=locate_backgauge(strip,before,op,s,*tools.backgauge);
-        return check_motion(strip,before,op,s,tools,limits,forward,stops);
+        if(tools.backgauge){
+            stops=locate_backgauge(strip,before,path,s,*tools.backgauge);
+            if(stops->offset_z<=0.||stops->park_x>stops->spec.max_x)return {Verdict::Blocked};
+            if(strip.four_wall_box){
+                const auto section=box_section(strip,before,path);
+                if(strip.converted&&std::abs(s.punch_length_mm-section.route.width_mm)>1.e-7)return {};
+                path.front=front_transfer(section.route,section.state,path,s,tools,limits,*stops);
+            }else path.front=front_transfer(strip,before,path,s,tools,limits,*stops);
+            if(!(path.front.feed_mm>0.))return {};
+        }
+        auto trial=strip.four_wall_box?check_box(strip,before,path,s,tools,limits,forward):
+            check_motion(strip,before,path,s,tools,limits,forward,stops);
+        trial.front=path.front;
+        if((op.front!=FrontTransfer{}&&op.front!=trial.front)||
+           (op.withdrawal!=Withdrawal{}&&op.withdrawal!=trial.withdrawal))return {};
+        return trial;
     }
     catch(const Standard_Failure&){return {};}
     catch(const std::exception&){return {};}

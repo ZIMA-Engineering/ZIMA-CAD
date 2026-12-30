@@ -30,8 +30,8 @@ struct Geometry {
     std::vector<Solid> sheet,ram,bed;
 };
 [[nodiscard]] Geometry geometry(const Strip&,const Setup&,const Tooling&,const Placement&);
-// Straight axial feed from -Z and withdrawal back to -Z are checked in
-// addition to the forming stroke. Reorientation outside the tool envelope
+// Gauge-equipped machines use front loading along +X and removal along
+// -X. Only tooling-only studies use -Z. Reorientation outside the envelope
 // assumes free space. No transfer or grip model is inferred.
 struct ToolMeshes {
     kernel::ViewerMesh ram,bed,frame;

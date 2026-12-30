@@ -1,9 +1,19 @@
 # Current project status
 
-Release and branch status reviewed on 2026-12-10. Capability descriptions below
+Release and branch status reviewed on 2026-12-30. Capability descriptions below
 retain their earlier finite verification, including the 2026-11-23 Render/FEM
 review. Dated proposals and historical release records remain evidence for their
 original scope; they are not the current feature backlog.
+
+## Windows release and subsequent development, 2026-12-30
+
+The signed Windows [2026123002](https://github.com/ZIMA-Engineering/ZIMA-CAD/releases/tag/ZIMA-CAD-2026123002)
+at `938fb5d1f` includes the large-assembly shutdown fix. Later changes on
+`main` include [assembly navigation](verification/20261230-large-assembly.md),
+local component copies, circular frame dimensions, [folder startup](FILE_MANAGER.md)
+and [press brake studies](PRESS_BRAKE.md) with front loading on Prototype
+1000. The development launcher remains `zima-cad.bat`. The prototype
+models geometry only. See the [roadmap](../ROADMAP.md) for open checks.
 
 ## Windows development build, 2026-12-28
 
@@ -183,7 +193,7 @@ evidence. Published 2501 and every older signed release remain immutable.
 | Work | Current boundary / next step |
 | --- | --- |
 | Render | Part Render Bodies, cameras/lights, background snapshot calculation, separate gallery tab, explicitly retained native images and JPEG/PNG export are implemented. See [usage](RENDER.md) and [finite acceptance](verification/20261123-render-and-hole-properties.md); released in Windows 2026112301. |
-| CAM | Agreed future design: stock/result Bodies, fixtures, internal tools, machine/operation selection, generated and manual blocks, NC pane, simulation and chained setups. See [CAM backlog](CAM_BODY_DESIGN.md). No CAM implementation is claimed. |
+| CAM | See [CAM Body](CAM_BODY_DESIGN.md) for setup, tool and NC playback coverage. [Press brake studies](PRESS_BRAKE.md) support selected profiles and boxes. Additional handling paths and machine-specific validation remain open. |
 | Delivered FEM extension | Windows 2026112205 adds combined heating/force/pressure and distance measurements between two points. Optional pure thermal expansion remains available. Measurement points report temperature and displacement together. |
 | Skeleton interaction | New Feature opening measures 0.280--0.353 s, Default Origin 0.272--0.280 s and the representative Sketch move about 6 ms. The 32-operation Skeleton opens in about 7.4 s; cold explicit regeneration measures about 68.9 s after physical analysis leaves the critical path, while exact Save adds about 30 s. A late Solid Fillet edit/Undo/Redo succeeds, but its dependent suffix remains about 26 s. Production parallel batching and immediate Escape cancellation remain gated on exact identity and cooperative OCCT cancellation. |
 | Remaining fasteners | Cast wing-nut studies and toothed/fan washers remain unfinished. Preserve source-dimension discrepancies and private user edits. Two-part locking nuts are excluded. See [library queue](FASTENER_REMAINING_WORK.md). |

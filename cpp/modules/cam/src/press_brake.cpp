@@ -1,6 +1,7 @@
 #include <zima/cam/press_brake.hpp>
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <map>
 #include <numbers>
 #include <set>
@@ -84,10 +85,25 @@ std::array<GaugeBlock,3> Backgauge::blocks(double nose)const{
     return {bar(-offset_z),bar(offset_z),GaugeBlock{{back,bottom,-.5*s.beam_width},
             {back+s.beam_depth,bottom+s.beam_height,.5*s.beam_width}}};
 }
-double Backgauge::position(double t)const{
+CyclePose prototype_cycle(double t){
     fraction(t);
-    const double u=std::min(1.,std::min(t,1.-t)*2.5);
-    return std::lerp(park_x,x,u*u*(3.-2.*u));
+    // The ram is fully up while the beam positions and the sheet enters.
+    if(t<.12)return {Phase::Insert,0.,true};
+    if(t<.32)return {Phase::Insert,(t-.12)/.20};
+    if(t<.46)return {Phase::Approach,(t-.32)/.14};
+    if(t<.64)return {Phase::Bend,(t-.46)/.18};
+    if(t<.84)return {Phase::Retract,(t-.64)/.20};
+    return {Phase::Withdraw,std::min(1.,(t-.84)/.16)};
+}
+double Backgauge::position(double t)const{
+    const auto frame=prototype_cycle(t);
+    if(frame.positioning)return std::lerp(park_x,x,t/.12);
+    return position(frame.phase,frame.fraction);
+}
+double Backgauge::position(Phase phase,double t)const{
+    fraction(t);
+    if(phase==Phase::Retract)return std::lerp(x,park_x,std::min(1.,t/Withdrawal::shift_start));
+    return phase==Phase::Withdraw?park_x:x;
 }
 Backgauge locate_backgauge(const Strip& part,const std::vector<double>& state,
                            const Operation& op,const Setup& setup,const BackgaugeSpec& spec){
@@ -317,7 +333,7 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
     p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-section.route.width_mm);
     p.stations.resize(part.bands.size());p.axes.resize(part.bands.size());
     const bool tilt=phase==Phase::Withdraw&&step.withdrawal.tilt_rad>0.;
-    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw&&!tilt&&!step.withdrawal.shift_mm?t:0.);
+    const double z=step.front.feed_mm>0.?0.:-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw&&!tilt&&!step.withdrawal.shift_mm?t:0.);
     for(std::size_t j=0;j<section.indices.size();++j){
         auto& row=p.stations[section.indices[j]];
         row=core.stations[j];row.start.origin.z=z;
@@ -393,9 +409,35 @@ Placement stroke(const Strip& strip,const std::vector<double>& before,const Oper
         row.start.heading=(step.reversed?pi:0.)+sense*feed*(row.start.heading-anchor.heading);
         row.turn*=sense*feed;
     }
-    const bool axial=phase==Phase::Insert||phase==Phase::Withdraw;
-    const double lift=phase==Phase::Bend?0.:setup.lift_mm*(axial?1.:phase==Phase::Approach?1.-t:t);
+    const bool exchange=phase==Phase::Insert||phase==Phase::Withdraw;
+    const double lift=phase==Phase::Bend?0.:setup.lift_mm*(exchange?1.:phase==Phase::Approach?1.-t:t);
     const auto& w=step.withdrawal;
+    const auto& front=step.front;
+    if(front.feed_mm>0.&&phase==Phase::Bend){
+        // While the rear end is in contact, material can slide through
+        // the tangent zones. Bound its outer skin by the seated rear
+        // support plane rotated through the half angle. Transfer only
+        // the excess along the tangent from the rear to the front flat.
+        // The allowance and the sum of the two straight runs are constant.
+        const double reach=front.stop_x-.5*bend.developed_mm;
+        const double excess=.5*rows[i].mid_length*sinc(half)+.5*strip.gauge_mm*s+
+                            reach*c-front.stop_x;
+        const double slide=std::max(0.,excess)/c;
+        if(slide>1.e-9&&t==1.)throw std::invalid_argument("Invalid press brake setup.");
+        if(slide>0.){
+            for(std::size_t n=0;n<rows.size();++n){
+                if(n==i)continue;
+                const auto back=(n>i)!=step.reversed;
+                if(n+1==i)rows[n].mid_length+=back?-slide:slide;
+                if(n==i+1){
+                    rows[n].mid_length+=back?-slide:slide;
+                    continue;
+                }
+                rows[n].start.origin.x-=slide*c;
+                rows[n].start.origin.y+=back?-slide*s:slide*s;
+            }
+        }
+    }
     if(w.shift_mm>0.&&(phase==Phase::Retract||phase==Phase::Withdraw)){
         const auto ramp=[&](double start,double end){
             return phase==Phase::Withdraw?1.:std::clamp((t-start)/(end-start),0.,1.);
@@ -403,7 +445,15 @@ Placement stroke(const Strip& strip,const std::vector<double>& before,const Oper
         const double dy=w.raise_mm*ramp(w.lift_start,w.shift_start);
         const double dx=w.shift_mm*ramp(w.shift_start,w.shift_end)-(phase==Phase::Withdraw?t*w.pull_mm:0.);
         for(auto& row:rows){row.start.origin.x+=dx;row.start.origin.y+=dy;}
-    }else if(axial)for(auto& row:rows)
+    }else if(exchange&&front.feed_mm>0.){
+        // A tilted box exit applies the transform once in box_stroke.
+        if(phase==Phase::Insert||w.tilt_rad==0.){
+            const auto dx=phase==Phase::Insert?(t-1.)*front.feed_mm:
+                -front.pull_mm*std::max(0.,2.*t-1.);
+            const auto dy=phase==Phase::Insert?0.:front.raise_mm*std::min(1.,2.*t);
+            for(auto& row:rows){row.start.origin.x+=dx;row.start.origin.y+=dy;}
+        }
+    }else if(exchange)for(auto& row:rows)
         row.start.origin.z=-1.05*strip.width_mm*(phase==Phase::Insert?1.-t:t);
     const bool supported=setup.nose_mm<=bend.inside_mm+1.e-9&&run>=0.&&
         run<=std::min(rows[i-1].mid_length,rows[i+1].mid_length);
@@ -431,6 +481,15 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
     using Key=std::tuple<std::vector<double>,std::size_t,std::size_t,bool,bool>;
     std::map<Key,Trial> cache;
     bool unknown=false,timed_out=false;
+    const auto record=[&](const Key& key,const Operation& op,Trial result){
+        if(result.verdict==Verdict::Unknown)unknown=true;
+        if(!best.obstruction&&result.verdict==Verdict::Blocked&&result.witness)
+            best.obstruction=Obstruction{{op.bend,op.setup,op.reversed,result.withdrawal,result.front},
+                std::get<0>(key),*result.witness};
+        const auto clear=result.verdict==Verdict::Clear;
+        cache.emplace(key,std::move(result));
+        return clear;
+    };
     const auto probe=[&](const std::vector<double>& state,std::size_t i,const Operation& op,bool forward){
         const Key key{state,i,op.setup,op.reversed,forward};
         if(const auto prior=cache.find(key);prior!=cache.end()){
@@ -441,13 +500,7 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
             timed_out=true;return false;
         }
         ++best.trials;
-        auto result=check(state,op,forward);
-        if(result.verdict==Verdict::Unknown)unknown=true;
-        if(!best.obstruction&&result.verdict==Verdict::Blocked&&result.witness)
-            best.obstruction=Obstruction{op,state,*result.witness};
-        const auto clear=result.verdict==Verdict::Clear;
-        cache.emplace(key,std::move(result));
-        return clear;
+        return record(key,op,check(state,op,forward));
     };
     auto state=strip.fractions(true);
     std::vector<Operation> back;
@@ -457,11 +510,50 @@ Plan solve(const Strip& strip,const Search& options,const Check& check){
         if(back.size()==bends.size()){
             auto first=strip.fractions(false);
             std::vector<Operation> verified(back.rbegin(),back.rend());
-            for(auto& op:verified){
-                const auto i=strip.index(op.bend);
-                if(!probe(first,i,op,true))return;
-                op.withdrawal=cache.at(Key{first,i,op.setup,op.reversed,true}).withdrawal;
-                first[i]=1.;
+            // The input to each forward trial is fixed by the candidate
+            // order. Keep the search, cache and witness selection serial.
+            // Limit the number of simultaneous independent OCCT checks.
+            const auto workers=std::clamp(options.forward_workers,1u,4u);
+            for(std::size_t start=0;start<verified.size();start+=workers){
+                const auto end=std::min(start+workers,verified.size());
+                std::vector<std::pair<Key,std::future<Trial>>> jobs;
+                for(auto n=start;n<end;++n){
+                    const auto& op=verified[n];
+                    const auto i=strip.index(op.bend);
+                    const Key key{first,i,op.setup,op.reversed,true};
+                    if(workers==1){
+                        if(!probe(first,i,op,true))return;
+                        const auto& result=cache.at(key);
+                        verified[n].withdrawal=result.withdrawal;
+                        verified[n].front=result.front;
+                        first[i]=1.;
+                        continue;
+                    }
+                    std::future<Trial> job;
+                    if(cache.contains(key))++best.cache_hits;
+                    else{
+                        if(best.trials>=options.max_trials||std::chrono::steady_clock::now()>=options.deadline){
+                            timed_out=true;return;
+                        }
+                        ++best.trials;
+                        const auto policy=n+1==end?std::launch::deferred:std::launch::async;
+                        job=std::async(policy,[&check,first,op]{return check(first,op,true);});
+                    }
+                    jobs.emplace_back(key,std::move(job));
+                    first[i]=1.;
+                }
+                if(!jobs.empty()&&jobs.back().second.valid())jobs.back().second.wait();
+                bool valid=true;
+                for(std::size_t j=0;j<jobs.size();++j){
+                    auto& [key,job]=jobs[j];
+                    auto& op=verified[start+j];
+                    if(job.valid())record(key,op,job.get());
+                    const auto found=cache.find(key);
+                    if(found==cache.end()||found->second.verdict!=Verdict::Clear){valid=false;continue;}
+                    op.withdrawal=found->second.withdrawal;
+                    op.front=found->second.front;
+                }
+                if(!valid)return;
             }
             best.cost=cost;
             best.operations=std::move(verified);

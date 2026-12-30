@@ -96,6 +96,23 @@ void poses(const Strip& strip,const Plan& plan,const Setup& setup,const Tooling&
         const auto i=strip.index(step.bend);
         auto p=stroke(strip,before,step,setup,Phase::Bend,0.);
         const auto stops=locate_backgauge(strip,before,step,setup);
+        if(tools.backgauge){
+            check(step.front.feed_mm>stops.x&&step.front.pull_mm>0.,"Missing front transfer");
+            for(double f:{0.,.25,.5,.75,1.}){
+                const auto load=stroke(strip,before,step,setup,Phase::Insert,f);
+                const auto exit=stroke(strip,before,step,setup,Phase::Withdraw,f);
+                const auto end=stroke(strip,before,step,setup,Phase::Bend,1.);
+                for(std::size_t n=0;n<strip.bands.size();++n){
+                    auto expected=p.point(n,.2,.1,1.);
+                    expected.x-=(1.-f)*step.front.feed_mm;
+                    near(distance(expected,load.point(n,.2,.1,1.)),0.);
+                    auto out=end.point(n,.2,.1,1.);
+                    out.y+=step.front.raise_mm*std::min(1.,2.*f);
+                    out.x-=step.front.pull_mm*std::max(0.,2.*f-1.);
+                    near(distance(out,exit.point(n,.2,.1,1.)),0.);
+                }
+            }
+        }
         std::cout<<"Step "<<(i+1)/2<<" reverse "<<step.reversed<<" X "<<stops.x<<" Y "<<stops.y<<std::endl;
         auto g=geometry(strip,setup,tools,p);
         check(g.sheet.size()==9,"Missing a flap");
@@ -178,8 +195,17 @@ void prototype(const Strip& strip,const Setup& setup,const Tooling& tools){
     near(overlap(cut.ram[0],window(-15.)),500.);near(overlap(cut.ram[1],window(5.)),500.);
     const auto blank=strip.fractions(false);
     Operation first{strip.bands[1].id};
-    const auto p=stroke(strip,blank,first,setup,Phase::Insert,0.);
-    check(p.travel_mm>585.,"Load does not clear long die");
+    for(double t:{0.,.04,.08,.12,.20,.32,.45,.5,.61,.64,.70,.74,.84,.97,1.}){
+        const auto frame=prototype_cycle(t);
+        const auto stops=locate_backgauge(strip,blank,first,setup);
+        const double x=stops.position(t);
+        if(t<.12){
+            check(frame.positioning&&frame.phase==Phase::Insert&&frame.fraction==0.,"Loading before positioning");
+            near(x,std::lerp(stops.park_x,stops.x,t/.12));
+        }else if(t<=.64)near(x,stops.x);
+        else if(t>=.74)near(x,stops.park_x);
+        else near(x,std::lerp(stops.x,stops.park_x,(t-.64)/.1));
+    }
     auto wrong=tools;wrong.layout.gap_mm=0.;
     check(verify_stroke(strip,blank,first,setup,wrong,{},true).verdict!=Verdict::Clear,"Short set accepted");
     for(bool reverse:{false,true}){
@@ -189,6 +215,53 @@ void prototype(const Strip& strip,const Setup& setup,const Tooling& tools){
         near(stops.x,x);near(stops.position(.5),x);
         near(stops.offset_z,46.);near(stops.y,.5);
         near(stops.position(0.),stops.park_x);near(stops.position(1.),stops.park_x);
+    }
+}
+// Independently intersect the actual finger and beam solids with the
+// moving box. Sample closely after first contact when the rear skin
+// would penetrate the stationary fingers without tangent sliding.
+void check_front_contacts(const Strip& strip,Search search,Tooling tools){
+    for(auto& station:search.setups)station.lift_mm=89.6;
+    search.setups.back().opening_mm=16.;
+    search.forward_workers=4;
+    const auto at=[&](const Setup& setup){
+        auto t=tools;
+        t.die_half_width_mm=std::max(20.,setup.opening_mm*.5+10.);
+        return t;
+    };
+    const auto plan=solve(strip,search,[&](const auto& state,const Operation& step,bool forward){
+        const auto& setup=search.setups.at(step.setup);
+        return verify_stroke(strip,state,step,setup,at(setup),{},forward);
+    });
+    check(plan.operations.size()==5,"Incomplete front-loading plan");
+    auto before=strip.fractions(false);
+    for(const auto& step:plan.operations){
+        const auto& setup=search.setups.at(step.setup);
+        const auto stops=locate_backgauge(strip,before,step,setup);
+        for(double t:{0.,.06,.12,.19,.3,.32,.4,.46,.4601,.461,.463,.465,.47,.48,
+                      .51,.55,.59,.63,.64,.65,.69,.74,.78,.79,.84,.9,.95,1.}){
+            const auto frame=prototype_cycle(t);
+            const auto p=stroke(strip,before,step,setup,frame.phase,frame.fraction);
+            const auto g=geometry(strip,setup,at(setup),p);
+            const auto blocks=stops.blocks(stops.position(t));
+            for(std::size_t n=0;n<blocks.size();++n){
+                const auto& [a,b]=blocks[n];
+                Solid obstacle{"gauge",BRepPrimAPI_MakeBox(gp_Pnt(a.x,a.y,a.z),gp_Pnt(b.x,b.y,b.z)).Shape()};
+                bool contact=false;
+                for(const auto& band:g.sheet){
+                    Bnd_Box bounds;BRepBndLib::AddOptimal(band.shape,bounds,false,false);
+                    if(bounds.CornerMax().X()<a.x-.1||bounds.CornerMax().Z()<a.z-.1||
+                       bounds.CornerMin().Z()>b.z+.1)continue;
+                    BRepExtrema_DistShapeShape dist(band.shape,obstacle.shape);
+                    check(dist.IsDone(),"Cannot check rear finger clearance");
+                    if(dist.Value()>1.e-6)continue;
+                    contact=true;
+                    near(overlap(band,obstacle),0.);
+                }
+                if(t==.32&&n<2)check(contact,"Blank failed to seat against both stops");
+            }
+        }
+        before[strip.index(step.bend)]=1.;
     }
 }
 void verify_witness(const Strip& strip,const Obstruction& hit,const Setup& setup,const Tooling& tools){
@@ -252,6 +325,7 @@ int main(int argc,char** argv)try{
         for(auto type:{DeepPunch::H163,DeepPunch::H250}){
             Tooling tools;tools.deep=type;tools.die78=true;tools.die_half_width_mm=22.;
             tools.backgauge=prototype_gauge;
+            check_front_contacts(strip,search,tools);
             Limits straight;straight.allow_shift=false;
             const auto trial=verify_stroke(strip,before,wall,setup,tools,straight,false);
             check(trial.verdict==Verdict::Blocked&&trial.witness&&trial.witness->phase==Phase::Retract&&
@@ -262,11 +336,12 @@ int main(int argc,char** argv)try{
             auto low=setup;low.lift_mm=54.;
             const auto hit=verify_stroke(strip,before,wall,low,tools,{},false);
             check(hit.verdict==Verdict::Blocked&&hit.witness,"Missing low-lift contact");
-            verify_witness(strip,{wall,before,*hit.witness},low,tools);
+            auto rejected=wall;rejected.front=hit.front;rejected.withdrawal=hit.withdrawal;
+            verify_witness(strip,{rejected,before,*hit.witness},low,tools);
             const auto clear=verify_stroke(strip,before,wall,setup,tools,{},true);
             check(clear.verdict==Verdict::Clear&&clear.withdrawal.shift_mm>0.&&clear.withdrawal.raise_mm>0.,
                   "Missing coordinated retraction");
-            auto op=wall;op.withdrawal=clear.withdrawal;
+            auto op=wall;op.withdrawal=clear.withdrawal;op.front=clear.front;
             const auto reverse=verify_stroke(strip,before,op,setup,tools,{},false);
             check(reverse.verdict==Verdict::Clear&&reverse.withdrawal==clear.withdrawal,"Reverse verification changed the exit");
             auto tampered=op;tampered.withdrawal.pull_mm=0.;
@@ -403,17 +478,20 @@ int main(int argc,char** argv)try{
             }
         }
         auto low=setup;low.lift_mm=25.;
-        const auto collision=verify_stroke(strip,state,op,low,tools,{},true);
+        const Operation plain{op.bend,op.setup,op.reversed};
+        const auto collision=verify_stroke(strip,state,plain,low,tools,{},true);
         check(collision.verdict==Verdict::Blocked&&collision.witness,"Missed obstruction with short lift");
-        check(collision.witness->phase==Phase::Insert,"Expected insertion interference");
+        check(collision.witness->phase==Phase::Withdraw,"Expected front withdrawal interference");
         const auto& w=*collision.witness;
-        const auto blocked=geometry(strip,low,tools,stroke(strip,state,op,low,w.phase,w.fraction));
+        auto rejected=op;rejected.front=collision.front;rejected.withdrawal=collision.withdrawal;
+        const auto blocked=geometry(strip,low,tools,stroke(strip,state,rejected,low,w.phase,w.fraction));
         check(overlap(blocked.sheet.at(strip.index(w.first)),blocked.ram.front())>1.e-5,"Missing solid intersection");
         low.lift_mm=48.;
         Limits axial;axial.allow_tilt=false;
-        const auto trapped=verify_stroke(strip,state,op,low,tools,axial,true);
+        const auto trapped=verify_stroke(strip,state,plain,low,tools,axial,true);
         check(trapped.verdict==Verdict::Blocked&&trapped.witness,"Expected a trapped box");
-        verify_witness(strip,{op,state,*trapped.witness},low,tools);
+        rejected.front=trapped.front;rejected.withdrawal=trapped.withdrawal;
+        verify_witness(strip,{rejected,state,*trapped.witness},low,tools);
         check(!op.withdrawal.tilt_rad,"Unexpected tilt at 80 mm");
         search.setups.front()=low;
         const auto tilted=solve(strip,search,[&](const auto& fractions,const Operation& step,bool forward){
@@ -654,7 +732,9 @@ int main(int argc,char** argv)try{
         std::cout<<"Lift "<<lift<<" trials "<<plan.trials<<" operations "<<plan.operations.size()
             <<" status "<<int(plan.status)<<" ms "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<std::endl;
         BrakeStudy study{uid(),lift==35.?"Box 35":"Box 27",key,use_press?prototype_id:"",.05,{st},{}};
-        if(lift==35.){
+        // The tall end wall crossed the punch in the 27 mm side exit.
+        // On the prototype it stays outside the tool ends throughout.
+        if(lift==35.||use_press){
             check(plan.operations.size()==4,"No box sequence");
             poses(strip,plan,setup,tools);
             for(const auto& op:plan.operations)study.order.push_back({op.bend,st.id,op.reversed,false});

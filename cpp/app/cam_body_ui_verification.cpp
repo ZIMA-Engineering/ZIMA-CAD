@@ -131,6 +131,18 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     dialog->findChild<QComboBox*>("brakeSpeed")->toolTip()==settings.qt_translations.value("Playback speed")&&
                     dialog->findChild<QCheckBox*>("brakeShowPunch")->text()==settings.qt_translations.value("Punch"),
                     "Brake translation failed");
+                auto* run=dialog->findChild<QPushButton*>("brakeCalculate");
+                auto* bubble=dialog->findChild<QWidget*>("brakeProgress");
+                check(run&&bubble&&!bubble->isVisible(),"Missing idle brake progress");
+                run->click();
+                const auto initial=settings.qt_translations.value("Finding bend order · %1 trials").arg(0);
+                check(bubble->isVisible()&&bubble->findChild<QLabel*>()->text()==
+                      settings.qt_translations.value("%1 — %2 s").arg(initial,"0"),
+                      "Initial progress did not follow language");
+                if(const auto out=qEnvironmentVariable("ZIMA_VERIFY_BUBBLE_CAPTURE");!out.isEmpty())
+                    check(bubble->grab().save(out+"/brake-"+language+".png"),"Cannot capture localized brake bubble");
+                run->click();
+                check(!bubble->isVisible(),"Stop left the brake progress visible");
             }
             auto* lock=qobject_cast<QCheckBox*>(table->cellWidget(0,3));check(lock,"Lock input missing");lock->click();
             auto* calculate=dialog->findChild<QPushButton*>("brakeCalculate");
@@ -320,13 +332,11 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 const bool frames=qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_FRAMES");
                 for(int pos=0;pos<=1000;pos+=frames?2:10){
                     if(frames){
-                        // Pan the inspection camera with the side feed in the example recording.
+                        // Allow room in front of the die during loading and removal.
                         const auto time=pos*.006;
-                        const auto local=time-std::min(5.,std::floor(time));
-                        const auto z=-650.*std::max(0.,1.-std::min(local,1.-local)/.16);
-                        const auto x=time<4.?-140.:-86.;
-                        const auto radius=time<4.?230.:180.;
-                        player->fit_points({{x,72.-radius,z},{x,72.+radius,z}});
+                        const auto x=time<4.?-160.:-115.;
+                        const auto radius=time<4.?260.:210.;
+                        player->fit_points({{x,72.-radius,0.},{x,72.+radius,0.}});
                         camera=player->camera_state();
                     }
                     slider->setValue(pos);flush();
@@ -365,7 +375,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     out<<tilted.toStdString();
                 }
                 lift->setValue(25.);calculate();
-                check(!slider->isEnabled()&&has_owner(player,"collision"),"Missing insertion collision");
+                check(!slider->isEnabled()&&has_owner(player,"collision"),"Missing short-lift collision");
                 dialog->reject();flush();
                 check(part->session.revision()==revision&&part->session.document().brake_studies==studies,
                       "Inspecting the return collision modified the study");
@@ -387,6 +397,16 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 check(dialog->findChild<QTableWidget*>("brakeOrder")->rowCount()==5,"Missing return Profile bend");
                 auto* stations=dialog->findChild<QComboBox*>("brakeStation");
                 check(stations&&stations->count()==3,"Missing third punch span");
+                auto* progress=dialog->findChild<QWidget*>("brakeProgress");
+                auto* compute=dialog->findChild<QPushButton*>("brakeCalculate");
+                check(progress&&progress->property("operationBubble").toBool()&&!progress->isVisible(),"Missing progress bubble");
+                compute->click();flush();
+                check(progress->isVisible()&&compute->isEnabled()&&
+                      !progress->findChild<QLabel*>()->text().isEmpty(),"Missing active brake calculation");
+                if(const auto out=qEnvironmentVariable("ZIMA_VERIFY_BUBBLE_CAPTURE");!out.isEmpty())
+                    check(progress->grab().save(out+"/brake.png"),"Cannot capture brake bubble");
+                compute->click();flush();
+                check(!progress->isVisible()&&part->session.revision()==revision,"Stop kept a pending calculation");
                 for(const auto& type:{QStringLiteral("slim-punch"),QStringLiteral("gooseneck-78"),
                                       QStringLiteral("deep-80-r3-h163"),QStringLiteral("deep-85-r3-h250")}){
                     auto* punch=dialog->findChild<QComboBox*>("brakePunch");
@@ -408,6 +428,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
                     std::cerr<<"Profile return "<<type.toStdString()<<" "<<elapsed.elapsed()<<" ms "
                              <<slider->isEnabled()<<" "<<status.toStdString()<<std::endl;
+                    check(!progress->isVisible(),"Brake progress survived calculation");
                     check(!status.isEmpty()&&slider->isEnabled()==type.startsWith("deep-"),
                           "Unexpected result of the Profile return check");
                     auto* player=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
@@ -419,6 +440,29 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                         const auto report=dialog->findChild<QPushButton*>("brakeCopy")->toolTip();
                         check(report.contains("12,05")||report.contains("12.05"),"Missing sheet shift in sequence");
                         const auto camera=player->camera_state();
+                        // Inspect the actual displayed vertices in the first
+                        // five-bend cycle, including the stationary stop at X.
+                        const auto point=[&](int pos,const std::string& id){
+                            slider->setValue(pos);flush();
+                            const auto& mesh=player->mesh();
+                            for(std::size_t n=0;n<mesh.triangle_references.size();++n)
+                                if(mesh.triangle_references[n].owner_id==id)
+                                    return mesh.vertices.at(mesh.triangles.at(3*n));
+                            throw std::runtime_error("Missing brake playback object");
+                        };
+                        const auto same=[](double a,double b){return std::abs(a-b)<1.e-6;};
+                        const auto park=point(0,"gauge").x,at=point(24,"gauge").x;
+                        check(park>point(12,"gauge").x&&point(12,"gauge").x>at,"Stops did not position first");
+                        const auto start=point(0,"sheet"),mid=point(44,"sheet"),seated=point(64,"sheet");
+                        check(same(start.x,point(24,"sheet").x)&&mid.x>start.x&&seated.x>mid.x&&
+                              same(start.y,seated.y)&&same(start.z,seated.z),"Sheet did not load from the front");
+                        for(int pos:{24,44,64,92,103,116,128})
+                            check(same(point(pos,"gauge").x,at),"Gauge moved before the bend finished");
+                        check(point(138,"gauge").x>at&&point(138,"gauge").x<park&&
+                              same(point(148,"gauge").x,park)&&point(138,"ram").y>point(128,"ram").y,
+                              "Gauge did not return together with ram");
+                        const auto out=point(199,"sheet"),raised=point(184,"sheet");
+                        check(out.x<raised.x&&same(out.z,raised.z),"Sheet did not leave towards operator");
                         for(int pos=730;pos<=800;++pos){
                             slider->setValue(pos);flush();
                             check(has_owner(player,"sheet")&&has_owner(player,"ram")&&!has_owner(player,"collision")&&
@@ -539,8 +583,9 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     };
                     auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
                     auto* viewer=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
-                    check(viewer&&slider&&slider->isEnabled()==(i==0),"Unexpected box result");
-                    if(i==0){
+                    const bool front_clear=prototype&&rows[i].stations.front().lift_mm==27.;
+                    check(viewer&&slider&&slider->isEnabled()==(i==0||front_clear),"Unexpected box result");
+                    if(i==0||front_clear){
                         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_CAPTURE")&&qEnvironmentVariableIsSet("ZIMA_VERIFY_BRAKE_FRAMES")){
                             for(int position=0;position<=1000;position+=2){
                                 slider->setValue(position);flush();capture(position);
