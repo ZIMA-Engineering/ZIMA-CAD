@@ -124,6 +124,8 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                     dialog->findChild<QComboBox*>("brakePunch")->currentText()==settings.qt_translations.value("Straight 78° · 12 mm")&&
                     dialog->findChild<QComboBox*>("brakePunch")->itemText(1)==settings.qt_translations.value("Full wedge 80°")&&
                     dialog->findChild<QComboBox*>("brakePunch")->itemText(2)==settings.qt_translations.value("Gooseneck 78° · 18 mm offset")&&
+                    dialog->findChild<QComboBox*>("brakePunch")->itemText(3)==settings.qt_translations.value("Deep gooseneck %1° · R3 · H%2 · %3 mm throat").arg(80).arg(163).arg(21)&&
+                    dialog->findChild<QComboBox*>("brakePunch")->itemText(4)==settings.qt_translations.value("Deep gooseneck %1° · R3 · H%2 · %3 mm throat").arg(85).arg(250).arg(22)&&
                     dialog->findChild<QComboBox*>("brakeDie")->currentText()==settings.qt_translations.value("V 78° · H 90 mm")&&
                     table->horizontalHeaderItem(3)->text()==settings.qt_translations.value("Lock step")&&
                     dialog->findChild<QComboBox*>("brakeSpeed")->toolTip()==settings.qt_translations.value("Playback speed")&&
@@ -367,6 +369,103 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 dialog->reject();flush();
                 check(part->session.revision()==revision&&part->session.document().brake_studies==studies,
                       "Inspecting the return collision modified the study");
+            }
+            const auto attached=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_PROFILE_RETURN");
+            if(!attached.isEmpty()){
+                const auto input=temporary.filePath("brake-return-input.prtz");
+                check(QFile::copy(attached,input),"Cannot copy the input box");
+                check(window.open_document_path(input),
+                      "Cannot open the box with a return Profile");flush();
+                const auto* part=window.workspace_.open_part(window.workspace_.active_document_id());
+                check(part,"Missing return Profile document");
+                const auto revision=part->session.revision();
+                window.show_press_brake();flush();
+                dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                auto* source=dialog?dialog->findChild<QComboBox*>("brakeSource"):nullptr;
+                check(source&&source->count()==1&&source->currentIndex()==0&&!source->currentText().isEmpty(),
+                      "Converted body with a return Profile was not selected");
+                check(dialog->findChild<QTableWidget*>("brakeOrder")->rowCount()==5,"Missing return Profile bend");
+                auto* stations=dialog->findChild<QComboBox*>("brakeStation");
+                check(stations&&stations->count()==3,"Missing third punch span");
+                for(const auto& type:{QStringLiteral("slim-punch"),QStringLiteral("gooseneck-78"),
+                                      QStringLiteral("deep-80-r3-h163"),QStringLiteral("deep-85-r3-h250")}){
+                    auto* punch=dialog->findChild<QComboBox*>("brakePunch");
+                    for(int i=0;i<stations->count();++i){
+                        stations->setCurrentIndex(i);flush();
+                        const int index=punch->findData(type);
+                        check(index>=0,"Missing return Profile tooling");
+                        punch->setCurrentIndex(index);punch->activated(index);flush();
+                        auto* nose=dialog->findChild<QDoubleSpinBox*>("brakeNose");
+                        check(nose->isEnabled()!=type.startsWith("deep-")&&nose->value()==3.,
+                              "Wrong nose on return Profile tool");
+                    }
+                    dialog->findChild<QPushButton*>("brakeCalculate")->click();elapsed.restart();
+                    while(elapsed.elapsed()<70000&&!dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled()){
+                        QThread::msleep(20);flush();
+                    }
+                    check(dialog->buttons()->button(QDialogButtonBox::Ok)->isEnabled(),"Return Profile calculation timed out");
+                    const auto status=dialog->findChild<QLabel*>("brakeStatus")->text();
+                    auto* slider=dialog->findChild<QSlider*>("brakeTimeline");
+                    std::cerr<<"Profile return "<<type.toStdString()<<" "<<elapsed.elapsed()<<" ms "
+                             <<slider->isEnabled()<<" "<<status.toStdString()<<std::endl;
+                    check(!status.isEmpty()&&slider->isEnabled()==type.startsWith("deep-"),
+                          "Unexpected result of the Profile return check");
+                    auto* player=dynamic_cast<viewer::MeshView*>(dialog->findChild<QWidget*>("brakeView"));
+                    if(!slider->isEnabled()){
+                        const auto label=dialog->findChild<QLabel*>("brakePhase")->text();
+                        std::cerr<<label.toStdString()<<std::endl;
+                        check(has_owner(player,"collision")&&!label.isEmpty(),"Missing Profile collision marker");
+                    }else{
+                        const auto report=dialog->findChild<QPushButton*>("brakeCopy")->toolTip();
+                        check(report.contains("12,05")||report.contains("12.05"),"Missing sheet shift in sequence");
+                        const auto camera=player->camera_state();
+                        for(int pos=730;pos<=800;++pos){
+                            slider->setValue(pos);flush();
+                            check(has_owner(player,"sheet")&&has_owner(player,"ram")&&!has_owner(player,"collision")&&
+                                  player->camera_state()==camera,"Invalid sheet shift playback");
+                        }
+                    }
+                }
+                dialog->reject();flush();
+                check(part->session.revision()==revision,"Inspecting a return Profile modified the Part");
+                window.show_press_brake();flush();
+                dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                stations=dialog->findChild<QComboBox*>("brakeStation");
+                const QStringList tools{"gooseneck-78","deep-80-r3-h163","deep-85-r3-h250"};
+                for(int i=0;i<stations->count();++i){
+                    stations->setCurrentIndex(i);flush();
+                    auto* punch=dialog->findChild<QComboBox*>("brakePunch");
+                    const int index=punch->findData(tools[i]);
+                    punch->setCurrentIndex(index);punch->activated(index);flush();
+                }
+                dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                const auto studies=part->session.document().brake_studies;
+                check(studies.size()==1&&studies.front().stations.size()==3&&studies.front().order.size()==5,
+                      "Incomplete return study");
+                for(int i=0;i<3;++i){
+                    const auto& station=studies.front().stations[i];
+                    check(station.punches.size()==1&&station.punches.front().source==tools[i].toStdString()&&
+                          station.nose_mm==3.,"Lost gooseneck choice");
+                }
+                const auto saved_box=directory/"brake-return.prtz";
+                part->session.document().save(saved_box,part->session.calculated_boundaries());
+                check(document::PartDocument::load(saved_box).brake_studies==studies,"Lost return study on disk");
+                window.undo_action_->trigger();flush();
+                check(part->session.document().brake_studies.empty(),"Return study Undo failed");
+                window.redo_action_->trigger();flush();
+                check(part->session.document().brake_studies==studies,"Return study Redo failed");
+                const auto after_redo=part->session.revision();
+                window.show_press_brake(studies.front().id);flush();
+                dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+                stations=dialog->findChild<QComboBox*>("brakeStation");
+                for(int i=2;i>=0;--i){
+                    stations->setCurrentIndex(i);flush();
+                    check(dialog->findChild<QComboBox*>("brakePunch")->currentData().toString()==tools[i]&&
+                          dialog->findChild<QDoubleSpinBox*>("brakeNose")->isEnabled()==(i==0),
+                          "Wrong punch restored in Properties");
+                }
+                dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                check(part->session.revision()==after_redo,"Unchanged return study generated an edit");
             }
             const auto converted=qEnvironmentVariable("ZIMA_VERIFY_BRAKE_CONVERTED");
             if(!converted.isEmpty()){

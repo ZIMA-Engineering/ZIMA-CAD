@@ -51,6 +51,11 @@ Station standard_station(double width){
 }
 namespace stock=workspace::brake_station;
 using stock::setup;
+pb::DeepPunch deep_punch(const std::string& id){
+    if(id=="deep-80-r3-h163")return pb::DeepPunch::H163;
+    if(id=="deep-85-r3-h250")return pb::DeepPunch::H250;
+    return pb::DeepPunch::None;
+}
 pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vector<ToolSource>& solids,
                       const pb::Strip& strip,const std::string& machine){
     const auto resolve=[&](const std::string& ref,const std::string& standard)->std::optional<pb::Solid>{
@@ -67,7 +72,8 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
     tools.slim_punch=station.punches.front().source=="slim-punch";
     tools.die78=station.dies.front().source=="die-78";
     tools.gooseneck=station.punches.front().source=="gooseneck-78";
-    if(!tools.slim_punch&&!tools.gooseneck)tools.punch=resolve(station.punches.front().source,"ideal-punch");
+    tools.deep=deep_punch(station.punches.front().source);
+    if(!tools.slim_punch&&!tools.gooseneck&&tools.deep==pb::DeepPunch::None)tools.punch=resolve(station.punches.front().source,"ideal-punch");
     if(!tools.die78)tools.die=resolve(station.dies.front().source,"ideal-die");
     if(stock::segmented(station.punches)){
         tools.layout=stock::read(station.punches).value();
@@ -81,7 +87,7 @@ pb::Tooling tooling(const pb::Setup& set,const Station& station,const std::vecto
     return tools;
 }
 bool supported(const Station& s){
-    return !s.punches.empty()&&stock::read(s.punches)&&s.dies.size()==1&&(s.punches[0].source=="slim-punch"||s.punches[0].source=="ideal-punch"||s.punches[0].source=="gooseneck-78"||s.punches[0].source.starts_with("body:"))&&
+    return !s.punches.empty()&&stock::read(s.punches)&&s.dies.size()==1&&(s.punches[0].source=="slim-punch"||s.punches[0].source=="ideal-punch"||s.punches[0].source=="gooseneck-78"||deep_punch(s.punches[0].source)!=pb::DeepPunch::None||s.punches[0].source.starts_with("body:"))&&
         (s.dies[0].source=="die-78"||s.dies[0].source=="ideal-die"||s.dies[0].source.starts_with("body:"))&&s.dies[0].variant.empty()&&
         !s.punches[0].reverse&&!s.dies[0].reverse;
 }
@@ -290,7 +296,11 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         segments_->clear();
         const bool available=s.punches.front().source=="slim-punch";
         segments_->setEnabled(available);
-        segments_->addItem((available||s.punches.front().source=="gooseneck-78")?layout_text(row,station_span(s)):QString("—"),-5);
+        const auto deep=deep_punch(s.punches.front().source)!=pb::DeepPunch::None;
+        nose_->setEnabled(!deep);
+        upper_->setToolTip(deep?tr("Prototype profile. Shoulder transitions are approximate. The holder is not modeled."):
+            tr("XY section. Punch tip at the origin, body towards +Y. Centre the length on Z = 0."));
+        segments_->addItem((available||deep||s.punches.front().source=="gooseneck-78")?layout_text(row,station_span(s)):QString("—"),-5);
         segments_->setToolTip(segments_->currentText());
         const auto suggestion=pb::suggest_punch(station_span(s));
         if(!suggestion.stock.empty()&&suggestion.gap_mm<25.)
@@ -330,7 +340,12 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     bool uses_tilt()const{
         return std::ranges::any_of(plan_,[](const auto& step){return step.withdrawal.tilt_rad>0.;});
     }
+    bool uses_shift()const{
+        return std::ranges::any_of(plan_,[](const auto& step){return step.withdrawal.shift_mm>0.;});
+    }
     QString exit_name(const pb::Withdrawal& w)const{
+        if(w.shift_mm>0.)return tr("During retraction lift %1 and shift back %2, then pull forward %3")
+            .arg(mm(w.raise_mm),mm(w.shift_mm),mm(w.pull_mm));
         if(!w.tilt_rad)return tr("Withdrawal");
         return tr("Lift %1 · tilt %2° · pull forward %3").arg(mm(w.raise_mm),
             locale().toString(w.tilt_rad*180./std::numbers::pi,'f',0),mm(w.pull_mm));
@@ -340,8 +355,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         QStringList header{"#",tr("Bend angle"),tr("Reverse direction"),tr("Tool"),tr("Punch"),tr("Punch segments"),
             tr("Punch radius"),tr("V die"),tr("Shoulder spacing"),tr("Shoulder radius"),tr("Ram lift")};
         if(prototype())header<<tr("Backgauge")+" X"<<tr("Contact height")+" Y"<<"±Z";
-        const auto tilted=uses_tilt();
-        if(tilted)header<<tr("Withdrawal");
+        const auto show_exit=uses_tilt()||uses_shift();
+        if(show_exit)header<<tr("Withdrawal");
         rows<<header.join('\t');
         const auto tool_name=[](const QComboBox* box,const auto& tool){
             return box->itemText(box->findData(QString::fromStdString(tool.source)));
@@ -357,7 +372,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 tool_name(lower_,die)+(die.source.starts_with("body:")?"":" · "+mm(die.length_mm)),
                 mm(station.support_span_mm),mm(station.shoulder_mm),mm(station.lift_mm)};
             if(prototype())row<<mm(stops_[i].x)<<mm(stops_[i].y)<<mm(stops_[i].offset_z);
-            if(tilted)row<<exit_name(op.withdrawal);
+            if(show_exit)row<<exit_name(op.withdrawal);
             rows<<row.join('\t');
         }
         return rows.join('\n');
@@ -373,6 +388,9 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 box->addItem(tr("Straight 78° · 12 mm"),"slim-punch");
                 box->addItem(tr("Full wedge 80°"),"ideal-punch");
                 box->addItem(tr("Gooseneck 78° · 18 mm offset"),"gooseneck-78");
+                const auto deep=tr("Deep gooseneck %1° · R3 · H%2 · %3 mm throat");
+                box->addItem(deep.arg(80).arg(163).arg(21),"deep-80-r3-h163");
+                box->addItem(deep.arg(85).arg(250).arg(22),"deep-85-r3-h250");
             }else{
                 box->addItem(tr("V 78° · H 90 mm"),"die-78");
                 box->addItem(tr("V 80°"),"ideal-die");
@@ -572,7 +590,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                 state[strip().index(op.bend)]=1.;
             }
         }
-        if(uses_tilt())report("Stroke and tilted withdrawal checked. Free space outside the tools is assumed.");
+        if(uses_shift())report("Sheet motion during retraction and withdrawal checked. Free space outside the tools is assumed.");
+        else if(uses_tilt())report("Stroke and tilted withdrawal checked. Free space outside the tools is assumed.");
         else report("Stroke and axial withdrawal checked. Free space outside the tools is assumed.");
         transport(true);show_frame(0.,true);
     }
@@ -651,7 +670,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
                     }
                 }
             }
-            if(op.withdrawal.tilt_rad>0.)for(double t:{.25,.5,1.}){
+            if(op.withdrawal.tilt_rad>0.||op.withdrawal.shift_mm>0.)for(double t:{0.,.25,.5,1.}){
                 const auto p=pb::stroke(strip(),state,op,s,pb::Phase::Withdraw,t);
                 for(std::size_t n=0;n<p.stations.size();++n)for(double u:{0.,1.})for(double z:{-.5,.5})
                     points.push_back(p.point(n,u,0.,z*p.width(strip(),n,u)));
@@ -724,7 +743,8 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             view_->set_mesh(std::move(frame),false);
             if(fit)frame_sequence();
             const auto angle=std::abs(p.stations[strip().index(op.bend)].turn)*180./std::numbers::pi;
-            const auto withdrawing=phases[section]==pb::Phase::Withdraw&&op.withdrawal.tilt_rad>0.;
+            const auto withdrawing=(phases[section]==pb::Phase::Withdraw&&op.withdrawal.tilt_rad>0.)||
+                (op.withdrawal.shift_mm>0.&&(phases[section]==pb::Phase::Retract||phases[section]==pb::Phase::Withdraw));
             phase_->setText(QString("%1 / %2   ·   %3   ·   %4°   ·   %5").arg(i+1).arg(plan_.size())
                 .arg(gauging?tr("Backgauge"):withdrawing?exit_name(op.withdrawal):phase_name(phases[section]),locale().toString(angle,'f',1),tooling_name(int(op.setup))));
             if(prototype())phase_->setText(phase_->text()+" · X "+mm(stops_[i].x)+" · Y "+mm(stops_[i].y));
@@ -797,7 +817,7 @@ public:
             invalidate();select_station(station_->currentIndex());update_note();
         });
         auto* row=new QHBoxLayout;left->addLayout(row);
-        station_=new QComboBox(this);row->addWidget(station_,1);
+        station_=new QComboBox(this);station_->setObjectName("brakeStation");row->addWidget(station_,1);
         add_=new QPushButton(this);remove_=new QPushButton(this);
         row->addWidget(add_);row->addWidget(remove_);
         form=new QFormLayout;left->addLayout(form);
@@ -810,6 +830,10 @@ public:
                 const auto ref=box->currentData().toString().toStdString();
                 if(box==upper_&&s.punches.front().source!=ref)stock::arrange(s.punches,{},station_span(s));
                 (box==upper_?s.punches.front():s.dies.front()).source=ref;
+                if(box==upper_&&deep_punch(ref)!=pb::DeepPunch::None){
+                    const QSignalBlocker block(nose_);
+                    s.nose_mm=3.;nose_->setValue(s.nose_mm);
+                }
                 stock::fit(s,station_span(s),prototype());invalidate();show_layout(s);
             });
         }

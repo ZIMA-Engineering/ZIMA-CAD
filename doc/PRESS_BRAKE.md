@@ -59,6 +59,14 @@ over 24 mm of height, then returns to the centreline. The relief faces
 positive X. Reversing feed changes which side of the sheet faces the
 relief. The collision check and player use this same non-convex section.
 
+Two deep gooseneck punches have a fixed 3 mm nose radius. Their nominal
+dimensions come from the [Gunnarpress 19.225 drawing](https://www.gunnarpress.com/product/wila-system-80-gooseneck-punch-r3-0-h163/)
+(80°, H163, 21 mm throat offset) and the [Gunnarpress 14.168 drawing](https://www.gunnarpress.com/product/bystronic-system-85-gooseneck-punch-r3-0-h250-14-168/)
+(85°, H250, 22 mm throat offset). The head and undimensioned transitions
+are prototype approximations. The nose is tangent to the two working
+flanks. Each station retains its tool choice in the existing source field.
+The original 78° gooseneck remains a separate choice.
+
 Choose a separate calculated solid Body in the same Part for a custom punch,
 die or stationary frame. References retain Body IDs. At calculation time
 the study reads a private exact shape from the current calculated result.
@@ -211,6 +219,13 @@ turn, thickness and rectangle against the converted wall. The return
 punch matches the return span. New return stations start with 16 mm
 shoulder spacing, subject to the same continuous support check.
 
+A Sheet Profile on a converted wall can also supply the return. Select
+the top outside edge of that wall and use a single bend followed by a
+straight flange. The adapter checks both children against their authored
+route, including the attachment, direction and width. Only the children
+supply material. The group itself does not add another bend. A supported
+single Body is selected automatically when opening the study.
+
 The search forms the returns first, the plain transverse walls next,
 then the pair of walls on the return axis. Each pair can be reversed.
 The transverse returns move in the base frame during side loading and
@@ -227,6 +242,16 @@ turn and translation against the tool envelopes and parked gauge.
 The player and step report use the same verified movement. Free space
 outside the tooling is assumed. The calculation does not model elastic
 opening of side walls, adjacent returns or closed hems.
+
+With one inward return on the active wall, a deep punch can catch the lip
+while rising. For a normal feed with both transverse walls upright, the
+search can then try a coordinated retraction. The ram rises continuously.
+During the second quarter of its return the sheet lifts clear of the die.
+In the third quarter the sheet moves towards positive X to release the lip.
+After the ram opens the sheet leaves towards negative X. Clearance is
+checked on every interval, including the changes of direction. The player
+and report use the calculated travel. Opening a saved study recomputes
+the path on Calculate.
 
 ### Box checks
 
@@ -270,6 +295,16 @@ containing both studies for the additional GUI contract. It checks the
 tool selector, report, camera across all six strokes, tilted exit at
 48 mm, blocked insertion at 25 mm and cancellation without changing the
 saved study. Set `ZIMA_VERIFY_BRAKE_TILT=1` to capture the final exit.
+
+For the additional five-bend check, pass a copy of the 300 × 200 × 50 mm
+converted box with a 40 mm straight return on its third Flat as
+`input.prtz profile-return`. Set `ZIMA_VERIFY_BRAKE_PROFILE_RETURN` to
+the same input for the GUI test. The 3 mm fixture uses punch spans of
+286, 186 and 194 mm. With 89.6 mm ram lift and 0.05 mm clearance both
+deep punches allowed a 10.36 mm sheet lift and 12.05 mm rearward shift.
+The native check compares the actual solids in intermediate poses and
+rejects a modified exit. The GUI test checks three stations, playback,
+Cancel, save and reopen, Undo/Redo and unchanged confirmation.
 
 ## Calculation
 

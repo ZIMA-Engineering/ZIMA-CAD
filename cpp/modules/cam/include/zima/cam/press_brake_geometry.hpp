@@ -7,6 +7,9 @@ struct Solid {
     std::string id;
     TopoDS_Shape shape;
 };
+// Single-piece prototype tools. Keep existing stations on their original
+// profiles, including the shallow 78 degree offset.
+enum class DeepPunch { None, H163, H250 };
 struct Tooling {
     // All coordinates refer to the open die surface or the punch tip plane.
     // Fixtures are loaded as full solids, with no axial extrusion assumption.
@@ -21,6 +24,7 @@ struct Tooling {
     std::vector<std::string> segment_ids;
     std::optional<BackgaugeSpec> backgauge;
     bool gooseneck{}; // single piece, throat on the +X side
+    DeepPunch deep{DeepPunch::None};
 };
 struct Geometry {
     std::vector<Solid> sheet,ram,bed;
@@ -41,6 +45,7 @@ struct Limits {
     unsigned subdivisions{14};
     std::function<bool()> stop;
     bool allow_tilt{true};
+    bool allow_shift{true};
 };
 [[nodiscard]] Trial verify_stroke(const Strip&,const std::vector<double>& before,
     const Operation&,const Setup&,const Tooling&,const Limits&,bool forward);

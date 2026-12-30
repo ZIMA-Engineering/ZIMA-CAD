@@ -80,9 +80,13 @@ struct PunchLayout {
     void centre_gap();
 };
 [[nodiscard]] PunchLayout suggest_punch(double width);
-// Derived from the verified geometry on each solve. Zero tilt means axial withdrawal.
+// Derived on each solve. A zero tilt and zero shift select axial withdrawal.
 struct Withdrawal {
     double raise_mm{},tilt_rad{},pull_mm{};
+    // Lift off the die and feed the box rearward during ram retraction.
+    // Once the ram is clear, pull toward the operator without axial travel.
+    double shift_mm{};
+    static constexpr double lift_start=.25,shift_start=.5,shift_end=.75;
     bool operator==(const Withdrawal&)const=default;
 };
 struct Operation {

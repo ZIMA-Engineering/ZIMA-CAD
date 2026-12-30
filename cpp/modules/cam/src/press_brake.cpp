@@ -317,7 +317,7 @@ Placement box_stroke(const Strip& part,const std::vector<double>& before,const O
     p.travel_mm=section.travel_mm+.5*std::max(0.,setup.die_length_mm-section.route.width_mm);
     p.stations.resize(part.bands.size());p.axes.resize(part.bands.size());
     const bool tilt=phase==Phase::Withdraw&&step.withdrawal.tilt_rad>0.;
-    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw&&!tilt?t:0.);
+    const double z=-p.travel_mm*(phase==Phase::Insert?1.-t:phase==Phase::Withdraw&&!tilt&&!step.withdrawal.shift_mm?t:0.);
     for(std::size_t j=0;j<section.indices.size();++j){
         auto& row=p.stations[section.indices[j]];
         row=core.stations[j];row.start.origin.z=z;
@@ -395,7 +395,15 @@ Placement stroke(const Strip& strip,const std::vector<double>& before,const Oper
     }
     const bool axial=phase==Phase::Insert||phase==Phase::Withdraw;
     const double lift=phase==Phase::Bend?0.:setup.lift_mm*(axial?1.:phase==Phase::Approach?1.-t:t);
-    if(axial)for(auto& row:rows)
+    const auto& w=step.withdrawal;
+    if(w.shift_mm>0.&&(phase==Phase::Retract||phase==Phase::Withdraw)){
+        const auto ramp=[&](double start,double end){
+            return phase==Phase::Withdraw?1.:std::clamp((t-start)/(end-start),0.,1.);
+        };
+        const double dy=w.raise_mm*ramp(w.lift_start,w.shift_start);
+        const double dx=w.shift_mm*ramp(w.shift_start,w.shift_end)-(phase==Phase::Withdraw?t*w.pull_mm:0.);
+        for(auto& row:rows){row.start.origin.x+=dx;row.start.origin.y+=dy;}
+    }else if(axial)for(auto& row:rows)
         row.start.origin.z=-1.05*strip.width_mm*(phase==Phase::Insert?1.-t:t);
     const bool supported=setup.nose_mm<=bend.inside_mm+1.e-9&&run>=0.&&
         run<=std::min(rows[i-1].mid_length,rows[i+1].mid_length);

@@ -102,11 +102,20 @@ void fit_work_tool(std::vector<Solid>& group,const Solid& input,
     group.front()={input.id,std::move(inside)};
     if(TopExp_Explorer(extra,TopAbs_SOLID).More())group.push_back({input.id,std::move(extra)});
 }
+double punch_angle_rad(const Tooling& tools){
+    if(tools.deep==DeepPunch::H250)return 85.*std::numbers::pi/180.;
+    if(tools.deep==DeepPunch::H163)return 80.*std::numbers::pi/180.;
+    return tools.slim_punch||tools.gooseneck?78.*std::numbers::pi/180.:tools.included_rad;
+}
 Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     const double a=half_pi-.5*(tools.die78?78.*std::numbers::pi/180.:tools.included_rad);
-    const double tip=half_pi-.5*((tools.slim_punch||tools.gooseneck)?78.*std::numbers::pi/180.:tools.included_rad);
+    const double tip=half_pi-.5*punch_angle_rad(tools);
+    const auto deep=tools.deep!=DeepPunch::None;
+    const auto tall=tools.deep==DeepPunch::H250;
+    if(deep&&(tools.slim_punch||tools.gooseneck||tools.punch||std::abs(s.nose_mm-3.)>1.e-9))
+        throw std::invalid_argument("Invalid press brake setup.");
     const double die_height=tools.die78?90.:tools.height_mm;
-    const auto h=tools.height_mm,w=tools.die_half_width_mm,d=s.opening_mm*.5;
+    const auto h=deep?(tall?250.:163.):tools.height_mm,w=tools.die_half_width_mm,d=s.opening_mm*.5;
     const auto nose=s.nose_mm,shoulder=s.shoulder_mm;
     const auto width=strip.converted&&s.punch_length_mm>0.?s.punch_length_mm:strip.width_mm;
     if(!(a>0.&&a<half_pi&&tip>0.&&tip<half_pi&&h>nose&&w>d&&d>shoulder*std::sin(a)&&
@@ -127,8 +136,18 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     if((tools.slim_punch||tools.gooseneck)&&(tools.punch||shank<=nose*std::sin(tip)||shank>=reach))
         throw std::invalid_argument("Invalid press brake setup.");
     const auto join=nose*(1.-std::cos(tip))+(shank-nose*std::sin(tip))*std::tan(tip);
-    Section punch(point(-shank,h));
-    if(tools.gooseneck){
+    Section punch(point(deep?-10.:-shank,h));
+    if(deep){
+        // Prototype sections based on 14.168 and 19.225. Working heights,
+        // throat offsets, web widths, angles and R3 are nominal. The shoulder
+        // transitions and head envelope are modeled, without a tool holder.
+        // Both flanks leave the exact nose tangentially. Keep the entire back
+        // inside that wedge for the adjacent-wall working contact exemption.
+        punch.line(point(-10.,tall?188.:160.));
+        punch.line(point(-34.,tall?188.:160.));
+        punch.line(point(-50.,tall?178.:143.));
+        punch.line(point(-50.,nose*(1.-std::cos(tip))+(50.-nose*std::sin(tip))*std::tan(tip)));
+    }else if(tools.gooseneck){
         // The entire 12 mm web stays inside the tangent wedge. Its 18 mm
         // offset over a 24 mm rise leaves room on the positive feed side.
         if(tools.slim_punch||join+51.>=h)throw std::invalid_argument("Invalid press brake setup.");
@@ -140,12 +159,20 @@ Geometry tooling(const Strip& strip,const Setup& s,const Tooling& tools){
     punch.line(round(-tip));
     if(nose>0.)punch.arc(round(0.),round(tip));
     if(tools.slim_punch||tools.gooseneck)punch.line(point(shank,join));
-    if(tools.gooseneck){
+    if(deep){
+        const double throat=tall?22.:21.;
+        const double face=(tall?9.:10.2)/(2.*std::sin(tip));
+        const double y=nose*(1.-std::cos(tip))+(face-nose*std::sin(tip))*std::tan(tip);
+        punch.line(point(face,y));
+        punch.line(point(-throat,tall?48.:66.));
+        punch.line(point(-throat,tall?158.:102.));
+        punch.line(point(10.,tall?177.:134.));
+    }else if(tools.gooseneck){
         punch.line(point(shank-18.,join+24.));
         punch.line(point(shank-18.,join+40.));
         punch.line(point(shank,join+51.));
     }
-    punch.line(point(shank,h));
+    punch.line(point(deep?10.:shank,h));
     const auto lip=[&](double sign,double t){
         return point(sign*(d-shoulder*std::sin(t)),shoulder*(std::cos(t)-1.));
     };
@@ -386,7 +413,7 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     if(!std::isfinite(limits.gap_mm)||limits.gap_mm<0.||!std::isfinite(limits.tolerance_mm)||
        limits.tolerance_mm<1.e-7||limits.subdivisions>24||half<=0.||!index||
        index+1>=strip.bands.size()||before.size()!=strip.bands.size())return {};
-    const double punch_angle=(tools.slim_punch||tools.gooseneck)?78.*std::numbers::pi/180.:tools.included_rad;
+    const double punch_angle=punch_angle_rad(tools);
     const double die_angle=tools.die78?78.*std::numbers::pi/180.:tools.included_rad;
     if(half>half_pi-.5*std::max(punch_angle,die_angle)||setup.nose_mm>active.inside_mm+1.e-9)
         return {Verdict::Blocked};
@@ -441,7 +468,16 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
         const auto sheet=objects(g.sheet),ram=objects(g.ram),bed=objects(g.bed);
         Interval test{limits,phase,t,p.stations[index].turn,p.punch_y};
         const bool forming=phase==Phase::Bend;
-        const double ram_travel=forming?drop_speed:setup.lift_mm;
+        const auto& w=op.withdrawal;
+        const bool shifting=w.shift_mm>0.&&phase==Phase::Retract;
+        const bool pulling=w.shift_mm>0.&&phase==Phase::Withdraw;
+        const double ram_travel=forming?drop_speed:pulling?0.:setup.lift_mm;
+        // Intervals are split at the velocity changes below. The rigid
+        // motion of every band is affine on each interval after forming.
+        double sheet_travel=0.;
+        if(pulling)sheet_travel=w.pull_mm;
+        else if(shifting&&lo>=w.shift_start&&hi<=w.shift_end)sheet_travel=w.shift_mm/(w.shift_end-w.shift_start);
+        else if(shifting&&lo>=w.lift_start&&hi<=w.shift_start)sheet_travel=w.raise_mm/(w.shift_start-w.lift_start);
         for(std::size_t i=0;i<sheet.size();++i){
             for(std::size_t j=i+2;j<sheet.size();++j){
                 const bool relative=forming&&i<=index&&j>=index;
@@ -452,10 +488,13 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
             // exempt, even if they belong to the same tool assembly.
             const auto first=i+1>=index&&i<=index+1?1u:0u;
             const auto skip=first?std::max<std::size_t>(1,tools.layout.stock.size()):0;
-            for(std::size_t j=skip;j<ram.size();++j)
-                test.pair(sheet[i],ram[j],width*(forming?speed[i]:ram_travel));
-            for(std::size_t j=first;j<bed.size();++j)
-                test.pair(sheet[i],bed[j],forming?width*(speed[i]+drop_speed):0.);
+            // The incident bands are free of the nose before the lift.
+            // Their initial vertical lift separates the support tangencies.
+            // From the start of lateral motion test every die surface too.
+            for(std::size_t j=pulling||(shifting&&lo>=w.lift_start)?0:skip;j<ram.size();++j)
+                test.pair(sheet[i],ram[j],width*(forming?speed[i]:ram_travel+sheet_travel));
+            for(std::size_t j=pulling||(shifting&&lo>=w.shift_start)?0:first;j<bed.size();++j)
+                test.pair(sheet[i],bed[j],width*(forming?speed[i]+drop_speed:sheet_travel));
         }
         for(const auto& a:ram)for(const auto& b:bed)test.pair(a,b,width*ram_travel);
         if(test.hit)return {Verdict::Blocked,test.hit};
@@ -499,6 +538,18 @@ Trial check_motion(const Strip& strip,const std::vector<double>& before,const Op
     };
     for(int j=0;j<3;++j){
         const auto phase=static_cast<Phase>(forward?j:2-j);
+        if(op.withdrawal.shift_mm>0.&&phase==Phase::Retract){
+            using W=Withdrawal;
+            const double times[]{0.,W::lift_start,W::shift_start,W::shift_end,1.};
+            for(int k=0;k<4;++k){
+                const auto n=forward?k:3-k;
+                const auto test=interval(interval,phase,times[n],times[n+1],limits.subdivisions);
+                if(test.verdict!=Verdict::Clear)return test;
+            }
+            const auto pull=interval(interval,Phase::Withdraw,0.,1.,limits.subdivisions);
+            if(pull.verdict!=Verdict::Clear)return pull;
+            continue;
+        }
         for(double endpoint:{0.,1.}){
             const auto check=interval(interval,phase,endpoint,endpoint,0);
             if(check.verdict!=Verdict::Clear)return check;
@@ -607,7 +658,29 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
         return {};
     std::optional<Backgauge> stops;
     if(tools.backgauge)stops=locate_backgauge(part,before,op,setup,*tools.backgauge);
-    const auto main=check_motion(section.route,section.state,op,setup,tools,limits,forward,stops);
+    auto main=check_motion(section.route,section.state,op,setup,tools,limits,forward,stops);
+    if(main.verdict==Verdict::Blocked&&main.witness&&main.witness->phase==Phase::Retract&&
+       limits.allow_shift&&part.converted&&!op.reversed&&!forming_return&&part.returns.size()==1&&
+       part.return_bend(active)&&tools.deep!=DeepPunch::None&&tools.layout.stock.empty()&&
+       before[section.near_bend]&&before[section.far_bend]){
+        // In the final bend the two transverse walls stay outside both
+        // punch ends. They rise from the same base support tangent and
+        // stay above the die throughout a vertical lift, then XY travel.
+        // Bound the rearward excursion by the unused gauge park margin.
+        const auto gap=limits.gap_mm+limits.tolerance_mm;
+        const auto engaged=stroke(section.route,section.state,op,setup,Phase::Retract,0.);
+        Operation candidate=op;
+        auto& w=candidate.withdrawal;
+        w.raise_mm=part.gauge_mm+std::max(0.,-engaged.punch_y)+gap+1.;
+        w.shift_mm=12.+gap;
+        const auto lip=part.return_bend(active);
+        const double reach=part.bands[active+1].developed_mm+part.bands[lip+1].developed_mm+
+            part.bands[active].inside_mm+part.bands[lip].inside_mm+2.*part.gauge_mm;
+        w.pull_mm=w.shift_mm+reach+std::max(50.,tools.die_half_width_mm)+gap+10.;
+        if((!stops||w.shift_mm+gap<stops->spec.park_margin)&&
+           check_motion(section.route,section.state,candidate,setup,tools,limits,forward,stops).verdict==Verdict::Clear)
+            main={Verdict::Clear,{},w};
+    }
     if(main.verdict!=Verdict::Clear)return main;
     // During return strokes all transverse wings are still flat. Their XY
     // projections are covered by the base and its two straight extensions.
@@ -629,6 +702,9 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
     const auto baseline=tooling(part,setup,tools);
     for(auto phase:{Phase::Insert,Phase::Withdraw}){
         if(limits.stop&&limits.stop())return {};
+        // The shifted path has been checked through the complete front
+        // pull. It never sweeps a transverse wall across the punch.
+        if(phase==Phase::Withdraw&&main.withdrawal.shift_mm>0.)return main;
         const auto p=stroke(part,before,op,setup,phase,phase==Phase::Insert?1.:0.);
         const auto& axes=p.axes[i];
         const auto mid=p.stations[0].frame(.5);
@@ -686,6 +762,12 @@ Trial check_box(const Strip& part,const std::vector<double>& before,const Operat
 Trial verify_stroke(const Strip& strip,const std::vector<double>& before,const Operation& op,
                     const Setup& s,const Tooling& tools,const Limits& limits,bool forward){
     try{
+        if(op.withdrawal.shift_mm!=0.){
+            if(!strip.four_wall_box)return {};
+            auto plain=op;plain.withdrawal={};
+            const auto trial=check_box(strip,before,plain,s,tools,limits,forward);
+            return trial.withdrawal==op.withdrawal?trial:Trial{};
+        }
         if(strip.four_wall_box)return check_box(strip,before,op,s,tools,limits,forward);
         std::optional<Backgauge> stops;
         if(tools.backgauge)stops=locate_backgauge(strip,before,op,s,*tools.backgauge);

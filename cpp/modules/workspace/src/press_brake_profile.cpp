@@ -20,12 +20,37 @@ double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 double length(V a){return std::hypot(a.x,a.y,a.z);}
 bool same(V a,V b){return length(sub(a,b))<1.e-7;}
 
+// A Profile attached to a converted wall owns the same Bend and Flat as
+// an individually authored return. Require its entire route and both child
+// bindings before applying the ordinary box geometry checks to those rows.
+bool profile_return(const PartDocument& part,const HistoryContainer& group,
+                    const HistoryContainer& bend,const HistoryContainer& lip){
+    const auto& p=group.sheet_profile;
+    if(!p.sheet_attachment||p.master_feature_id!=bend.id||
+       bend.feature_kind!=FeatureKind::Bend||!bend.bend.sheet_attachment||
+       lip.feature_kind!=FeatureKind::Flat||lip.flat.sheet_attachment||
+       bend.placement.references.empty()||
+       bend.placement.references.front().owner_id!=group.placement.references.front().owner_id)return false;
+    const auto sk=std::ranges::find(part.sketches,p.sketch_id,&sketcher::Sketch::id);
+    if(sk==part.sketches.end())return false;
+    const auto route=sheet_profile_route(*sk,p.start_point_id);
+    const auto matches=[&](const HistoryContainer& child,const SheetProfileSpan& span){
+        const auto& binding=child.sheet_profile_binding;
+        return child.placement.reference_valid&&child.combine_mode==CombineMode::Add&&
+               binding.parent_id==group.id&&!binding.width&&
+               binding.curve_id==span.curve_id&&binding.reversed==span.reversed;
+    };
+    return route.spans.size()==2&&route.spans[0].kind==SheetProfileSpanKind::Bend&&
+           route.spans[1].kind==SheetProfileSpanKind::Flat&&
+           matches(bend,route.spans[0])&&matches(lip,route.spans[1]);
+}
+
 // Read authored profiles in their resolved frames. Never infer a missing
 // flange or a contact from display edges or naming conventions.
 std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std::string& id,
                                            const std::vector<const HistoryContainer*>& rows,
                                            const SheetFromBodyParameters* source=nullptr){
-    if(rows.size()<9||rows.size()>13||rows.size()%2==0||(!source&&rows.size()!=9))return {};
+    if(rows.size()<9||rows.size()>15||(!source&&rows.size()!=9))return {};
     std::map<std::string,std::string> parents;
     if(source){
         if(source->child_bindings.size()!=9)return {};
@@ -41,12 +66,20 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
     std::vector<const HistoryContainer*> bends;
     std::map<std::string,const HistoryContainer*> walls;
     std::map<std::string,const HistoryContainer*> upper,lips;
-    for(const auto* row:rows){
+    std::size_t groups=0;
+    for(std::size_t i=0;i<rows.size();++i){
+        const auto* row=rows[i];
         if(!row->placement.reference_valid||row->combine_mode!=CombineMode::Add)return {};
         if(source&&!parents.contains(row->id)){
             if(row->placement.references.empty()||!row->sheet_profile_binding.parent_id.empty())return {};
             const auto& owner=row->placement.references.front().owner_id;
-            if(row->feature_kind==FeatureKind::Bend&&row->bend.sheet_attachment){
+            if(row->feature_kind==FeatureKind::SheetProfile){
+                if(i+2>=rows.size()||!profile_return(part,*row,*rows[i+1],*rows[i+2]))return {};
+                if(!upper.emplace(owner,rows[i+1]).second||
+                   !lips.emplace(rows[i+1]->id,rows[i+2]).second)return {};
+                i+=2;
+                ++groups;
+            }else if(row->feature_kind==FeatureKind::Bend&&row->bend.sheet_attachment){
                 if(!upper.emplace(owner,row).second)return {};
             }else if(row->feature_kind!=FeatureKind::Flat||!row->flat.sheet_attachment||
                      !lips.emplace(owner,row).second)return {};
@@ -192,7 +225,7 @@ std::optional<cam::brake::Strip> box_profile(const PartDocument& part,const std:
         result.bands.push_back({r.id,def.neutral_radius*def.angle,def.angle,def.radius-t});
         result.bands.push_back({lip.id,length_mm});
     }
-    if(result.bands.size()!=rows.size())return {};
+    if(result.bands.size()+groups!=rows.size())return {};
     result.validate();
     return result;
 }

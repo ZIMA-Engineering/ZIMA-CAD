@@ -14,6 +14,11 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepClass3d_SolidClassifier.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -204,6 +209,102 @@ void verify_witness(const Strip& strip,const Obstruction& hit,const Setup& setup
 int main(int argc,char** argv)try{
     kernel::OcctKernel engine;
     std::string key;
+    if(argc==3&&std::string(argv[2])=="profile-return"){
+        auto part=PartDocument::load(std::filesystem::path(argv[1]));
+        key=part.body_history.order().front();
+        const auto src=workspace::brake_profile(part,key);
+        check(src&&src->converted&&src->returns.size()==1&&src->bands.size()==11,
+              "Missing converted box with an attached return Profile");
+        const auto& strip=*src;
+        const auto* bend=part.find_container(strip.bands[9].id);
+        auto* lip=part.find_container(strip.bands[10].id);
+        check(bend&&lip&&bend->sheet_profile_binding.parent_id==lip->sheet_profile_binding.parent_id,
+              "Return lost one of its authored children");
+        const auto* parent=part.find_container(bend->sheet_profile_binding.parent_id);
+        check(parent&&parent->sheet_profile.master_feature_id==bend->id&&
+              parent->placement.references.front().owner_id==strip.bands[strip.root_bend(9)+1].id,
+              "Return lost its wall");
+        near(strip.bands[10].developed_mm,40.);
+        Search search;
+        for(auto n:{1,3,9})search.setups.push_back({"p","d",24.,.5,3.,80.,1000.,strip.punch_span(n)});
+        const auto plan=solve(strip,search,[&](const auto&,const Operation& op,bool){
+            const auto length=search.setups.at(op.setup).punch_length_mm;
+            return Trial{length==strip.punch_span(strip.index(op.bend))?Verdict::Clear:Verdict::Blocked};
+        });
+        check(plan.operations.size()==5,"Missing return operation");
+        auto state=strip.fractions(false);
+        for(const auto& op:plan.operations){
+            const auto i=strip.index(op.bend);
+            if(i==strip.root_bend(9))check(state[9]==1.,"Wall formed before return");
+            for(bool rev:{false,true}){
+                const auto p=stroke(strip,state,{op.bend,op.setup,rev},search.setups.at(op.setup),Phase::Bend,.5);
+                near(std::abs(p.stations[i].turn),std::numbers::pi*.25);
+                near(p.width(strip,9,.5),strip.punch_span(9));
+            }
+            state[i]=1.;
+        }
+        auto before=strip.fractions(true);
+        const auto root=strip.root_bend(9);
+        before[root]=0.;
+        const Operation wall{strip.bands[root].id,1,false};
+        auto setup=search.setups[1];
+        setup.lift_mm=89.6;
+        for(auto type:{DeepPunch::H163,DeepPunch::H250}){
+            Tooling tools;tools.deep=type;tools.die78=true;tools.die_half_width_mm=22.;
+            tools.backgauge=prototype_gauge;
+            Limits straight;straight.allow_shift=false;
+            const auto trial=verify_stroke(strip,before,wall,setup,tools,straight,false);
+            check(trial.verdict==Verdict::Blocked&&trial.witness&&trial.witness->phase==Phase::Retract&&
+                  trial.witness->first==lip->id&&trial.witness->second==setup.punch,"Lost lip contact on retract");
+            const auto& w=*trial.witness;
+            const auto g=geometry(strip,setup,tools,stroke(strip,before,wall,setup,w.phase,w.fraction));
+            check(overlap(g.sheet.at(10),g.ram.front())>1.e-6,"Missing real punch intersection on retract");
+            auto low=setup;low.lift_mm=54.;
+            const auto hit=verify_stroke(strip,before,wall,low,tools,{},false);
+            check(hit.verdict==Verdict::Blocked&&hit.witness,"Missing low-lift contact");
+            verify_witness(strip,{wall,before,*hit.witness},low,tools);
+            const auto clear=verify_stroke(strip,before,wall,setup,tools,{},true);
+            check(clear.verdict==Verdict::Clear&&clear.withdrawal.shift_mm>0.&&clear.withdrawal.raise_mm>0.,
+                  "Missing coordinated retraction");
+            auto op=wall;op.withdrawal=clear.withdrawal;
+            const auto reverse=verify_stroke(strip,before,op,setup,tools,{},false);
+            check(reverse.verdict==Verdict::Clear&&reverse.withdrawal==clear.withdrawal,"Reverse verification changed the exit");
+            auto tampered=op;tampered.withdrawal.pull_mm=0.;
+            check(verify_stroke(strip,before,tampered,setup,tools,{},true).verdict!=Verdict::Clear,
+                  "An unchecked exit was accepted");
+            const auto first=stroke(strip,before,op,setup,Phase::Bend,1.);
+            const auto& exit=clear.withdrawal;
+            const auto gauge=locate_backgauge(strip,before,op,setup);
+            for(auto phase:{Phase::Retract,Phase::Withdraw})for(double t:{0.,.125,.25,.375,.5,.625,.75,.875,1.}){
+                const auto p=stroke(strip,before,op,setup,phase,t);
+                const bool pull=phase==Phase::Withdraw;
+                near(p.punch_y-first.punch_y,setup.lift_mm*(pull?1.:t));
+                const double dx=pull?exit.shift_mm-t*exit.pull_mm:exit.shift_mm*std::clamp(4.*t-2.,0.,1.);
+                const double dy=exit.raise_mm*(pull?1.:std::clamp(4.*t-1.,0.,1.));
+                for(std::size_t n=0;n<strip.bands.size();++n)for(double u:{0.,.5,1.}){
+                    const auto a=first.point(n,u,1.,2.),b=p.point(n,u,1.,2.);
+                    near(b.x-a.x,dx);near(b.y-a.y,dy);near(b.z,a.z);
+                }
+                if(!pull&&t<.5)continue;
+                const auto solids=geometry(strip,setup,tools,p);
+                for(const auto& band:solids.sheet){
+                    Bnd_Box bounds;BRepBndLib::AddOptimal(band.shape,bounds,false,false);
+                    check(bounds.CornerMax().X()+.05<gauge.park_x&&bounds.CornerMin().Y()>.05,
+                          "The shifted sheet did not clear the die or parked gauge");
+                    BRepExtrema_DistShapeShape dist(band.shape,solids.ram.front().shape);
+                    check(dist.IsDone()&&dist.Value()>.05,"Shifted sheet touched the punch");
+                    if(pull&&t==1.)check(bounds.CornerMax().X()<-50.,"Sheet did not fully exit");
+                }
+            }
+        }
+        lip->sheet_profile_binding.reversed=!lip->sheet_profile_binding.reversed;
+        check(!workspace::brake_profile(part,key),"Accepted reversed return binding");
+        lip->sheet_profile_binding.reversed=!lip->sheet_profile_binding.reversed;
+        lip->suppressed=true;
+        check(!workspace::brake_profile(part,key),"Accepted incomplete return");
+        std::cout<<"Attached Profile, five bends and both orientations verified\n";
+        return 0;
+    }
     if(argc==4&&std::string(argv[2])=="returns"){
         const auto dest=std::filesystem::path(argv[3]);
         check(!std::filesystem::exists(dest),"Refusing to overwrite the return example");
@@ -426,6 +527,38 @@ int main(int argc,char** argv)try{
     auto& strip=*src;
     check(strip.four_wall_box&&strip.bands.size()==9,"Expected four branches");
     near(strip.width_mm,116.);near(strip.gauge_mm,1.);
+    for(const auto deep:{DeepPunch::H163,DeepPunch::H250}){
+        const bool tall=deep==DeepPunch::H250;
+        Tooling tools;tools.deep=deep;tools.die78=true;
+        Setup setup{"p","d",16.,.5,3.,35.,1000.,116.};
+        const auto p=stroke(strip,strip.fractions(false),{strip.bands[1].id,0,false},setup,Phase::Insert,1.);
+        const auto g=geometry(strip,setup,tools,p);
+        const auto& shape=g.ram.front().shape;
+        Bnd_Box b;BRepBndLib::AddOptimal(shape,b,false,false);
+        near(b.CornerMin().X(),-50.);near(b.CornerMax().X(),10.);
+        near(b.CornerMin().Y(),p.punch_y);near(b.CornerMax().Y()-p.punch_y,tall?250.:163.);
+        near(b.CornerMax().Z()-b.CornerMin().Z(),116.);
+        const double throat=tall?22.:21.;
+        BRepClass3d_SolidClassifier solid(shape);
+        for(double delta:{-.01,.01}){
+            solid.Perform(gp_Pnt(-throat+delta,p.punch_y+80.,0.),1.e-7);
+            check(solid.State()==(delta<0.?TopAbs_IN:TopAbs_OUT),"Incorrect relief on the feed side");
+        }
+        int noses=0;
+        for(TopExp_Explorer face(shape,TopAbs_FACE);face.More();face.Next()){
+            const BRepAdaptor_Surface s(TopoDS::Face(face.Current()));
+            if(s.GetType()!=GeomAbs_Cylinder)continue;
+            ++noses;
+            near(s.Cylinder().Radius(),3.);
+            near(s.Cylinder().Location().Y()-p.punch_y,3.);
+            near(s.LastUParameter()-s.FirstUParameter(),(tall?95.:100.)*std::numbers::pi/180.);
+        }
+        check(noses==1,"Missing circular nose");
+        setup.nose_mm=2.;
+        bool rejected=false;
+        try{(void)geometry(strip,setup,tools,p);}catch(const std::invalid_argument&){rejected=true;}
+        check(rejected,"Accepted a different radius on a fixed R3 tool");
+    }
     for(std::size_t n=1;n<9;n+=2){
         near(strip.bands[n].inside_mm,2.);
         near(strip.bands[n].developed_mm,2.4*angle);
