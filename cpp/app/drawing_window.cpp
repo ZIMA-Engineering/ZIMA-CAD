@@ -1790,7 +1790,11 @@ protected:
         if(dimension_command_||balloon_command_||balloon_drag_original_||symbol_editor_){
             const auto highlight=[&](const drawing::DrawingView& view,const kernel::EdgeReference& ref,QColor color,bool points=true){
                 painter.save();painter.setPen(QPen(color,2));painter.setBrush(Qt::NoBrush);
-                for(const auto& curve:(balloon_command_||balloon_drag_original_)?measurement_pickers_[view.id].balloon_geometry(view,ref):drawing::measurement_reference_geometry(view,ref)){QPolygonF line;for(const auto& p:curve)line<<view_screen_point(view,p);painter.drawPolyline(line);}
+                const bool balloon=balloon_command_||balloon_drag_original_;
+                const auto fragments=(balloon||dimension_command_)
+                    ?measurement_pickers_[view.id].contact_geometry(view,ref,balloon)
+                    :drawing::measurement_reference_geometry(view,ref);
+                for(const auto& curve:fragments){QPolygonF line;for(const auto& p:curve)line<<view_screen_point(view,p);painter.drawPolyline(line);}
                 if(view.measurement_geometry)for(const auto& p:view.measurement_geometry->points)if(points&&p.source==ref&&!drawing::break_hidden(view,{kernel::dimension_dot(p.position,view.camera.horizontal),kernel::dimension_dot(p.position,view.camera.vertical)}))painter.drawEllipse(view_screen_point(view,{kernel::dimension_dot(p.position,view.camera.horizontal),kernel::dimension_dot(p.position,view.camera.vertical)}),4,4);
                 painter.restore();
             };

@@ -56,7 +56,7 @@ bool measurement_candidate_precedes(const MeasurementCandidate&, const Measureme
 class MeasurementPicker {
 public:
     void prepare(const DrawingView&,bool balloon_contacts=false);
-    std::vector<std::vector<Point2>> balloon_geometry(const DrawingView&,const kernel::EdgeReference&);
+    std::vector<std::vector<Point2>> contact_geometry(const DrawingView&,const kernel::EdgeReference&,bool balloon_contacts);
     std::vector<MeasurementCandidate> candidates(const DrawingView&, Point2, double tolerance,
                                                 const MeasurementPickRequest&);
 private:

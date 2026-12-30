@@ -46,6 +46,57 @@ DrawingView fixture() {
     axis.source={"doc","axis","axis","one"};axis.model_axis=std::array<zima::kernel::Vec3,2>{{{0,0,0},{0,10,0}}};
     view.model_annotations.push_back(axis);return view;
 }
+void verify_tangent_arc_outline() {
+    DrawingView view;
+    view.camera={{1,0,0},{0,1,0},{0,0,1}};
+    view.tangent_edge_style=TangentEdgeStyle::Hidden;
+    MeasurementCurve arc;
+    arc.source={"body","rim","profile"};
+    arc.circle=MeasurementCircle{{0,0,3},{0,0,1},{1,0,0},50};
+    ProjectedEdge tangent;
+    tangent.source=arc.source;tangent.tangent=true;
+    for(int i=0;i<=12;++i) {
+        const double a=i*std::numbers::pi/24;
+        const Point2 p{50*std::cos(a),50*std::sin(a)};
+        arc.points.push_back({p.x,p.y,3});
+        tangent.points.push_back(p);tangent.vertex_depths.push_back(3);
+    }
+    MeasurementGeometry geometry;geometry.curves.push_back(arc);
+    view.measurement_geometry=share_measurement_geometry(std::move(geometry));
+    ProjectedEdge outline;outline.silhouette=true;
+    outline.points={tangent.points[6],tangent.points[5]};outline.vertex_depths={3,3};
+    const auto publish=[&] {
+        zima::test::edit_published(view.projected_edges,[&](auto& edges){edges={tangent,outline};});
+    };
+    publish();
+    MeasurementPicker picker;
+    const double t=5.3/12,angle=t*std::numbers::pi/2;
+    const Point2 hit{50*std::cos(angle),50*std::sin(angle)};
+    const auto check=[&](bool offered) {
+        for(int mode=0;mode<3;++mode) {
+            MeasurementPickRequest request;request.automatic_dimension=mode==0;
+            request.circles_only=mode!=0;request.cylinder_diameters=mode==2;
+            compare(picker,view,hit,.2,request);
+            const auto contacts=picker.candidates(view,hit,.2,request);
+            require(contacts.size()==std::size_t(offered),"Tangent arc needs a matching displayed outline");
+            if(!offered)continue;
+            const auto& a=contacts.front().attachment;
+            require(a.reference==arc.source&&a.kind==DimensionAttachmentKind::CurvePoint&&
+                std::abs(a.parameter-t)<1.e-12&&automatic_dimension_kind(view,a,nullptr,3)==DrawingDimensionKind::Radius,
+                "Radial pick lost the original occurrence, arc parameter or automatic type");
+            require(picker.candidates(view,tangent.points[9],.2,request).empty(),"Non-outline tangent arc was offered");
+        }
+        const auto fragments=measurement_reference_geometry(view,arc.source);
+        require(fragments==picker.contact_geometry(view,arc.source,false),"Cached highlight differs from the measured outline");
+        require(fragments.size()==std::size_t(offered)&&(!offered||fragments.front().size()==2),
+            "Highlight did not follow only the matching fragment");
+    };
+    check(true);
+    outline.vertex_depths.front()=4;publish();check(false);
+    outline.vertex_depths.front()=3;outline.points.back().x+=.001;publish();check(false);
+    outline.points.back()=tangent.points[5];outline.silhouette=false;publish();check(false);
+    outline.silhouette=true;publish();check(true);
+}
 void verify() {
     auto view=fixture();MeasurementPicker picker;std::mt19937 random(42);
     std::uniform_real_distribution<double> x(-10,210),y(-10,90);
@@ -302,6 +353,6 @@ void benchmark(const char* path) {
 }
 }
 int main(int argc,char** argv) {
-    try {verify_imported_plate_dimension();verify();verify_ancestry_and_axis_crosses();verify_visible_straight_supports();if(argc==2)benchmark(argv[1]);std::cout<<"Measurement picker equivalence and invalidation passed\n";return 0;}
+    try {verify_imported_plate_dimension();verify_tangent_arc_outline();verify();verify_ancestry_and_axis_crosses();verify_visible_straight_supports();if(argc==2)benchmark(argv[1]);std::cout<<"Measurement picker equivalence and invalidation passed\n";return 0;}
     catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

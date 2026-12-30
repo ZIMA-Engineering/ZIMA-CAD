@@ -130,6 +130,8 @@ int verify_measurement_dimension_ui() {
         }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROTATIONAL_DIMENSIONS"))
             return verify_rotational_dimension_ui("build/drawing-rotational-ui/fixture.drwz",false);
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_OUTLINE_FILE"))
+            return verify_rotational_dimension_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_DRAWING_OUTLINE_FILE").toStdWString()));
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_SHAFT_GEAR_FILE"))
             return verify_rotational_dimension_ui(std::filesystem::path(qEnvironmentVariable("ZIMA_VERIFY_SHAFT_GEAR_FILE").toStdString()));
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_CYLINDER_DIAMETER_FILE")) {

@@ -166,6 +166,9 @@ std::optional<Point2> cylinder_diameter_offset(const MeasurementCurve& first,
         std::abs(kernel::dimension_dot(offset,camera.depth))>diameter*1e-10)return {};
     return project(offset,camera);
 }
+bool circular_projection(const MeasurementCircle& circle,const ProjectionCamera& camera) {
+    return std::abs(kernel::dimension_dot(circle.normal,camera.depth))>1-1e-7;
+}
 std::optional<MeasurementCircle> circle_geometry(const std::vector<kernel::Vec3> &points) {
     if (points.size() < 5)
         return {};
@@ -962,7 +965,7 @@ std::vector<ProjectedMeasurementCurve> project_measurement_curves(const DrawingV
             c.cosine_axis = mul(project(circle.radial, view.camera), circle.radius);
             c.sine_axis = mul(project(kernel::dimension_cross(circle.normal, circle.radial), view.camera),
                               circle.radius);
-            c.circular = std::abs(kernel::dimension_dot(circle.normal, view.camera.depth)) > 1 - 1e-7;
+            c.circular = circular_projection(circle,view.camera);
         }
         result.push_back(std::move(c));
     });
@@ -1045,10 +1048,6 @@ std::vector<std::vector<Point2>> reference_geometry(
     return clipped;
 }
 } // namespace
-std::vector<std::vector<Point2>> measurement_reference_geometry(
-    const DrawingView &view, const kernel::EdgeReference &ref) {
-    return reference_geometry(view,ref,view.projected_edges,view.model_annotations);
-}
 std::vector<std::pair<Point2, double>> dimension_intersections(const ProjectedMeasurementCurve &a,
                                                                const ProjectedMeasurementCurve &b) {
     std::vector<std::pair<Point2, double>> result;
@@ -1323,7 +1322,7 @@ struct PickDepth {
 // A projected silhouette can coincide with a real smooth edge of a rounded
 // tube. Use it as visibility evidence only. Both ends must match, including
 // depth when available. The authored curve still owns the contact and its ID.
-struct BalloonOutlines {
+struct CoincidentOutlines {
     struct Segment {Point2 a,b;double za,zb;bool depth;};
     std::multimap<double,Segment> segments;
     static constexpr double epsilon=1.e-7;
@@ -1433,8 +1432,10 @@ struct PickPreparation {
     PickPreparation(const PickPreparation&)=delete;
     PickPreparation& operator=(const PickPreparation&)=delete;
     explicit PickPreparation(const DrawingView& view,bool balloons=false):balloon_contacts(balloons),input(view),curves(projected_measurement_curves(view)),depth(view) {
-        BalloonOutlines outlines;
-        if(balloons&&view.tangent_edge_style==TangentEdgeStyle::Hidden)outlines.collect(input);
+        CoincidentOutlines outlines;
+        if(view.tangent_edge_style==TangentEdgeStyle::Hidden&&
+           (balloons||std::ranges::any_of(curves,&ProjectedMeasurementCurve::circular)))
+            outlines.collect(input);
         const auto& points=input.measurement_geometry->points;
         sources.reserve(curves.size()+points.size());
         for(const auto& curve:curves)sources.try_emplace(PickKey(curve.source),PickSource{&curve,nullptr,false,{}});
@@ -1479,7 +1480,8 @@ struct PickPreparation {
             displayed.push_back(curve.axis||group.displayed);
             fragments.push_back(reference_geometry(view,curve.source,group.edges,
                 axes==source_axes.end()?no_axes:axes->second));
-            if(!outlines.segments.empty())for(const auto* edge:group.edges)outlines.append(input,*edge,fragments.back());
+            if((balloons||curve.circular)&&!outlines.segments.empty())
+                for(const auto* edge:group.edges)outlines.append(input,*edge,fragments.back());
             PickBounds box;
             for(const auto& fragment:fragments.back())for(auto p:fragment)box.include(p);
             for(auto p:curve.points)box.include(p);
@@ -1633,7 +1635,9 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             continue;
         DimensionAttachment a;
         a.reference = curve.source;
-        a.parameter = parameter_at(curve, cursor);
+        const auto cursor_parameter = curve.circular && (request.circles_only || request.automatic_dimension)
+            ? contact_parameter(curve,cursor) : parameter_at(curve,cursor);
+        a.parameter = cursor_parameter;
         if (curve.axis && !curve.line &&
             (request.intersection_first.valid() || request.mode == int(DimensionAttachmentKind::Intersection)))
             continue;
@@ -1732,6 +1736,9 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
         if (mode == int(DimensionAttachmentKind::Point))
             continue;
         if(request.automatic_dimension&&curve.circular&&curve.center&&!straight_support(&curve)) {
+            // Endpoint snapping above probes both arc ends on this attachment.
+            // A radial contact belongs at the cursor on the original arc.
+            a.parameter=cursor_parameter;
             a.kind=DimensionAttachmentKind::CurvePoint;
             add_candidate(a,point_at(curve,a.parameter),distance);
             continue;
@@ -1744,7 +1751,7 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
             }
             continue;
         }
-        a.parameter = parameter_at(curve, cursor);
+        a.parameter = cursor_parameter;
         if(request.curve_contacts&&(!cylinder_support||request.balloon_contacts)) {
             a.parameter=contact_parameter(curve,cursor);
             a.kind=DimensionAttachmentKind::CurvePoint;
@@ -1763,17 +1770,37 @@ std::vector<MeasurementCandidate> measurement_candidates_impl(const DrawingView 
     return offered;
 }
 } // namespace
+std::vector<std::vector<Point2>> measurement_reference_geometry(
+    const DrawingView &view, const kernel::EdgeReference &ref) {
+    auto result=reference_geometry(view,ref,view.projected_edges,view.model_annotations);
+    if(!view.measurement_geometry||view.tangent_edge_style!=TangentEdgeStyle::Hidden||!ref.valid())
+        return result;
+    // The projected silhouette is only evidence that this portion of the
+    // hidden tangent arc is on the outline. Never fit a circle to its chords.
+    const auto& curves=view.measurement_geometry->curves;
+    const auto curve=std::ranges::find(curves,ref,&MeasurementCurve::source);
+    if(curve==curves.end()||!curve->circle||!circular_projection(*curve->circle,view.camera))return result;
+    std::optional<CoincidentOutlines> outlines;
+    for(const auto& edge:view.projected_edges)if(edge.tangent&&inherited_edge(edge.source,ref)) {
+        if(!outlines)outlines.emplace().collect(view);
+        outlines->append(view,edge,result);
+    }
+    return result;
+}
 struct MeasurementPicker::Data : PickPreparation {
     using PickPreparation::PickPreparation;
 };
 void MeasurementPicker::prepare(const DrawingView& view,bool balloons) {
     if(!data_||data_->balloon_contacts!=balloons||!data_->matches(view))data_=std::make_shared<Data>(view,balloons);
 }
-std::vector<std::vector<Point2>> MeasurementPicker::balloon_geometry(
-        const DrawingView& view,const kernel::EdgeReference& ref) {
-    prepare(view,true);
+std::vector<std::vector<Point2>> MeasurementPicker::contact_geometry(
+        const DrawingView& view,const kernel::EdgeReference& ref,bool balloons) {
+    prepare(view,balloons);
     const auto found=data_->sources.find(PickKey(ref));
-    if(found==data_->sources.end()||!found->second.curve)return {};
+    if(found==data_->sources.end()||!found->second.curve) {
+        if(balloons)return {};
+        return measurement_reference_geometry(view,ref);
+    }
     return data_->fragments[found->second.curve-data_->curves.data()];
 }
 std::vector<MeasurementCandidate> MeasurementPicker::candidates(const DrawingView& view,Point2 cursor,

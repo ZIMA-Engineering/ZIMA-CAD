@@ -7,9 +7,22 @@ int verify_rotational_dimension_ui(const std::filesystem::path& input,bool inclu
     struct Case {DrawingView view;std::vector<ProjectedMeasurementCurve> targets;DrawingDimensionKind kind;double expected;bool explicit_type{},symmetric{};};
     std::vector<Case> cases;
     std::filesystem::create_directories(input.parent_path());
+    const bool outline=include_user&&qEnvironmentVariableIsSet("ZIMA_VERIFY_DRAWING_OUTLINE_FILE");
     const auto source=include_user?DrawingDocument::load(input):DrawingDocument{};
     for(const auto& sheet:source.sheets)for(const auto& view:sheet.views) {
         const auto curves=projected_measurement_curves(view);
+        if(outline) {
+            for(const auto& c:curves) {
+                if(!c.circular||std::abs(c.sweep)>=2*std::numbers::pi-1e-7)continue;
+                const double r=std::hypot(c.cosine_axis.x,c.cosine_axis.y);
+                if(std::abs(r-13700./7-10)>1.e-7&&std::abs(r-13700./7+10)>1.e-7)continue;
+                if(measurement_reference_geometry(view,c.source).empty())continue;
+                cases.push_back({view,{c},DrawingDimensionKind::Radius,r});
+                cases.push_back({view,{c},DrawingDimensionKind::Radius,r,true});
+                cases.push_back({view,{c},DrawingDimensionKind::Diameter,2*r,true});
+            }
+            continue;
+        }
         std::vector<ProjectedMeasurementCurve> shaft;
         for(const auto& c:curves) {
             if(c.diameter_offset&&std::abs(std::hypot(c.diameter_offset->x,c.diameter_offset->y)-100)<1e-8&&
@@ -24,7 +37,8 @@ int verify_rotational_dimension_ui(const std::filesystem::path& input,bool inclu
             cases.push_back({view,{shaft[reverse?1:0]},DrawingDimensionKind::Diameter,100,true});
         }
     }
-    if(include_user)require(cases.size()>=10,"User drawing lacks shaft sides or visible pitch circle");
+    if(outline)require(cases.size()==12,"Both halves of both curved frame outlines must be dimensionable");
+    else if(include_user)require(cases.size()>=10,"User drawing lacks shaft sides or visible pitch circle");
     else {
         const auto view=test::pitch_dimension_view();const auto curves=projected_measurement_curves(view);
         const auto circle=*std::ranges::find_if(curves,[](const auto& c){return c.axis&&c.circular;});
@@ -59,7 +73,7 @@ int verify_rotational_dimension_ui(const std::filesystem::path& input,bool inclu
         auto document=DrawingDocument::create_default();auto& sheet=document.sheets.front();
         auto& view=test.view;view.parent_view_id.clear();view.projection_direction=ProjectionDirection::None;
         view.inherit_parent_breaks=false;view.show_caption=false;
-        view.scale=test.targets.front().source.owner_id=="cone"||test.symmetric?4:.75;
+        view.scale=outline?1.5:test.targets.front().source.owner_id=="cone"||test.symmetric?4:.75;
         std::vector<Point2> contacts;
         for(const auto& target:test.targets) {
             const auto fragments=measurement_reference_geometry(view,target.source);require(!fragments.empty(),"Dimension reference has no displayed strokes");
@@ -111,6 +125,10 @@ int verify_rotational_dimension_ui(const std::filesystem::path& input,bool inclu
                 for(auto it=candidates.begin();it!=found;++it)cycle();
                 mouse(canvas,QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);mouse(canvas,QEvent::MouseButtonRelease,p,Qt::LeftButton,Qt::NoButton);
                 const auto row=test.symmetric&&i==2?1:i;
+                if(outline) {
+                    const double t=pending->value().attachments.at(row).parameter;
+                    require(t>.03&&t<.97,"Curved outline contact slipped to an endpoint");
+                }
                 if(pending->value().attachments.at(row).reference!=test.targets[i].source) {
                     std::cerr<<"Case "<<count<<" expected "<<test.targets[i].source.semantic_key<<" received "<<pending->value().attachments.at(row).reference.semantic_key<<" candidate "<<std::distance(candidates.begin(),found)<<'/'<<candidates.size()<<std::endl;
                     throw std::runtime_error("Mouse bound a different rotational reference");
