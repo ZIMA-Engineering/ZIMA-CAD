@@ -68,7 +68,7 @@ struct DrawingProjection::Impl {
     std::size_t calculated_cameras{};
     std::size_t source_loads{},calculated_interactive_cameras{};
     std::filesystem::path drawing_path;
-    std::map<std::pair<std::string,std::filesystem::path>,std::shared_ptr<Entry>> sources;
+    std::map<std::tuple<std::string,std::filesystem::path,std::string,std::string,bool>,std::shared_ptr<Entry>> sources;
     std::shared_ptr<Workspace> loaded;
     bool loaded_sources_current{};
     document::NativeReadCapture native_reads;
@@ -112,7 +112,7 @@ struct DrawingProjection::Impl {
         auto path=view.source_path;
         if(!path.empty()&&path.is_relative()&&!drawing_path.empty())path=drawing_path.parent_path()/path;
         path=path.lexically_normal();
-        const auto key=std::make_pair(view.source_document_id,path);
+        const auto key=std::make_tuple(view.source_document_id,path,view.explosion_id,view.explosion_step_id,view.before_explosion_step);
         if(previous&&!reuse_checked) {
             reuse_checked=true;
             native_reuse_valid=previous->native_reads.unchanged();
@@ -180,7 +180,7 @@ struct DrawingProjection::Impl {
             loaded_sources_current=true;
         }
         detail::AssemblyDrawingMetadata assembly_metadata;
-        auto [id,mesh]=detail::read_projection_source(&*loaded,path,view.source_document_id,&assembly_metadata);
+        auto [id,mesh]=detail::read_projection_source(&*loaded,path,view.source_document_id,&assembly_metadata,&view);
         stamp("viewer packet");
         ++source_loads;
         auto& entry=*sources.emplace(key,std::make_shared<Entry>(Entry{std::make_shared<Source>(Source{std::move(id),std::move(path),std::move(mesh)})})).first->second;
@@ -206,7 +206,7 @@ std::shared_ptr<DrawingProjection> DrawingProjection::completed_source(const dra
     if(!view.output_source)return {};
     auto path=view.source_path;
     if(!path.empty()&&path.is_relative()&&!impl_->drawing_path.empty())path=impl_->drawing_path.parent_path()/path;
-    const auto found=impl_->sources.find({view.source_document_id,path.lexically_normal()});
+    const auto found=impl_->sources.find({view.source_document_id,path.lexically_normal(),view.explosion_id,view.explosion_step_id,view.before_explosion_step});
     if(found==impl_->sources.end()||!found->second->metadata_ready||
         !found->second->display||found->second->display->source()!=view.output_source)return {};
     auto result=std::make_shared<DrawingProjection>(nullptr,impl_->drawing_path);

@@ -1202,7 +1202,7 @@ void AssemblyWorkspaceWindow::edit_file_settings(bool sheet_metal) {
     }
     const auto id = workspace_.active_document_id(); DocumentToolData data;
     if (const auto* part = workspace_.open_part(id)) { const auto& d = part->session.document(); data.units = d.document_units; data.precision = d.document_precision;data.sheet_metal=zima::document::sheet_metal_defaults(d);data.manufacturing=d.manufacturing_tolerance; }
-    else if (const auto* assembly = workspace_.open_assembly(id)) { const auto& d = assembly->session.document(); data.units = d.document_units; data.precision = d.document_precision; }
+    else if (const auto* assembly = workspace_.open_assembly(id)) { const auto& d = assembly->session.document(); data.units = d.document_units; data.precision = d.document_precision; data.manufacturing=d.manufacturing_tolerance; }
     else return;
     auto* dialog = new FileSettingsDialog(std::move(data), [this, id](DocumentToolData values) {
         const auto change=zima::workspace::set_file_settings(workspace_,kernel_,id,{std::move(values.units),std::move(values.precision),values.sheet_metal,values.manufacturing});

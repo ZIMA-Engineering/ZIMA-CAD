@@ -98,7 +98,7 @@ void edit_drawing_view(drawing::DrawingDocument& document,const std::string& she
     if(!creating&&(accepted.description_rows!=found->description_rows||accepted.name!=found->name||accepted.show_caption!=found->show_caption)) {
         const auto geometry=[](const drawing::DrawingView& v) {
             return std::tie(v.source_document_id,v.source_path,v.parent_view_id,v.orientation,v.camera,v.projection_direction,
-                v.display_style,v.hidden_edge_style,v.tangent_edge_style,v.show_thread_leadins,v.x,v.y,v.scale,v.use_sheet_scale,v.inherit_parent_breaks,
+                v.display_style,v.hidden_edge_style,v.tangent_edge_style,v.show_thread_leadins,v.explosion_id,v.explosion_step_id,v.before_explosion_step,v.x,v.y,v.scale,v.use_sheet_scale,v.inherit_parent_breaks,
                 v.section_id,v.section_parent_id,v.hidden_hatch_components,v.breaks,v.crop,v.section_hatch_crops,
                 v.show_dimension_guides,v.dimension_guide_count,v.dimension_guide_offset,v.dimension_guide_spacing,
                 v.show_section_label,v.value_locks,v.detail_view,v.show_detail_boundary,v.show_detail_label,v.detail_label_position,
@@ -117,6 +117,7 @@ void edit_drawing_view(drawing::DrawingDocument& document,const std::string& she
         if(parent->id==accepted.id)throw DrawingOperationError("dependency_cycle","Drawing views contain a cyclic dependency.");
         if(!accepted.detail_view&&accepted.projection_direction==drawing::ProjectionDirection::None)invalid_view();
         accepted.source_document_id=parent->source_document_id;accepted.source_path=parent->source_path;
+        accepted.explosion_id=parent->explosion_id;accepted.explosion_step_id=parent->explosion_step_id;accepted.before_explosion_step=parent->before_explosion_step;
         if(accepted.detail_view)drawing::refresh_detail_view(accepted,*parent);else accepted.camera=drawing::projected_camera(parent->camera,accepted.projection_direction,sheet->projection_method);
         drawing::refresh_inherited_view_breaks(accepted,*parent);
     }
@@ -137,6 +138,7 @@ void edit_drawing_view(drawing::DrawingDocument& document,const std::string& she
         for(auto& child:sheet->views)if(child.parent_view_id==parent.id) {
             if(!refreshed.insert(child.id).second)throw DrawingOperationError("dependency_cycle","Drawing views contain a cyclic dependency.");
             child.source_document_id=parent.source_document_id;child.source_path=parent.source_path;
+            child.explosion_id=parent.explosion_id;child.explosion_step_id=parent.explosion_step_id;child.before_explosion_step=parent.before_explosion_step;
             if(child.detail_view)drawing::refresh_detail_view(child,parent);else child.camera=drawing::projected_camera(parent.camera,child.projection_direction,sheet->projection_method);
             drawing::refresh_inherited_view_breaks(child,parent);
             child.x+=dx;child.y+=dy;validate_drawing_view(child);

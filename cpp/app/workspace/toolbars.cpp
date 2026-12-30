@@ -768,8 +768,13 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     if(cfd||other_analysis) {
         if(active_application_==ApplicationMode::Simulations) {
             add_command(selection_action_);
-            if(workspace_.open_assembly(workspace_.active_document_id()))
+            if(workspace_.open_assembly(workspace_.active_document_id())) {
+                auto* explosion=findChild<QAction*>("createExplosionAction");
+                explosion->setText(tr("Create exploded view"));
+                explosion->setEnabled(!properties_dialog_&&workspace_.active_document_id()==workspace_.displayed_document_id());
+                add_command(explosion);
                 add_command(application_actions_[static_cast<std::size_t>(ApplicationMode::Mechanisms)]);
+            }
             for(auto mode:{ApplicationMode::Fem,ApplicationMode::Cfd})
                 add_command(application_actions_[static_cast<std::size_t>(mode)]);
             add_group_separator();

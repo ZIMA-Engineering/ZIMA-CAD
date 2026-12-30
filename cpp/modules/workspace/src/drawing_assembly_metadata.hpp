@@ -20,7 +20,8 @@ struct AssemblyDrawingMetadata {
     }
 };
 std::pair<std::string,kernel::ViewerMesh> read_projection_source(
-    const Workspace*,const std::filesystem::path&,const std::string&,AssemblyDrawingMetadata*);
+    const Workspace*,const std::filesystem::path&,const std::string&,AssemblyDrawingMetadata*,
+    const drawing::DrawingView* view=nullptr);
 std::vector<drawing::ModelAnnotationSource> projection_annotations(
     const Workspace*,const std::string&,const std::filesystem::path&,
     const document::NativeReadCapture*,const AssemblyDrawingMetadata*);

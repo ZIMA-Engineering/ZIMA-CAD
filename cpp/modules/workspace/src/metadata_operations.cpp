@@ -93,7 +93,8 @@ document::UserParameterData user_parameters(const Workspace& live,const std::str
 document::FileSettingsData file_settings(const Workspace& live,const std::string& id) {
     return metadata_detail::read(live,id,[](const auto& doc){
         document::FileSettingsData result{doc.document_units,doc.document_precision};
-        if constexpr(std::is_same_v<std::decay_t<decltype(doc)>,document::PartDocument>){result.sheet_metal=document::sheet_metal_defaults(doc);result.manufacturing=doc.manufacturing_tolerance;}
+        if constexpr(std::is_same_v<std::decay_t<decltype(doc)>,document::PartDocument>)result.sheet_metal=document::sheet_metal_defaults(doc);
+        result.manufacturing=doc.manufacturing_tolerance;
         return result;
     });
 }
@@ -147,6 +148,7 @@ SettingsChange set_file_settings(Workspace& live,const kernel::OcctKernel& kerne
     }
     if(auto* assembly=live.open_assembly(id)) {
         auto next=assembly->session.document();convert_relation_units(next,values.units);next.document_units=std::move(values.units);next.document_precision=std::move(values.precision);
+        if(values.manufacturing)next.manufacturing_tolerance=*values.manufacturing;
         const bool calculate=precision_changed && !next.cuts.empty();
         if(calculate)calculate_resolved_assembly_cuts(kernel,next,false,&live);
         assembly->session.commit(std::move(next));return {true,calculate};

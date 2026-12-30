@@ -3829,7 +3829,8 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     document.sections=zima::document::parse_sections(root.value("sections",nlohmann::json::array()).dump());
     document.renders=root.at("renders").get<std::vector<zima::document::RenderScene>>();
     zima::document::validate_render_scenes(document.renders);
-    if(conversion.source_version>=86&&root.contains("tolerances"))zima::document::load_tolerances(root.at("tolerances").dump(),document.tolerance_studies,nullptr);
+    if(conversion.source_version>=87)document.exploded_views=read_explosions(root.at("explosions").dump());
+    if(conversion.source_version>=86&&root.contains("tolerances"))zima::document::load_tolerances(root.at("tolerances").dump(),document.tolerance_studies,conversion.source_version>=87?&document.manufacturing_tolerance:nullptr);
     document.measurements=zima::document::parse_measurements(root.value("measurements",nlohmann::json::array()).dump());
     document.symbol_annotations=symbols::placements_from_json(root.value("symbol_annotations",nlohmann::json::array()));
     document.dimension_layouts=zima::document::dimension_layouts_from_json(root.value("dimension_layouts",nlohmann::json::array()));
@@ -4221,7 +4222,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 86},
+        {"format", "zima-cad-cpp"}, {"format_version", exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?86:87},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4254,7 +4255,8 @@ nlohmann::json AssemblyDocument::serialized(
         {"operation_geometries",std::move(operation_geometries)},
         {"dependencies", std::move(dependencies_json)},
     };
-    if(!tolerance_studies.empty())root["tolerances"]=nlohmann::json::parse(zima::document::store_tolerances(tolerance_studies,nullptr));
+    if(root.at("format_version")==87)root["explosions"]=nlohmann::json::parse(store_explosions(exploded_views));
+    if(!tolerance_studies.empty()||root.at("format_version")==87)root["tolerances"]=nlohmann::json::parse(zima::document::store_tolerances(tolerance_studies,root.at("format_version")==87?&manufacturing_tolerance:nullptr));
     if(!component_sets.empty())root["component_sets"]=detail::save_sets(*this);
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
     if(!frame_copy_sources.empty())root["frame_copy_sources"]=frame_copy_sources;
@@ -4279,7 +4281,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "72"},
+        {"format_version", exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?"72":"73"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},
@@ -4407,6 +4409,36 @@ void DependencyGraph::add_dependency(
         throw std::invalid_argument("Assembly dependency would create a cycle");
     }
     edges_[owner_document_id].insert(dependency_document_id);
+}
+
+AssemblyDocument exploded_display(const AssemblyDocument& d,const std::string& id,
+        const std::string& step,bool before) {
+    auto v=std::ranges::find(d.exploded_views,id,&ExplodedView::id);
+    if(v==d.exploded_views.end())throw std::invalid_argument("Missing exploded view.");
+    auto end=v->steps.size();
+    if(!step.empty()) {
+        auto s=std::ranges::find(v->steps,step,&ExplosionStep::id);
+        if(s==v->steps.end())throw std::invalid_argument("Missing explosion step.");
+        end=std::size_t(s-v->steps.begin())+(before?0:1);
+    }
+    const auto state=ExplosionPlayer(d,*v).sample(double(end));
+    auto out=d;
+    for(std::size_t i=0;i<out.components.size();++i) {
+        auto& c=out.components[i];
+        c.visible=state.visible[i];
+        const auto& delta=state.poses[i];
+        if(delta==kernel::RigidTransform{})continue;
+        auto& p=c.placement;
+        auto t=delta.point({p.x,p.y,p.z});
+        p.x=t.x;p.y=t.y;p.z=t.z;
+        if(delta.rotation!=kernel::RigidTransform{}.rotation) {
+            RotationMatrix change{};
+            for(int r=0;r<3;++r)for(int col=0;col<3;++col)
+                change.value[r][col]=delta.rotation[3*r+col];
+            set_placement_rotation(p,multiply(change,placement_rotation(p)));
+        }
+    }
+    return out;
 }
 
 }  // namespace zima::assembly

@@ -1848,6 +1848,13 @@ DimensionEvaluation evaluate_drawing_dimension(const DrawingView &view, const Dr
             }
         return result;
     };
+    if(!view.explosion_id.empty()) {
+        // Preserve the assembled measurement and layouts without displaying
+        // or overwriting them with the presentation spacing.
+        result.state=MeasurementState::Hidden;
+        result.message="Dimensions require an assembled view.";
+        return result;
+    }
     if (d.view_id != view.id || d.attachments.empty())
         return missing("Vyberte geometrické vazby kóty.");
     if(std::ranges::any_of(d.attachments,[&](const auto& a){return a.reference.semantic_key.starts_with(detail::cylinder_diameter_prefix)&&

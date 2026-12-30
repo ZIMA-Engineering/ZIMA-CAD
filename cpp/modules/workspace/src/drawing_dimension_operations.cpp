@@ -145,6 +145,7 @@ bool edit_drawing_dimension(drawing::DrawingDocument& doc,const std::string& she
         throw DrawingOperationError("dimension_not_found","The measured drawing dimension does not exist.");
     const auto view=std::ranges::find(sheet->views,value.view_id,&drawing::DrawingView::id);
     if(view==sheet->views.end())throw DrawingOperationError("view_not_found","The dimension view must belong to its drawing sheet.");
+    if(!view->explosion_id.empty())throw DrawingOperationError("exploded_dimension","Dimensions require an assembled view.");
     drawing::validate_drawing_dimension(value);
     const auto evaluation=drawing::evaluate_drawing_dimension(*view,value);
     if(evaluation.state==drawing::MeasurementState::Unresolved)

@@ -193,7 +193,7 @@ class ToleranceDialog final: public ui::PropertiesSubWindow {
             refs_[2].reset();refs_[3].reset();extra_.reset();gap_->clear();
             eyes_[2]->setChecked(false);eyes_[3]->setChecked(false);
         }else if(source_->currentIndex()>=2)t=catalogue_.values.at(source_->currentIndex()-2).term;
-        else t.name=tr("Member %1").arg(study_.terms.size()+1).toStdString();
+        else t.name=(tr("Member")+" "+QString::number(study_.terms.size()+1)).toStdString();
         study_.terms.push_back(t);active_=-1;rebuild();
         rows_->setCurrentCell(rows_->rowCount()-1,t.source=="manual"?Name:Factor);rows_->scrollToBottom();
     }
@@ -617,6 +617,7 @@ int AssemblyWorkspaceWindow::verify_tolerance_ui(const std::filesystem::path& di
             QApplication::processEvents();
             const auto id=workspace_.displayed_document_id();
             if(part)check(workspace_.open_part(id)->session.document().manufacturing_tolerance.grade=="m",__LINE__);
+            else check(workspace_.open_assembly(id)->session.document().manufacturing_tolerance.grade=="m",__LINE__);
             const auto before=stamp(workspace_,id);
             auto* action=findChild<QAction*>("toleranceAnalysisAction");check(action&&action->isEnabled(),__LINE__);action->trigger();
             QApplication::processEvents();auto* d=tolerance_dialog_.data();check(d,__LINE__);
@@ -642,7 +643,7 @@ int AssemblyWorkspaceWindow::verify_tolerance_ui(const std::filesystem::path& di
             tolerance_dialog_->reject();check(stamp(workspace_,id)==after,__LINE__);
             qInfo("Tolerance dialog PASS: %s",part?"Part":"Assembly");
         }
-        return 0;
+        return verify_explosion_ui(directory);
     }catch(const std::exception& e){qWarning("Tolerance dialog failed: %s",e.what());return 1;}
 }
 }

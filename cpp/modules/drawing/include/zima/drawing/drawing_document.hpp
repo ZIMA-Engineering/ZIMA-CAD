@@ -257,6 +257,8 @@ struct DrawingView {
     std::shared_ptr<const MeasurementGeometry> measurement_geometry=
         share_measurement_geometry({});
     std::set<std::string> value_locks;
+    std::string explosion_id, explosion_step_id;
+    bool before_explosion_step{};
 };
 
 void refresh_view_geometry(DrawingView&, const zima::kernel::ViewerMesh&);
@@ -518,6 +520,7 @@ struct TitleBlockContext {
     std::map<std::string,std::map<std::string,std::string>> parameter_labels;
     std::vector<std::string> parameter_order;
     std::string length_unit;
+    std::string manufacturing_tolerance;
 };
 
 struct TitleBlockTextTarget {

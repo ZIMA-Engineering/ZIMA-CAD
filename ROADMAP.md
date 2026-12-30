@@ -1,5 +1,35 @@
 # ZIMA-CAD Roadmap
 
+## Simulations and assembly documentation, 2026-12-30
+
+- [x] Add named exploded views to Simulations. Suggest directions from Part
+  types and placement, then edit the base, ordered groups, visibility,
+  locks, axis, pivot, travel, turns and duration. Persist motion against
+  first-level occurrence IDs. Each subassembly moves as a rigid unit.
+- [x] Play the presentation forward or in reverse, pause, stop, change speed,
+  scrub, step, or isolate the active group. Use temporary rigid transforms and
+  leave the assembled positions and mate definitions unchanged.
+- [x] Let a Drawing view reference the assembled state, a named explosion
+  or a stable step before or after its motion. Keep the assembled BOM and
+  position numbering. Suppress dimensions on exploded views and reject new
+  measurements of display spacing. Preserve existing dimension definitions.
+- [ ] Add assembly-specific roles, a transparent context, individual visibility
+  eyes, stored cameras and editable trails. Measure large-assembly performance
+  in two independent editors. Test all nested bodies during collision checks.
+- [ ] Use thread hand, pitch, starts and engagement to unwind a fastener before
+  straight withdrawal. Preserve complete revolutions in reverse playback.
+  Test ten turns for a single-start M10 × 1.5 with 15 mm of engagement.
+- [ ] Search disassembly backwards with alternative paths, locked constraints,
+  cancellation and time limits. Verify reversible assembly and swept paths,
+  including intermediate collisions. Report unresolved motion explicitly.
+  Keep display spacing independent of removal distance. Reuse calculated
+  geometry during playback and measure interaction time on large assemblies.
+- [ ] Exercise balloon contacts after step reordering, add per-view trails
+  and generate illustrated assembly instructions. Evaluate tool access later.
+- [ ] Reuse the player for **welding simulation** with tack operations, weld
+  order, torch travel, progressive bead display, workpiece rotation and
+  per-step visibility. Treat thermal and distortion analysis separately.
+
 ## Development checklist, 2026-12-28
 
 - [x] Allow Assembly Mirror and Pattern to track membership of a frame, including newly confirmed profiles. Convert the selection to individual members on Dissolve.

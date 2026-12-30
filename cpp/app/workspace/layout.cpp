@@ -2190,7 +2190,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         active_file_manager_=nullptr;active_preview_=nullptr;
         if(browser_stack_)browser_stack_->hide();
         if(file_manager_stack_)file_manager_stack_->hide();
-        if(!tolerance_dialog_.isNull()&&properties_dialog_)properties_dialog_->reject();
+        if((!tolerance_dialog_.isNull()||explosion_dialog_)&&properties_dialog_)properties_dialog_->reject();
         if(measurement_dialog_)measurement_dialog_->reject();
         if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==workspace_.displayed_document_id())tabs_->setCurrentIndex(i);return;}
         remember_document_camera();
@@ -2917,6 +2917,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     findChild<QAction*>("combinedPressureAction")->trigger();
                 return;
             }
+            if(role=="exploded-view"){show_explosion(item->data(0,Qt::UserRole).toString().toStdString());return;}
             if(role=="document-simulations"){activate_assembly_group(item);return;}
             if(role=="part-body"&&!section_dialog_&&path.empty()&&
                workspace_.active_document_id()==workspace_.displayed_document_id()) {
@@ -3105,7 +3106,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     return;
                 }
             }
-            if(tolerance_menu(item,position)||measurement_context_menu(item,position)||section_context_menu(item,position))return;
+            if(explosion_menu(item,position)||tolerance_menu(item,position)||measurement_context_menu(item,position)||section_context_menu(item,position))return;
             if(item&&item->data(0,Qt::UserRole+3)=="assembly-construction"&&item->parent()&&
                item->parent()->data(0,Qt::UserRole+3)=="mechanism-definition") {
                 if(properties_dialog_||!active_sketch_id_.empty()||
@@ -3597,8 +3598,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                     family->setObjectName("treeFamilyTableAction");
                     family->setEnabled(!is_part_family_member(workspace_,workspace_.displayed_document_id()));
                 }
+                QAction* manufacturing{};
+                if(workspace_.open_assembly(workspace_.displayed_document_id())) {
+                    manufacturing=menu.addAction(resource_icon("tolerance-analysis"),tr("Manufacturing tolerances"));
+                    manufacturing->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());
+                }
                 const auto* selected=exec_tree_menu(menu,item,position);
-                if (selected == parameters)
+                if (manufacturing&&selected==manufacturing)show_manufacturing_tolerance();
+                else if (selected == parameters)
                     edit_parameters_for_document(workspace_.displayed_document_id());
                 else if(selected==family)
                     edit_family_table_for_document(workspace_.displayed_document_id());

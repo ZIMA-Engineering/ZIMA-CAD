@@ -685,6 +685,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
     auto identifiers = dimension_identifiers;
     identifiers.synchronize(dimension_parameters());
     root["dimension_identifiers"] = nlohmann::json::parse(identifiers.serialized());
+    bool has_explosions=false;
     root["sheets"] = nlohmann::json::array();
     std::unordered_set<std::string> ids;
     for (const auto& sheet : sheets) {
@@ -802,6 +803,10 @@ void DrawingDocument::save(const std::filesystem::path& path,
             for(const auto& row:view.description_rows)item["description_rows"].push_back({
                 {"kind",int(row.kind)},{"visible",row.visible},{"text",row.text},{"height",row.height},{"color",row.color}});
             for(const auto& [id,offsets]:view.section_marker_offsets)for(double offset:offsets)if(!std::isfinite(offset))throw std::runtime_error("Invalid section marker offset");
+            if(!view.explosion_id.empty()) {
+                item["explosion"]={{"id",view.explosion_id},{"step",view.explosion_step_id},{"before",view.before_explosion_step}};
+                has_explosions=true;
+            }
             validate_view_crop(view);item["crop"]=nullptr;item["show_thread_leadins"]=view.show_thread_leadins;
             if(view.crop){auto& crop=item["crop"];crop={{"shape",int(view.crop->shape)},{"anchor",{view.crop->anchor.x,view.crop->anchor.y}},{"points",nlohmann::json::array()}};for(auto p:view.crop->points)crop["points"].push_back({p.x,p.y});}
             item["detail_view"]=view.detail_view;
@@ -892,7 +897,7 @@ void DrawingDocument::save(const std::filesystem::path& path,
         // C++ drawing model has no Python entity fields, so its complete payload
         // lives in the ordinary param.* namespace.
         stream << "[Document]\n"
-               << "format_version=22\n"
+               << (has_explosions?"format_version=23\n":"format_version=22\n")
                << "type=drawing\n"
                << "document_id=" << root.at("document_id").get<std::string>() << "\n"
                << "name=" << root.at("name").get<std::string>() << "\n"
@@ -1001,7 +1006,7 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
     const auto document_section = ini.find("Document");
     if (document_section == ini.end() ||
         document_section->second.find("format_version") == document_section->second.end() ||
-        document_section->second.at("format_version") != "22" ||
+        (document_section->second.at("format_version") != "22" && document_section->second.at("format_version") != "23") ||
         document_section->second.find("type") == document_section->second.end() ||
         document_section->second.at("type") != "drawing")
         throw std::runtime_error("Unsupported Drawing document format");
@@ -1154,6 +1159,15 @@ DrawingDocument detail::read_drawing_payload(const std::filesystem::path& path,d
                 for(const auto& row:item.at("description_rows"))view.description_rows.push_back({
                     static_cast<ViewDescriptionKind>(row.at("kind").get<int>()),row.at("visible").get<bool>(),
                     row.at("text").get<std::string>(),row.at("height").get<double>(),row.at("color").get<std::string>()});
+            }
+            if(item.contains("explosion")) {
+                const auto& e=item.at("explosion");
+                view.explosion_id=e.at("id").get<std::string>();
+                view.explosion_step_id=e.at("step").get<std::string>();
+                view.before_explosion_step=e.at("before").get<bool>();
+                if(document_section->second.at("format_version")!="23"||view.explosion_id.empty()||
+                   (view.explosion_step_id.empty()&&view.before_explosion_step))
+                    throw std::runtime_error("Invalid exploded view.");
             }
             view.show_thread_leadins=item.value("show_thread_leadins",false);
             if(item.contains("crop")&&!item.at("crop").is_null()){
@@ -1490,6 +1504,7 @@ std::string resolve_title_block_text(
         // (including individual BOM rows) supplies its own units.
         const bool blank_inch=context.length_unit.empty()&&!context.has_bom_row&&
             context.file_stem.empty()&&sheet.title_block_variant.starts_with("ze-title-block-in-variant-");
+        if (token == "document.manufacturing_tolerance") { resolved << context.manufacturing_tolerance; continue; }
         if (token == "document.length_unit") { resolved << (blank_inch?"in":context.length_unit); continue; }
         if (token == "document.mass_unit") { resolved << (blank_inch?"lb":context.mass_unit); continue; }
         if (token == "sheet.format") {

@@ -277,7 +277,17 @@ std::pair<std::string,kernel::ViewerMesh> read_drawing_source(const Workspace* l
     return detail::read_projection_source(live,path,expected,nullptr);
 }
 std::pair<std::string,kernel::ViewerMesh> detail::read_projection_source(const Workspace* live,
-        const std::filesystem::path& path,const std::string& expected,AssemblyDrawingMetadata* metadata) {
+        const std::filesystem::path& path,const std::string& expected,AssemblyDrawingMetadata* metadata,
+        const drawing::DrawingView* view) {
+    const auto assembly_source=[&](const assembly::AssemblyDocument& doc,const std::filesystem::path& file){
+        if(!view||view->explosion_id.empty())return drawing_assembly_mesh(doc,live,file,metadata);
+        try {
+            auto display=assembly::exploded_display(doc,view->explosion_id,view->explosion_step_id,view->before_explosion_step);
+            return drawing_assembly_mesh(display,live,file,metadata);
+        }catch(const std::invalid_argument&) {
+            throw DrawingOperationError("explosion_reference","The exploded view, step or component is missing.");
+        }
+    };
     const auto checked=[&](std::string id,kernel::ViewerMesh mesh){
         if(!expected.empty()&&id!=expected)throw DrawingOperationError("source_identity","The drawing source file belongs to a different document.");
         // Drawing symbols have their own Show/Erase annotation contract. The
@@ -286,6 +296,7 @@ std::pair<std::string,kernel::ViewerMesh> detail::read_projection_source(const W
         return std::pair{std::move(id),std::move(mesh)};
     };
     const auto part_source=[&](const Workspace& source,const std::string& id) {
+        if(view&&!view->explosion_id.empty())throw DrawingOperationError("explosion_reference","The exploded view, step or component is missing.");
         auto mesh=source.authoritative_viewer_mesh(id);
         detail::prepare_sheet_drawing_seams(source.open_part(id)->session.document(),mesh);
         document::figure::hide_facets(mesh,source.open_part(id)->session.document(),true);
@@ -299,9 +310,9 @@ std::pair<std::string,kernel::ViewerMesh> detail::read_projection_source(const W
                 Workspace source;source.add_part(std::move(member),std::move(cache),base->path);
                 return part_source(source,expected);
             }
-            if(const auto* base=live->open_assembly(*open))return checked(expected,drawing_assembly_mesh(family_assembly_source(base->session.document(),expected),live,base->path));
+            if(const auto* base=live->open_assembly(*open))return checked(expected,assembly_source(family_assembly_source(base->session.document(),expected),base->path));
         }
-        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,drawing_assembly_mesh(assembly->session.document(),live,assembly->path,metadata));return part_source(*live,*open);}
+        if(open && (expected.empty()||*open==expected)){if(!live->open_part(*open)&&!live->open_assembly(*open))throw DrawingOperationError("unsupported_document","Drawing sources must be Parts or Assemblies.");if(const auto* assembly=live->open_assembly(*open))return checked(*open,assembly_source(assembly->session.document(),assembly->path));return part_source(*live,*open);}
     }
     auto ext=path.extension().string();std::ranges::transform(ext,ext.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
     if(ext==".prtz"){
@@ -314,7 +325,7 @@ std::pair<std::string,kernel::ViewerMesh> detail::read_projection_source(const W
         Workspace source;source.add_part(std::move(part),std::move(boundaries),path);
         return part_source(source,id);
     }
-    if(ext==".asmz"){const auto assembly=read_family_assembly(live,path,expected);return checked(assembly.document_id,drawing_assembly_mesh(assembly,live,path));}
+    if(ext==".asmz"){const auto assembly=read_family_assembly(live,path,expected);return checked(assembly.document_id,assembly_source(assembly,path));}
     throw DrawingOperationError("unsupported_format","Drawing sources must be native prtz or asmz files.");
 }
 }

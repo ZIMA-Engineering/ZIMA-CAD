@@ -486,6 +486,9 @@ void AssemblyWorkspaceWindow::create_actions() {
     application_actions_[0]->setChecked(true);
 
     applications->addSeparator();
+    auto* explosion=new QAction(resource_icon("exploded-view"),tr("Create exploded view"),this);
+    explosion->setObjectName("createExplosionAction");
+    connect(explosion,&QAction::triggered,this,[this]{show_explosion();});
     auto* loads=new QAction(resource_icon("cfd"),tr("Combined pressure loads"),this);
     loads->setObjectName("combinedPressureAction");
     connect(loads,&QAction::triggered,this,[this] {

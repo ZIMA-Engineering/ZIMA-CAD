@@ -176,6 +176,9 @@ struct DrawingSourceChoice {
     QString name;
     bool evaluated{true};
     std::vector<zima::document::NamedView> named_views;
+    struct State {QString name;std::string explosion,step;bool before{};};
+    std::shared_ptr<std::vector<State>> states;
+
 };
 std::vector<DrawingSourceChoice> family_source_choices(const zima::workspace::Workspace*,
     const std::string&,const std::filesystem::path&);
@@ -284,10 +287,24 @@ std::vector<DrawingSourceChoice> family_source_choices(const zima::workspace::Wo
     auto root=requested.substr(0,requested.find(":family:"));
     if(root.empty()&&live)if(const auto open=live->document_id_for_path(path))root=open->substr(0,open->find(":family:"));
     const auto append=[&](const auto& model,const auto& source_path) {
+        auto first=result.size();
         const auto views=zima::document::parse_named_views(model.named_views);
         result.push_back({model.document_id,source_path,QString::fromStdString(model.name)+" — "+QObject::tr("Výchozí (nativní)"),true,views});
         for(const auto& row:zima::document::parse_family_table(model.family_table).instances)
             result.push_back({model.document_id+":family:"+row.id,source_path,QString::fromStdString(row.name),model.family.evaluated.contains(row.id),views});
+        if constexpr(requires{model.exploded_views;}) {
+            auto states=std::make_shared<std::vector<DrawingSourceChoice::State>>();
+            for(const auto& v:model.exploded_views) {
+                auto name=QString::fromStdString(v.name);
+                states->push_back({name,v.id,{}});
+                for(auto& step:v.steps) {
+                    auto title=QString::fromStdString(step.name);
+                    states->push_back({name+" · "+QObject::tr("Before %1").arg(title),v.id,step.id,true});
+                    states->push_back({name+" · "+QObject::tr("After %1").arg(title),v.id,step.id,false});
+                }
+            }
+            for(;first<result.size();++first)result[first].states=states;
+        }
     };
     if(live) {
         if(const auto* part=live->open_part(root)){append(part->session.document(),part->path);return result;}
@@ -464,6 +481,12 @@ public:
         auto* appearance=group(tr("Zobrazení a čáry"));
         field(appearance,0,0,tr("Zobrazení"),display_);field(appearance,0,1,tr("Tečné hrany"),tangent_style_);
         thread_leadins_=new QCheckBox(tr("Zobrazit kružnice náběhu závitu"),content);thread_leadins_->setObjectName("drawingThreadLeadins");thread_leadins_->setChecked(value_.show_thread_leadins);appearance->addWidget(thread_leadins_,2,0,1,3);connect(thread_leadins_,&QCheckBox::toggled,this,[this]{preview_values();});
+        explosion_=new QComboBox(content);explosion_->setObjectName("drawingExplosion");
+        explosion_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        explosion_->setMinimumContentsLength(18);
+        appearance->addWidget(explosion_,3,0,1,3);
+        refresh_explosions();
+        connect(explosion_,&QComboBox::currentIndexChanged,this,[this]{preview_values();});
         auto* placement=group(tr("Měřítko a poloha na listu"));
         field(placement,0,0,tr("Měřítko"),scale_mode_);field(placement,0,1,tr("Hodnota"),scale_);
         field(placement,1,0,tr("X [mm]"),x_);field(placement,1,1,tr("Y [mm]"),y_);
@@ -499,7 +522,7 @@ public:
         form->activate();
         const int chrome=std::max(0,minimumSizeHint().height()-scroll->minimumHeight());
         set_initial_size({800,content->sizeHint().height()+chrome+2*scroll->frameWidth()});
-        connect(source_,&QComboBox::currentIndexChanged,this,[this]{refresh_named_orientations();load_sections({});});
+        connect(source_,&QComboBox::currentIndexChanged,this,[this]{refresh_explosions();refresh_named_orientations();load_sections({});});
         connect(section_,&QComboBox::currentIndexChanged,this,[this]{set_section_components();preview_values();});
         components_->changed=[this]{preview_values();};
         connect(marker_table_,&QTableWidget::itemChanged,this,[this]{preview_values();});
@@ -554,6 +577,13 @@ public:
         result.tangent_edge_style=static_cast<zima::drawing::TangentEdgeStyle>(tangent_style_->currentIndex());
         if (const int i = source_->currentIndex(); i>=0 && i<static_cast<int>(sources_.size())) {
             result.source_document_id = sources_[i].id; result.source_path = sources_[i].path;
+            const int pos=explosion_->currentIndex();
+            if(pos==0) {
+                result.explosion_id.clear();result.explosion_step_id.clear();result.before_explosion_step=false;
+            }else if(pos>0&&sources_[i].states&&pos<=int(sources_[i].states->size())){
+                auto& s=sources_[i].states->at(pos-1);
+                result.explosion_id=s.explosion;result.explosion_step_id=s.step;result.before_explosion_step=s.before;
+            }
         }
         result.orientation = value_.orientation;
         result.display_style = static_cast<zima::drawing::DisplayStyle>(display_->currentIndex());
@@ -593,7 +623,7 @@ private:
             v.x,v.y,v.scale,v.use_sheet_scale,static_cast<int>(v.display_style),static_cast<int>(v.hidden_edge_style),
             static_cast<int>(v.tangent_edge_style),v.show_thread_leadins,v.show_caption,v.show_section_label,
             v.show_dimension_guides,v.dimension_guide_count,v.dimension_guide_offset,v.dimension_guide_spacing,
-            descriptions,v.value_locks,v.section_id,document::serialize_sections(v.section_markers),
+            v.explosion_id,v.explosion_step_id,v.before_explosion_step,descriptions,v.value_locks,v.section_id,document::serialize_sections(v.section_markers),
             document::serialize_sections(v.section_snapshot?std::vector{*v.section_snapshot}:std::vector<document::SectionDefinition>{}),
             v.hidden_hatch_components,breaks,v.inherit_parent_breaks,crop(v.crop),hatch}).dump();
     }
@@ -672,6 +702,26 @@ private:
     }
     QLineEdit* name_{};
     ViewDescriptionFields* descriptions_{};
+    QComboBox* explosion_{};
+    void refresh_explosions() {
+        QSignalBlocker block(explosion_);
+        explosion_->clear();explosion_->addItem(tr("Assembled"));
+        int i=source_->currentIndex(),selected=0;
+        if(i>=0&&i<int(sources_.size())) {
+            auto& src=sources_[i];
+            if(src.states)for(const auto& s:*src.states) {
+                explosion_->addItem(s.name);
+                if(value_.explosion_id==s.explosion&&value_.explosion_step_id==s.step&&value_.before_explosion_step==s.before)
+                    selected=explosion_->count()-1;
+            }
+            if(!selected&&value_.source_document_id==src.id&&!value_.explosion_id.empty()){
+                selected=explosion_->count();explosion_->addItem(tr("The exploded view, step or component is missing."));
+            }
+        }
+        explosion_->setVisible(explosion_->count()>1);
+        explosion_->setEnabled(value_.parent_view_id.empty());
+        explosion_->setCurrentIndex(selected);
+    }
     QCheckBox* caption_{};QCheckBox* thread_leadins_{};
     QComboBox *source_{}, *orientation_{}, *display_{}, *scale_mode_{}, *tangent_style_{};
     QDoubleSpinBox *scale_{}, *x_{}, *y_{};
@@ -1298,6 +1348,7 @@ public:
         }
         hovered_annotation_.reset();
         if(dimension_command_&&(dimension_command_->entering()||dimension_command_->offers_symmetry())&&sheet_)for(const auto& view:sheet_->views){
+            if(!view.explosion_id.empty())continue;
             if(!dimension_command_->value().view_id.empty()&&dimension_command_->value().view_id!=view.id)continue;
             if(view.crop&&!drawing_render::crop_screen_path(view,raw_view_origin(view),canvas_zoom()*view.scale).contains(point))continue;
             const double scale=canvas_zoom()*view.scale;
@@ -3279,7 +3330,7 @@ void DrawingWindow::show_view_properties(zima::drawing::DrawingView view, bool c
     const auto geometry_key=[](const drawing::DrawingView& value){
         const auto& c=value.camera;
         const auto number=[](double x){return std::bit_cast<std::uint64_t>(x);};
-        return nlohmann::json::array({value.source_document_id,document::path_to_utf8(value.source_path),
+        return nlohmann::json::array({value.source_document_id,document::path_to_utf8(value.source_path),value.explosion_id,value.explosion_step_id,value.before_explosion_step,
             number(c.horizontal.x),number(c.horizontal.y),number(c.horizontal.z),number(c.vertical.x),number(c.vertical.y),number(c.vertical.z),number(c.depth.x),number(c.depth.y),number(c.depth.z),
             value.section_id,document::serialize_sections(value.section_snapshot?std::vector{*value.section_snapshot}:std::vector<document::SectionDefinition>{})}).dump();
     };
@@ -3390,6 +3441,7 @@ void DrawingWindow::create_projected_view() {
         view.scale=parent_copy.scale; view.use_sheet_scale=parent_copy.use_sheet_scale;
         view.display_style=parent_copy.display_style;
         view.hidden_edge_style=parent_copy.hidden_edge_style;view.tangent_edge_style=parent_copy.tangent_edge_style;
+        view.explosion_id=parent_copy.explosion_id;view.explosion_step_id=parent_copy.explosion_step_id;view.before_explosion_step=parent_copy.before_explosion_step;
         view.show_thread_leadins=parent_copy.show_thread_leadins;view.show_caption=parent_copy.show_caption;
         view.description_rows=parent_copy.description_rows;
         view.show_section_label=parent_copy.show_section_label;view.show_dimension_guides=parent_copy.show_dimension_guides;

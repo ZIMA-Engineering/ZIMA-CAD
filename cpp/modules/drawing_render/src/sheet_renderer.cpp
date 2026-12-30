@@ -484,6 +484,7 @@ void SheetRenderer::paint_sheet(QPainter& painter,double zoom,QPointF origin,boo
                 painter.restore();
             }
             for(const auto& stored:view->model_annotations){
+                if(!view->explosion_id.empty()&&stored.kind==drawing::ModelAnnotationKind::Dimension)continue;
                 const auto item=drawing::project_model_annotation(*view,stored);
                 const auto id=model_annotation_key(item.source);const bool offered=!printing&&model_pick_&&preview_&&view->id==preview_->id&&model_offered_.contains(id);
                 if(!item.visible&&!offered)continue;

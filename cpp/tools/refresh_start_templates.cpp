@@ -3094,6 +3094,7 @@ int main(int argc,char** argv){try{
     for(const auto* name:{"START_ASSEMBLY_mm.asmz","START_ASSEMBLY_in.asmz"}) {
     const auto path=root/name;auto assembly=assembly::AssemblyDocument::load(path);
     if(!assembly.components.empty())throw std::runtime_error("Start Assembly must have no components");
+    if(assembly.manufacturing_tolerance.grade.empty())assembly.manufacturing_tolerance.grade="m";
     assembly.save(path);static_cast<void>(assembly::AssemblyDocument::load(path));
     }
     if(argc==2&&std::string_view(argv[1])=="--all-factory") {

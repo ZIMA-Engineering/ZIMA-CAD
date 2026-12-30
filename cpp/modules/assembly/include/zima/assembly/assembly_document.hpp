@@ -4,6 +4,7 @@
 #include <zima/document/measurement_record.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <zima/document/tolerance_study.hpp>
+#include <zima/assembly/exploded_view.hpp>
 #include <zima/kernel/appearance.hpp>
 #include <zima/kernel/stable_id.hpp>
 #include <zima/document/section.hpp>
@@ -516,6 +517,8 @@ public:
     std::vector<zima::document::RenderScene> renders;
     std::vector<zima::kernel::SavedMeasurement> measurements;
     std::vector<zima::document::ToleranceStudy> tolerance_studies;
+    std::vector<ExplodedView> exploded_views;
+    zima::document::ManufacturingTolerance manufacturing_tolerance;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<zima::kernel::DimensionLayoutEntry> dimension_layouts;
     std::vector<PartOccurrence> components;

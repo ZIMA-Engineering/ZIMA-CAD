@@ -158,6 +158,7 @@ public:
         delete_part_object(object_id,kind);
     }
 
+    int verify_explosion_ui(const std::filesystem::path&);
     int verify_tolerance_ui(const std::filesystem::path&);
 private:
     bool closing_{};
@@ -178,6 +179,10 @@ private:
     bool end_tolerance_entry();
     bool tolerance_menu(QTreeWidgetItem*,const QPoint&);
     void show_manufacturing_tolerance();
+    void show_explosion(const std::string& id={});
+    void append_explosion_rows(QTreeWidgetItem*);
+    bool explosion_menu(QTreeWidgetItem*,const QPoint&);
+    QPointer<QDialog> explosion_dialog_;
     void append_tolerance_rows(QTreeWidgetItem*);
     QAction* measure_action_{};
     QAction* sketch_offset_action_{};

@@ -143,6 +143,8 @@ bool set_drawing_annotation_visibility(drawing::DrawingDocument& document,const 
             target=&item;
         }
         if(!target)throw DrawingOperationError("annotation_not_found","The drawing annotation does not exist.");
+        if(!view->explosion_id.empty()&&target->kind==drawing::ModelAnnotationKind::Dimension)
+            throw DrawingOperationError("exploded_dimension","Dimensions require an assembled view.");
         if(target->visible==value.visible)continue;
         if(target->unresolved)throw DrawingOperationError("unresolved_reference","An unresolved drawing annotation cannot change visibility.");
         changes.emplace_back(target,value.visible);

@@ -552,6 +552,8 @@ deserialize_model_annotations(const std::string &value) {
 }
 ShowEraseSession::ShowEraseSession(const DrawingView &view)
     : initial_(view.model_annotations) {
+  if(!view.explosion_id.empty())
+    std::erase_if(initial_,[](const auto& item){return item.kind==ModelAnnotationKind::Dimension;});
   validate(initial_);
 }
 std::vector<ModelAnnotationReference>
