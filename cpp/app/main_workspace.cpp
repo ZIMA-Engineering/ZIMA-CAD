@@ -11368,52 +11368,28 @@ int verify_component_references(QApplication& application, const std::filesystem
     window.show_tree_item_properties(find(second,second_path));flush();
     if(!verify(dialog()!=nullptr,"Cannot open component properties"))return 1;
     {
-        constexpr std::string_view key{"parameter:placement:x"};
-        std::optional<QPointF> hit;
-        for(int y=2;y<view->height()&&!hit;y+=2)
-            for(int x=2;x<view->width()&&!hit;x+=2) {
-                const auto candidates=view->selection_candidates_at(QPointF(x,y));
-                if(!candidates.empty() &&
-                    candidates.front().kind==viewer::CandidateKind::Dimension &&
-                    candidates.front().owner_id==second &&
-                    candidates.front().semantic_key==key &&
-                    candidates.front().instance_path==second_path) {
-                    const auto value=view->candidate_dimension_value(candidates.front());
-                    if(!verify(value && std::abs(*value-50.0)<1e-9,
-                        "Open Component Properties changed its free X placement dimension"))return 1;
-                    const auto label = view->candidate_dimension_label_position(candidates.front());
-                    hit = label ? QPointF(*label) : QPointF(x,y);
-                }
+        // Free numeric coordinates belong to Properties. Mate offsets retain
+        // their separate View dimensions when references are present.
+        const auto coordinates_hidden=[&]{
+            for(std::size_t i=0;;++i){
+                viewer::ViewerCandidate probe{viewer::CandidateKind::Dimension,0,i};
+                const auto source=view->dimension_source(probe);
+                if(!source)return true;
+                const auto& ref=source->reference;
+                if(ref.owner_id==second&&ref.semantic_key.starts_with("parameter:placement:")&&
+                   !ref.semantic_key.starts_with("parameter:placement:reference_offset:"))return false;
             }
-        if(!verify(hit.has_value(),
-            "Component placement X dimension is not an interactive View candidate"))return 1;
-        const QPointF global(view->mapToGlobal(hit->toPoint()));
-        QMouseEvent press(QEvent::MouseButtonPress,*hit,global,
-            Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
-        QMouseEvent released(QEvent::MouseButtonRelease,*hit,global,
-            Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
-        QApplication::sendEvent(view,&press);
-        QApplication::sendEvent(view,&released);
-        QMouseEvent double_click(QEvent::MouseButtonDblClick,*hit,global,
-            Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
-        QApplication::sendEvent(view,&double_click);flush();
-        auto* editor=view->findChild<QLineEdit*>("inlineDimensionValueEdit");
-        if(!verify(editor&&editor->isVisible(),
-            "Component placement dimension double-click did not open its editor")) {
-            const auto confirmed = view->confirmed_candidate();
-            std::cerr << "Confirmed dimension hit: "
-                      << (confirmed ? confirmed->semantic_key : "<none>") << '\n';
-            return 1;
-        }
-        editor->setText(QStringLiteral("57"));
-        QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
-        QApplication::sendEvent(editor,&enter);flush();
-        if(!verify(std::abs(dialog()->pending_value().placement.x-57.0)<1e-9 &&
-            std::abs(assembly::AssemblyDocument::load(assembly_path)
-                .find_occurrence(second)->placement.x-50.0)<1e-9,
-            "Component placement dimension did not update only the pending Properties value"))return 1;
-        if(!verify(dialog()->set_inline_placement_value("x",50.0),
-            "Component placement X could not be restored after inline editing"))return 1;
+        };
+        if(!verify(coordinates_hidden()&&std::abs(dialog()->pending_value().placement.x-50.)<1.e-9,
+            "Component free X is missing from Properties or visible in the View"))return 1;
+        if(!verify(dialog()->set_inline_placement_value("x",57.),
+            "Component free X could not be changed in Properties"))return 1;
+        flush();
+        if(!verify(coordinates_hidden()&&std::abs(dialog()->pending_value().placement.x-57.)<1.e-9&&
+            std::abs(assembly::AssemblyDocument::load(assembly_path).find_occurrence(second)->placement.x-50.)<1.e-9,
+            "Component X edit escaped its private Properties draft"))return 1;
+        if(!verify(dialog()->set_inline_placement_value("x",50.),
+            "Component X could not be restored in Properties"))return 1;
         flush();
     }
     dialog()->findChild<QTableWidget*>("componentPlacementTable")->cellClicked(0,1);flush();
