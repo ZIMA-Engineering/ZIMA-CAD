@@ -802,6 +802,7 @@ struct MeshView::Impl {
             ? QColor(0,0,0) : interaction::axis;
     }
     std::function<bool(const EdgeKey&)> origin_visibility_filter;
+    std::function<bool()> all_occurrence_origins_hidden;
     bool origin_visible(const EdgeKey& key) const {
         // The selected component's manipulation point is a command control,
         // independent of the global datum visibility switch.
@@ -936,6 +937,11 @@ struct MeshView::Impl {
     std::vector<std::size_t> presentation_plane_edges,presentation_annotation_edges,presentation_sketch_edges;
     std::vector<std::size_t> presentation_text_edges,presentation_result_wires,presentation_section_edges,presentation_render_markers;
     std::vector<std::size_t> presentation_origin_points,presentation_external_points;
+    // These are ordered subsets of the existing packet, never a second
+    // geometry source. Visibility is decided at paint time, even on tab restore.
+    struct OverlaySubsets {
+        std::vector<std::size_t> local_planes,local_axes,local_origins,ordinary_points,repeat_regions;
+    } subsets;
     bool has_point_containers{},has_always_visible_points{};
     bool has_curve3d_edges{};
 
@@ -986,7 +992,7 @@ struct MeshView::Impl {
             source_dimensions,presentation_curve_edges,presentation_plane_edges,
             presentation_annotation_edges,presentation_sketch_edges,presentation_text_edges,
             presentation_result_wires,presentation_section_edges,presentation_render_markers,presentation_origin_points,
-            presentation_external_points,has_point_containers,has_always_visible_points,
+            presentation_external_points,subsets,has_point_containers,has_always_visible_points,
             has_curve3d_edges,gpu_dirty,surface_batches,surface_batches_dirty);
     }
 
@@ -1008,20 +1014,26 @@ struct MeshView::Impl {
         return std::tie(presentation_curve_edges,has_curve3d_edges,presentation_plane_edges,
             presentation_annotation_edges,presentation_sketch_edges,presentation_text_edges,
             presentation_result_wires,presentation_section_edges,presentation_render_markers,curve3d_point_owners,
-            profile_text_owners,presentation_origin_points,presentation_external_points,
+            profile_text_owners,presentation_origin_points,presentation_external_points,subsets,
             has_point_containers,has_always_visible_points,profile_centroid_text_axes,marker_parents);
     }
 
     void rebuild_edge_presentation(std::size_t begin=0) {
     if(begin==0) {
     presentation_curve_edges.clear();has_curve3d_edges=false;
+    subsets.local_planes.clear();subsets.repeat_regions.clear();
     presentation_plane_edges.clear();presentation_annotation_edges.clear();presentation_sketch_edges.clear();
     presentation_text_edges.clear();presentation_result_wires.clear();presentation_section_edges.clear();presentation_render_markers.clear();
     }
     for(std::size_t index=begin;index<mesh.edges.size();++index) {
         const auto& edge=mesh.edges[index];
         const auto& key=edge.reference.semantic_key;
-        if(key=="border"||key=="plane:end"||key.starts_with("origin:plane:"))presentation_plane_edges.push_back(index);
+        if(key=="border"||key=="plane:end"||key.starts_with("origin:plane:")) {
+            presentation_plane_edges.push_back(index);
+            if(edge.reference.instance_path.empty()||!key.starts_with("origin:plane:"))
+                subsets.local_planes.push_back(index);
+        }
+        if(key.starts_with("repeat_region:"))subsets.repeat_regions.push_back(index);
         if(edge.annotation)presentation_annotation_edges.push_back(index);
         if(is_sketch_wire_edge(edge))presentation_sketch_edges.push_back(index);
         if(edge.filled_text)presentation_text_edges.push_back(index);
@@ -1042,13 +1054,25 @@ struct MeshView::Impl {
         curve3d_point_owners.emplace(edge.display_owner_id,edge.reference.instance_path);
     if(!tail) {
     profile_text_owners.clear();
+    subsets.local_axes.clear();subsets.local_origins.clear();subsets.ordinary_points.clear();
     presentation_origin_points.clear();presentation_external_points.clear();
     has_point_containers=false;has_always_visible_points=false;
+    }
+    for(std::size_t index=tail?(*tail)[2]:0;index<mesh.axes.size();++index) {
+        const auto& ref=mesh.axes[index].reference;
+        if(ref.instance_path.empty()||(ref.semantic_key!="origin"&&!ref.semantic_key.starts_with("origin:")))
+            subsets.local_axes.push_back(index);
     }
     for(std::size_t index=tail?(*tail)[1]:0;index<mesh.points.size();++index) {
         const auto& point=mesh.points[index];
         const auto& key=point.reference.semantic_key;
-        if(key=="origin:point")presentation_origin_points.push_back(index);
+        if(key=="origin:point") {
+            presentation_origin_points.push_back(index);
+            if(point.reference.instance_path.empty())subsets.local_origins.push_back(index);
+        }
+        if(point.always_visible||point.reference.owner_id.empty()||key.starts_with("sketch_midpoint:")||
+           ((key=="point"||key=="container:origin-marker")&&point.display_owner_id==point.reference.owner_id))
+            subsets.ordinary_points.push_back(index);
         if(key.starts_with("external_point:"))presentation_external_points.push_back(index);
         has_point_containers|=key=="point";
         has_always_visible_points|=point.always_visible||
@@ -5499,8 +5523,10 @@ void MeshView::set_component_origin_handle(std::optional<EdgeKey> reference,
     update();
 }
 
-void MeshView::set_origin_visibility_filter(std::function<bool(const EdgeKey&)> filter) {
+void MeshView::set_origin_visibility_filter(std::function<bool(const EdgeKey&)> filter,
+        std::function<bool()> all_occurrence_origins_hidden) {
     impl_->origin_visibility_filter = std::move(filter);
+    impl_->all_occurrence_origins_hidden=std::move(all_occurrence_origins_hidden);
     impl_->candidates.clear();
     update();
 }
@@ -6163,13 +6189,27 @@ void MeshView::paintGL() {
     impl_->relation_marks->labels.clear();
     impl_->relation_marks->setGeometry(rect());impl_->relation_marks->raise();impl_->relation_marks->update();
     update_annotation_presentation();
+    // Reuse storage for long occurrence paths within this paint only. The
+    // filter still evaluates the current selection and exact datum each time.
+    EdgeKey origin_key;
+    const auto origin_reference_visible=[&](const auto& reference) {
+        const auto& key=reference.semantic_key;
+        if(key!="origin"&&!key.starts_with("origin:"))return true;
+        if(!impl_->component_origin_handle&&!impl_->origin_visibility_filter)return true;
+        origin_key.owner_id=reference.owner_id;
+        origin_key.semantic_key=key;
+        origin_key.instance_path=reference.instance_path;
+        return impl_->origin_visible(origin_key);
+    };
     // Coincident local planes are common while entering Curve/Sweep Points.
     // Paint inspected frames last so a later ordinary frame cannot erase
     // their cyan outline while leaving only the label visibly highlighted.
     std::vector<const zima::kernel::ViewerEdge*> plane_edges;
-    for (const auto index : impl_->presentation_plane_edges) {
+    const bool local_only=!impl_->component_origin_handle && impl_->origin_visibility_filter &&
+        impl_->all_occurrence_origins_hidden && impl_->all_occurrence_origins_hidden();
+    for(const auto index:local_only?impl_->subsets.local_planes:impl_->presentation_plane_edges) {
         const auto& edge=impl_->mesh.edges[index];
-        if(impl_->origin_reference_visible(edge.reference))plane_edges.push_back(&edge);
+        if(origin_reference_visible(edge.reference))plane_edges.push_back(&edge);
     }
     for(const auto& edge:impl_->transient_context_mesh.edges)
         if(edge.reference.semantic_key=="border" ||
@@ -6177,7 +6217,7 @@ void MeshView::paintGL() {
            edge.reference.semantic_key.starts_with("origin:plane:"))
             plane_edges.push_back(&edge);
     for(const auto& edge:impl_->document_origin_context.edges)
-        if(edge.reference.semantic_key.starts_with("origin:plane:")&&impl_->origin_reference_visible(edge.reference))
+        if(edge.reference.semantic_key.starts_with("origin:plane:")&&origin_reference_visible(edge.reference))
             plane_edges.push_back(&edge);
     auto highlighted_plane = impl_->confirmed_candidate;
     if (!highlighted_plane && !impl_->candidates.empty() &&
@@ -6311,7 +6351,7 @@ void MeshView::paintGL() {
         }
         if (impl_->show_origins) {
             for (const auto& axis : impl_->mesh.axes) {
-                if (!impl_->origin_reference_visible(axis.reference)) continue;
+                if (!origin_reference_visible(axis.reference)) continue;
                 if (!axis.reference.semantic_key.starts_with("origin:axis:")) continue;
                 const QColor color = axis.reference.semantic_key == "origin:axis:x"
                     ? QColor(232, 76, 61)
@@ -6346,7 +6386,7 @@ void MeshView::paintGL() {
                 painter.setBrush(QColor(0, 0, 0));
             for (const auto index : impl_->presentation_origin_points) {
                 const auto& point = impl_->mesh.points[index];
-                if (!impl_->origin_reference_visible(point.reference)) continue;
+                if (!origin_reference_visible(point.reference)) continue;
                 if (point.reference.semantic_key != "origin:point") continue;
                 const QPointF center = project(point.position);
                 const auto color=impl_->origin_point_color(point);
@@ -7844,9 +7884,11 @@ void MeshView::paintGL() {
             for (const bool highlight_pass : {false, true}) {
                 for(const auto* axes:{&impl_->mesh.axes,
                                       &impl_->transient_context_mesh.axes,&impl_->document_origin_context.axes})
-                for (const auto& axis : *axes) {
+                for(std::size_t i=0,n=local_only&&axes==&impl_->mesh.axes?
+                        impl_->subsets.local_axes.size():axes->size();i<n;++i) {
+                const auto& axis=(*axes)[local_only&&axes==&impl_->mesh.axes?impl_->subsets.local_axes[i]:i];
                 const bool transient_context=axes==&impl_->transient_context_mesh.axes;
-                if (!transient_context&&!impl_->origin_reference_visible(axis.reference)) continue;
+                if (!transient_context&&!origin_reference_visible(axis.reference)) continue;
                     const bool origin = axis.reference.semantic_key.starts_with(
                         "origin:axis:");
                     const bool inspected = !impl_->constraint_reference_edges.empty() && impl_->constraint_reference_edges.contains(EdgeKey{axis.reference.owner_id,axis.reference.semantic_key,axis.reference.instance_path});
@@ -8070,7 +8112,7 @@ void MeshView::paintGL() {
             const auto& point=impl_->mesh.points[index];
             if(point.reference.semantic_key=="external_point:sketch_origin"||
                !impl_->helper_point_visible(point)||
-               !impl_->origin_reference_visible(point.reference))continue;
+               !origin_reference_visible(point.reference))continue;
             if(!point.always_visible&&!proximity_point_visible(point))continue;
             const QColor color = point.reference.semantic_key.ends_with(
                 ":broken") ? QColor(179, 74, 60) : QColor(145, 105, 72);
@@ -8594,12 +8636,18 @@ void MeshView::paintGL() {
                 painted_profile_centroid_labels)
             setProperty("paintedProfileCentroidLabelCount",
                 painted_profile_centroid_labels);
+        paint_phase("datum axes and planes");
+        // Both marker layers must use the same visible origins. Resolve them
+        // once per frame, preserving their order and separate overlay colors.
+        std::vector<std::size_t> visible_origin_points;
+        if(impl_->show_origins||points_selectable||impl_->editing_origin_visible) {
+            for(const auto index:local_only?impl_->subsets.local_origins:impl_->presentation_origin_points)
+                if(origin_reference_visible(impl_->mesh.points[index].reference))
+                    visible_origin_points.push_back(index);
+        }
         const auto draw_origin_points = [&] {
-            if (!impl_->show_origins && !points_selectable &&
-                !impl_->editing_origin_visible) return;
-            for (const auto index : impl_->presentation_origin_points) {
+            for(const auto index:visible_origin_points) {
                 const auto& point=impl_->mesh.points[index];
-                if (!impl_->origin_reference_visible(point.reference)) continue;
                 const QPointF center = project(point.position);
                 // Match ONLY the precise per-entity key -- see the identical
                 // comment on the plane block above.
@@ -8631,9 +8679,13 @@ void MeshView::paintGL() {
         const bool no_point_highlight=!ordinary_preview_candidate&&cannot_reveal_points(impl_->confirmed_candidate)&&
             cannot_reveal_points(highlighted)&&impl_->constraint_reference_edges.empty();
         if (points_visible) {
+            const bool ordinary=no_point_highlight&&impl_->feature_preview_owner_ids.empty()&&
+                impl_->selected_container_origin_id.empty();
             for(const auto* points:{&impl_->mesh.points,
                                     &impl_->transient_context_mesh.points,&impl_->document_origin_context.points})
-            for (const auto& point : *points) {
+            for(std::size_t i=0,n=ordinary&&points==&impl_->mesh.points?
+                    impl_->subsets.ordinary_points.size():points->size();i<n;++i) {
+                const auto& point=(*points)[ordinary&&points==&impl_->mesh.points?impl_->subsets.ordinary_points[i]:i];
                 const bool transient_context=points==&impl_->transient_context_mesh.points;
                 // A hidden marker can only be revealed by the states checked
                 // below. With none present, topology points need no helper or
@@ -8686,7 +8738,7 @@ void MeshView::paintGL() {
                 if(!transient_context&&!impl_->helper_point_visible(point)&&
                     !(helper_point_entry_requested&&
                         proximity_point_visible(point)))continue;
-                if (!transient_context&&!impl_->origin_reference_visible(point.reference)) continue;
+                if (!transient_context&&!origin_reference_visible(point.reference)) continue;
                 if (external) {
                     continue; // Reference markers were painted below native Sketch wires.
                 } else {
@@ -9077,7 +9129,7 @@ void MeshView::paintGL() {
                         (point.reference.semantic_key.starts_with("point:") ||
                          point.reference.semantic_key ==
                             "sketch:origin-marker")) {
-                        if (!impl_->origin_reference_visible(point.reference)) continue;
+                        if (!origin_reference_visible(point.reference)) continue;
                         draw_circular_marker(
                             painter, project(point.position), color);
                     }
@@ -9090,7 +9142,7 @@ void MeshView::paintGL() {
                         point.reference.owner_id != highlighted->owner_id ||
                         point.reference.instance_path !=
                             highlighted->instance_path) continue;
-                    if (!impl_->origin_reference_visible(point.reference)) continue;
+                    if (!origin_reference_visible(point.reference)) continue;
                     painter.setPen(QPen(color, 1.0));
                     painter.setBrush(color);
                     draw_circular_marker(painter, project(point.position), color);
@@ -9327,9 +9379,8 @@ void MeshView::paintGL() {
         // made the black Origin centre disappear at the axis intersection.
         if (impl_->show_origins || points_selectable ||
             impl_->editing_origin_visible) {
-            for (const auto index : impl_->presentation_origin_points) {
+            for(const auto index:visible_origin_points) {
                 const auto& point=impl_->mesh.points[index];
-                if (!impl_->origin_reference_visible(point.reference)) continue;
                 QColor marker_color=impl_->origin_point_color(point);
                 bool exact_highlight = highlighted &&
                     highlighted->owner_id == point.reference.owner_id &&
@@ -9391,7 +9442,7 @@ void MeshView::paintGL() {
                 if (point.reference.owner_id != key.owner_id ||
                     point.reference.semantic_key != key.semantic_key ||
                     point.reference.instance_path != key.instance_path) continue;
-                if (!impl_->origin_reference_visible(point.reference)) continue;
+                if (!origin_reference_visible(point.reference)) continue;
                 painter.setPen(QPen(QColor("#D05CFF"),1.5));
                 for(const auto& [a,b]:impl_->component_origin_guides)painter.drawLine(project(a),project(b));
                 draw_circular_marker(painter,project(point.position),QColor("#D05CFF"),6.0);
@@ -9457,7 +9508,8 @@ void MeshView::paintGL() {
         }
         // Editor-only repeat regions are the topmost wire, including over text
         // and constraint labels. They never become printable template geometry.
-        for(const auto& edge:impl_->mesh.edges)if(edge.reference.semantic_key.starts_with("repeat_region:")) {
+        for(const auto index:impl_->subsets.repeat_regions) {
+            const auto& edge=impl_->mesh.edges[index];
             QColor color("#D580FF");
             if(impl_->confirmed_candidate&&candidate_recolors_wire_edge(*impl_->confirmed_candidate,edge))color=interaction::selected;
             else if(hovered_candidate()&&candidate_recolors_wire_edge(*hovered_candidate(),edge))color=interaction::hover;

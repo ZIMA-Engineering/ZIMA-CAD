@@ -363,15 +363,21 @@ void AssemblyWorkspaceWindow::create_layout() {
         return accepted;
     };
     viewer_->set_origin_visibility_filter([this](const auto& reference) {
-        if (!workspace_.open_assembly(workspace_.displayed_document_id())) return true;
+        // Visibility is read-only. Mutable lookup would install a new session
+        // edit interceptor for every axis, point and plane in every frame.
+        if (reference.instance_path.empty() ||
+            !std::as_const(workspace_).open_assembly(workspace_.displayed_document_id())) return true;
         if (component_placement_dialog_ &&
             reference.instance_path == properties_dialog_instance_path_) return true;
-        if (reference.instance_path.empty() ||
-            visible_occurrence_origin_paths_.contains(reference.instance_path) ||
+        if (visible_occurrence_origin_paths_.contains(reference.instance_path) ||
             shown_occurrence_origin_paths_.contains(reference.instance_path) ||
             (reference.instance_path == workspace_.active_occurrence_path() &&
              visible_local_origin_ids_.contains(reference.owner_id))) return true;
         return false;
+    },[this] {
+        return !component_placement_dialog_ && visible_occurrence_origin_paths_.empty() &&
+            shown_occurrence_origin_paths_.empty() && visible_local_origin_ids_.empty() &&
+            std::as_const(workspace_).open_assembly(workspace_.displayed_document_id())!=nullptr;
     });
     viewer_->set_selection_contract({zima::viewer::CandidateKind::Dimension,
                                      zima::viewer::CandidateKind::Occurrence});
