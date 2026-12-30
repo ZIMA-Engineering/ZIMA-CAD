@@ -125,9 +125,10 @@ std::optional<LocalCopyTarget> local_copy_target(const Workspace& live,const Pat
     if(base.empty())return {};
     const auto directory=fs::absolute(base).lexically_normal();
     Path prefix;
+    const auto* definition=&state->session.document();
     for(const auto& occurrence:selected.occurrence_ids) {
-        if(!state||live.part_read_only(owner)||!state->session.document().family.parent_id.empty())return {};
-        const auto* item=state->session.document().find_occurrence(occurrence);
+        if(!definition||live.part_read_only(owner)||!definition->family.parent_id.empty())return {};
+        const auto* item=definition->find_occurrence(occurrence);
         if(!item||item->derived_copy||item->source_kind==Kind::Pattern||item->source_missing||
                 item->source_document_id.empty()||item->source_path.empty())return {};
         prefix.occurrence_ids.push_back(occurrence);
@@ -142,7 +143,16 @@ std::optional<LocalCopyTarget> local_copy_target(const Workspace& live,const Pat
         if(item->source_kind!=Kind::Assembly)return {};
         owner=item->source_document_id;
         state=live.open_assembly(owner);
-        if(!state||state->path.empty()||!same_file(fs::absolute(state->path).lexically_normal(),file))return {};
+        if(state) {
+            if(state->path.empty()||!same_file(fs::absolute(state->path).lexically_normal(),file))return {};
+            definition=&state->session.document();
+        } else {
+            // A closed local parent can be present in the displayed tree.
+            // Recheck its open session after explicit activation on click.
+            if(live.part_write_error&&!live.part_write_error(file).empty())return {};
+            try {definition=live.cached_assembly_source_document(file,owner);}
+            catch(const fs::filesystem_error&){return {};}
+        }
     }
     return {};
 }

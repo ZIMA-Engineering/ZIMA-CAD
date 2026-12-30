@@ -43,6 +43,18 @@ void verify_local_copy(const fs::path& dir,const assembly::AssemblyDocument& mid
     w.add_assembly(original,file);w.activate(parent);
     const auto choice=workspace::local_copy_target(w,leaf,dir);
     require(choice&&choice->path==branch&&choice->directory==project,"Did not offer the first linked assembly");
+    {
+        auto wrapper=assembly::AssemblyDocument::create_default();
+        const auto local=assembly::AssemblyDocument::create_assembly_occurrence("Local",parent,file,original);
+        wrapper.components.push_back(local);
+        workspace::Workspace outer;
+        outer.add_assembly(wrapper,project/"outer.asmz");outer.activate(wrapper.document_id);
+        outer.refresh_source_geometry();
+        const auto link=assembly::InstancePath{}.child(local.occurrence_id).child(repeated.occurrence_id);
+        const auto proposed=workspace::local_copy_target(outer,link.child(bolt.occurrence_id),dir);
+        require(proposed&&proposed->path==link&&proposed->owner==parent&&!outer.open_assembly(parent),
+            "Closed local owner hid the external ancestor or was implicitly opened");
+    }
     auto& session=w.open_assembly(parent)->session;
     const auto rev=session.revision();
     const auto calculations=kernel::body_calculation_count.load();

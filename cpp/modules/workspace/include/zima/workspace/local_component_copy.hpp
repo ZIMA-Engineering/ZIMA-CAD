@@ -11,7 +11,7 @@ struct LocalCopyTarget {
     bool operator==(const LocalCopyTarget&) const = default;
 };
 // A shorter path offers the first linked subassembly instead of its child.
-// This menu query only walks open owners and never loads a closed document.
+// This menu query visits only open or already hydrated local owners.
 [[nodiscard]] std::optional<LocalCopyTarget> local_copy_target(const Workspace&,
     const assembly::InstancePath& selected,const std::filesystem::path& working_directory);
 
