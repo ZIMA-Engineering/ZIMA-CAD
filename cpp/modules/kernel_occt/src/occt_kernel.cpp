@@ -3809,7 +3809,12 @@ std::optional<Quantity_ColorRGBA> iges_color(
         Quantity_TOC_sRGB),1.f);
 }
 
-using XcafFaceColors=std::map<std::string,Quantity_ColorRGBA>;
+struct XcafFaceColors {
+    std::map<std::string,Quantity_ColorRGBA> by_locator;
+    // A partner includes every orientation and placement. An empty value
+    // marks conflicting styles, which require normal XCAF resolution.
+    std::unordered_map<const TopoDS_TShape*,std::string> by_partner;
+};
 
 Appearance imported_xcaf_appearance(TDocStd_Document* document,
         const TDF_Label& definition,const PrimitiveData& data,
@@ -3859,13 +3864,30 @@ Appearance imported_xcaf_appearance(TDocStd_Document* document,
             if(!color)continue;
             const auto shape=shapes->GetShape(label);
             if(shape.IsNull()||shape.ShapeType()!=TopAbs_FACE)continue;
-            found.insert_or_assign(step_shape_locator(shape),*color);
+            found.by_locator.insert_or_assign(step_shape_locator(shape),*color);
+            if(shared_colors) {
+                const auto rgb=exchange_color(*color);
+                const auto [it,first]=found.by_partner.try_emplace(shape.TShape().get(),rgb);
+                if(!first&&it->second!=rgb)it->second.clear();
+            }
         }
         fallback.emplace(std::move(found));
     }
     std::map<std::string,std::vector<std::string>> groups;
     for(const auto& face:data.faces) {
-        auto color=xcaf_color(colors,face.shape);
+        std::optional<Quantity_ColorRGBA> color;
+        if(shared_colors&&!shape_definition.IsNull()) {
+            // Search can return a label of this face, a located partner,
+            // or no colour. Skip the document search only if every coloured
+            // partner AND the final fallback resolve to the same output RGB.
+            const auto partner=fallback->by_partner.find(face.shape.TShape().get());
+            if(partner!=fallback->by_partner.end()&&!partner->second.empty()) {
+                const auto match=fallback->by_locator.find(step_shape_locator(face.shape));
+                if(match!=fallback->by_locator.end()&&exchange_color(match->second)==partner->second)
+                    color=match->second;
+            }
+        }
+        if(!color)color=xcaf_color(colors,face.shape);
         if(!color&&!shape_definition.IsNull()) {
             TDF_Label face_label;
             if(shapes->FindSubShape(shape_definition,face.shape,face_label))
@@ -3886,7 +3908,8 @@ Appearance imported_xcaf_appearance(TDocStd_Document* document,
                 // The document scan used to overwrite matching local
                 // locators. Keep that precedence without copying the map.
                 const auto locator=step_shape_locator(face.shape);
-                if(const auto match=fallback->find(locator);match!=fallback->end())
+                if(const auto match=fallback->by_locator.find(locator);
+                        match!=fallback->by_locator.end())
                     color=match->second;
                 else if(const auto source=source_face_colors.find(locator);
                         source!=source_face_colors.end())

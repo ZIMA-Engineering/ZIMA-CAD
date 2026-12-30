@@ -124,6 +124,15 @@ Part evaluation, assembly construction, saving and display. The B-Rep, topology
 identifiers, locators and body colours matched for all 24. Separate fixtures
 check explicit face overrides, repeated placements and changed source colours.
 
+A second pass avoids searching XCAF for a face when every coloured partner
+of that underlying shape and the fallback locator agree on the output RGB.
+Conflicts use the original label and placement resolution. With all 5,746
+definitions, capture took 448.8 s with the shared table alone and 55.6 s
+with this additional check. Including reading, transfer and inspection, these
+runs took 499.4 s and 101.2 s. The per-definition checksums covered geometry,
+topology, colours and rejection messages. All matched, including 59 rejected
+shapes. This measurement ends before Part evaluation or writing any files.
+
 ## Verification
 
 `zima_cpp_step_model_contract_tests` performs real STEP writes and reads through

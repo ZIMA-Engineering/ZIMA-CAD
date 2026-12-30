@@ -694,9 +694,18 @@ int main(int argc,char** argv) {
         // repeated placements and another transfer with different styles.
         for(const auto& color:{"#E04020","#2040E0"}) {
             const auto path=temp/"batch-colored.step";
-            pair.children[0].appearance.groups.front().style.color=color;
-            pair.children[1].appearance.groups.front().style.color=color;
-            kernel.export_step(pair,document::path_to_utf8(path));
+            auto styles=pair;
+            for(auto& child:styles.children)
+                child.appearance.groups.front().style.color=color;
+            // Another definition has an identical local face locator but
+            // a distinct explicit override. It must keep its own style.
+            auto other=leaf;
+            other.name="Other colour";
+            other.definition_id="other-style";
+            other.translation={80,22,10};
+            other.appearance.groups.front().style.color="#40A060";
+            styles.children.push_back(std::move(other));
+            kernel.export_step(styles,document::path_to_utf8(path));
             kernel::StepSourceDocument shared(document::path_to_utf8(path));
             kernel::StepSourceDocument separate(document::path_to_utf8(path));
             std::vector<kernel::StepRequest> requests;
@@ -704,12 +713,12 @@ int main(int argc,char** argv) {
                 if(!node.assembly)requests.push_back({document::path_to_utf8(path),
                     node.definition_id,{},{},"style-"+std::to_string(requests.size())});
             const auto batch=kernel.freeze_step_components(requests,&shared);
-            require(batch.size()==2,"Colored STEP batch lacks a placement");
+            require(batch.size()==3,"Colored STEP batch lacks a placement");
             for(std::size_t n=0;n<batch.size();++n) {
                 const auto single=kernel.freeze_step_components({requests[n]},&separate).front();
                 require(single.appearance==batch[n].appearance&&
                         std::ranges::any_of(single.appearance.groups,[&](const auto& group) {
-                            return group.style.color==color&&!group.faces.empty();
+                            return group.style.color==(n==2?"#40A060":color)&&!group.faces.empty();
                         }),"Batch STEP style changed across placements or source transfers");
             }
         }
