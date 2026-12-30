@@ -768,7 +768,7 @@ void AssemblyWorkspaceWindow::edit_parameters_for_document(std::string active_id
         application_settings_.language, [this, active_id](UserParameterData values) {
             static_cast<void>(zima::workspace::set_user_parameters(workspace_,active_id,std::move(values)));
             refresh_tabs();
-        }, application_settings_, this);
+        }, application_settings_, this,workspace_.open_part(active_id)!=nullptr);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     properties_dialog_ = dialog;
     connect(dialog, &QObject::destroyed, this, [this, dialog] {
@@ -1190,17 +1190,22 @@ bool AssemblyWorkspaceWindow::accept_family_reference(const viewer::ViewerCandid
     return true;
 }
 
+void AssemblyWorkspaceWindow::show_manufacturing_tolerance(){
+    edit_file_settings(false);
+    if(auto* settings=dynamic_cast<FileSettingsDialog*>(properties_dialog_))settings->show_tolerance_page();
+}
+
 void AssemblyWorkspaceWindow::edit_file_settings(bool sheet_metal) {
     if (properties_dialog_ != nullptr) {
         if(sheet_metal)if(auto* settings=dynamic_cast<FileSettingsDialog*>(properties_dialog_))settings->show_sheet_metal_page();
         properties_dialog_->raise(); return;
     }
     const auto id = workspace_.active_document_id(); DocumentToolData data;
-    if (const auto* part = workspace_.open_part(id)) { const auto& d = part->session.document(); data.units = d.document_units; data.precision = d.document_precision;data.sheet_metal=zima::document::sheet_metal_defaults(d); }
+    if (const auto* part = workspace_.open_part(id)) { const auto& d = part->session.document(); data.units = d.document_units; data.precision = d.document_precision;data.sheet_metal=zima::document::sheet_metal_defaults(d);data.manufacturing=d.manufacturing_tolerance; }
     else if (const auto* assembly = workspace_.open_assembly(id)) { const auto& d = assembly->session.document(); data.units = d.document_units; data.precision = d.document_precision; }
     else return;
     auto* dialog = new FileSettingsDialog(std::move(data), [this, id](DocumentToolData values) {
-        const auto change=zima::workspace::set_file_settings(workspace_,kernel_,id,{std::move(values.units),std::move(values.precision),values.sheet_metal});
+        const auto change=zima::workspace::set_file_settings(workspace_,kernel_,id,{std::move(values.units),std::move(values.precision),values.sheet_metal,values.manufacturing});
         if(change.calculated){preserve_view_on_refresh_=true;refresh_scene();}
         if (const auto* part=workspace_.open_part(id)) set_document_numeric_context(*this,part->session.document());
         else if (const auto* assembly=workspace_.open_assembly(id)) set_document_numeric_context(*this,assembly->session.document());

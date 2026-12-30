@@ -1136,6 +1136,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     };
     if(payload_version>=85)root["calculated_scope"]=nlohmann::json::parse(
         ini_required(ini,"Document","calculated_scope"));
+    if(ini.at("Document").contains("tolerances"))root["tolerances"]=nlohmann::json::parse(ini_required(ini,"Document","tolerances"));
     if(payload_version>=99)root["brake_studies"]=nlohmann::json::parse(ini_required(ini,"Document","brake_studies"));
     if(payload_version>=93)root["cfd_studies"]=nlohmann::json::parse(ini_required(ini,"Document","cfd_studies"));
     if(payload_version>=86)root["sketch_truss"]=nlohmann::json::parse(ini_required(ini,"Document","sketch_truss"));
@@ -1297,7 +1298,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "76"},
+        {"format_version", "77"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -1306,6 +1307,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"name", root.at("name").get<std::string>()},
         {"family", root.at("family").dump()},
         {"cfd_studies",root.at("cfd_studies").dump()},
+        {"tolerances",root.at("tolerances").dump()},
         {"brake_studies",root.at("brake_studies").dump()},
         {"family_table", root.at("family_table").get<std::string>()},
         {"named_views", root.value("named_views", std::string("[]"))},
@@ -13776,6 +13778,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.sketch_views = parse_sketch_views(root.value("sketch_views", std::string("{}")));
     static_cast<void>(zima::document::parse_named_views(document.named_views));
     document.sections = parse_sections(root.value("sections",nlohmann::json::array()).dump());
+    if(conversion.source_version>=100)load_tolerances(root.at("tolerances").dump(),document.tolerance_studies,&document.manufacturing_tolerance);
     document.measurements = parse_measurements(root.value("measurements",nlohmann::json::array()).dump());
     document.symbol_annotations=symbols::placements_from_json(root.value("symbol_annotations",nlohmann::json::array()));
     if(const auto definition=root.value("symbol_editor_definition",nlohmann::json{});!definition.is_null())
@@ -16264,7 +16267,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 99},
+        {"format_version", 100},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
@@ -16287,6 +16290,7 @@ nlohmann::json PartDocument::serialized(
         {"material_parameter_descriptions", material_parameter_descriptions},
         {"family", family_document_json(family)},
         {"cfd_studies", zima::document::store_cfd_studies(cfd_studies)},
+        {"tolerances",nlohmann::json::parse(store_tolerances(tolerance_studies,&manufacturing_tolerance))},
         {"brake_studies", store_brake_studies(brake_studies)},
         {"family_table", family_table},
         {"named_views", named_views},

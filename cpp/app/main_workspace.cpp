@@ -12831,6 +12831,7 @@ int verify_startup_contract(
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_RETURN_FRAME_ONLY")) return verify_sketch_return_frames(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_SKETCH_ORIGIN_PICK_ONLY")) return verify_sketch_return_frames(application,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_BEND_ATTACHMENT_ONLY")) return verify_sketch_return_frames(application,test_directory);
+    if (qEnvironmentVariableIsSet("ZIMA_VERIFY_TOLERANCE_ONLY")) return window.verify_tolerance_ui(test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_MEASUREMENT_INSPECTOR_ONLY")) return zima::app::verify_measurement_inspector(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_REFRESH_SCOPE_ONLY")) return verify_refresh_scope(application,window,test_directory);
     if (qEnvironmentVariableIsSet("ZIMA_VERIFY_TEXTURE_SCENE_ONLY")) return verify_surface_texture_scene(application,window,test_directory);

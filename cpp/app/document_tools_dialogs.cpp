@@ -106,7 +106,7 @@ ui::InputQuantity family_quantity(const zima::workspace::FamilyReference& refere
 UserParametersDialog::UserParametersDialog(
     UserParameterData data, QString language,
     std::function<void(UserParameterData)> accepted,
-    const ApplicationSettings& settings, QWidget* parent)
+    const ApplicationSettings& settings, QWidget* parent, bool part)
     : PropertiesSubWindow(settings.text("dialog.parameters.title", "Parametry"), parent),
       data_(std::move(data)), language_(std::move(language)),
       accepted_(std::move(accepted)) {
@@ -115,6 +115,48 @@ UserParametersDialog::UserParametersDialog(
     setMinimumSize(600, 420);
     set_initial_size(QSize(690, 560));
     auto* language_form = new QFormLayout;
+    if(part){
+        part_type_=new NoWheelComboBox(this);
+        part_type_->setObjectName("partType");
+        part_type_->addItem(tr("Unspecified"),QString{});
+        part_type_->addItem(tr("Bolt or screw"),QStringLiteral("bolt"));
+        part_type_->addItem(tr("Threaded stud"),QStringLiteral("stud"));
+        part_type_->addItem(tr("Nut"),QStringLiteral("nut"));
+        part_type_->addItem(tr("Washer"),QStringLiteral("washer"));
+        part_type_->addItem(tr("Clevis pin"),QStringLiteral("clevis_pin"));
+        part_type_->addItem(tr("Dowel pin"),QStringLiteral("dowel"));
+        part_type_->addItem(tr("Split pin"),QStringLiteral("cotter_pin"));
+        part_type_->addItem(tr("Linch pin"),QStringLiteral("linch_pin"));
+        part_type_->addItem(tr("Retaining clip"),QStringLiteral("clip"));
+        part_type_->addItem(tr("Retaining ring"),QStringLiteral("retaining_ring"));
+        part_type_->addItem(tr("Locking plate"),QStringLiteral("locking_plate"));
+        part_type_->addItem(tr("Shaft key"),QStringLiteral("key"));
+        part_type_->addItem(tr("Bearing"),QStringLiteral("bearing"));
+        part_type_->addItem(tr("Seal"),QStringLiteral("seal"));
+        part_type_->addItem(tr("O-ring"),QStringLiteral("o_ring"));
+        part_type_->addItem(tr("Flat gasket"),QStringLiteral("gasket"));
+        part_type_->addItem(tr("Shaft"),QStringLiteral("shaft"));
+        part_type_->addItem(tr("Gear wheel"),QStringLiteral("gear"));
+        part_type_->addItem(tr("Cover plate"),QStringLiteral("cover"));
+        part_type_->addItem(tr("Housing"),QStringLiteral("housing"));
+        part_type_->addItem(tr("Spacer"),QStringLiteral("spacer"));
+        part_type_->addItem(tr("Vessel head"),QStringLiteral("vessel_head"));
+        part_type_->addItem(tr("Flange"),QStringLiteral("flange"));
+        part_type_->addItem(tr("Pipe elbow"),QStringLiteral("elbow"));
+        part_type_->addItem(tr("Tube"),QStringLiteral("tube"));
+        part_type_->addItem(tr("Structural section"),QStringLiteral("profile"));
+        part_type_->addItem(tr("Sheet stock"),QStringLiteral("sheet"));
+        part_type_->addItem(tr("Bar stock"),QStringLiteral("bar"));
+        part_type_->addItem(tr("Rail"),QStringLiteral("rail"));
+        if(auto it=data_.flat.find("part.type");it!=data_.flat.end()){
+            const auto code=QString::fromStdString(it->second);
+            if(part_type_->findData(code)<0)part_type_->addItem(code,code);
+            part_type_->setCurrentIndex(part_type_->findData(code));
+            std::erase(data_.order,"part.type");data_.flat.erase(it);
+            data_.values.erase("part.type");data_.labels.erase("part.type");
+        }
+        language_form->addRow(tr("Component type"),part_type_);
+    }
     language_combo_ = new NoWheelComboBox(this);
     language_combo_->setObjectName("parameterLanguage");
     language_combo_->setEditable(true);
@@ -300,8 +342,17 @@ void UserParametersDialog::add_row() {
 bool UserParametersDialog::submit() {
     if (!read_table()) return false;
     try {
-        zima::document::normalize_user_parameters(data_);
-        accepted_(data_);
+        auto updated=data_;
+        if(part_type_){
+            if(updated.values.contains("part.type"))throw std::invalid_argument("Klíč parametru musí být jedinečný.");
+            const auto code=part_type_->currentData().toString().toStdString();
+            if(!code.empty()){
+                updated.order.push_back("part.type");
+                updated.values["part.type"][""]=code;
+            }
+        }
+        zima::document::normalize_user_parameters(updated);
+        accepted_(std::move(updated));
     } catch(const std::exception& error) {
         throw std::runtime_error(tr(error.what()).toStdString());
     }
@@ -390,9 +441,45 @@ FileSettingsDialog::FileSettingsDialog(
         sheet_form->addRow(tr("Tolerance řezu plechem"),sheet_cut_tolerance_);
         auto* note=new QLabel(tr("Výchozí hodnoty jsou uložené v tomto dílu."),sheet);note->setWordWrap(true);sheet_form->addRow(note);
         pages_->addTab(sheet,tr("Plechy"));content_layout()->addWidget(pages_);
+        if(data_.manufacturing){
+            auto* page=new QWidget(pages_);auto* form=new QFormLayout(page);
+            auto* grade=new NoWheelComboBox(page);grade->setObjectName("manufacturingClass");
+            grade->addItem(tr("Not specified"),QString{});
+            for(const auto* item:{"f","m","c","v"})grade->addItem(QStringLiteral("ISO 2768-1:1989 · ")+item,item);
+            grade->addItem(tr("Custom table"),"*");
+            const auto& rule=*data_.manufacturing;
+            grade->setCurrentIndex(rule.ranges.empty()?std::max(0,grade->findData(QString::fromStdString(rule.grade))):5);
+            form->addRow(tr("Manufacturing tolerances"),grade);
+            auto* note=new QLabel(tr("Individual tolerances take priority. Missing tolerances remain undefined."),page);
+            note->setWordWrap(true);form->addRow(note);
+            auto* name=new QLineEdit(QString::fromStdString(rule.ranges.empty()?std::string{}:rule.grade),page);
+            name->setObjectName("manufacturingName");form->addRow(tr("Name"),name);
+            auto* ranges=new QTableWidget(0,4,page);ranges->setObjectName("manufacturingRanges");
+            ranges->setHorizontalHeaderLabels({tr("Type"),tr("From (mm)"),tr("To (mm)"),QString::fromUtf8("± (mm, °)")});
+            ranges->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);form->addRow(ranges);
+            const auto append=[ranges](const document::ManufacturingTolerance::Range& r){
+                int row=ranges->rowCount();ranges->insertRow(row);
+                auto* type=new NoWheelComboBox(ranges);type->addItem(tr("Linear"),"linear");
+                type->addItem(tr("Broken edge"),"edge");type->addItem(tr("Angle"),"angle");
+                type->setCurrentIndex(std::max(0,type->findData(QString::fromStdString(r.kind))));
+                ranges->setCellWidget(row,0,type);
+                int column=1;for(double n:{r.from,r.through,r.deviation})
+                    ranges->setItem(row,column++,new QTableWidgetItem(QLocale().toString(n,'g',15)));
+            };
+            for(const auto& r:rule.ranges)append(r);
+            auto* add=new QPushButton(tr("Add range"),page);auto* erase=new QPushButton(tr("Remove range"),page);
+            form->addRow(add,erase);
+            connect(add,&QPushButton::clicked,page,[append]{append({"linear",0.,100.,.1});});
+            connect(erase,&QPushButton::clicked,page,[ranges]{if(ranges->currentRow()>=0)ranges->removeRow(ranges->currentRow());});
+            const auto visible=[=]{const bool custom=grade->currentIndex()==5;
+                form->setRowVisible(name,custom);form->setRowVisible(ranges,custom);form->setRowVisible(add,custom);};
+            connect(grade,&QComboBox::currentIndexChanged,page,visible);visible();
+            pages_->addTab(page,tr("Manufacturing tolerances"));
+        }
     } else content_layout()->addLayout(form);
 }
 
+void FileSettingsDialog::show_tolerance_page(){if(pages_&&pages_->count()>2)pages_->setCurrentIndex(2);}
 void FileSettingsDialog::show_sheet_metal_page() {if(pages_)pages_->setCurrentIndex(1);}
 
 bool FileSettingsDialog::submit() {
@@ -406,6 +493,19 @@ bool FileSettingsDialog::submit() {
             data_.sheet_metal->thickness_mm=thickness_->value();
             data_.sheet_metal->k_factor=k_factor_->value();
             data_.precision["sheet_cut_tolerance"]=QString::number(sheet_cut_tolerance_->value(),'g',15).toStdString();
+        }
+        if(auto* grade=findChild<QComboBox*>("manufacturingClass")){
+            auto& rule=*data_.manufacturing;rule={};rule.grade=grade->currentData().toString().toStdString();
+            if(rule.grade=="*"){
+                rule.grade=findChild<QLineEdit*>("manufacturingName")->text().trimmed().toStdString();
+                auto* rows=findChild<QTableWidget*>("manufacturingRanges");
+                if(rule.grade.empty()||rows->rowCount()==0)throw std::invalid_argument("Invalid tolerance analysis.");
+                for(int i=0;i<rows->rowCount();++i){
+                    const auto value=[&](int j){bool ok=false;const double n=rows->item(i,j)?QLocale().toDouble(rows->item(i,j)->text(),&ok):0.;
+                        if(!ok)throw std::invalid_argument("Invalid tolerance analysis.");return n;};
+                    rule.ranges.push_back({static_cast<QComboBox*>(rows->cellWidget(i,0))->currentData().toString().toStdString(),value(1),value(2),value(3)});
+                }
+            }
         }
         zima::document::validate_file_settings({data_.units,data_.precision,data_.sheet_metal});
         accepted_(data_);

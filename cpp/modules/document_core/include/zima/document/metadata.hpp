@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/bending_tools.hpp>
+#include <zima/document/tolerance_study.hpp>
 #include <map>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@ struct UserParameterData {
 struct FileSettingsData {
     std::map<std::string,std::string> units,precision;
     std::optional<SheetMetalDefaults> sheet_metal;
+    std::optional<ManufacturingTolerance> manufacturing;
     bool operator==(const FileSettingsData&) const = default;
 };
 // Canonicalizes shared values for expression lookup; localized values remain

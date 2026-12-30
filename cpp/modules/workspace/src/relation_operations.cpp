@@ -1,4 +1,5 @@
 #include <zima/workspace/stock_measurements.hpp>
+#include <zima/workspace/tolerance_analysis.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/document/component_source.hpp>
@@ -24,6 +25,10 @@ template<class Doc> document::RelationInputs inputs(const Doc& doc,const std::ma
         if(parsed.ec==std::errc{}&&parsed.ptr==text.data()+text.size()&&std::isfinite(number)){value.data=number;value.literal=true;}
         result[name]={value,true};
     }
+    if constexpr(std::is_same_v<Doc,document::PartDocument>){
+        auto it=result.try_emplace("part.type",document::RelationInput{{std::string{}},false}).first;
+        it->second.writable=false;
+    }
     for(const auto& name:{"model.mass","model.area","model.volume","material.density"}) {
         const auto found=physical.find(name);
         document::RelationValue value{std::string{}};
@@ -46,7 +51,10 @@ template<class Doc> document::RelationInputs inputs(const Doc& doc,const std::ma
         result["material.name"]={{text("MATERIAL_NAME")},false,true};
         result["material.condition"]={{text("CONDITION")},false,true};
     }
-    for(const auto& [name,dimension]:relation_dimensions(doc))result[name]=dimension.input;
+    const auto dimensions=relation_dimensions(doc);
+    for(const auto& [name,dimension]:dimensions)result[name]=dimension.input;
+    if(doc.relations.find('.')!=std::string::npos&&doc.relations.find_first_of("dD")!=std::string::npos)
+        tolerance::append_inputs(result,tolerance::dimensions(doc,dimensions));
     if constexpr(requires{doc.body_color;})result["color"]={{doc.body_color},true};
     else result["color"]={{std::string{}},false};
     return result;

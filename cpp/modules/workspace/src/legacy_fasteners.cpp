@@ -53,7 +53,14 @@ bool verified(const fs::path& file,const Link& entry) {
     const auto size=input.tellg();
     if(size<=0||size>16*1024*1024)return false;
     std::string bytes(static_cast<std::size_t>(size),'\0');
-    return input.seekg(0).read(bytes.data(),size)&&digest(bytes)==entry.file_hash;
+    if(!input.seekg(0).read(bytes.data(),size))return false;
+    const auto hash=digest(bytes);
+    if(hash==entry.file_hash)return true;
+    // Accept only the independently verified successor of this exact family.
+    static constexpr std::pair<std::string_view,std::string_view> classified[]={
+#include "classified_fasteners.inc"
+    };
+    return std::ranges::any_of(classified,[&](auto& p){return p.first==entry.file_hash&&p.second==hash;});
 }
 Json decode_recipe(std::string_view text) {
     // The compiled recipes use base64 and a length-prefixed zlib stream.
@@ -70,6 +77,12 @@ Json decode_recipe(std::string_view text) {
 document::PartDocument historical_part(const fs::path& file,const Link& entry) {
     std::vector<kernel::BodyResult> bodies;
     auto parent=document::PartDocument::load(file,&bodies);
+    // Retired files predate component classification. Restore their original
+    // metadata before evaluating the historical patches and definition digest.
+    parent.user_parameters.erase("part.type");
+    parent.user_parameter_values.erase("part.type");
+    parent.user_parameter_labels.erase("part.type");
+    std::erase(parent.user_parameter_order,"part.type");
     const std::string variant=entry.variant;
     require(variant.starts_with(parent.document_id+":family:"));
     const auto row_id=variant.substr(parent.document_id.size()+8);
@@ -128,6 +141,11 @@ std::shared_ptr<const Source> build(const fs::path& file,const Link& entry) {
     if(!part.relations.empty())apply_relation_parameters(part,part_relation_values(part,bodies));
     auto authored=part.serialized();
     authored.erase("calculation_definition_fingerprint");
+    // The historical digest was computed on the payload-99 definition.
+    // Back-project only the empty additive inspection extension.
+    require(authored.at("format_version")==100&&part.tolerance_studies.empty()&&
+            part.manufacturing_tolerance==document::ManufacturingTolerance{});
+    authored.erase("tolerances");authored["format_version"]=99;
     require(digest(authored.dump())==entry.definition_hash&&verified(file,entry));
     return std::make_shared<Source>(Source{std::move(part),std::move(bodies)});
 }

@@ -87,6 +87,7 @@ class DrawingWindow;
 class SketchTextPropertiesDialog;
 class SectionPropertiesDialog;
 class MeasurementDialog;
+class ToleranceDialog;
 class SketchOffsetDialog;
 class FileManagerTab;
 class CadRain;
@@ -157,6 +158,7 @@ public:
         delete_part_object(object_id,kind);
     }
 
+    int verify_tolerance_ui(const std::filesystem::path&);
 private:
     bool closing_{};
     bool restart_requested_{};
@@ -170,6 +172,13 @@ private:
     void update_mass_properties_ui();
     bool mass_properties_context_menu(QTreeWidgetItem*,const QPoint&);
     QPointer<MeasurementDialog> measurement_dialog_;
+    QPointer<ToleranceDialog> tolerance_dialog_;
+    void show_tolerance(const std::string& id={},const std::string& measurement={});
+    bool accept_tolerance(const zima::viewer::ViewerCandidate&);
+    bool end_tolerance_entry();
+    bool tolerance_menu(QTreeWidgetItem*,const QPoint&);
+    void show_manufacturing_tolerance();
+    void append_tolerance_rows(QTreeWidgetItem*);
     QAction* measure_action_{};
     QAction* sketch_offset_action_{};
     QPointer<SketchOffsetDialog> sketch_offset_dialog_;

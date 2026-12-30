@@ -3829,6 +3829,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     document.sections=zima::document::parse_sections(root.value("sections",nlohmann::json::array()).dump());
     document.renders=root.at("renders").get<std::vector<zima::document::RenderScene>>();
     zima::document::validate_render_scenes(document.renders);
+    if(conversion.source_version>=86&&root.contains("tolerances"))zima::document::load_tolerances(root.at("tolerances").dump(),document.tolerance_studies,nullptr);
     document.measurements=zima::document::parse_measurements(root.value("measurements",nlohmann::json::array()).dump());
     document.symbol_annotations=symbols::placements_from_json(root.value("symbol_annotations",nlohmann::json::array()));
     document.dimension_layouts=zima::document::dimension_layouts_from_json(root.value("dimension_layouts",nlohmann::json::array()));
@@ -4220,7 +4221,7 @@ nlohmann::json AssemblyDocument::serialized(
     }
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", 85},
+        {"format", "zima-cad-cpp"}, {"format_version", 86},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4253,6 +4254,7 @@ nlohmann::json AssemblyDocument::serialized(
         {"operation_geometries",std::move(operation_geometries)},
         {"dependencies", std::move(dependencies_json)},
     };
+    if(!tolerance_studies.empty())root["tolerances"]=nlohmann::json::parse(zima::document::store_tolerances(tolerance_studies,nullptr));
     if(!component_sets.empty())root["component_sets"]=detail::save_sets(*this);
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
     if(!frame_copy_sources.empty())root["frame_copy_sources"]=frame_copy_sources;
@@ -4277,7 +4279,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "71"},
+        {"format_version", "72"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

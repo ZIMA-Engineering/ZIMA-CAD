@@ -148,6 +148,7 @@ void AssemblyWorkspaceWindow::update_measurement_ui(){
     // Sketcher owns its tree. Document analysis belongs to the model history.
     if(!active_sketch_id_.empty()||(!part&&!assembly))return;
     const auto& rows=part?part->session.document().measurements:assembly->session.document().measurements;
+    append_tolerance_rows(model_tree_root(tree_));
     // Reference availability is consumed only by saved measurement rows.
     // Avoid indexing an entire imported model when no such row exists.
     if(rows.empty())return;
@@ -203,9 +204,11 @@ bool AssemblyWorkspaceWindow::measurement_context_menu(QTreeWidgetItem* item,con
     if(properties_dialog_)return true;
     const auto key=item->data(0,Qt::UserRole).toString().toStdString();QMenu menu(this);
     auto* edit=menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+    auto* tolerance=menu.addAction(resource_icon("tolerance-analysis"),tr("Tolerance analysis"));
     remove->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());
     const auto* selected=exec_tree_menu(menu,item,position);
-    if(selected==edit)show_measurement(key);
+    if(selected==tolerance)show_tolerance({},key);
+    else if(selected==edit)show_measurement(key);
     else if(selected==remove){
         const auto id=workspace_.displayed_document_id();
         try {static_cast<void>(workspace::remove_measurement(workspace_,id,key));}

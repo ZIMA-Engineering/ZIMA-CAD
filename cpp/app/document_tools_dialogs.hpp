@@ -34,6 +34,7 @@ class RoutingPortPanel;
 
 struct DocumentToolData {
     std::optional<zima::document::SheetMetalDefaults> sheet_metal;
+    std::optional<zima::document::ManufacturingTolerance> manufacturing;
     std::map<std::string, std::string> units;
     std::map<std::string, std::string> precision;
     std::map<std::string, std::string> physical_parameters;
@@ -50,7 +51,7 @@ class UserParametersDialog final : public zima::ui::PropertiesSubWindow {
 public:
     UserParametersDialog(UserParameterData data, QString language,
                          std::function<void(UserParameterData)> accepted,
-                         const ApplicationSettings& settings, QWidget* parent);
+                         const ApplicationSettings& settings, QWidget* parent, bool part=false);
 protected:
     bool submit() override;
 private:
@@ -63,6 +64,7 @@ private:
     UserParameterData data_;
     QString language_;
     std::function<void(UserParameterData)> accepted_;
+    QComboBox* part_type_{};
     QComboBox* language_combo_{};
     QTableWidget* table_{};
     QPersistentModelIndex ordering_index_;
@@ -75,6 +77,7 @@ public:
     FileSettingsDialog(DocumentToolData data, ToolDataAccepted accepted,
                        const ApplicationSettings& settings, QWidget* parent);
     void show_sheet_metal_page();
+    void show_tolerance_page();
 protected:
     bool submit() override;
 private:
@@ -150,6 +153,7 @@ private:
     void store_labels();
     zima::document::FamilyTable read_table() const;
     QTableWidget* table_{};
+    QComboBox* part_type_{};
     QComboBox* language_combo_{};
     QString label_language_;
     QString generic_name_;

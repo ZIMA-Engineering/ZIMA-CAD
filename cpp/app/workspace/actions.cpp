@@ -1485,6 +1485,13 @@ void AssemblyWorkspaceWindow::create_actions() {
     measure_action_=view_toolbar_->addAction(resource_icon("measure"),tr("Měření…"));
     measure_action_->setObjectName("measureAction");
     connect(measure_action_,&QAction::triggered,this,[this]{show_measurement();});
+    auto* tolerance=view_toolbar_->addAction(resource_icon("tolerance-analysis"),tr("Tolerance analysis"));
+    tolerance->setObjectName("toleranceAnalysisAction");
+    connect(tolerance,&QAction::triggered,this,[this]{show_tolerance();});
+    connect(measure_action_,&QAction::changed,this,[this,tolerance]{
+        tolerance->setEnabled(measure_action_->isEnabled());
+        tolerance->setVisible(measure_action_->isVisible());
+    });
     mass_properties_action_=view_toolbar_->addAction(resource_icon("body-properties"),tr("Měření tělesa"));
     mass_properties_action_->setObjectName("massPropertiesAction");
     connect(mass_properties_action_,&QAction::triggered,this,[this]{show_mass_properties();});

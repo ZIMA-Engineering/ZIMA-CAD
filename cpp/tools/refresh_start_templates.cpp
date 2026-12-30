@@ -3087,6 +3087,8 @@ int main(int argc,char** argv){try{
     for(const auto* name:{"START_PART_mm.prtz","START_PART_in.prtz","START_SKELETON_mm.prtz","START_SKELETON_in.prtz"}) {
         const auto path=root/name;auto part=document::PartDocument::load(path);
         if(!part.history.empty()||!part.body_history.order().empty())throw std::runtime_error("Start template must have no modeling history");
+        if(std::string_view(name).starts_with("START_PART_")&&part.manufacturing_tolerance.grade.empty())
+            part.manufacturing_tolerance.grade="m";
         part.save(path);static_cast<void>(document::PartDocument::load(path));
     }
     for(const auto* name:{"START_ASSEMBLY_mm.asmz","START_ASSEMBLY_in.asmz"}) {

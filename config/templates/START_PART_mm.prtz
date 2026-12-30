@@ -19,7 +19,7 @@ family_table={"bindings":{},"columns":[],"instances":[]}
 flexibility=[]
 form_corner_finish=false
 form_outward=false
-format_version=76
+format_version=77
 history_cursor=0
 measurements=[]
 name=Startovací díl
@@ -32,6 +32,7 @@ sketch_views={}
 surface_wire_visibility={}
 symbol_annotations=[]
 symbol_editor_definition=null
+tolerances={"manufacturing":{"class":"m","ranges":[],"version":1},"studies":[]}
 type=part
 
 [DocumentPrecision]

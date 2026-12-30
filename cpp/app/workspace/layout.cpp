@@ -381,7 +381,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(!properties_dialog_&&active_fem_condition(candidate.owner_id)){select_fem_condition(candidate.owner_id,false);return;}
         if(accept_relation_dimension(candidate))return;
         if(accept_family_reference(candidate))return;
-        if(accept_measurement(candidate))return;
+        if(accept_tolerance(candidate)||accept_measurement(candidate))return;
         if(section_confirmation(candidate))return;
         if (!properties_dialog_ && candidate.kind==zima::viewer::CandidateKind::Vertex &&
             candidate.semantic_key=="origin:point" && candidate.instance_path==selected_component_origin_path_) return;
@@ -960,7 +960,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     viewer_->set_empty_confirmation_callback([this] {
         if(WireFemWorkspace::clear_selection(*this))return;
         if(mass_properties_dialog_){viewer_->confirm_origin(mass_properties_dialog_->property("centroidOriginId").toString().toStdString(),properties_dialog_instance_path_);return;}
-        if(measurement_dialog_){tree_->clearSelection();return;}
+        if(!tolerance_dialog_.isNull()||measurement_dialog_){tree_->clearSelection();return;}
         assembly_dimension_path_.clear();update_assembly_dimension_visibility();
         clear_selected_sketch_geometry();
         viewer_->set_feature_selected_edges({});
@@ -1762,6 +1762,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         if(auto* relations=dynamic_cast<RelationsDialog*>(properties_dialog_)){relations->end_entry();viewer_->clear_selection();return true;}
         if(auto* family=dynamic_cast<FamilyTableDialog*>(properties_dialog_)){family->end_entry();viewer_->clear_selection();return true;}
         if(sketch_offset_dialog_){sketch_offset_dialog_->end_entry();return true;}
+        if(end_tolerance_entry())return true;
         if(measurement_dialog_){measurement_dialog_->end_entry();return true;}
         if(auto* dialog=dynamic_cast<AppearanceDialog*>(properties_dialog_)){dialog->end_entry();viewer_->clear_selection();return true;}
         if(template_region_picking_){cancel_sketch_segment();preserve_view_on_refresh_=true;refresh_scene();return true;}
@@ -2189,6 +2190,7 @@ void AssemblyWorkspaceWindow::create_layout() {
         active_file_manager_=nullptr;active_preview_=nullptr;
         if(browser_stack_)browser_stack_->hide();
         if(file_manager_stack_)file_manager_stack_->hide();
+        if(!tolerance_dialog_.isNull()&&properties_dialog_)properties_dialog_->reject();
         if(measurement_dialog_)measurement_dialog_->reject();
         if(section_dialog_){QSignalBlocker block(tabs_);for(int i=0;i<tabs_->count();++i)if(tabs_->tabData(i).toString().toStdString()==workspace_.displayed_document_id())tabs_->setCurrentIndex(i);return;}
         remember_document_camera();
@@ -2219,7 +2221,7 @@ void AssemblyWorkspaceWindow::create_layout() {
     const auto synchronize_tree_selection = [this](bool component_reference_click = false) {
             if(auto* item=tree_->currentItem();item&&item->data(0,Qt::UserRole+3).toString().startsWith("passive-"))return;
             if(WireFemWorkspace::active(*this))return;
-            if(measurement_dialog_||mass_properties_dialog_)return;
+            if(!tolerance_dialog_.isNull()||measurement_dialog_||mass_properties_dialog_)return;
             if(mass_properties_origin_inspected_){mass_properties_origin_inspected_=false;viewer_->set_editing_origin_visible(false);}
             if(auto* item=tree_->currentItem();item&&item->isSelected()&&!pending_primitive_reference_index_&&!pending_construction_reference_index_&&item->data(0,Qt::UserRole+3).toString().startsWith("body-properties")){
                 const bool origin=item->data(0,Qt::UserRole+3)=="body-properties-origin";
@@ -2231,6 +2233,9 @@ void AssemblyWorkspaceWindow::create_layout() {
                     mass_properties_origin_inspected_=true;viewer_->set_editing_origin_visible(true);viewer_->confirm_origin(id,path);
                 }
                 return;
+            }
+            if(auto* item=tree_->currentItem();item&&item->data(0,Qt::UserRole+3)=="tolerance-study"){
+                viewer_->clear_selection();state_->setText(item->toolTip(0));return;
             }
             if(auto* item=tree_->currentItem();item&&item->data(0,Qt::UserRole+3)=="document-measurement"){
                 viewer_->clear_selection();return;
@@ -3100,7 +3105,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                     return;
                 }
             }
-            if(measurement_context_menu(item,position)||section_context_menu(item,position))return;
+            if(tolerance_menu(item,position)||measurement_context_menu(item,position)||section_context_menu(item,position))return;
             if(item&&item->data(0,Qt::UserRole+3)=="assembly-construction"&&item->parent()&&
                item->parent()->data(0,Qt::UserRole+3)=="mechanism-definition") {
                 if(properties_dialog_||!active_sketch_id_.empty()||
@@ -3556,8 +3561,11 @@ void AssemblyWorkspaceWindow::create_layout() {
                 auto* family = menu.addAction(resource_icon("family-table"), family_table_action_->text());
                 family->setObjectName("treeFamilyTableAction");
                 family->setEnabled(!is_part_family_member(workspace_,workspace_.displayed_document_id()));
+                auto* manufacturing=menu.addAction(resource_icon("tolerance-analysis"),tr("Manufacturing tolerances"));
+                manufacturing->setEnabled(workspace_.active_document_id()==workspace_.displayed_document_id());
                 const auto selected=exec_tree_menu(menu,item,position);
-                if (selected==parameters) edit_parameters_for_document(workspace_.displayed_document_id());
+                if(selected==manufacturing)show_manufacturing_tolerance();
+                else if (selected==parameters) edit_parameters_for_document(workspace_.displayed_document_id());
                 else if (selected==family) edit_family_table_for_document(workspace_.displayed_document_id());
                 else if (selected==activate) activate_body({},file_menu);
                 else if (selected==create_body) { activate_body({});show_body_properties(); }

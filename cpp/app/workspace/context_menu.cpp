@@ -114,6 +114,7 @@ bool AssemblyWorkspaceWindow::enter_property_context(const std::string& id) {
 }
 
 void AssemblyWorkspaceWindow::show_tree_item_properties(QTreeWidgetItem* item) {
+    if(item&&item->data(0,Qt::UserRole+3)=="tolerance-study"){show_tolerance(item->data(0,Qt::UserRole).toString().toStdString());return;}
     if(workspace_.part_read_only(workspace_.active_document_id())) {
         const auto role=item?item->data(0,Qt::UserRole+3).toString():QString{};
         if(!role.startsWith("body-properties")&&role!="document-measurement")return;

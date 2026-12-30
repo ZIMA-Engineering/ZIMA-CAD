@@ -93,7 +93,7 @@ document::UserParameterData user_parameters(const Workspace& live,const std::str
 document::FileSettingsData file_settings(const Workspace& live,const std::string& id) {
     return metadata_detail::read(live,id,[](const auto& doc){
         document::FileSettingsData result{doc.document_units,doc.document_precision};
-        if constexpr(std::is_same_v<std::decay_t<decltype(doc)>,document::PartDocument>)result.sheet_metal=document::sheet_metal_defaults(doc);
+        if constexpr(std::is_same_v<std::decay_t<decltype(doc)>,document::PartDocument>){result.sheet_metal=document::sheet_metal_defaults(doc);result.manufacturing=doc.manufacturing_tolerance;}
         return result;
     });
 }
@@ -107,6 +107,11 @@ bool set_user_parameters(Workspace& live,const std::string& id,document::UserPar
 SettingsChange set_file_settings(Workspace& live,const kernel::OcctKernel& kernel,const std::string& id,document::FileSettingsData values) {
     document::validate_file_settings(values);
     const auto before=file_settings(live,id);
+    if(!values.manufacturing)values.manufacturing=before.manufacturing;
+    if(values.manufacturing){
+        if(!before.manufacturing)throw std::invalid_argument("Invalid tolerance analysis.");
+        (void)document::store_tolerances({},&*values.manufacturing);
+    }
     if(!values.sheet_metal)values.sheet_metal=before.sheet_metal;
     if(values.sheet_metal&&!before.sheet_metal)throw std::invalid_argument("Sheet metal defaults belong to a Part document.");
     if(before==values)return {};
@@ -115,6 +120,7 @@ SettingsChange set_file_settings(Workspace& live,const kernel::OcctKernel& kerne
     if(auto* part=live.open_part(id)) {
         const bool cut_tolerance_changed=document::sheet_cut_tolerance(before.precision)!=document::sheet_cut_tolerance(values.precision);
         auto next=part->session.document();convert_relation_units(next,values.units);next.document_units=std::move(values.units);next.document_precision=std::move(values.precision);
+        if(values.manufacturing)next.manufacturing_tolerance=*values.manufacturing;
         if(values.sheet_metal)document::set_sheet_metal_defaults(next,*values.sheet_metal);
         const bool material_changed=before.sheet_metal&&values.sheet_metal&&
             (before.sheet_metal->thickness_mm!=values.sheet_metal->thickness_mm||before.sheet_metal->k_factor!=values.sheet_metal->k_factor);

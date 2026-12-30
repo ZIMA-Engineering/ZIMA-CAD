@@ -18,6 +18,7 @@
 #include <zima/document/body_properties.hpp>
 #include <zima/document/flexibility_definition.hpp>
 #include <zima/kernel/dimension_layout.hpp>
+#include <zima/document/tolerance_study.hpp>
 #include <zima/kernel/appearance.hpp>
 #include <zima/document/section.hpp>
 #include <zima/document/sketch_view_state.hpp>
@@ -1165,6 +1166,8 @@ public:
     SketchViewStates sketch_views;
     std::vector<zima::document::SectionDefinition> sections;
     std::vector<zima::kernel::SavedMeasurement> measurements;
+    std::vector<zima::document::ToleranceStudy> tolerance_studies;
+    zima::document::ManufacturingTolerance manufacturing_tolerance;
     std::vector<zima::symbols::Placement> symbol_annotations;
     std::vector<BodyProperties> body_properties;
     std::vector<BodyFlexibilityDefinition> flexibility;
