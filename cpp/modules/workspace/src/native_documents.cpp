@@ -1,3 +1,4 @@
+#include "legacy_fasteners.hpp"
 #include <zima/document/weldment_source.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/native_documents.hpp>
@@ -167,6 +168,21 @@ void PreparedNativeDocument::write(const std::filesystem::path& target,
         else value.save(target);
     }, document_);
 }
+bool legacy_fasteners::resolve(assembly::PartOccurrence& component) {
+    if(component.source_kind!=assembly::ComponentSourceKind::Part)return false;
+    const auto source=recover(component.source_path,component.source_document_id);
+    if(!source)return false;
+    const auto& doc=source->part;
+    component.calculated_source=document::component_source(doc,source->bodies);
+    component.source_name=doc.name;
+    component.body_color=doc.body_color;
+    component.face_colors=doc.face_colors;
+    component.appearance=part_appearance(doc);
+    assembly::capture_part_mass(component,doc);
+    assembly::capture_gear_source(component,doc);
+    return true;
+}
+
 assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspace& live) {
     struct Sources {
         std::function<std::string(const std::filesystem::path&)> protected_part;
@@ -220,7 +236,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
                 return true;
             }
             const auto found=assemblies.find(component.source_document_id);
-            if(found==assemblies.end())return false;
+            if(found==assemblies.end())return legacy_fasteners::resolve(component);
             if(component.source_kind!=assembly::ComponentSourceKind::Assembly)throw std::runtime_error("Component source type mismatch");
             if(!visiting.insert(component.source_document_id).second)throw std::runtime_error("Cyclic open Assembly source dependency");
             auto nested=found->second.first;
@@ -256,7 +272,7 @@ assembly::AssemblyDocument::SourceResolver native_source_resolver(const Workspac
             sources->assemblies.emplace(value.session.document().document_id,std::pair{value.session.document(),value.path});
         }
     },state);
-    if(!sources->protected_part&&sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return {};
+    if(!sources->protected_part&&sources->parts.empty()&&sources->assemblies.empty()&&sources->part_families.empty())return legacy_fasteners::resolve;
     return [sources](auto& component){return sources->resolve(component);};
 }
 
@@ -277,7 +293,7 @@ PreparedNativeDocument read_native_document(const std::filesystem::path& path, c
                 prepared.source_reads_=std::make_shared<document::NativeReadCapture>();
                 capture.emplace(*prepared.source_reads_);
             }
-            prepared.document_=assembly::AssemblyDocument::load(path,resolver,resolve_sources,
+            prepared.document_=assembly::AssemblyDocument::load(path,resolver?resolver:legacy_fasteners::resolve,resolve_sources,
                 [&](auto source){prepared.part_sources_.push_back(std::move(source));},
                 [&](auto source){prepared.assembly_sources_.push_back(std::move(source));});
             break;

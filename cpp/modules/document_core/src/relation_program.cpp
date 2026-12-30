@@ -180,6 +180,12 @@ std::array<int,3> compatible(const RelationValue& a, const RelationValue& b, con
     if (b.literal) return a.units;
     fail(e, "Incompatible units.");
 }
+bool on_step(double x,double step,double origin) {
+    constexpr double eps=8*std::numeric_limits<double>::epsilon();
+    const double delta=x-origin;
+    const double tolerance=eps*std::max({std::abs(x),std::abs(origin),std::abs(delta)});
+    return std::abs(std::remainder(delta,step))<=std::min(tolerance,step*1.e-8);
+}
 void check_numeric_arguments(const std::vector<RelationValue>& args,const Expr& e) {
     auto quantity=args.front();
     for(const auto& arg:args) {
@@ -218,8 +224,7 @@ RelationValue evaluate(const Node& node, const std::function<RelationValue(const
             const double origin=args.size()==3?number(args[2],e):0;
             const double delta=x-origin;
             if(!std::isfinite(delta))fail(e,"The calculation has no finite real result.");
-            const double tolerance=eps*std::max({std::abs(x),std::abs(origin),std::abs(delta)});
-            return {std::abs(std::remainder(delta,y))<=std::min(tolerance,y*1.e-8)};
+            return {on_step(x,y,origin)};
         }
         result.units=a.units; result.literal=a.literal;
         const auto scalar=[&] { if(a.units!=std::array<int,3>{}) fail(e,"A dimensionless value is required."); };
@@ -407,13 +412,28 @@ static std::shared_ptr<const RelationProgramData> parse_program(const std::strin
 
 RelationProgram::RelationProgram(const std::string& source):data_(parse_program(source)) {}
 
-std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
-        const std::map<std::string,std::string>& row) {
+namespace {
+using Lookup=std::function<RelationValue(const std::string&)>;
+bool guards_match(const std::vector<Guard>& guards,const Lookup& lookup,int decimals,double degrees) {
+    return std::ranges::all_of(guards,[&](const Guard& guard){
+        return truth(evaluate(guard.condition,lookup,decimals,degrees),*guard.condition)==guard.expected;
+    });
+}
+const Assignment* active_assignment(const std::vector<const Assignment*>& rows,
+        const Lookup& lookup,int decimals,double degrees) {
+    for(const auto* row:rows)if(guards_match(row->guards,lookup,decimals,degrees))return row;
+    return nullptr;
+}
+
+// Missing geometry, absent Family cells and unfinished edits are unknown in
+// a catalogue. They must not be evaluated as zero or as the last saved value.
+struct Unavailable {};
+std::vector<CatalogueInput> input_hints(const RelationProgramData& program,
+        const std::map<std::string,std::string>& row,const Lookup& lookup={},
+        int decimals=3,double degrees=1,bool* requirements_met=nullptr) {
     std::vector<CatalogueInput> inputs;
-    if(source.find("input")==std::string::npos)return inputs;
-    const auto program=parse_program(source);
     std::map<std::string,std::size_t> index;
-    for(const auto& link:program->components)if(link.occurrence.empty()) {
+    for(const auto& link:program.components)if(link.occurrence.empty()) {
         index.emplace(link.input,inputs.size());
         inputs.push_back({link.input,link.units[1]!=0});
     }
@@ -426,9 +446,9 @@ std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
     // Resolve only direct input overrides of the form "if L > 0 / d12 = L".
     // Zero retains the authored Family dimension, including in older readers.
     std::map<std::string,int> assigned;
-    for(const auto& a:program->assignments)++assigned[a.target];
+    for(const auto& a:program.assignments)++assigned[a.target];
     std::set<std::string> linked;
-    for(const auto& a:program->assignments) {
+    for(const auto& a:program.assignments) {
         if(a.guards.size()!=1||!a.guards[0].expected||a.expression->op!="name"||
            a.target.size()<2||a.target[0]!='d'||!std::ranges::all_of(a.target.substr(1),digit))continue;
         const auto& guard=a.guards[0].condition;
@@ -459,24 +479,36 @@ std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
         return rhs&&error==std::errc{}&&end==text.data()+text.size()&&std::isfinite(value)&&
             ((value==*rhs)==guard.expected);
     };
-    const auto collect=[&](const auto& self,const Node& n)->void {
-        if(n->op=="and"){for(const auto& arg:n->args)self(self,arg);return;}
+    const auto numeric=[&](const Node& n)->std::optional<double> {
+        if(!lookup)return literal(n);
+        try {
+            const auto v=evaluate(n,lookup,decimals,degrees);
+            if(auto x=std::get_if<double>(&v.data))return *x;
+        } catch(const Unavailable&) {} catch(const RelationError&) {}
+        return {};
+    };
+    std::set<std::size_t> restricted;
+    const auto collect=[&](const auto& self,const Node& n,bool active)->void {
+        if(n->op=="and"){for(const auto& arg:n->args)self(self,arg,active);return;}
         if(n->args.size()<2||n->args.front()->op!="name")return;
         const auto found=index.find(std::get<std::string>(n->args.front()->value.data));
         if(found==index.end())return;
         auto& item=inputs[found->second];
-        const auto value=literal(n->args[1]);
+        if(n->op=="call:one_of")item.has_choices=true;
+        if(!active)return;
+        const auto value=numeric(n->args[1]);
         if(!value)return;
         if(n->op=="call:one_of") {
             std::vector<double> choices;
             for(std::size_t i=1;i<n->args.size();++i) {
-                const auto option=literal(n->args[i]);
-                if(!option)return; // Dynamic choices require full evaluation.
+                const auto option=numeric(n->args[i]);
+                if(!option)return;
                 if(std::ranges::find(choices,*option)==choices.end())choices.push_back(*option);
             }
-            if(item.choices.empty())item.choices=std::move(choices);
+            if(restricted.insert(found->second).second)item.choices=std::move(choices);
+            else std::erase_if(item.choices,[&](double v){return std::ranges::find(choices,v)==choices.end();});
         } else if(n->op=="call:on_step"&&*value>0) {
-            const auto origin=n->args.size()==3?literal(n->args[2]):std::optional<double>{0};
+            const auto origin=n->args.size()==3?numeric(n->args[2]):std::optional<double>{0};
             if(origin){item.increment=value;item.origin=origin;}
         } else if(n->op==">="||n->op==">") {
             if(!item.minimum||*value>*item.minimum) {
@@ -490,9 +522,93 @@ std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
             } else if(*value==*item.maximum&&n->op=="<")item.maximum_exclusive=true;
         }
     };
-    for(const auto& rule:program->requirements)
-        if(std::ranges::all_of(rule.guards,matches))collect(collect,rule.condition);
+    for(const auto& rule:program.requirements) {
+        bool active=false;
+        if(!lookup)active=std::ranges::all_of(rule.guards,matches);
+        else try {
+            active=guards_match(rule.guards,lookup,decimals,degrees);
+            if(active&&!truth(evaluate(rule.condition,lookup,decimals,degrees),*rule.condition))
+                *requirements_met=false;
+        } catch(const Unavailable&) {
+            // The complete model is still checked by the normal evaluator.
+        } catch(const RelationError&) {*requirements_met=false;}
+        collect(collect,rule.condition,active);
+    }
+    if(lookup)for(auto& input:inputs) {
+        std::ranges::sort(input.choices);
+        std::erase_if(input.choices,[&](double v){
+            return (input.minimum&&(v<*input.minimum||(input.minimum_exclusive&&v==*input.minimum)))||
+                   (input.maximum&&(v>*input.maximum||(input.maximum_exclusive&&v==*input.maximum)))||
+                   (input.increment&&!on_step(v,*input.increment,*input.origin));
+        });
+    }
     return inputs;
+}
+} // namespace
+
+std::vector<CatalogueInput> catalogue_inputs(const std::string& source,
+        const std::map<std::string,std::string>& row) {
+    if(source.find("input")==std::string::npos)return {};
+    return input_hints(*parse_program(source),row);
+}
+
+CatalogueProgram::CatalogueProgram(const std::string& source):program_(parse_program(source)) {}
+
+CatalogueState CatalogueProgram::preview(const std::map<std::string,std::string>& parameters,
+        const std::map<std::string,std::string>& row,int decimals,bool radians) const {
+    CatalogueState state;
+    const auto degrees=radians?180./std::numbers::pi:1.;
+    std::map<std::string,RelationValue> original,cache;
+    const auto read=[&](const auto& cells,bool dimension) {
+        for(const auto& [key,text]:cells) {
+            double value{};
+            const auto [end,error]=std::from_chars(text.data(),text.data()+text.size(),value);
+            if(error==std::errc{}&&end==text.data()+text.size()&&std::isfinite(value))
+                original[key]={value,{},true};
+            else if(!dimension)original[key]={text};
+        }
+    };
+    read(parameters,false);
+    read(row,true);
+    for(const auto& link:program_->components)if(link.occurrence.empty()) {
+        auto it=original.find(link.input);
+        if(it==original.end()||!std::holds_alternative<double>(it->second.data)) {
+            original.erase(link.input);
+            state.requirements_met=false;
+        } else {
+            it->second.units=link.units;
+            it->second.literal=false;
+        }
+    }
+
+    std::map<std::string,std::vector<const Assignment*>> definitions;
+    for(const auto& a:program_->assignments)definitions[a.target].push_back(&a);
+    // Evaluate only the active dependency chain. Cache failures too, so a
+    // missing physical result cannot leak into a downstream text expression.
+    std::set<std::string> attempted;
+    int depth=0;
+    const Lookup lookup=[&](const std::string& name)->RelationValue {
+        if(auto it=cache.find(name);it!=cache.end())return it->second;
+        if(depth>256||!attempted.insert(name).second)throw Unavailable{};
+        struct Scope {int& depth;~Scope(){--depth;}} scope{depth};
+        ++depth;
+        if(auto it=definitions.find(name);it!=definitions.end()) {
+            if(const auto* a=active_assignment(it->second,lookup,decimals,degrees)) {
+                auto value=evaluate(a->expression,lookup,decimals,degrees);
+                state.outputs[name]=relation_value_text(value,decimals);
+                return cache[name]=std::move(value);
+            }
+        }
+        if(auto it=original.find(name);it!=original.end())return cache[name]=it->second;
+        throw Unavailable{};
+    };
+    for(const auto& [name,rows]:definitions) {
+        try {static_cast<void>(lookup(name));}
+        catch(const Unavailable&) {state.outputs[name]=std::nullopt;}
+        catch(const RelationError&) {state.outputs[name]=std::nullopt;}
+    }
+    state.inputs=input_hints(*program_,row,lookup,decimals,degrees,&state.requirements_met);
+    return state;
 }
 
 RelationProgram RelationProgram::without_missing_dimensions(const RelationInputs& inputs,std::vector<RelationError>* skipped) const {
@@ -656,10 +772,7 @@ std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const Relatio
         if(values.contains(name))return values.at(name);
         if(physical_only&&(dimension(name)||name=="color"))return values[name]=inputs.at(name).value;
         const auto definitions=assignments.find(name);
-        if(definitions!=assignments.end())for(const auto* a:definitions->second) {
-            bool selected=true;
-            for(const auto& guard:a->guards)if(truth(document::evaluate(guard.condition,lookup,decimals,degrees_per_angle_unit),*guard.condition)!=guard.expected){selected=false;break;}
-            if(!selected)continue;
+        if(definitions!=assignments.end())if(const auto* a=active_assignment(definitions->second,lookup,decimals,degrees_per_angle_unit)) {
             auto value=document::evaluate(a->expression,lookup,decimals,degrees_per_angle_unit);
             if(const auto target=inputs.find(name);target!=inputs.end()&&name.size()>1&&name[0]=='d'&&std::ranges::all_of(name.substr(1),digit)) {
                 static_cast<void>(number(value,*a->expression));
@@ -693,9 +806,7 @@ std::map<std::string,RelationValue> RelationProgram::evaluate_impl(const Relatio
         return drivers;
     }
     if(!physical_only)for(const auto& check:data_->requirements) {
-        const auto active=std::ranges::all_of(check.guards,[&](const Guard& guard){
-            return truth(document::evaluate(guard.condition,lookup,decimals,degrees_per_angle_unit),*guard.condition)==guard.expected;
-        });
+        const auto active=guards_match(check.guards,lookup,decimals,degrees_per_angle_unit);
         if(active&&!truth(document::evaluate(check.condition,lookup,decimals,degrees_per_angle_unit),*check.condition))
             fail(*check.condition,"The required condition is not satisfied.");
     }

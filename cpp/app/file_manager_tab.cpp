@@ -30,6 +30,8 @@
 #include <zima/ui/background_task.hpp>
 
 #include <QAction>
+#include <QWheelEvent>
+#include <QPointer>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -2814,7 +2816,13 @@ void FileManagerTab::build_ui(){
                 dialog->show();
             });
             if(single)proe_actions(menu,this,settings_,file);
-            if(single&&accepts_component(path)&&component_menu_requested){menu.addSeparator();component_menu_requested(&menu,path,{});}
+            if(single&&accepts_component(path)&&component_menu_requested) {
+                FileManagerChoice choice;
+                if(!item||!item->data(0,familyOwnerRole).isValid()||catalogue_choice(item,choice)) {
+                    menu.addSeparator();
+                    component_menu_requested(&menu,path,choice);
+                }
+            }
             menu.exec(files_->viewport()->mapToGlobal(point));
         });
     }
@@ -3647,8 +3655,283 @@ void FileManagerTab::add_variants(QTreeWidgetItem* parent,const FileManagerNativ
     parent->setExpanded(!variants_->isChecked());
 }
 
+// A single selection owns the draft. It has no document session, file I/O or
+// geometry access. Only the explicit choice is handed to the normal copy path.
+class FileManagerTab::CatalogueDraft final : public QObject {
+    struct Field {
+        document::CatalogueInput rule;
+        QString initial,unit;
+        QLineEdit* edit{};
+        QComboBox* menu{};
+        QLabel* limits{};
+        int wheel{};
+        std::optional<double> number() const {
+            bool ok=false;
+            const auto v=edit->text().replace(',','.').toDouble(&ok);
+            if(!ok||!std::isfinite(v))return {};
+            return v;
+        }
+        void set_number(double value) {
+            if(menu) {
+                const auto index=menu->findData(QString::number(value,'g',17));
+                if(index>=0) {
+                    menu->setCurrentIndex(index);
+                    if(edit->text()!=menu->itemText(index))edit->setText(menu->itemText(index));
+                    return;
+                }
+            }
+            edit->setText(QString::number(value,'g',15));
+        }
+        void update(const document::CatalogueInput& next) {
+            if(menu&&rule.choices!=next.choices) {
+                // Preserve a still-valid choice. Keep an invalid one visible
+                // until the user picks a replacement, including while typing.
+                const QSignalBlocker blockMenu(menu),blockEdit(edit);
+                const auto raw=edit->text();
+                const auto value=number();
+                const auto cursor=edit->cursorPosition();
+                menu->clear();
+                int index=-1;
+                for(double option:next.choices) {
+                    if(value==option)index=menu->count();
+                    menu->addItem(QString::number(option,'g',15),QString::number(option,'g',17));
+                }
+                menu->setCurrentIndex(index);
+                edit->setText(raw);
+                edit->setCursorPosition(cursor);
+            }
+            rule=next;
+            QStringList hints;
+            if(rule.minimum)hints<<(rule.minimum_exclusive?QStringLiteral("> "):QStringLiteral("≥ "))+QLocale().toString(*rule.minimum);
+            if(rule.maximum)hints<<(rule.maximum_exclusive?QStringLiteral("< "):QStringLiteral("≤ "))+QLocale().toString(*rule.maximum);
+            if(rule.increment)hints<<tr("Step %1").arg(QLocale().toString(*rule.increment));
+            limits->setText((unit+"  "+hints.join(", ")).trimmed());
+        }
+        void step(bool up) {
+            const auto v=number();
+            if(!v)return;
+            if(!rule.choices.empty()) {
+                const auto& list=rule.choices;
+                if(up) {
+                    const auto next=std::ranges::upper_bound(list,*v);
+                    if(next!=list.end())set_number(*next);
+                } else {
+                    const auto next=std::ranges::lower_bound(list,*v);
+                    if(next!=list.begin())set_number(*std::prev(next));
+                }
+            } else if(rule.increment) {
+                const auto origin=*rule.origin,step=*rule.increment;
+                auto pos=(*v-origin)/step;
+                const auto nearest=std::round(pos);
+                if(std::abs(pos-nearest)<1e-10)pos=nearest;
+                const auto next=std::fma(up?std::floor(pos)+1:std::ceil(pos)-1,step,origin);
+                if(!std::isfinite(next))return;
+                const auto value=QString::number(next,'g',15).toDouble();
+                if(rule.minimum&&(value<*rule.minimum||(rule.minimum_exclusive&&value==*rule.minimum)))return;
+                if(rule.maximum&&(value>*rule.maximum||(rule.maximum_exclusive&&value==*rule.maximum)))return;
+                set_number(value);
+            }
+        }
+    };
+    struct Cell {
+        QPersistentModelIndex index;
+        QAbstractItemModel* model;
+        QString key,original,tooltip,unit;
+        void show(const QString& text,const QString& hint) const {
+            if(!index.isValid())return;
+            if(index.data().toString()!=text)model->setData(index,text,Qt::DisplayRole);
+            if(index.data(Qt::ToolTipRole).toString()!=hint)model->setData(index,hint,Qt::ToolTipRole);
+        }
+    };
+    document::CatalogueProgram program_;
+    std::map<std::string,std::string> parameters_,dimensions_;
+    int decimals_;
+    bool radians_;
+    std::vector<Field> fields_;
+    std::vector<Cell> cells_;
+    QPushButton* open_;
+    QLabel* results_{};
+    bool valid_{true};
+
+    bool eventFilter(QObject* obj,QEvent* event) override {
+        for(auto& f:fields_)if(obj==f.menu||obj==f.edit) {
+            if(event->type()==QEvent::FocusOut)f.wheel=0;
+            if(event->type()!=QEvent::Wheel)break;
+            auto* wheel=static_cast<QWheelEvent*>(event);
+            if((!f.edit->hasFocus()&&(!f.menu||!f.menu->hasFocus()))||
+                (f.rule.choices.empty()&&!f.rule.increment)) {
+                wheel->ignore();
+                return true;
+            }
+            wheel->accept();
+            f.wheel+=wheel->angleDelta().y();
+            while(std::abs(f.wheel)>=120) {
+                const bool up=f.wheel>0;
+                f.wheel+=up?-120:120;
+                f.step(up);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void refresh() {
+        auto parameters=parameters_;
+        bool changed=false;
+        QString error;
+        for(const auto& f:fields_) {
+            const auto value=f.number();
+            if(value==f.initial.toDouble())continue;
+            changed=true;
+            parameters[f.rule.name]=value?QString::number(*value,'g',17).toStdString():std::string{};
+            if(!value)error=tr("Enter a valid number for %1.").arg(QString::fromStdString(f.rule.name));
+        }
+        const auto state=program_.preview(parameters,dimensions_,decimals_,radians_);
+        for(auto& f:fields_) {
+            const auto rule=std::ranges::find(state.inputs,f.rule.name,&document::CatalogueInput::name);
+            f.update(*rule);
+        }
+        if(changed&&error.isEmpty()&&!state.requirements_met)error=tr("The required condition is not satisfied.");
+        valid_=error.isEmpty();
+        open_->setText(changed?tr("Copy and open"):tr("Otevřít"));
+
+        QStringList results;
+        for(const auto& [key,value]:state.outputs) {
+            if(!value||std::ranges::any_of(fields_,[&](const Field& f){return f.rule.default_dimension==key;}))continue;
+            // A stock profile can drive dozens of internal dimensions. Show
+            // only the dimension results exposed by the selected Family row.
+            if(key.size()>1&&key.front()=='d'&&key.find_first_not_of("0123456789",1)==std::string::npos&&
+               !dimensions_.contains(key))continue;
+            const auto id=QString::fromStdString(key);
+            if(!std::ranges::any_of(cells_,[&](const Cell& c){return c.key==id;}))
+                results<<id+" = "+QString::fromStdString(*value);
+        }
+        const auto summary=valid_?results.join(QStringLiteral("   ·   ")):error;
+        results_->setText(summary);
+        results_->setToolTip(summary);
+        for(const auto& c:cells_) {
+            const auto key=c.key.toStdString();
+            if(!changed) {c.show(c.original,c.tooltip);continue;}
+            if(auto it=state.outputs.find(key);it!=state.outputs.end()) {
+                const auto text=valid_&&it->second?QString::fromStdString(*it->second):QString{};
+                c.show(text,text.isEmpty()?QString{}:(text+" "+c.unit).trimmed());
+            } else if(auto field=std::ranges::find_if(fields_,[&](const auto& f){return f.rule.name==key;});field!=fields_.end()) {
+                const auto text=field->edit->text();
+                c.show(text,(text+" "+c.unit).trimmed());
+            } else c.show(c.original,c.tooltip);
+        }
+    }
+public:
+    CatalogueDraft(FileManagerTab* tab,QTreeWidgetItem* selected,const FileManagerNativeParameters& data,
+                   QPushButton* open)
+        :QObject(tab->configuration_),program_(data.relations.toStdString()),decimals_(data.decimals),
+         radians_(data.angle_unit=="rad"),open_(open) {
+        const auto id=selected->data(0,familyRowRole).toString();
+        const auto row=std::ranges::find(data.variants,id,&FileManagerVariant::id);
+        const bool member=row!=data.variants.cend();
+        // Family dimensions are in mm and degrees. Don't guess binding types.
+        if(member&&(data.length_unit.isEmpty()||data.length_unit=="mm")&&!radians_)dimensions_=row->dimensions;
+        for(auto it=data.values.cbegin();it!=data.values.cend();++it)parameters_[it.key().toStdString()]=it->toStdString();
+        const auto initial=program_.preview(parameters_,dimensions_,decimals_,radians_);
+        auto* panel=tab->configuration_;
+        auto* layout=tab->inputs_;
+        const auto label=[&](const QString& text){
+            auto* widget=new QLabel(text,panel);
+            widget->setTextFormat(Qt::PlainText);
+            layout->addWidget(widget);
+            return widget;
+        };
+        for(const auto& input:initial.inputs) {
+            const auto key=QString::fromStdString(input.name);
+            if(!data.values.contains(key))continue;
+            auto value=data.values.value(key);
+            if(value=="0"&&!input.default_dimension.empty()&&!data.variants.empty()) {
+                if(!member)continue;
+                value=row->parameters.value(key,QString::fromStdString(dimensions_[input.default_dimension]));
+                if(value.isEmpty())continue;
+            }
+            const auto labels=data.labels.value(key);
+            auto text=labels.value(tab->settings_.language,labels.value("",key));
+            label(text.isEmpty()?key:text);
+            Field f;
+            f.initial=value;
+            f.unit=input.angle?data.angle_unit:data.length_unit;
+            QWidget* field{};
+            if(input.has_choices) {
+                f.menu=new QComboBox(panel);
+                f.menu->setEditable(true);
+                f.menu->setInsertPolicy(QComboBox::NoInsert);
+                f.menu->setCompleter(nullptr);
+                f.menu->installEventFilter(this);
+                f.edit=f.menu->lineEdit();
+                field=f.menu;
+            } else field=f.edit=new QLineEdit(panel);
+            f.edit->setText(value);
+            f.edit->installEventFilter(this);
+            field->setFocusPolicy(Qt::StrongFocus);
+            field->setObjectName("fileManagerInput_"+key);
+            field->setMaximumWidth(130);
+            layout->addWidget(field);
+            f.limits=label({});
+            f.update(input);
+            fields_.push_back(f);
+            connect(f.edit,&QLineEdit::textChanged,this,[this]{refresh();});
+            connect(f.edit,&QLineEdit::returnPressed,this,[tab]{tab->activate_choice(tab->files_->currentItem(),false);});
+        }
+        if(fields_.empty())return;
+        // Never replace an editable project cell with a preview.
+        auto* owner=selected->parent()?selected->parent():selected;
+        if(member||tab->current_source_read_only())for(int c=file_parameter_first_column;c<tab->files_->columnCount();++c) {
+            const auto key=owner->data(c,Qt::UserRole+6).toString();
+            if(!key.isEmpty())cells_.push_back({tab->files_->indexFromItem(selected,c),tab->files_->model(),key,selected->text(c),
+                selected->toolTip(c),data.units.value(key)});
+        }
+        results_=label({});
+        results_->setObjectName("fileManagerCatalogueResults");
+        results_->setMaximumWidth(420);
+        results_->setSizePolicy(QSizePolicy::Preferred,QSizePolicy::Preferred);
+        refresh();
+    }
+    void restore() {
+        for(const auto& c:cells_)c.show(c.original,c.tooltip);
+    }
+    bool collect(FileManagerChoice& choice) {
+        if(!valid_) {
+            QMessageBox::warning(open_->window(),tr("Správce souborů"),results_->text());
+            return false;
+        }
+        for(const auto& f:fields_) {
+            const auto number=f.number();
+            if(!number)return false;
+            if(f.initial.toDouble()==*number)continue;
+            choice.inputs[QString::fromStdString(f.rule.name)]=QString::number(*number,'g',17);
+            const auto suffix=QRegularExpression("[xX×]([0-9]+)$").match(choice.row_name);
+            if(!f.rule.default_dimension.empty()&&suffix.hasMatch()&&suffix.captured(1).toDouble()==f.initial.toDouble())
+                choice.row_name.truncate(suffix.capturedStart());
+        }
+        if(!choice.inputs.isEmpty())choice.copy_published=[self=QPointer(this)] {
+            if(!self)return;
+            for(const auto& f:self->fields_) {
+                const QSignalBlocker block(f.edit);
+                if(f.menu) {
+                    const QSignalBlocker menuBlock(f.menu);
+                    f.menu->setCurrentIndex(f.menu->findData(QString::number(f.initial.toDouble(),'g',17)));
+                }
+                f.edit->setText(f.initial);
+            }
+            self->refresh();
+        };
+        return true;
+    }
+};
+
 void FileManagerTab::configure_selection(QTreeWidgetItem* selected) {
     configuration_->hide();
+    if(draft_) {
+        draft_->restore();
+        delete draft_;
+        draft_=nullptr;
+    }
     while(auto* item=inputs_->takeAt(0)) {
         // Return on an input can publish a model and refresh this same tab.
         // Keep its event receiver alive until the key event returns.
@@ -3666,74 +3949,8 @@ void FileManagerTab::configure_selection(QTreeWidgetItem* selected) {
     const auto& data=it->second;
     auto* open=configuration_->findChild<QPushButton*>("fileManagerOpenChoice");
     open->setText(tr("Otevřít"));
-    const auto updateOpen=[this,open]{
-        bool changed=false;
-        for(int i=0;i<inputs_->count();++i) {
-            auto* field=inputs_->itemAt(i)->widget();
-            if(!field->property("catalogueParameter").isValid())continue;
-            const auto* edit=qobject_cast<QLineEdit*>(field);
-            const auto raw=edit?edit->text():qobject_cast<QComboBox*>(field)->currentData().toString();
-            if(QString(raw).replace(',','.').toDouble()!=field->property("catalogueInitial").toDouble())changed=true;
-        }
-        open->setText(changed?tr("Copy and open"):tr("Otevřít"));
-    };
     try {
-        const auto id=selected->data(0,familyRowRole).toString();
-        const auto row=std::ranges::find(data.variants,id,&FileManagerVariant::id);
-        const std::map<std::string,std::string> empty;
-        const auto& dimensions=row==data.variants.cend()?empty:row->dimensions;
-        // Family dimensions are in mm and degrees. Do not infer conditional
-        // choices in other units from raw numbers without binding types.
-        const bool canonical=(data.length_unit.isEmpty()||data.length_unit=="mm")&&data.angle_unit!="rad";
-        for(const auto& input:document::catalogue_inputs(data.relations.toStdString(),canonical?dimensions:empty)) {
-            const auto key=QString::fromStdString(input.name);
-            if(!data.values.contains(key))continue;
-            auto value=data.values.value(key);
-            if(value=="0"&&!input.default_dimension.empty()&&!data.variants.empty()) {
-                const auto initial=dimensions.find(input.default_dimension);
-                if(initial==dimensions.end()||initial->second.empty())continue;
-                value=row->parameters.value(key,QString::fromStdString(initial->second));
-            }
-            const auto labels=data.labels.value(key);
-            auto text=labels.value(settings_.language,labels.value("",key));
-            if(text.isEmpty())text=key;
-            auto* title=new QLabel(text,configuration_);
-            title->setTextFormat(Qt::PlainText);
-            inputs_->addWidget(title);
-            QWidget* field{};
-            if(!input.choices.empty()) {
-                auto* menu=new QComboBox(configuration_);
-                bool ok=false;
-                const double current=value.toDouble(&ok);
-                int active=-1;
-                for(double number:input.choices) {
-                    if(ok&&number==current)active=menu->count();
-                    menu->addItem(QLocale().toString(number,'g',15),QString::number(number,'g',17));
-                }
-                menu->setCurrentIndex(active);
-                field=menu;
-            } else {
-                auto* edit=new QLineEdit(value,configuration_);
-                edit->setMaximumWidth(130);
-                connect(edit,&QLineEdit::returnPressed,this,[this]{activate_choice(files_->currentItem(),false);});
-                field=edit;
-            }
-            field->setObjectName("fileManagerInput_"+key);
-            field->setProperty("catalogueParameter",key);
-            field->setProperty("catalogueInitial",value);
-            field->setProperty("familyDimension",!input.default_dimension.empty());
-            inputs_->addWidget(field);
-            if(auto* edit=qobject_cast<QLineEdit*>(field))connect(edit,&QLineEdit::textChanged,this,updateOpen);
-            else connect(qobject_cast<QComboBox*>(field),&QComboBox::currentIndexChanged,this,updateOpen);
-            QStringList hints;
-            if(input.minimum)hints<<(input.minimum_exclusive?QStringLiteral("> "):QStringLiteral("≥ "))+QLocale().toString(*input.minimum);
-            if(input.maximum)hints<<(input.maximum_exclusive?QStringLiteral("< "):QStringLiteral("≤ "))+QLocale().toString(*input.maximum);
-            if(input.increment)hints<<tr("Step %1").arg(QLocale().toString(*input.increment));
-            const auto unit=input.angle?data.angle_unit:data.length_unit;
-            auto* limits=new QLabel((unit+"  "+hints.join(", ")).trimmed(),configuration_);
-            limits->setTextFormat(Qt::PlainText);
-            inputs_->addWidget(limits);
-        }
+        if(data.relations.contains("input"))draft_=new CatalogueDraft(this,selected,data,open);
     } catch(const document::RelationError& error) {
         // A broken definition can still be opened for repair.
         auto* info=new QLabel(QString::fromUtf8(error.what()),configuration_);
@@ -3761,31 +3978,7 @@ bool FileManagerTab::catalogue_choice(QTreeWidgetItem* item,FileManagerChoice& c
     auto* original=item->parent()?item->parent():item;
     choice={original->data(0,familyOwnerRole).toString(),item->data(0,familyRowRole).toString(),{},
         item->data(0,Qt::UserRole+33).toString()};
-    if(files_->currentItem()==item)for(int i=0;i<inputs_->count();++i) {
-        auto* field=inputs_->itemAt(i)->widget();
-        const auto key=field->property("catalogueParameter").toString();
-        if(key.isEmpty())continue;
-        const auto* edit=qobject_cast<QLineEdit*>(field);
-        const auto raw=edit?edit->text():qobject_cast<QComboBox*>(field)->currentData().toString();
-        bool valid=false;
-        const double number=QString(raw).replace(',','.').toDouble(&valid);
-        if(!valid||!std::isfinite(number)) {
-            field->setFocus();
-            QMessageBox::warning(this,tr("Správce souborů"),tr("Enter a valid number for %1.").arg(key));
-            return false;
-        }
-        bool known=false;
-        const auto initial=field->property("catalogueInitial").toString().toDouble(&known);
-        if(!known||initial!=number) {
-            choice.inputs[key]=QString::number(number,'g',17);
-            // Do not suggest a stale size such as M16x080-L-130 for the
-            // configured copy. Keep the stable row ID for actual selection.
-            const auto suffix=QRegularExpression("[xX×]([0-9]+)$").match(choice.row_name);
-            if(field->property("familyDimension").toBool()&&known&&suffix.hasMatch()&&suffix.captured(1).toDouble()==initial)
-                choice.row_name.truncate(suffix.capturedStart());
-        }
-    }
-    return true;
+    return files_->currentItem()!=item||!draft_||draft_->collect(choice);
 }
 
 void FileManagerTab::refresh_files(){

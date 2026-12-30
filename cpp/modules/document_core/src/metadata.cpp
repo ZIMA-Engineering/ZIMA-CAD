@@ -33,7 +33,7 @@ static UserParameterData read_parameters(const std::filesystem::path& path,Catal
     std::string section,line;bool line_started=false,keep=false;
     const auto wanted=[&] {
         return section=="Document"||section=="UserParameters"||section=="UserParameterLabels"||
-               section=="UserParameterValues"||(catalogue&&(section=="Relations"||section=="DocumentUnits"));
+               section=="UserParameterValues"||(catalogue&&(section=="Relations"||section=="DocumentUnits"||section=="DocumentPrecision"));
     };
     const auto consume=[&] {
         auto text=trim_parameter_line(std::move(line));line.clear();line_started=false;
@@ -100,7 +100,11 @@ static UserParameterData read_parameters(const std::filesystem::path& path,Catal
         auto& doc=sections["Document"];
         *catalogue={doc["document_id"],std::move(doc["family_table"]),{},std::move(sections["DocumentUnits"])};
         const auto& text=sections["Relations"]["Data"];
-        if(!text.empty())catalogue->relations=nlohmann::json::parse(text).get<std::string>();
+        if(!text.empty()) {
+            catalogue->relations=nlohmann::json::parse(text).get<std::string>();
+            const auto digits=precision_value(sections["DocumentPrecision"],"decimal_places",3);
+            if(digits>=0&&digits<=12)catalogue->decimals=static_cast<int>(digits);
+        }
     }
     return result;
 }

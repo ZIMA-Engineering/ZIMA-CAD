@@ -2,6 +2,7 @@
 #include <zima/document/catalogue.hpp>
 #include <zima/document/v_pulley_parameters.hpp>
 #include "group_solid_state_calculation.hpp"
+#include "legacy_fasteners.hpp"
 #include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
@@ -1057,6 +1058,10 @@ document::PartDocument read_family_part(const Workspace* live,const std::filesys
         const auto root=expected.substr(0,expected.find(":family:"));
         if(const auto* source=live->open_part(root)){cache=source->session.calculated_boundaries();return family_part_source(source->session.document(),cache,expected);}
     }
+    if(auto recovered=legacy_fasteners::recover(path,expected)) {
+        cache=recovered->bodies;
+        return recovered->part;
+    }
     auto base=document::PartDocument::load(path,&cache);return family_part_source(std::move(base),cache,expected);
 }
 assembly::AssemblyDocument read_family_assembly(const Workspace* live,const std::filesystem::path& path,
@@ -1067,7 +1072,7 @@ assembly::AssemblyDocument read_family_assembly(const Workspace* live,const std:
             member.hydrate_sources(source->path,native_source_resolver(*live));
         return member;
     }
-    return family_assembly_source(assembly::AssemblyDocument::load(path,live&&resolve_sources?native_source_resolver(*live):assembly::AssemblyDocument::SourceResolver{},resolve_sources),expected,resolve_sources);
+    return family_assembly_source(assembly::AssemblyDocument::load(path,live&&resolve_sources?native_source_resolver(*live):legacy_fasteners::resolve,resolve_sources),expected,resolve_sources);
 }
 std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kernel,const std::string& requested,const std::string& name,bool activate) {
     const auto id=family_owner(live,requested);

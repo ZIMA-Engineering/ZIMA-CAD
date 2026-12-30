@@ -405,6 +405,17 @@ inline assembly::PartOccurrence make_spline_member(const kernel::OcctKernel& eng
     return item;
 }
 
+// A catalogue blank is centred on its Sketch. In a frame both ends instead
+// belong to the member (cuts, different reaches and curved sides included).
+// Only replace the factory rules for the two actual extrusion dimensions.
+inline std::string catalogue_length_rules(const document::PartDocument& part,const std::string& owner) {
+    const auto first=part.dimension_identifiers.identifier(owner,"parameter:side0_length");
+    const auto second=part.dimension_identifiers.identifier(owner,"parameter:side1_length");
+    if(first.empty()||second.empty())throw std::invalid_argument("Invalid planar frame layout");
+    return "input(L, length)\nrequire(L >= 1 and L <= 6000 and on_step(L, 1))\n"+
+        first+" = L / 2\n"+second+" = L / 2";
+}
+
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m,
         const std::function<const document::PartDocument&(const std::string&)>& rail_stock={}){
@@ -503,9 +514,16 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     }
     // Keep the catalogue designation linked to the finished member even
     // when an editable end cut replaces a blind length or the frame dissolves.
-    const auto start=part.relations.find("L = ");
-    if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
-    part.relations.replace(start,part.relations.find('\n',start)-start,"L = model.stock_length");
+    if(part.relations.find("input(L, length)")!=std::string::npos) {
+        const auto controls=catalogue_length_rules(part,part.history.at(stock_index).id);
+        const auto start=part.relations.find(controls);
+        if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
+        part.relations.replace(start,controls.size(),"L = model.stock_length");
+    } else {
+        const auto start=part.relations.find("L = ");
+        if(start==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
+        part.relations.replace(start,part.relations.find('\n',start)-start,"L = model.stock_length");
+    }
     if(limits||m.bend_radius_mm||!m.openings.empty()){
         feature.centroid_centerline=section.tube()&&m.bend_radius_mm;
         graph.set_history_cursor(graph.active_body_id(),part.constructions.size()+stock_index+1);

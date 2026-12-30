@@ -1,3 +1,4 @@
+#include <zima/document/catalogue.hpp>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/document_operations.hpp>

@@ -46,6 +46,7 @@ struct FileManagerChoice {
     QString document, row;
     QMap<QString,QString> inputs;
     QString row_name;
+    std::function<void()> copy_published;
 };
 struct FileManagerNativeParameters {
     QStringList order;
@@ -59,6 +60,7 @@ struct FileManagerNativeParameters {
     QList<FileManagerVariant> variants;
     QStringList calculated_parameters;
     bool unresolved_relations{};
+    int decimals{3};
 };
 
 class FileManagerTab final : public QWidget {
@@ -184,6 +186,8 @@ private:
     QToolButton* variants_{};
     QWidget* configuration_{};
     QHBoxLayout* inputs_{};
+    class CatalogueDraft;
+    CatalogueDraft* draft_{};
     void configure_selection(QTreeWidgetItem*);
     bool catalogue_choice(QTreeWidgetItem*,FileManagerChoice&);
     void activate_choice(QTreeWidgetItem*,bool copy);

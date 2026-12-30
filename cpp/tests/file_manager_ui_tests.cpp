@@ -26,6 +26,7 @@
 #include <QScrollBar>
 #include <QSortFilterProxyModel>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QKeyEvent>
 #include <QHelpEvent>
 #include <QToolTip>
@@ -115,7 +116,9 @@ void verify_catalogue_rows(QApplication& application) {
         sample.calculated_parameters={"stock","mass"};
         sample.variants[1].parameters={{"stock","B50"},{"mass","23"}};
         sample.relations="input(S, length)\nrequire(S >= 20)\nrequire(on_step(S,1,20))\n"
-            "input(SIZE, length)\nrequire(one_of(SIZE,20,50,100))";
+            "input(SIZE, length)\nif S <= 30\n require(one_of(SIZE,20,50,100))\n"
+            "else\n require(one_of(SIZE,20,40,80))\nendif\nrequire(S <= 237)\n"
+            "stock = \"B\" & SIZE & \"-\" & S\nmass = model.mass";
         sample.length_unit="mm";
         return sample;
     };
@@ -150,11 +153,54 @@ void verify_catalogue_rows(QApplication& application) {
     auto* field=manager.findChild<QLineEdit*>("fileManagerInput_S");
     auto* list=manager.findChild<QComboBox*>("fileManagerInput_SIZE");
     check(field&&list&&list->count()==3&&list->currentData().toString()=="50","Missing constraints");
-    field->setText("237,0");list->setCurrentIndex(0);
+    const auto wheel=[&](QWidget* target,int delta) {
+        const auto center=target->rect().center();
+        QWheelEvent event(center,target->mapToGlobal(center),{},{0,delta},Qt::NoButton,
+            Qt::NoModifier,Qt::ScrollUpdate,false);
+        QApplication::sendEvent(target,&event);
+    };
+    QApplication::setActiveWindow(&manager);
+    field->setFocus();
+    wheel(list,120);
+    check(list->currentText()=="50","Hover wheel changed an unfocused drop-down");
+    field->setText("20");
+    wheel(field,-120);
+    check(field->text()=="20","Went below range");
+    wheel(field,60);
+    check(field->text()=="20","Partial wheel increment");
+    wheel(field,60);
+    check(field->text()=="21"&&variant->text(6)=="B50-21"&&variant->text(7).isEmpty(),
+        "Range wheel or live text failed");
+    list->setFocus();
+    wheel(list,120);
+    check(list->currentData().toInt()==100&&variant->text(6)=="B100-21","Skipped a discrete option");
+    wheel(list,120);
+    check(list->currentData().toInt()==100,"List wrapped past the maximum");
+    wheel(list,-120);
+    field->setFocus();
+    field->setText("237,0");
+    wheel(field,120);
+    check(field->text()=="237,0"&&list->findData(QString("50"))<0&&list->currentIndex()==-1&&
+        list->currentText()=="50"&&variant->text(6).isEmpty(),"Stale or silently replaced dependent option");
+    list->setCurrentIndex(0);
+    check(variant->text(6)=="B20-237"&&reads==1,"Dependent stock failed or re-read the catalogue");
+    QElapsedTimer changes;changes.start();
+    for(int i=0;i<100;++i) {
+        wheel(field,-120);wheel(field,120);
+    }
+    check(variant->text(6)=="B20-237"&&reads==1,"Repeated changes read or mutated another file");
+    std::cout<<"Catalogue: 200 wheel events in "<<changes.elapsed()<<" ms, no additional model reads\n";
     manager.findChild<QPushButton*>("fileManagerCopyChoice")->click();
     check(opens==2&&copied&&choice.document=="cylinder"&&choice.row=="ID-B"&&choice.row_name=="other"&&
         choice.inputs.value("S")=="237"&&choice.inputs.value("SIZE")=="20","Wrong project copy");
+    check(bool(choice.copy_published),"No catalogue draft reset");
+    choice.copy_published();
+    check(field->text()=="25"&&list->currentData().toInt()==50&&variant->text(6)=="B50"&&
+          variant->text(7)=="23","Published copy failed to reset the draft");
+    list->lineEdit()->setText("100");
+    check(variant->text(6)=="B100-25","Typed list value not previewed");
     tree->setCurrentItem(generic);
+    check(variant->text(6)=="B50"&&variant->text(7)=="23","Original variant not restored");
     manager.findChild<QPushButton*>("fileManagerOpenChoice")->click();
     check(opens==3&&!copied&&choice.row.isEmpty()&&choice.inputs.isEmpty(),"Stale configuration on parent");
     QTemporaryDir preferences;
@@ -172,6 +218,8 @@ void verify_catalogue_rows(QApplication& application) {
         toggle->click();
         check(toggle->text()==localized.qt_translations.value("Collapse variants"),"Untranslated collapse button");
         manager.findChild<QLineEdit*>("fileManagerInput_S")->setText("237");
+        check(manager.findChild<QLabel*>("fileManagerCatalogueResults")->text()==
+            localized.qt_translations.value("The required condition is not satisfied."),"Untranslated constraints");
         check(manager.findChild<QPushButton*>("fileManagerOpenChoice")->text()==localized.qt_translations.value("Copy and open"),
             "Configured opening action untranslated");
         manager.findChild<QLineEdit*>("fileManagerInput_S")->setText("25");

@@ -258,15 +258,15 @@ void verify(fs::path directory,bool rings,bool generated) {
     };
     const auto root=fs::absolute("config/lib/02-ENGINEERING-TABLES/07-PINS-RETAINERS-DOWELS");
     const auto library=root/(rings?"02-RETAINERS":"03-DOWELS");
-    struct Example { const char* file; const char* standard; const char* stock; };
+    struct Example { const char* file; const char* standard; const char* stock; const char* legacy_id{}; };
     const std::vector<Example> pins{
-        {"01-HARDENED/HDP-ISO8734-D08.0x032.prtz","ISO 8734","Ø8x32"},
-        {"02-SOFT/DP-ISO2338-D08.0x032.prtz","ISO 2338","Ø8x32"},
-        {"03-THREADED/ITDP-ISO8733-D08.0x032.prtz","ISO 8733","Ø8x32"},
-        {"04-TAPER/TP-ISO2339-D08.0x032.prtz","ISO 2339","Ø8x32"},
-        {"05-INTERNAL/ITTP-ISO8736-D08.0x032.prtz","ISO 8736","Ø8x32"},
+        {"01-HARDENED/HDP-ISO8734-D08.0x032.prtz","ISO 8734","Ø8x32","01a26fec61ab7c31b9eef330ce998ee4"},
+        {"02-SOFT/DP-ISO2338-D08.0x032.prtz","ISO 2338","Ø8x32","01a26fec62277eba9589c364fd6c4c48"},
+        {"03-THREADED/ITDP-ISO8733-D08.0x032.prtz","ISO 8733","Ø8x32","01a26fec61dc7a7f82fb1871bbebca2c"},
+        {"04-TAPER/TP-ISO2339-D08.0x032.prtz","ISO 2339","Ø8x32","01a26fec61bb714b9b8ff33b69b2db25"},
+        {"05-INTERNAL/ITTP-ISO8736-D08.0x032.prtz","ISO 8736","Ø8x32","01a26fec61f47209b63d114bb614b069"},
         {"06-EXTERNAL/ETTP-ISO8737-D08.0x060.prtz","ISO 8737","Ø8x60"},
-        {"07-SPRING/SSP-ISO8752-D08.0x032.prtz","ISO 8752","Ø8x32"}};
+        {"07-SPRING/SSP-ISO8752-D08.0x032.prtz","ISO 8752","Ø8x32","01a26fec61b8702bb60efb47276c45ec"}};
     const std::vector<Example> clips{
         {"04-E-CLIPS/EC-DIN6799-D005x0.7.prtz","DIN 6799","Ø5x0.7"},
         {"04-E-CLIPS/EC-CSN022929-D005x0.8.prtz","ČSN 02 2929","Ø5x0.8"},
@@ -289,7 +289,12 @@ void verify(fs::path directory,bool rings,bool generated) {
             file.replace_filename(member.substr(0,mark)+"-generated.prtz");
         }
         const auto copy=directory/file.filename();
-        fs::copy_file(file,copy);
+        if(!generated&&example.legacy_id) {
+            std::vector<kernel::BodyResult> bodies;
+            const auto part=workspace::read_family_part(nullptr,file,example.legacy_id,bodies);
+            require(part.document_id==example.legacy_id,"Lost original pin identity");
+            part.save(copy,bodies);
+        } else fs::copy_file(file,copy);
         run("open",{{"path",copy.generic_string()}});
         const auto generic=live.active_document_id();
         const auto id=generated?workspace::open_family_instance(live,kernel,generic,member,false):generic;

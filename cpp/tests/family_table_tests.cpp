@@ -2,6 +2,8 @@
 #include <zima/workspace/catalogue_copy.hpp>
 #include <zima/workspace/component_copy.hpp>
 #include <zima/document/catalogue.hpp>
+#include <zima/document/native_read_capture.hpp>
+#include <fstream>
 #include <zima/document/metadata.hpp>
 #include "body_measurement_fixture.hpp"
 #include <zima/workspace/drawing_sources.hpp>
@@ -114,6 +116,56 @@ void catalogue_test(const kernel::OcctKernel& kernel,const fs::path& directory) 
         require(fs::last_write_time(source)==stamp&&document::read_native_user_parameters(source).flat==params.flat,
             "Original changed");
     }
+}
+void retired_fastener_test(const fs::path& directory) {
+    const fs::path folder="config/lib/02-ENGINEERING-TABLES/05-FASTENERS/05-NUTS/01-HEXAGON/02-TYPE1-F";
+    const auto scene=directory/"config/scenes/test.asmz";
+    const auto generator=folder/"HN-ISO8673-generated.prtz";
+    const auto file=directory/generator;
+    const auto old=file.parent_path()/"HN-ISO8673-M08.0x1.00.prtz";
+    fs::create_directories(file.parent_path());
+    fs::create_directories(scene.parent_path());
+    fs::copy_file("cpp/tests/fixtures/legacy-fastener.asmz",scene);
+    const auto missing=[&]{
+        workspace::Workspace w;
+        const auto id=workspace::insert_native_document(w,workspace::read_native_document(scene));
+        return w.open_assembly(id)->session.document().components.front().source_missing;
+    };
+    require(missing(),"A missing generator must not produce a Part");
+    fs::copy_file(generator,file);
+    workspace::Workspace w;
+    document::NativeReadCapture reads;
+    auto loaded=[&] {
+        document::NativeReadCapture::Scope capture(reads);
+        return workspace::read_native_document(scene,workspace::native_source_resolver(w));
+    }();
+    const auto id=workspace::insert_native_document(w,std::move(loaded));
+    const auto& model=w.open_assembly(id)->session.document();
+    require(model.components.size()==2&&reads.contains(file)&&reads.unchanged(),"Factory source was not tracked");
+    const auto& part=model.components.back();
+    require(!part.source_missing&&part.placement_valid&&model.remaining_degrees_of_freedom(part.occurrence_id)==1&&
+        part.source_path==old&&part.source_document_id=="01a150e5b67a7d44a7d41843817f809b"&&part.density_kg_mm3&&
+        std::abs(*part.density_kg_mm3*part.mass_volume_mm3-.005716657538403934)<1.e-9,"Legacy nut lost its identity, mates or mass");
+    auto probe=part;
+    auto resolve=workspace::native_source_resolver(w);
+    probe.source_document_id.back()='0';
+    require(!resolve(probe),"Matched legacy source by path alone");
+    probe=part;
+    probe.source_path=directory/old.filename();
+    require(!resolve(probe),"Matched an unrelated project path by legacy ID");
+    const auto round=scene.parent_path()/"round.asmz";
+    model.save(round);
+    const auto rows=workspace::build_bom_rows_for_source(id,round,nullptr);
+    require(rows.size()==1&&rows[0].quantity==2&&rows[0].parameters.at("stock")=="M8x1"&&
+            rows[0].parameters.at("standard")=="ISO 8673","Missing historical BOM data");
+    const auto opened=workspace::open_component_source(w,id,assembly::InstancePath{}.child(part.occurrence_id));
+    require(opened.path==old&&w.open_part(opened.document_id)&&!fs::exists(old),"Activation rewrote the library");
+    { std::ofstream changed(file,std::ios::binary|std::ios::app);changed.put(' '); }
+    require(!reads.unchanged()&&missing(),"Used stale recovery after generator changes");
+    fs::copy_file(generator,file,fs::copy_options::overwrite_existing);
+    fs::copy_file(file,old);
+    probe=w.open_assembly(id)->session.document().components.back();
+    require(!resolve(probe),"Masked an existing source with a generated variant");
 }
 void fastener_family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     constexpr auto file="SHCS-ISO4762-generated.prtz";
@@ -1327,4 +1379,4 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     auto opened=host.execute({{"command","document.family.open"},{"arguments",{{"document",id},{"instance","Long"}}}});if(!opened.ok)throw std::runtime_error(opened.code+": "+opened.message);require(opened.data.at("document")==variant,"CLI did not open the same family instance");
 }
 }
-int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){catalogue_test(kernel,dir);fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);panel_hem_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto dir=root/("zima-family-"+document::PartDocument::create_default().document_id);fs::create_directory(dir);mirror_family_test(kernel,dir);if(!std::getenv("ZIMA_VERIFY_MIRROR_FAMILY_MODEL")){catalogue_test(kernel,dir);retired_fastener_test(dir);fastener_family_test(kernel,dir);position_family_test(kernel,dir);mechanism_family_test(kernel,dir);fractional_family_test(kernel,dir);family_test(kernel,dir);component_test(kernel,dir);panel_hem_test(kernel,dir);bend_state_test(kernel,dir);unbend_family_draft_test(kernel,dir);std::cout<<"Linked Family Table, component insertion/replacement, cold nested sources, shared history, drawings and CLI passed\n";}require(dir.parent_path()==root,"Unsafe test cleanup");fs::remove_all(dir);return 0;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

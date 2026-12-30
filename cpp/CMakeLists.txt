@@ -515,6 +515,7 @@ add_library(zima_workspace modules/workspace/src/workspace.cpp
     modules/workspace/src/sketch_intersection_operations.cpp
     modules/workspace/src/sketch_curve_intersection_operations.cpp
     modules/workspace/src/native_documents.cpp
+    modules/workspace/src/legacy_fasteners.cpp
     modules/workspace/src/part_references.cpp
     modules/workspace/src/assembly_collisions.cpp
     modules/workspace/src/assembly_weld.cpp
@@ -582,7 +583,7 @@ set_source_files_properties(modules/workspace/src/model_calculation.cpp PROPERTI
 target_include_directories(zima_workspace PUBLIC modules/workspace/include)
 target_link_libraries(zima_workspace PUBLIC
     zima_document_core zima_assembly zima_drawing zima_kernel_occt zima_interchange zima_measurement zima_symbols
-    PRIVATE nlohmann_json::nlohmann_json zima_cam_native TKBRep TKTopAlgo TKBO TKPrim TKGeomBase)
+    PRIVATE nlohmann_json::nlohmann_json OpenSSL::Crypto ZLIB::ZLIB zima_cam_native TKBRep TKTopAlgo TKBO TKPrim TKGeomBase)
 
 add_library(zima_command_host
     modules/command_host/src/host.cpp

@@ -1,4 +1,5 @@
 #include "workspace_internal.hpp"
+#include <zima/document/precision.hpp>
 #include "import_options.hpp"
 #include <zima/interchange/neu.hpp>
 #include <zima/interchange/external_step.hpp>
@@ -423,7 +424,7 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
                 if(workspace_.displayed_document_id()!=target.root)return;
                 if(!target.path.empty()&&!activate_occurrence_for_test(target.path))return;
                 if(!workspace_.open_assembly(workspace_.active_document_id()))return;
-                try {insert_component_path(native_path(file),{},choice.row.isEmpty()?nullptr:&choice);}
+                try {insert_component_path(native_path(file),{},choice.row.isEmpty()&&choice.inputs.isEmpty()?nullptr:&choice);}
                 catch(const std::exception& error){report_operation_error(tr("Vložení selhalo"),QString::fromUtf8(error.what()));}
             });
         }
@@ -694,6 +695,8 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
                     if(!doc.family.parent_id.empty())return std::nullopt;
                     auto data=parameters_from(doc);
                     data.unsaved=value.session.is_dirty();
+                    if constexpr(requires{doc.document_precision;})
+                        data.decimals=static_cast<int>(document::precision_value(doc.document_precision,"decimal_places",3));
                     if constexpr(requires{doc.family_table;doc.relations;doc.document_units;}) {
                         const auto suffix=QFileInfo(path).suffix().toLower();
                         if(suffix=="prtz"||suffix=="asmz")add_catalogue(data,doc.document_id,
@@ -742,6 +745,7 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
                 const decltype(data.values)& user_parameter_values;
             };
             result=parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
+            result.decimals=options.decimals;
             if(!options.document_id.empty())add_catalogue(result,options.document_id,options.family_table,
                 options.relations,options.units,language,suffix=="asmz",path,indexPath);
         }

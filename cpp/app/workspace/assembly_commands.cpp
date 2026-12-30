@@ -156,7 +156,7 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
                 if(!file_manager_can_write(application_settings_,working,working)||
                     QFileInfo(target).absoluteDir()!=QDir(working))
                     throw std::invalid_argument(tr("The working directory is read only.").toStdString());
-                if(!choice_data.row.isEmpty()) {
+                if(!choice_data.row.isEmpty()||!choice_data.inputs.isEmpty()) {
                     // Materialize the chosen member with its relation inputs, exactly as Open/Copy does.
                     const bool group=QString::fromStdU16String(path.extension().u16string()).compare(".asmz",Qt::CaseInsensitive)==0;
                     const auto file=QFileInfo(target).fileName()+(group?".asmz":"");
@@ -167,6 +167,7 @@ void AssemblyWorkspaceWindow::insert_component_path(const std::filesystem::path&
                     publish_catalogue_copy(workspace_,path,config,working,target,file,group,[&]{
                         return current()&&file_manager_can_write(application_settings_,working,working);
                     });
+                    if(choice_data.copy_published)choice_data.copy_published();
                     const auto member=open_component_source_file(workspace_,std::filesystem::path(finalPath.toStdU16String()));
                     if(current())insert_component(member);
                     return;

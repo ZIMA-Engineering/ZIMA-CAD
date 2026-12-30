@@ -1,3 +1,4 @@
+#include "legacy_fasteners.hpp"
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/native_documents.hpp>
 #include <zima/workspace/family_operations.hpp>
@@ -165,18 +166,27 @@ ComponentSourceOpen open_component_source(Workspace& workspace,const std::string
     if(before_read)before_read(path);
     std::optional<PreparedNativeDocument> prepared;
     const auto sources=expected==NativeDocumentType::Assembly ? native_source_resolver(workspace) : assembly::AssemblyDocument::SourceResolver{};
-    const auto read=[&]{prepared=read_native_document(path,sources);};if(runner)runner(read);else read();
+    std::shared_ptr<const legacy_fasteners::Source> recovered;
+    const auto read=[&]{
+        if(expected==NativeDocumentType::Part)recovered=legacy_fasteners::recover(path,id);
+        if(!recovered)prepared=read_native_document(path,sources);
+    };
+    if(runner)runner(read);else read();
     const auto* current=workspace.open_assembly(top_id);
     if(workspace.active_document_id()!=active || workspace.displayed_document_id()!=displayed || workspace.active_occurrence_path()!=active_path || !current || current->runtime_identity!=runtime || current->session.revision()!=revision || current->session.data_generation()!=generation)
         throw ComponentOperationError("document_changed","The owning Assembly changed while its component source was being opened.");
-    if(!prepared)throw ComponentOperationError("read_incomplete","Native source reading did not complete.");
-    if(prepared->id()!=parent_id || prepared->type()!=expected)
+    if(!prepared&&!recovered)throw ComponentOperationError("read_incomplete","Native source reading did not complete.");
+    if(prepared&&(prepared->id()!=parent_id || prepared->type()!=expected))
         throw ComponentOperationError("dependency_identity","The component source file belongs to a different document.");
     // An editor may have opened the source while the synchronous GUI runner
     // pumped events. Its current in-memory state remains authoritative.
     if(already_open())return {id,source_path(workspace,id),source,false};
     if(const auto same_path=workspace.document_id_for_path(path);same_path && *same_path!=parent_id)
         throw ComponentOperationError("dependency_identity","The component source file belongs to a different document.");
+    if(recovered) {
+        workspace.add_part(recovered->part,recovered->bodies,path);
+        return {id,path,source,true};
+    }
     // Validate the stored row before publishing its parent. Reading a member is
     // not an implicit regeneration and never opens an unrelated generic instead.
     if(parent_id!=id) {

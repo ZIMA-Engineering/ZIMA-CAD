@@ -288,6 +288,11 @@ int verify_file_manager_workspace(QApplication& application) {
                     check(length&&length->currentData().toString()=="110","M22 default not loaded");
                     length->setCurrentIndex(length->findData(QString::number(size)));
                     check(length->currentData().toInt()==size,"M22 selection unavailable");
+                    auto* results=page->findChild<QLabel*>("fileManagerCatalogueResults");
+                    check(results&&results->text().contains(size==130?"d73 = 56":"d73 = 50")&&
+                        entry->text(6)=="ISO 4014"&&entry->text(7)=="M22x"+QString::number(size)&&
+                        entry->text(10).isEmpty()==(size==130)&&before==bytes(bolt),
+                        "M22 live thread, stock, mass or library changed unexpectedly");
                     const auto point=files->visualItemRect(entry).center();
                     QTimer::singleShot(0,&host,[&host]{
                         auto* menu=host.findChild<QMenu*>("fileManagerComponentMenu");
@@ -341,6 +346,9 @@ int verify_file_manager_workspace(QApplication& application) {
                     result.components[0].source_document_id==base.document_id+":family:"+row->id&&
                     result.components[1].source_document_id==standalone.document_id&&
                     std::stod(standalone.user_parameters.at("L"))==130&&
+                    standalone.user_parameters.at("stock")=="M22x130"&&
+                    standalone.user_parameters.at("standard")=="ISO 4014"&&
+                    !standalone.user_parameters.at("mass").empty()&&
                     zima::document::parse_family_table(standalone.family_table).instances.empty()&&
                     before==bytes(bolt),"M22 link, configured project copy or library protection failed");
                 std::cout<<"Variant menu: Cancel, linked M22x110, standalone configured M22x130 and Save passed\n";
@@ -357,7 +365,11 @@ int verify_file_manager_workspace(QApplication& application) {
             auto* lengths=manager->findChild<QComboBox*>("fileManagerInput_L");
             check(lengths&&lengths->count()==11&&lengths->currentData().toString()=="80"&&
                 lengths->findData(QString("75"))<0&&lengths->findData(QString("130"))>=0,"M16 length options missing");
+            lengths->setCurrentIndex(lengths->findData(QString("130")));
+            check(m16->text(7)=="M16x130"&&m16->text(10).isEmpty()&&m8->text(7)=="M8x40",
+                "Configured values did not stay on the selected row");
             tree->setCurrentItem(m8);
+            check(m16->text(7)=="M16x80"&&m16->text(10)=="0.164682","Stale draft after switching rows");
             lengths=manager->findChild<QComboBox*>("fileManagerInput_L");
             check(lengths&&lengths->currentData().toString()=="40"&&lengths->count()==8,"Stale Family length");
             tree->setCurrentItem(generic);

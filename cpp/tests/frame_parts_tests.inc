@@ -9,6 +9,15 @@ void catalogue_stock(){
             auto part=document::PartDocument::load(item.path());
             const auto nominal=std::stod(part.user_parameters.at("L"));
             check(nominal>0.,"Empty nominal length");
+            const auto inputs=document::catalogue_inputs(part.relations);
+            if(item.path().lexically_relative(root).begin()->string()=="17-RAILS")
+                check(inputs.empty(),"Rail acquired a stock length input");
+            else {
+                check(inputs.size()==1&&inputs[0].name=="L"&&inputs[0].minimum==1&&inputs[0].maximum==6000&&
+                    inputs[0].increment==1,"Missing catalogue length range");
+                const auto block=workspace::frame::catalogue_length_rules(part,part.history.back().id);
+                check(part.relations.find(block)!=std::string::npos,"Wrong symmetric length binding");
+            }
             const auto result=engine.evaluate_history(part.kernel_operations());
             part.relations="L = model.stock_length";
             const auto values=workspace::part_relation_values(part,result);
@@ -31,6 +40,14 @@ void member_parts(const std::filesystem::path& directory){
     kernel::OcctKernel engine;
     const Line lines[]={{{"","","s","a"},{0,0,0},{100,0,0}},{{"","","s","b"},{0,0,0},{0,100,0}},
                         {{"","","s","c"},{100,0,0},{100,100,0}}};
+    {
+        const Line beam{{"","","s","long"},{0,0,0},{6750.5,0,0}};
+        const auto m=solve(prepare(std::array{beam}),{{"RHS",20.,10.}}).front();
+        const auto item=make_member(engine,stock,src,directory/"custom-stock.prtz",m);
+        const auto member=document::PartDocument::load(item.source_path);
+        near(std::stod(member.user_parameters.at("L")),6750.5);
+        check(document::catalogue_inputs(member.relations).empty(),"Frame length constrained by stock menu");
+    }
     const auto tube_path=src.parent_path().parent_path().parent_path()/"08-TUBES/01-STRUCTURAL/CHS-EN10219-generated.prtz";
     for(const auto& [folder,code]:std::array{
             std::pair{"02-SEAMLESS","PT-EN10216-1"},std::pair{"03-WELDED","PT-EN10217-1"}}){

@@ -1,4 +1,5 @@
 #include <zima/document/relation_program.hpp>
+#include <zima/document/catalogue.hpp>
 #include <cmath>
 #include <numbers>
 #include <iostream>
@@ -206,8 +207,40 @@ void requirements() {
     check(RelationProgram(signed_text).evaluate(input).empty());
 }
 
+void catalogue_preview() {
+    const std::string source=
+        "input(S, length)\ninput(D, length)\nrequire(S >= 1 and S <= 20 and on_step(S,1,1))\n"
+        "total = S + 5\nif total < 15\n require(one_of(D,40,20,25))\n"
+        "else\n require(one_of(D,60,40,total*4))\nendif\nrequire(D >= 20 and on_step(D,10))\n"
+        "code = \"C\" & D & \"-\" & total\nmass = model.mass\nweight = mass & \" kg\"";
+    const CatalogueProgram config(source);
+    auto state=config.preview({{"S","1"},{"D","40"},{"mass","12"}});
+    check(state.requirements_met&&state.inputs[0].minimum==1&&state.inputs[0].maximum==20&&
+        state.inputs[0].increment==1&&state.inputs[1].choices==std::vector<double>{20,40});
+    check(state.outputs.at("code")=="C40-6"&&!state.outputs.at("mass")&&!state.outputs.at("weight"));
+    state=config.preview({{"S","20"},{"D","20"}});
+    check(!state.requirements_met&&state.inputs[1].choices==std::vector<double>{40,60,100});
+    state=config.preview({{"S","20"},{"D","100"}});
+    check(state.requirements_met&&state.outputs.at("code")=="C100-25");
+    for(const auto* input:{"0","1.5","21",""})check(!config.preview({{"S",input},{"D","40"}}).requirements_met);
+    const CatalogueProgram family("input(L,length)\nif L > 0\nd12=L\nendif\nif d1==22\n"
+        "require(one_of(d12,110,120,130))\nendif\nif d12<=125\nd73=d1*2+6\nelse\nd73=d1*2+12\nendif\n"
+        "stock=\"M\" & d1 & \"x\" & d12");
+    const std::map<std::string,std::string> row{{"d1","22"},{"d12","110"},{"d73","50"}};
+    for(auto length:{"0","120","130","0"}) {
+        const auto result=family.preview({{"L",length}},row);
+        check(result.requirements_met&&result.inputs[0].choices.size()==3&&result.inputs[0].default_dimension=="d12");
+        check(result.outputs.at("d73")==(std::string(length)=="130"?"56":"50"));
+        check(result.outputs.at("stock")==std::string("M22x")+(std::string(length)=="0"?"110":length));
+    }
+    const auto partial=CatalogueProgram("input(L,length)\nx=y\ny=x\nbad=d5+L\nok=\"L=\" & L")
+        .preview({{"L","1.234567"},{"bad","99"}},{},6);
+    check(!partial.outputs.at("x")&&!partial.outputs.at("bad")&&partial.outputs.at("ok")=="L=1.234567");
+}
+
 int main() {
     try {
+        catalogue_preview();
         requirements();
         angle_units();
         unit_conversion();

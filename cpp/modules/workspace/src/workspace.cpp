@@ -1,3 +1,4 @@
+#include "legacy_fasteners.hpp"
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/assembly_weld.hpp>
@@ -1693,7 +1694,9 @@ zima::assembly::AssemblyDocument Workspace::refreshed_assembly(
         // A suppressed, absent dependency has no material to refresh. Keep
         // the authored occurrence and frame so it can be restored later.
         if(occurrence.suppressed&&!find(occurrence.source_document_id.substr(0,occurrence.source_document_id.find(":family:")))&&
-                !std::filesystem::is_regular_file(dependency_path)) {
+                !std::filesystem::is_regular_file(dependency_path)&&
+                (occurrence.source_kind!=assembly::ComponentSourceKind::Part||
+                 !legacy_fasteners::recover(dependency_path,occurrence.source_document_id))) {
             occurrence.source_missing=true;
             continue;
         }
