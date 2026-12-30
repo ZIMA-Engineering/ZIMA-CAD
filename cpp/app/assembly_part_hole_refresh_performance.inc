@@ -48,18 +48,29 @@ template<class RenderFrame,class CommitProfile> void verify_assembly_part_hole_r
     check(expected_paths.contains(path),"Requested Part is not visible in the native hierarchy");
     const bool active_edit=qEnvironmentVariableIsSet("ZIMA_VERIFY_HOLE_ACTIVE_PART");
     const auto enter_source=[&] {
+        QElapsedTimer enter;enter.start();
         check(active_edit?window.activate_occurrence_for_test(path):window.open_component_source(path),
             "Cannot enter hole source Part");flush();
+        std::cout<<"Assembly enter Part active="<<active_edit<<" ready ms="<<enter.nsecsElapsed()/1e6<<std::endl;
     };
     const auto return_to_assembly=[&](const auto& retained_vertices,const auto& retained_triangles,const auto& retained_references) {
         const auto publication=view.base_mesh_revision(),references=view.reference_mesh_build_count();
         const auto uploads=view.property("gpuMeshUploadCount").toULongLong();
         if(active_edit&&qEnvironmentVariableIsSet("ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN"))
             check(prepared_displayed_assembly_references(live,view),"Edited Part has no current native Assembly references");
+        const auto refreshes=view.property("sourceRefreshCount").toULongLong();
+        const auto styles=view.property("appearanceStyleBuildCount").toULongLong();
         if(active_edit)window.deactivate_active_occurrence_for_test();
         else for(int i=0;i<tabs->count();++i)if(tabs->tabData(i)==top){tabs->setCurrentIndex(i);break;}
         flush();render_frame();
         check(window.active_occurrence_path_for_test().empty(),"Return retained active Part ownership");
+        if(active_edit) {
+            const auto reads=view.property("sourceRefreshCount").toULongLong()-refreshes;
+            const auto builds=view.property("appearanceStyleBuildCount").toULongLong()-styles;
+            std::cout<<"Assembly return source refreshes="<<reads<<" style builds="<<builds<<std::endl;
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_NO_RETURN_REFRESH"))
+                check(reads==0&&builds==0,"Return repeated synchronized source or appearance work");
+        }
         if(!active_edit) {
             // A standalone Part is a dependency. Tab navigation keeps the
             // previous publication until the user explicitly regenerates.

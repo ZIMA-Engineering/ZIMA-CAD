@@ -1,4 +1,6 @@
 {
+  "Activating component…": "Активация компонента…",
+  "Returning to assembly…": "Возврат к сборке…",
   "Relink to a local copy": "Перепривязать к локальной копии",
   "Relink entire subassembly “%1” to a local copy": "Перепривязать всю подсборку «%1» к локальной копии",
   "The part belongs to a linked subassembly. Copy the entire subassembly first.": "Деталь входит в связанную подсборку. Сначала скопируйте всю подсборку.",

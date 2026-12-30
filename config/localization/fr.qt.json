@@ -1,4 +1,6 @@
 {
+  "Activating component…": "Activation du composant…",
+  "Returning to assembly…": "Retour à l’assemblage…",
   "Relink to a local copy": "Relier à une copie locale",
   "Relink entire subassembly “%1” to a local copy": "Relier tout le sous-assemblage « %1 » à une copie locale",
   "The part belongs to a linked subassembly. Copy the entire subassembly first.": "La pièce appartient à un sous-assemblage lié. Copiez d’abord tout le sous-assemblage.",

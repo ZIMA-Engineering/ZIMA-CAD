@@ -1,4 +1,6 @@
 {
+  "Activating component…": "Aktivuji komponentu…",
+  "Returning to assembly…": "Vracím se do sestavy…",
   "Relink to a local copy": "Přepojit na místní kopii",
   "Relink entire subassembly “%1” to a local copy": "Přepojit celou podsestavu „%1“ na místní kopii",
   "The part belongs to a linked subassembly. Copy the entire subassembly first.": "Díl patří do odkazované podsestavy. Nejprve zkopírujte celou podsestavu.",

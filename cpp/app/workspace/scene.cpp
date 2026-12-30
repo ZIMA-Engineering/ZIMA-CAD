@@ -70,18 +70,7 @@ struct SuspendedProfileTree {
     std::string sketch,container;
 };
 
-auto profile_tree_sources(const workspace::Workspace& live) {
-    using Source=std::tuple<std::shared_ptr<const int>,std::uint64_t,std::filesystem::path>;
-    std::vector<Source> result;
-    result.reserve(live.documents().size());
-    for(const auto& state:live.documents()) {
-        if(const auto* part=std::get_if<workspace::PartState>(&state))
-            result.emplace_back(part->runtime_identity,part->session.data_generation(),part->path);
-        else if(const auto* assembly=std::get_if<workspace::AssemblyState>(&state))
-            result.emplace_back(assembly->runtime_identity,assembly->session.data_generation(),assembly->path);
-    }
-    return result;
-}
+
 }
 
 void AssemblyWorkspaceWindow::schedule_background_physical_analysis() {
@@ -560,6 +549,13 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
             appearance_preview_paths_->generation==displayed->session.data_generation();
         const auto geometry=current_paths?displayed->session.source_geometry_generation():0;
         workspace_.refresh_source_geometry();
+        if(displayed&&!workspace_.active_occurrence_path().empty()) {
+            auto inputs=std::make_shared<SynchronizedAssemblyInputs>();
+            inputs->top=workspace_.displayed_document_id();
+            inputs->active=workspace_.active_occurrence_path();
+            inputs->sources=assembly_scene_sources(workspace_);
+            viewer_->setProperty("synchronizedAssemblyInputs",QVariant::fromValue(std::move(inputs)));
+        } else viewer_->setProperty("synchronizedAssemblyInputs",{});
         if(current_paths&&geometry==displayed->session.source_geometry_generation())
             appearance_preview_paths_->generation=displayed->session.data_generation();
     }
@@ -617,11 +613,11 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         saved->sketch=active_sketch_id_;
         saved->container=pending_profile_feature_->id;
         saved->current=[this,view=QPointer(viewer_),input=retain_active_assembly_input(workspace_,*viewer_),
-                sources=profile_tree_sources(workspace_),mode=active_application_,origins=visible_local_origin_ids_,
+                sources=assembly_scene_sources(workspace_),mode=active_application_,origins=visible_local_origin_ids_,
                 shown=shown_occurrence_origin_paths_,visible=visible_occurrence_origin_paths_] {
             return view && view==viewer_ && input && input() && mode==active_application_ &&
                 origins==visible_local_origin_ids_ && shown==shown_occurrence_origin_paths_ &&
-                visible==visible_occurrence_origin_paths_ && sources==profile_tree_sources(workspace_);
+                visible==visible_occurrence_origin_paths_ && sources==assembly_scene_sources(workspace_);
         };
         // update_section_ui owns the root Sections group and reconstructs
         // it from the document and its independent expansion state.

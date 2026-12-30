@@ -15,6 +15,7 @@
 #include <zima/workspace/family_operations.hpp>
 #include <zima/document/sheet_from_body.hpp>
 #include <QDir>
+#include <QScopedValueRollback>
 #include <QFile>
 #include <zima/workspace/native_documents.hpp>
 
@@ -434,6 +435,8 @@ bool AssemblyWorkspaceWindow::activate_occurrence_for_test(const std::string& se
         return false;
     }
     try {
+        ui::OperationActivity::Scope activity(operation_activity_,tr("Activating component…"),nullptr,
+            viewer_->mesh().triangles.size()>300000?ui::OperationActivity::Presentation::Immediate:ui::OperationActivity::Presentation::Deferred);
         const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
         auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
             ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
@@ -487,7 +490,14 @@ void AssemblyWorkspaceWindow::deactivate_active_occurrence_for_test() {
     const bool native_dimensions_only=construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_);
     auto retain=native_dimensions_only&&visible_local_origin_ids_.empty()&&!construction_parameter_preview_
         ?retain_activation_material(workspace_,*viewer_):std::function<bool()>{};
+    ui::OperationActivity::Scope activity(operation_activity_,tr("Returning to assembly…"),nullptr,
+        viewer_->mesh().triangles.size()>300000?ui::OperationActivity::Presentation::Immediate:ui::OperationActivity::Presentation::Deferred);
+    const auto inputs=viewer_->property("synchronizedAssemblyInputs").value<std::shared_ptr<SynchronizedAssemblyInputs>>();
+    const bool unchanged=retain&&inputs&&inputs->top==workspace_.displayed_document_id()&&
+        inputs->active==workspace_.active_occurrence_path()&&inputs->sources==assembly_scene_sources(workspace_);
     if(!zima::workspace::deactivate_component_source(workspace_))return;
+    viewer_->setProperty("synchronizedAssemblyInputs",{});
+    QScopedValueRollback navigation(cached_document_navigation_,cached_document_navigation_||unchanged);
     active_sketch_id_.clear();selected_sketch_id_.clear();active_application_=ApplicationMode::Assembly;
     preserve_view_on_refresh_=true;
     refresh_tabs();refresh_scene({},true,retain?std::function<bool()>{[this,retain] {

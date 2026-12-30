@@ -1,4 +1,6 @@
 {
+  "Activating component…": "Komponente wird aktiviert…",
+  "Returning to assembly…": "Rückkehr zur Baugruppe…",
   "Relink to a local copy": "Mit lokaler Kopie verknüpfen",
   "Relink entire subassembly “%1” to a local copy": "Gesamte Unterbaugruppe „%1“ mit lokaler Kopie verknüpfen",
   "The part belongs to a linked subassembly. Copy the entire subassembly first.": "Das Teil gehört zu einer verknüpften Unterbaugruppe. Kopieren Sie zuerst die gesamte Unterbaugruppe.",

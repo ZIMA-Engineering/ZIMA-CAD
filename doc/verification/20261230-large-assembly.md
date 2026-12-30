@@ -68,3 +68,19 @@ The new run used the same STEP input with invalid geometry allowed. It reached t
 An independent walk compared both native output directories. It matched every relative filename and checked each stored source ID against its target in that import. All 8,891 ordered component references matched in source path, kind, placement, placement validity, grounding, visibility and suppression. Both trees expanded to 18,181 nodes over 12 levels. All 5,746 Parts matched in frozen BREP, source component path, invalid geometry setting and 267,903 stored topology entries. This checks equivalence to the previous conversion, including retained invalid geometry.
 
 The regular Windows build passed direct import, STEP save and last tab closure, nested presentation with dirty Cancel and Discard, two-editor sharing and closure, tolerance dialogs and exploded view playback with Undo and Redo. Its embedded manifest includes the segment heap setting. No UI strings changed. All seven catalogues matched the English key and placeholder sets. Linux was not run and its allocator selection did not change.
+
+## In-place Part return in the development build
+
+These measurements follow Windows 2026123002 and are outside that release. A separate working copy of the saved crane had 5,746 Part and 975 Assembly files including the root. The Windows offscreen GUI check used 1920 × 1080 at DPR 1.5 with readback, 1,094,426 triangles, 327,917 display edges, 268,617 reference edges, 218,855 points and 54,543 axes. It used the same three-level Part occurrence and additive Extrusion before and after the change. The subtraction run checked the same return path. These are individual observations under concurrent build load, without physical display presentation. They are separate from the shutdown dataset above.
+
+| Return through frame readback | Previous addition | Updated addition | Updated subtraction |
+| --- | ---: | ---: | ---: |
+| Unsaved Part edit | 2.015 s | 1.097 s | 1.054 s |
+| Undo | 2.235 s | 1.211 s | 1.155 s |
+| Redo | 2.531 s | 1.236 s | 1.144 s |
+
+The updated runs enabled `ZIMA_VERIFY_RETAINED_ACTIVE_PART_RETURN` and `ZIMA_VERIFY_NO_RETURN_REFRESH`. All six returns kept the material publication and reference build count stable, with zero source refreshes and zero style rebuilds. The verifier checked the changed occurrences, exact reference identities, supports, sides and kernel calculation count. The additive run saved the changed source, saved again unchanged and saved after Undo in the private directory (1.77, 1.78 and 2.06 s). These timings include background task completion and frame readback. Extrusion confirmation still took 8.91 s for addition and 8.26 s for subtraction. The three timed Part entries in the addition run ranged from 1.62 to 7.66 s.
+
+The reuse check compares the displayed Assembly, active path, open document identities, data generations and paths with the synchronized inputs. The root may reuse styles from active Part editing only when the complete occurrence style was already present and equal. The ordinary paths remain available for previews, changed inputs and differing overrides. Large scenes request the activity indicator immediately on activation and return.
+
+A separate command run passed Point, Feature, Point Feature, Pattern, cancellation, source tab navigation and the appearance lifecycle (preview, Cancel, OK, unchanged OK, Assembly display and Undo). Closing the unchanged Part through the next Assembly frame took 1.30 s. The Windows tests also covered the appearance and activity contracts. All seven translation catalogues matched the English keys and placeholders. Linux was not run.

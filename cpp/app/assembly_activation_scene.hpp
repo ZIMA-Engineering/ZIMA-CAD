@@ -3,6 +3,25 @@
 #include "assembly_descendant_annotations.hpp"
 
 namespace zima::app {
+// Navigation can reuse the last explicit synchronization only while all open
+// source sessions, including hidden dependencies, still have the same inputs.
+inline auto assembly_scene_sources(const workspace::Workspace& live) {
+    using Source=std::tuple<std::shared_ptr<const int>,std::uint64_t,std::filesystem::path>;
+    std::vector<Source> result;
+    result.reserve(live.documents().size());
+    for(const auto& state:live.documents()) {
+        if(const auto* part=std::get_if<workspace::PartState>(&state))
+            result.emplace_back(part->runtime_identity,part->session.data_generation(),part->path);
+        else if(const auto* assembly=std::get_if<workspace::AssemblyState>(&state))
+            result.emplace_back(assembly->runtime_identity,assembly->session.data_generation(),assembly->path);
+    }
+    return result;
+}
+struct SynchronizedAssemblyInputs {
+    std::string top,active;
+    decltype(assembly_scene_sources(std::declval<const workspace::Workspace&>())) sources;
+};
+
 inline bool activation_has_idle_sketch(const document::PartDocument& doc) {
     return std::ranges::any_of(doc.sketches,[&](const auto& sketch) {
         if(sketch.suppressed)return false;

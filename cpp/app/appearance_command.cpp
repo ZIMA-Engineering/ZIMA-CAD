@@ -229,6 +229,7 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
   };
   if (assembled_scene) assembled_scene->reset();
   std::optional<AssemblyAppearanceStamp> style_stamp;
+  bool root_styles=false;
   const auto* active_part=workspace_.open_part(workspace_.active_document_id());
   const QStringList style_context{QString::fromStdString(workspace_.active_document_id()),
       QString::fromStdString(workspace_.active_occurrence_path()),
@@ -246,7 +247,10 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
     // mesh publication. Opening/closing a reference command changes none of
     // these inputs. In-place editing additionally keys the exact active
     // document, occurrence and Body. Appearance/CAM/result previews rebuild.
-    if(applied_assembly_appearance_==style_stamp&&property("appliedAssemblyAppearanceContext").toStringList()==style_context)return;
+    if(applied_assembly_appearance_==style_stamp&&
+       (property("appliedAssemblyAppearanceContext").toStringList()==style_context||
+        (workspace_.active_document_id()==style_stamp->displayed&&workspace_.active_occurrence_path().empty()&&
+         property("appliedAssemblyRootStyles").toBool())))return;
   }
   applied_assembly_appearance_.reset();
   // Occurrence paths depend on the displayed source and its calculated data,
@@ -346,10 +350,17 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
               displayed, assembly::InstancePath::decode(path)))
         add(*a, path);
     }
-    if (const auto *active =
-            workspace_.open_part(workspace_.active_document_id());
-        active && !workspace_.active_occurrence_path().empty())
-      add(part_appearance(active->session.document()), workspace_.active_occurrence_path());
+    if (active_part && !workspace_.active_occurrence_path().empty()) {
+      const auto& path=workspace_.active_occurrence_path();
+      const auto style=part_appearance(active_part->session.document());
+      // The active Part normally paints the exact occurrence style already
+      // published above. Only in that case can the root reuse this style set
+      // on return. Keep differing overrides and previews on their own path.
+      if(style_stamp&&appearance_preview_paths_->paths.contains(path)&&
+          workspace_.occurrence_appearance(displayed,assembly::InstancePath::decode(path))==style)
+        root_styles=true;
+      else add(style,path);
+    }
     appearance_phase("source styles");
   }
   if (preview&&!preview_sources)
@@ -360,6 +371,7 @@ void AssemblyWorkspaceWindow::update_viewer_body_colors(
   appearance_phase("style publication");
   applied_assembly_appearance_=std::move(style_stamp);
   setProperty("appliedAssemblyAppearanceContext",style_context);
+  setProperty("appliedAssemblyRootStyles",root_styles);
   viewer_->setProperty("appearanceStyleBuildCount",viewer_->property("appearanceStyleBuildCount").toULongLong()+1);
 }
 } // namespace zima::app

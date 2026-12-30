@@ -1,4 +1,6 @@
 {
+  "Activating component…": "Activating component…",
+  "Returning to assembly…": "Returning to assembly…",
   "Relink to a local copy": "Relink to a local copy",
   "Relink entire subassembly “%1” to a local copy": "Relink entire subassembly “%1” to a local copy",
   "The part belongs to a linked subassembly. Copy the entire subassembly first.": "The part belongs to a linked subassembly. Copy the entire subassembly first.",
