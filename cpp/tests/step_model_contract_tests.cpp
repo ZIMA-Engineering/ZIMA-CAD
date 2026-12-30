@@ -822,8 +822,9 @@ int main(int argc,char** argv) {
         for(std::size_t i=0;i<batch.size();++i) {
             const auto single=kernel.freeze_step_components({batch[i]},&tolerant_source).front();
             require(grouped[i].brep&&single.brep&&*grouped[i].brep==*single.brep&&
-                    !single.topology.empty()&&grouped[i].topology.get()==single.topology.get(),
-                "Batch STEP transfer changed archive, topology order, labels or locators");
+                    !single.topology.empty()&&grouped[i].topology.get()==single.topology.get()&&
+                    grouped[i].appearance==single.appearance,
+                "Batch STEP transfer changed archive, topology, locators or appearance");
         }
         auto missing_request=valid_request;
         missing_request.component_path="0:999999";

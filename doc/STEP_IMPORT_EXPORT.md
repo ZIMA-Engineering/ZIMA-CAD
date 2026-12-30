@@ -24,6 +24,16 @@ applies during regeneration. It changes neither config, target-document accuracy
 nor previous imports. All newly imported Parts in a STEP Assembly receive the
 value. DXF retains its existing import workflow.
 
+### Reading the import status
+
+The active import tab shows the current phase and total elapsed time. Reading
+the file and transferring shapes in OCCT have no part count. Geometry capture
+counts each unique source Part once. Subsequent Part import counts Bodies,
+including repeated placements. Assembly import reports processed definitions
+and then the number of native files written to the staging area. A processed
+definition can still have a geometry error. Review the final report for skipped
+Parts. Each counter applies only to its own phase.
+
 ### Display-accuracy sanity check
 
 For a STEP cylinder Ø200 × 200 mm, deflections of 0.1, 1 and 5 mm produced 396,
@@ -97,8 +107,22 @@ own their current calculated geometry, while Assembly mate solving and owned
 operations still require explicit regeneration. A document missing geometry required
 for export reports the need to regenerate.
 
-The STEP changes do not add nested-Assembly support to STL export. Importing face
-colours remains a separate follow-up task.
+The STEP changes do not add nested-Assembly support to STL export.
+
+## STEP face colours
+
+Batch geometry capture builds the fallback table of coloured XCAF face labels
+once per transferred document. Component labels, face ownership and explicit
+overrides still resolve per definition. The table expires with that capture.
+A new transfer, even from the same path, builds its own table.
+
+A Windows Release check on the first 24 unique definitions of a 5,746-Part
+assembly measured 174.9 s before and 8.2 s after this change for geometry
+capture. Including file reading, OCCT transfer and structure inspection, the
+sample took 219.0 s and 62.6 s respectively. These samples exclude downstream
+Part evaluation, assembly construction, saving and display. The B-Rep, topology
+identifiers, locators and body colours matched for all 24. Separate fixtures
+check explicit face overrides, repeated placements and changed source colours.
 
 ## Verification
 

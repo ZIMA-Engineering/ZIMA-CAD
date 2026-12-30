@@ -20,6 +20,7 @@
 #include <zima/interchange/step.hpp>
 #include <zima/interchange/interchange.hpp>
 #include <zima/kernel/occt_kernel.hpp>
+#include <zima/kernel/step_source_document.hpp>
 #include <zima/kernel/iges_import.hpp>
 #include <zima/kernel/calculation_diagnostics.hpp>
 #include <zima/kernel/figure_mesh.hpp>
@@ -688,6 +689,30 @@ int main(int argc,char** argv) {
         pair.definition_id="pair";pair.name="Pair";pair.children={leaf,second};
         const auto repeated=temp/"repeated-colored.step";
         kernel.export_step(pair,document::path_to_utf8(repeated));
+        // The large-assembly path shares the document's color lookup.
+        // Compare with independent single-definition lookups, including
+        // repeated placements and another transfer with different styles.
+        for(const auto& color:{"#E04020","#2040E0"}) {
+            const auto path=temp/"batch-colored.step";
+            pair.children[0].appearance.groups.front().style.color=color;
+            pair.children[1].appearance.groups.front().style.color=color;
+            kernel.export_step(pair,document::path_to_utf8(path));
+            kernel::StepSourceDocument shared(document::path_to_utf8(path));
+            kernel::StepSourceDocument separate(document::path_to_utf8(path));
+            std::vector<kernel::StepRequest> requests;
+            for(const auto& node:interchange::inspect_step_parts(shared))
+                if(!node.assembly)requests.push_back({document::path_to_utf8(path),
+                    node.definition_id,{},{},"style-"+std::to_string(requests.size())});
+            const auto batch=kernel.freeze_step_components(requests,&shared);
+            require(batch.size()==2,"Colored STEP batch lacks a placement");
+            for(std::size_t n=0;n<batch.size();++n) {
+                const auto single=kernel.freeze_step_components({requests[n]},&separate).front();
+                require(single.appearance==batch[n].appearance&&
+                        std::ranges::any_of(single.appearance.groups,[&](const auto& group) {
+                            return group.style.color==color&&!group.faces.empty();
+                        }),"Batch STEP style changed across placements or source transfers");
+            }
+        }
         using Progress=kernel::StepImportProgress;
         workspace::Workspace progressWorkspace;
         auto owner=assembly::AssemblyDocument::create_default();

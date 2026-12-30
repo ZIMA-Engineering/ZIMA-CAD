@@ -3809,9 +3809,12 @@ std::optional<Quantity_ColorRGBA> iges_color(
         Quantity_TOC_sRGB),1.f);
 }
 
+using XcafFaceColors=std::map<std::string,Quantity_ColorRGBA>;
+
 Appearance imported_xcaf_appearance(TDocStd_Document* document,
         const TDF_Label& definition,const PrimitiveData& data,
-        const std::string& owner_id) {
+        const std::string& owner_id,
+        std::optional<XcafFaceColors>* shared_colors=nullptr) {
     Appearance result;
     result.body.color.clear();
     if(!document)return result;
@@ -3842,14 +3845,23 @@ Appearance imported_xcaf_appearance(TDocStd_Document* document,
     // instead of registering that label as a direct subshape of OneShape().
     // Walk the document label tree as a fallback so an explicit face override
     // is retained without depending on that writer-specific hierarchy.
-    for(TDF_ChildIterator labels(document->Main(),true);labels.More();
-            labels.Next()) {
-        const auto& label=labels.Value();
-        const auto color=xcaf_color(colors,label);
-        if(!color)continue;
-        const auto shape=shapes->GetShape(label);
-        if(shape.IsNull()||shape.ShapeType()!=TopAbs_FACE)continue;
-        source_face_colors.insert_or_assign(step_shape_locator(shape),color);
+    // Colored labels are fixed after transfer. Shape queries may add
+    // uncolored subshape labels, which never contribute to this index.
+    // Share only the document-wide fallback, never an owner's face IDs.
+    std::optional<XcafFaceColors> local_colors;
+    auto& fallback=shared_colors?*shared_colors:local_colors;
+    if(!fallback) {
+        XcafFaceColors found;
+        for(TDF_ChildIterator labels(document->Main(),true);labels.More();
+                labels.Next()) {
+            const auto& label=labels.Value();
+            const auto color=xcaf_color(colors,label);
+            if(!color)continue;
+            const auto shape=shapes->GetShape(label);
+            if(shape.IsNull()||shape.ShapeType()!=TopAbs_FACE)continue;
+            found.insert_or_assign(step_shape_locator(shape),*color);
+        }
+        fallback.emplace(std::move(found));
     }
     std::map<std::string,std::vector<std::string>> groups;
     for(const auto& face:data.faces) {
@@ -3871,9 +3883,14 @@ Appearance imported_xcaf_appearance(TDocStd_Document* document,
                 }
             }
             if(!color) {
-                const auto source=source_face_colors.find(
-                    step_shape_locator(face.shape));
-                if(source!=source_face_colors.end())color=source->second;
+                // The document scan used to overwrite matching local
+                // locators. Keep that precedence without copying the map.
+                const auto locator=step_shape_locator(face.shape);
+                if(const auto match=fallback->find(locator);match!=fallback->end())
+                    color=match->second;
+                else if(const auto source=source_face_colors.find(locator);
+                        source!=source_face_colors.end())
+                    color=source->second;
             }
         }
         if(color)
@@ -3910,6 +3927,7 @@ struct StepTransferIndex {
     struct Entity {TopoDS_Shape shape;int number;};
     using Shapes=std::unordered_map<const TopoDS_TShape*,std::vector<Entity>>;
     std::array<std::optional<Shapes>,3> kinds;
+    std::optional<XcafFaceColors> face_colors;
 };
 
 template <typename Owned>
@@ -10914,7 +10932,7 @@ std::vector<FrozenStepComponent> OcctKernel::freeze_step_components(
                         color_source->document()->Main())->FindShape(
                             data.shape,true);
                 appearance=imported_xcaf_appearance(color_source->document(),
-                    definition,data,owner);
+                    definition,data,owner,index_cache?&index_cache->face_colors:nullptr);
             }
             results.push_back({archive.kernel_shape.shared_data(),
                 std::move(archive.imported_step_topology),
