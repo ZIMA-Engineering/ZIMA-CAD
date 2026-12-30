@@ -1,4 +1,8 @@
 #include "profile_solid_fixture.hpp"
+#include "../modules/kernel_occt/src/periodic_step_volume.hpp"
+#include <Geom_CylindricalSurface.hxx>
+#include <Geom_RectangularTrimmedSurface.hxx>
+#include <numbers>
 #include "extrusion_volume_by_parts_oracle.hpp"
 #include <zima/document/body_origin_attachment.hpp>
 #include <zima/document/file_path.hpp>
@@ -34,6 +38,7 @@
 #include <GCE2d_MakeSegment.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepTools.hxx>
+#include <BRepTools_ShapeSet.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepGProp_Face.hxx>
 #include <BRepGProp.hxx>
@@ -168,6 +173,87 @@ void check_freeze_preparation(kernel::OcctKernel& kernel,const kernel::StepReque
     require(output(baseline)==output(frozen),
         "Freeze-only preparation changed final history geometry, properties or reference identity");
 }
+void check_invalid_frozen_shape(kernel::OcctKernel& kernel) {
+    // Invalidity can be detected only after reading an archived shape.
+    BRepBuilderAPI_MakePolygon bow;
+    bow.Add(gp_Pnt(0,0,0));bow.Add(gp_Pnt(4,4,0));
+    bow.Add(gp_Pnt(0,4,0));bow.Add(gp_Pnt(4,0,0));bow.Close();
+    const auto face=BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0,0,0),gp_Dir(0,0,1)),bow.Wire()).Face();
+    require(!BRepCheck_Analyzer(face).IsValid(),"Invalid STEP test needs crossing trims");
+    BRepTools_ShapeSet archive(false,false);
+    archive.Add(face);
+    std::ostringstream stream;
+    archive.Write(stream);archive.Write(face,stream);
+    kernel::StepRequest request;
+    request.reference_owner_id="crossing-trims";
+    request.frozen_brep=std::make_shared<const std::string>(stream.str());
+    kernel::HistoryOperation operation;
+    operation.owner_id=request.reference_owner_id;
+    operation.primitive=request;
+    bool invalid=false;
+    try {static_cast<void>(kernel.evaluate_history({operation}));}
+    catch(const kernel::InvalidStepShape&) {invalid=true;}
+    require(invalid,"Invalid archived geometry did not reach the STEP definition rejection path");
+    request.allow_invalid_geometry=true;
+    const auto diagnostic=kernel.import_step_components({request},.1);
+    require(diagnostic.size()==1&&diagnostic.front().invalid_imported_geometry&&
+            !diagnostic.front().physical_properties_current,
+        "Diagnostic STEP import certified an invalid archived shape");
+}
+
+void check_periodic_step_volume() {
+    // Converting an analytic cylinder retains the circle, but the parameter
+    // of the rational spline is not the polar angle.
+    constexpr double radius=4.,height=10.;
+    const gp_Ax3 axis(gp_Pnt(12.,-7.,5.),gp_Dir(0.,0.,1.));
+    const auto spline=GeomConvert::SurfaceToBSplineSurface(new Geom_RectangularTrimmedSurface(
+        new Geom_CylindricalSurface(axis,radius),0.,2*std::numbers::pi,0.,height));
+    if(!spline->IsUPeriodic())spline->SetUPeriodic();
+    const double period=spline->UPeriod(),start=.79*period;
+    const auto section=[&](double u0,double u1) {
+        return BRepBuilderAPI_MakeFace(spline,u0,u1,0.,height,1.e-7).Face();
+    };
+    const auto origin=axis.Location();
+    constexpr double accuracy=1e-12;
+    require(!kernel::detail::periodic_step_volume(section(0.,period),origin,accuracy),
+        "Unshifted periodic STEP face bypassed ordinary integration");
+    for(double sweep:{period,.5*period}) {
+        auto face=section(start,start+sweep);
+        const auto angle=[&](double u) {
+            const auto p=spline->Value(u,0.);
+            return std::atan2(p.Y()-origin.Y(),p.X()-origin.X());
+        };
+        double arc=angle(start+sweep)-angle(start);
+        if(sweep==period)arc=2.*std::numbers::pi;
+        else if(arc<0.)arc+=2.*std::numbers::pi;
+        const double expected=arc*radius*radius*height/3.;
+        const auto reference=sweep==period?gp_Pnt(11.,-12.,4.):origin;
+        const auto original=BRep_Tool::Surface(face);
+        for(int sign:{1,-1}) {
+            const auto volume=kernel::detail::periodic_step_volume(face,reference,accuracy);
+            require(volume&&std::abs(volume->volume-sign*expected)<=accuracy*expected&&
+                    volume->absolute_error<=accuracy*expected,
+                "Seam-crossing STEP face lost its signed cylindrical volume");
+            require(BRep_Tool::Surface(face)==original&&BRepCheck_Analyzer(face).IsValid(),
+                "Volume integration changed the periodic STEP face");
+            face.Reverse();
+        }
+    }
+    // A diagonal seam yields a UV box wider than one turn even though
+    // each horizontal section still covers precisely one circle.
+    const double lean=.01*period;
+    const gp_Pnt2d corners[]={{start,0.},{start+period,0.},
+        {start+period+lean,height},{start+lean,height}};
+    BRepBuilderAPI_MakeWire border;
+    for(int i=0;i<4;++i)
+        border.Add(BRepBuilderAPI_MakeEdge(GCE2d_MakeSegment(corners[i],corners[(i+1)%4]).Value(),spline));
+    const auto tilted=BRepBuilderAPI_MakeFace(spline,border.Wire(),true).Face();
+    const auto value=kernel::detail::periodic_step_volume(tilted,origin,accuracy);
+    const double full=2.*std::numbers::pi*radius*radius*height/3.;
+    require(value&&std::abs(value->volume-full)<=full*accuracy,
+        "An overlapping UV box suppressed or clipped periodic STEP integration");
+}
+
 void check_shared_source(kernel::OcctKernel& kernel,const std::filesystem::path& path) {
     auto prepared=std::make_unique<kernel::StepSourceDocument>(document::path_to_utf8(path));
     const auto nodes=interchange::inspect_step_parts(*prepared);
@@ -803,6 +889,8 @@ int main(int argc,char** argv) {
             kernel.export_step(pair,path.string());
             check_independent_bodies(path,true);
         }
+        check_invalid_frozen_shape(kernel);
+        check_periodic_step_volume();
         check_shared_source(kernel,source);
         check_changed_source(kernel,directory);
         const auto nodes=interchange::inspect_step_parts(source);

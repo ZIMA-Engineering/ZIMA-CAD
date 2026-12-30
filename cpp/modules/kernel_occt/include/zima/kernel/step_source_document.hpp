@@ -4,12 +4,19 @@
 #include <zima/kernel/step_import_progress.hpp>
 #include <memory>
 #include <stop_token>
+#include <stdexcept>
 #include <string>
 
 class STEPCAFControl_Reader;
 class TDocStd_Document;
 
 namespace zima::kernel {
+
+// A captured shape can also fail validation after its native B-Rep round trip.
+// Assembly import may skip that definition, but must propagate unrelated errors.
+struct InvalidStepShape final : std::runtime_error {
+    InvalidStepShape() : std::runtime_error("STEP did not produce a valid shape") {}
+};
 
 // Cancellation discards the entire private import, even when invalid
 // components may be skipped. It is not a geometry error.

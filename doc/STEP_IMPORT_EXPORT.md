@@ -133,6 +133,53 @@ runs took 499.4 s and 101.2 s. The per-definition checksums covered geometry,
 topology, colours and rejection messages. All matched, including 59 rejected
 shapes. This measurement ends before Part evaluation or writing any files.
 
+## Periodic trims and rejected definitions
+
+A STEP trim can cross the seam of a periodic B-spline. In the unwrapped
+parameter domain, some of the required knots then belong to the next period.
+For volume integration of U-periodic, non-V-periodic splines covering a seam,
+ZC splits the integral at the original and translated knot lines. It keeps
+the authored pcurves, the signed orientation, the common volume reference
+point and the unclipped trim bounds. A slanted seam can make those bounds
+slightly wider than a period.
+
+The integration uses the divergence theorem and two equivalent boundary
+integrals from Green's theorem. The 24- and 32-point Gauss rules in one
+direction and a 16-point rule in the other must agree within a relative
+tolerance of 1e-12. Unsupported or unconverged faces, and those exceeding
+the trial budget of 16 million surface samples, use the existing OCCT
+integrator. This budget does not time out an arbitrary OCCT call. Inertia,
+surface properties, topology and display meshing keep their existing paths.
+
+One measured face on Windows took 103.2 s with the original integrator and
+2.0 s in the separate span test. Its signed contribution changed from
+16,407,495.573 to 16,407,496.316 cubic millimetres. Higher orders and a
+separate check with split trim intervals, a different integration origin in
+UV and normals computed from the surface derivatives reproduced the new
+contribution within 1e-12 relative. The contract test compares full and
+partial cylindrical surfaces against analytic results, including reversed
+orientation and overlapping UV bounds.
+
+Assembly import reports a definition that fails shape validation when
+reading its captured B-Rep just as it reports a failure at capture. It
+registers only successfully evaluated definitions, so a failed definition
+cannot point at the next Part. All occurrences of a rejected Part are
+omitted. Cancellation and unrelated calculation errors still abort the
+transaction. Explicitly permitting invalid STEP geometry retains diagnostic
+shapes without certifying physical properties.
+
+A Windows Release run on the 5,746-definition AP214 assembly above used a
+1 mm display deflection. Through the workspace import job, calculation took
+272.5 s, preparation finished at 273.7 s, writing at 387.6 s and publication
+at 399.4 s. The job created 5,684 Parts and 975 Assemblies in a temporary
+directory (381,595,846 bytes). It rejected 62 definitions affecting 97
+occurrences, including three definitions rejected after capture. Undo and
+Redo removed and restored the insertion. Reloading the saved owner resolved
+all 5,684 Part and 975 Assembly sources. A separate diagnostic run allowing
+invalid geometry built all 5,746 Parts and 975 Assemblies in memory in
+263.0 s and flagged 62 Parts. That timing excludes preparation and disk
+writes. Neither measurement includes the first interactive 3D frame.
+
 ## Verification
 
 `zima_cpp_step_model_contract_tests` performs real STEP writes and reads through

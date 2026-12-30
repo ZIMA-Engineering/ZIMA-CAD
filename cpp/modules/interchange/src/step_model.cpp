@@ -235,17 +235,19 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
     for(std::size_t i=0;i<unique_parts.size();++i) {
         if(progress)progress->publish(kernel::StepImportProgress::Phase::Parts,i,unique_parts.size());
         kernel::check_step_cancelled(stop);
-        if(!frozen[i].error.empty()) {
+        const auto skip=[&](std::string reason) {
             const auto occurrences=std::ranges::count(
                 nodes,unique_parts[i]->definition_id,&StepPart::definition_id);
             result.skipped_parts.push_back({unique_parts[i]->definition_id,
                 unique_parts[i]->definition_name.empty()?unique_parts[i]->name:
                     unique_parts[i]->definition_name,
-                std::move(frozen[i].error),
+                std::move(reason),
                 static_cast<std::size_t>(occurrences)});
+        };
+        if(!frozen[i].error.empty()) {
+            skip(std::move(frozen[i].error));
             continue;
         }
-        parts[unique_parts[i]->definition_id]=result.parts.size();
         auto doc=document::PartDocument::create_default();doc.name=unique_parts[i]->definition_name;doc.document_precision=precision;
         auto container=std::move(containers[i]);
         container.imported_step.frozen_brep=std::move(frozen[i].brep);
@@ -256,7 +258,14 @@ StepAssemblyImport import_step_assembly(const std::filesystem::path& source,
         doc.set_body_history(std::move(graph));
         apply_imported_appearance(doc,body_id,
             std::move(frozen[i].appearance));
-        auto calculated=kernel.evaluate_history(doc.kernel_operations());
+        std::vector<kernel::BodyResult> calculated;
+        try {
+            calculated=kernel.evaluate_history(doc.kernel_operations());
+        } catch(const kernel::InvalidStepShape& error) {
+            skip(error.what());
+            continue;
+        }
+        parts[unique_parts[i]->definition_id]=result.parts.size();
         result.parts.push_back({std::move(doc),std::move(calculated),directory/("part-"+std::to_string(i+1)+".prtz")});
     }
     if(progress)progress->publish(kernel::StepImportProgress::Phase::Hierarchy);

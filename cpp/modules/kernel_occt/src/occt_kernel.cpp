@@ -74,6 +74,7 @@
 #include <zima/kernel/boolean_face_ancestry.hpp>
 #include <zima/kernel/surface_shell_identity.hpp>
 #include "rectangular_spline_spans.hpp"
+#include "periodic_step_volume.hpp"
 
 #include <BRepGProp.hxx>
 #include <BRepGProp_Face.hxx>
@@ -4199,11 +4200,11 @@ PrimitiveData make_step_data(
             source->reader().Reader(), result.shape, owner_id, result,index_cache);
     }
     if (result.shape.IsNull()) {
-        throw std::runtime_error("STEP did not produce a valid shape");
+        throw InvalidStepShape{};
     }
     result.invalid_imported_geometry = !BRepCheck_Analyzer(result.shape).IsValid();
     if(result.invalid_imported_geometry && !request.allow_invalid_geometry)
-        throw std::runtime_error("STEP did not produce a valid shape");
+        throw InvalidStepShape{};
     bool placed = false;
     for (const double value : {request.translation.x, request.translation.y, request.translation.z,
             request.rotation_degrees.x, request.rotation_degrees.y, request.rotation_degrees.z}) {
@@ -7255,6 +7256,13 @@ double corner_form_volume(const TopoDS_Shape& shape,GProp_GProps& properties,
             if(const auto& value=reduced[tasks[index].face]) {
                 pieces[index]=VolumeOnlyProperties(location,value->volume);
                 errors[index]=value->absolute_error/std::max(1.,std::abs(value->volume));continue;
+            }
+            if(split_step_curves&&tasks[index].domain.IsNull()) {
+                if(const auto value=detail::periodic_step_volume(source,location,1e-12)) {
+                    pieces[index]=VolumeOnlyProperties(location,value->volume);
+                    errors[index]=value->absolute_error;
+                    continue;
+                }
             }
             BRepGProp_Face face(source,true);
             BRepGProp_Domain domain(tasks[index].domain.IsNull()?source:tasks[index].domain);
