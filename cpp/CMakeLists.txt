@@ -4075,6 +4075,11 @@ if(ZIMA_BUILD_TESTS)
     set_tests_properties(zima_cpp_frame_layout_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_FRAME_LAYOUT=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_frame_division_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/frame-division-ui-contract")
+    set_tests_properties(zima_cpp_frame_division_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_FRAME_LAYOUT=1;ZIMA_VERIFY_FRAME_DIVISION=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
     add_test(NAME zima_cpp_route_layout_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/route-layout-ui-contract")
     set_tests_properties(zima_cpp_route_layout_ui_contract PROPERTIES

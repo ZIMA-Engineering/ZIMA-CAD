@@ -143,6 +143,7 @@ public:
     std::map<std::string,fr::Member> elbows;
     std::map<std::size_t,std::string> elbow_at;
     std::map<std::size_t,double> shortages;
+    std::map<int,std::vector<fr::Point>> stock_joints;
     std::vector<fr::FlangeLayer> layers;
     std::map<std::size_t,std::vector<fr::Member>> tails;
     double pipe_length(std::size_t i)const{
@@ -267,6 +268,15 @@ public:
                 }
             }
             auto centre=label_point(i,map(m.midpoint));
+            if(auto it=stock_joints.find(i);it!=stock_joints.end()){
+                p.save();p.setBrush(color);p.setPen(palette().base().color());
+                for(const auto& joint:it->second){
+                    const auto at=map(joint);
+                    p.drawEllipse(at,4.,4.);
+                    if(QLineF(at,centre).length()<20.)centre+=QPointF(0.,-18.);
+                }
+                p.restore();
+            }
             auto text=position_number(i);
             if(clash)text+="  "+shortage(i);
             if(copies.contains(i))text+=" ← "+position_number(copies.at(i));
@@ -568,6 +578,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     Commit commit;
     fr::StockPaths paths;
     bool missing{};
+    QComboBox* division{};
     QDoubleSpinBox *minimum_length{},*maximum_length{};
     QMenu* fittings{};
     std::function<fr::StationPorts(const std::string&)> read_ports;
@@ -784,6 +795,10 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             frame.route->minimum_mm=limit(minimum_length);
             frame.route->maximum_mm=limit(maximum_length);
             frame.route->open_tees=open_tees->isChecked();
+        }
+        if(division){
+            frame.division.reset();
+            if(division->currentIndex())frame.division.emplace().equal=division->currentIndex()==1;
         }
         if(frame==original&&!errors)return true;
         try{commit(std::move(frame),members,paths,errors,confirmation);return true;}
@@ -1058,11 +1073,50 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }else refresh();
         status->setText(tr("Ends with a matching face: %1").arg(hits)+" · "+status->text());
     }
+    struct StockPreview {
+        std::filesystem::file_time_type stamp;
+        fr::StockLimits limits;
+    };
+    std::map<std::string,StockPreview> stock_preview;
+    // A draft needs only the relations and nominal axes. Never create Parts,
+    // occurrences or new source IDs while scrolling through division modes.
+    void preview_division(){
+        view->stock_joints.clear();
+        if(!division||!division->currentIndex())return;
+        std::set<std::string> checked;
+        for(int i=0;i<int(view->members.size());++i){
+            const auto& m=view->members[i];
+            const auto& section=m.settings.section;
+            if(m.manual||!paths.contains(section.stock))continue;
+            try{
+                if(checked.insert(section.stock).second){
+                    const auto& file=paths.at(section.stock);
+                    const auto stamp=std::filesystem::last_write_time(file);
+                    auto it=stock_preview.find(section.stock);
+                    if(it==stock_preview.end()||it->second.stamp!=stamp){
+                        stock_preview.erase(section.stock);
+                        const auto limits=fr::frame_stock_limits(document::PartDocument::load(file),section);
+                        stock_preview.emplace(section.stock,StockPreview{stamp,limits});
+                    }
+                }
+                const auto limits=stock_preview.at(section.stock).limits;
+                const auto lengths=fr::stock_lengths(m.blank_mm(),limits,workspace::truss::tolerance_mm,division->currentIndex()==1);
+                if(lengths.size()==1)continue;
+                double s=fr::first_stock_station(m);
+                auto& marks=view->stock_joints[i];
+                for(std::size_t j=0;j+1<lengths.size();++j)
+                    marks.push_back(fr::stock_axis_point(m,s+=lengths[j]));
+            }catch(const std::exception&){
+                elbow_error=tr("The run cannot be divided within the stock length limits.");
+            }
+        }
+    }
     void calculate(){
         confirmation.clear();show_submission_error({});
         suggestions.clear();accept_pairs->setEnabled(false);
         view->members=fr::solve(view->graph,defaults,edits);
         preview_elbows();
+        preview_division();
         for(int i=0;i<nodes->childCount();++i){
             auto* row=nodes->child(i);
             const auto& n=view->graph.nodes.at(row->data(0,Qt::UserRole).toInt());
@@ -1079,7 +1133,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         const bool overview=modes->currentIndex()==0;
         if(overview)rows->setRowCount(int(members.size()));
         view->copies.clear();
-        int unique=0,errors=0;
+        int unique=0,errors=0,extra=0;
         for(int i=0;i<int(members.size());++i){
             const auto& m=members[i];
             const auto pair=pairs.find(m.position);
@@ -1092,12 +1146,17 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 view->copies[i]=target;
                 caption+=" · "+tr("Copy of profile %1").arg(position_number(target));
             }
+            int joints=0;
+            if(auto it=view->stock_joints.find(i);it!=view->stock_joints.end()){
+                joints=int(it->second.size());extra+=joints;
+                caption+=QString(" · %1×").arg(joints+1);
+            }
             const bool clash=view->shortages.contains(i);
             if(clash)caption+="  ·  "+view->shortage(i);
             branch->setText(0,caption);
             if(original.route)branch->setForeground(0,clash?QBrush(QColor("#e87447")):QBrush{});
             const bool bad=clash||mismatch||m.manual||!paths.contains(m.settings.section.stock);
-            if(pair==pairs.end())++unique;
+            if(pair==pairs.end())unique+=1+joints;
             if(bad)++errors;
             if(!overview)continue;
             const auto fmt=[&](double v){return m.manual||clash?QString("—"):QLocale().toString(v,'f',3);};
@@ -1129,7 +1188,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             std::ranges::any_of(members,[](const auto& m){return !m.settings.section.tube();});
         status->setText(needs_tubes?tr("Use round tubes for connected runs in different planes."):
             !elbow_error.isEmpty()?elbow_error:errors?tr("Positions to review: %1").arg(errors):
-            tr("%1 positions · %2 distinct parts").arg(members.size()+view->elbows.size()+view->layers.size()+flange_sets.size()).arg(unique+int(view->elbows.size()+view->layers.size()+flange_sets.size())));
+            tr("%1 positions · %2 distinct parts").arg(members.size()+extra+view->elbows.size()+view->layers.size()+flange_sets.size()).arg(unique+int(view->elbows.size()+view->layers.size()+flange_sets.size())));
         if(!overview){
             update_editor();
             if(selection_changed)selection_changed();
@@ -2023,7 +2082,7 @@ public:
         tools_panel->addStretch();
         editor->addLayout(tools_panel,1);
         modes->setObjectName("frameModes");
-        auto* help=new QLabel(original.route?tr("Straight runs use MIN_LENGTH and MAX_LENGTH from the profile unless overridden here. Curved members stay in one piece."):tr("Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end."));
+        auto* help=new QLabel(original.route?tr("Straight runs use MIN_LENGTH and MAX_LENGTH from the profile unless overridden here. Curved members stay in one piece."):tr("Division uses the maximum length from each profile’s Relations. Circular arcs are measured along the profile axis. Posts are trimmed to the curved profile."));
         help->setWordWrap(true);
         auto* hint=new QLabel(tr("Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height."));
         hint->setWordWrap(true);
@@ -2113,6 +2172,20 @@ public:
             limits->addStretch();
             global->addLayout(limits);
             find_matches->hide();accept_pairs->hide();
+        }else{
+            auto* row=new QHBoxLayout;
+            row->addWidget(new QLabel(tr("Stock division")));
+            division=new QComboBox;
+            division->setObjectName("frameStockDivision");
+            division->addItems({tr("No division"),tr("Equal lengths"),tr("Full lengths and remainder")});
+            division->setCurrentIndex(original.division?(original.division->equal?1:2):0);
+            connect(division,&QComboBox::currentIndexChanged,this,[this]{
+                confirmation.clear();show_submission_error({});
+                if(!view->members.empty()){elbow_error.clear();preview_division();refresh();}
+            });
+            row->addWidget(division);
+            row->addStretch();
+            global->addLayout(row);
         }
         auto* tools=new QHBoxLayout;
         global->addLayout(tools);
@@ -2304,7 +2377,7 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
             if(errors)throw std::runtime_error("Invalid planar frame layout");
             try {
                 if(frame.route)fr::prepare_route(workspace_,current->path,kernel_,next,frame,paths,members,output);
-                else fr::prepare_members(workspace_,current->path,kernel_,next,frame,paths,members,output);
+                else fr::prepare_frame(workspace_,current->path,kernel_,next,frame,paths,members,output);
                 const auto& calculated=*std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
                 // A direct edit publishes its dependent copies in the same transaction.
                 if(std::ranges::any_of(next.components,[&](const auto& c) {
@@ -2321,8 +2394,9 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
             // Retain the last valid occurrences and their source stamps on edit.
             frame.unresolved=true;
             auto row=std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
-            if(frame.route){
-                frame.route->runs=std::move(frame.positions);
+            if(frame.route||frame.division){
+                auto& runs=frame.route?frame.route->runs:frame.division->runs;
+                runs=std::move(frame.positions);
                 if(row!=next.frames.end())frame.positions=row->positions;
                 else frame.positions.clear();
             }

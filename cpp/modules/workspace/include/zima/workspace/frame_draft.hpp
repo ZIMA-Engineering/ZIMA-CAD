@@ -155,7 +155,7 @@ struct Draft {
     }
     assembly::FrameDefinition definition(const Layout& g,std::span<const Member> members,int& errors)const{
         assembly::FrameDefinition frame;
-        frame.id=original.id;frame.sketches=selected;frame.route=original.route;
+        frame.id=original.id;frame.sketches=selected;frame.route=original.route;frame.division=original.division;
         for(const auto& m:members){
             const auto pos=m.position;
             auto p=cached.at(key(g.lines[pos.source]));

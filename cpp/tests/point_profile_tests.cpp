@@ -1,4 +1,6 @@
 #include <zima/document/catalogue.hpp>
+#include <zima/workspace/drawing_sources.hpp>
+#include <chrono>
 #include <zima/workspace/profile_operations.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
@@ -133,6 +135,8 @@ int main(int argc,char** argv){
             catalogue_stock();return 0;
         }
         check(tmp.isValid(),"Temporary directory");
+        divided_frames(std::filesystem::path(tmp.path().toStdWString()));
+        if(argc==2&&std::string(argv[1])=="--frame-division")return 0;
         for(bool rotate:{false,true})for(bool flip:{false,true})
             curves(std::filesystem::path(tmp.path().toStdWString())/"points.prtz",rotate,flip);
         std::cout<<"Point curves, direction, exact arcs, save, reopen, Undo and Redo passed"<<std::endl;

@@ -31,8 +31,8 @@ void run() {
     check(document.fem_studies.empty(),"Old format invented a study");
     check(bytes(baseline)==original,"Read-time conversion rewrote the v9 fixture");
     const auto empty=document.serialized();
-    check(empty.at("format_version")==84&&empty.at("fem_studies").is_array(),"Missing current study extension");
-    for(int version=56;version<=84;++version){
+    check(empty.at("format_version")==85&&empty.at("fem_studies").is_array(),"Missing current study extension");
+    for(int version=56;version<=85;++version){
         check(assembly::AssemblyFormatConversion::payload_version(std::to_string(version-14))==version,
             "Missing Assembly format transition");
         auto prior=empty;prior["format_version"]=version;
@@ -56,7 +56,18 @@ void run() {
     cached["format_version"]=80;
     const auto elevated=assembly::AssemblyDocument::from_serialized(cached);
     cached["format_version"]=84;
+    check(assembly::AssemblyDocument::from_serialized(cached).frames==elevated.frames,"84 -> 85 introduced a stock joint");
+    cached["format_version"]=85;
     check(elevated.frames[0].positions[0].height_offset_mm==12.5&&elevated.serialized()==cached,"80 lost the height");
+    auto divided=elevated;
+    divided.frames[0].division=assembly::FrameDivision{true,divided.frames[0].positions};
+    auto data=divided.serialized();
+    check(assembly::AssemblyDocument::from_serialized(data).frames==divided.frames,"Division settings lost");
+    data["format_version"]=84;
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(data);});
+    data["format_version"]=85;
+    data["frames"][0]["division"]["runs"][0]["occurrence"]="unrelated";
+    rejected([&]{(void)assembly::AssemblyDocument::from_serialized(data);});
     auto failed=cached;failed["frames"][0]["unresolved"]=true;
     check(assembly::AssemblyDocument::from_serialized(failed).serialized()==failed,"81 lost an unresolved frame");
     failed["format_version"]=81;

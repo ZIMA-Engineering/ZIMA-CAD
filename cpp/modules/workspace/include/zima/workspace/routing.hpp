@@ -22,6 +22,9 @@ inline assembly::FrameDefinition route_input(assembly::FrameDefinition frame){
     if(frame.route){
         frame.positions=std::move(frame.route->runs);
         frame.route->runs.clear();
+    }else if(frame.division){
+        frame.positions=std::move(frame.division->runs);
+        frame.division->runs.clear();
     }
     return frame;
 }
@@ -109,7 +112,7 @@ inline StockLimits stock_limits(const document::PartDocument& stock,const Sectio
 
 // Use millimetres. The tolerance only decides feasibility at a boundary.
 // Actual stations always close exactly at the authored end.
-inline std::vector<double> stock_lengths(double length,StockLimits limits,double tolerance=truss::tolerance_mm){
+inline std::vector<double> stock_lengths(double length,StockLimits limits,double tolerance=truss::tolerance_mm,bool equal=false){
     const auto [low,high]=limits;
     if(!(std::isfinite(length)&&length>tolerance&&low>=0.&&high>tolerance&&low<=high&&tolerance>=0.))
         infeasible_stock();
@@ -120,7 +123,7 @@ inline std::vector<double> stock_lengths(double length,StockLimits limits,double
     double used=0.;
     for(auto remaining=std::size_t(count);remaining>0;--remaining){
         const auto available=length-used;
-        const double piece=remaining==1?available:std::min(high,available-low*(remaining-1));
+        const double piece=remaining==1?available:equal?length/count:std::min(high,available-low*(remaining-1));
         if(!(piece>tolerance&&piece>=low-tolerance&&piece<=high+tolerance))infeasible_stock();
         result.push_back(piece);
         used+=piece;

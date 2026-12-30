@@ -33,6 +33,7 @@ struct AssemblyFormatConversion {
         if(outer_version=="54")return 68;
         if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
         if(outer_version=="63")return 77; // Signed weld caps and straight flare joints.
+        if(outer_version=="71")return 85; // Optional division of straight and circular Frame members.
         if(outer_version=="70")return 84; // Assembly-owned component sets and linked placements.
         if(outer_version=="69")return 83; // Live frame sources in Mirrors and Patterns.
         if(outer_version=="68")return 82; // Frame roll, section copes and independent copy orientation.
@@ -51,7 +52,7 @@ struct AssemblyFormatConversion {
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>84)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>85)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {

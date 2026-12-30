@@ -13,14 +13,14 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
     auto require=[](bool ok){if(!ok)throw std::runtime_error("Invalid Assembly Container data");};
     std::set<std::string> ids,occurrences,stationed;
     for(const auto& frame:frames){
-        require(!frame.id.empty()&&ids.insert(frame.id).second&&(!frame.positions.empty()||(frame.unresolved&&frame.route)));
+        require(!frame.id.empty()&&ids.insert(frame.id).second&&(!frame.positions.empty()||(frame.unresolved&&(frame.route||frame.division))));
         std::set<std::string> sketches,masters;
         for(const auto& id:frame.sketches)require(!id.empty()&&sketches.insert(id).second);
-        auto check_positions=[&](const std::vector<FramePosition>& positions){
+        auto check_positions=[&](const std::vector<FramePosition>& positions,std::set<std::string>& keys){
         std::set<std::pair<std::string,std::string>> lines;
         for(const auto& p:positions){
             require(sketches.contains(p.sketch)&&!p.segment.empty()&&lines.emplace(p.sketch,p.segment).second);
-            require(!p.occurrence.empty()&&occurrences.insert(p.occurrence).second&&
+            require(!p.occurrence.empty()&&keys.insert(p.occurrence).second&&
                 !p.section.empty()&&p.width>0&&p.height>0);
             for(double d:{p.width,p.height,p.height_offset_mm,p.corrections[0],p.corrections[1],p.first.x,p.first.y,p.first.z,
                     p.last.x,p.last.y,p.last.z,p.reach[0],p.reach[1],p.slope[0],p.slope[1]})require(std::isfinite(d));
@@ -43,13 +43,32 @@ inline void validate_frames(const std::vector<FrameDefinition>& frames) {
             else require(masters.contains(p.master));
         }
         };
-        check_positions(frame.positions);
+        check_positions(frame.positions,occurrences);
+        if(frame.division){
+            require(!frame.route&&!frame.division->runs.empty());
+            masters.clear();
+            std::set<std::string> designs;
+            check_positions(frame.division->runs,designs);
+            if(!frame.unresolved){
+                std::size_t i=0;
+                for(const auto& run:frame.division->runs){
+                    require(i<frame.positions.size()&&frame.positions[i].occurrence==run.occurrence);
+                    std::size_t piece=0;
+                    do{
+                        const auto& p=frame.positions[i++];
+                        require(p.sketch==run.sketch&&p.section==run.section&&
+                            p.segment==FrameDivision::segment(run,piece++));
+                    }while(i<frame.positions.size()&&!designs.contains(frame.positions[i].occurrence));
+                }
+                require(i==frame.positions.size());
+            }
+        }
         if(frame.route){
             require(!frame.route->runs.empty());
             if(auto m=frame.route->minimum_mm)require(std::isfinite(*m)&&*m>=0.);
             if(auto m=frame.route->maximum_mm)require(std::isfinite(*m)&&*m>0.);
             masters.clear();
-            check_positions(frame.route->runs);
+            check_positions(frame.route->runs,occurrences);
             std::set<std::string> seen;
             for(const auto& id:frame.route->included)require(!id.empty()&&seen.insert(id).second&&!occurrences.contains(id));
             for(const auto& p:frame.route->runs)require(p.master.empty());
@@ -124,6 +143,7 @@ inline nlohmann::json save_frames(const std::vector<FrameDefinition>& frames){
         J gaps=J::array();
         for(const auto& g:f.gaps)gaps.push_back({{"supports",g.supports},{"distance",g.distance}});
         result.push_back({{"id",f.id},{"sketches",f.sketches},{"positions",write_positions(f.positions)},{"gaps",gaps}});
+        if(f.division)result.back()["division"]={{"equal",f.division->equal},{"runs",write_positions(f.division->runs)}};
         if(f.route)result.back()["route"]={{"version",1},{"runs",write_positions(f.route->runs)},{"included",f.route->included}};
         if(f.route&&!f.route->elbows.empty()){
             auto& route=result.back()["route"];route["version"]=2;
@@ -209,6 +229,13 @@ inline std::vector<FrameDefinition> read_frames(const nlohmann::json& data,int v
         return positions;
         };
         frame.positions=read_positions(f.at("positions"));
+        // 84 -> 85. Legacy frames never divide, even if a stock limit is now available.
+        frame.division.reset();
+        if(f.contains("division")){
+            if(version<85||f.contains("route"))throw std::runtime_error("Invalid Assembly Container data");
+            const auto& d=f.at("division");
+            frame.division=FrameDivision{d.at("equal").get<bool>(),read_positions(d.at("runs"))};
+        }
         // Frame records without this versioned extension retain their previous
         // one-position-per-entity interpretation, including all older files.
         if(f.contains("route")){

@@ -1,7 +1,7 @@
 #pragma once
 #include <zima/assembly/frame_copy_sources.hpp>
 #include <zima/workspace/stock_measurements.hpp>
-#include <zima/workspace/routing.hpp>
+#include <zima/workspace/frame_division.hpp>
 #include <zima/workspace/route_flange_sets.hpp>
 #include <zima/workspace/route_stations.hpp>
 #include <zima/workspace/component_operations.hpp>
@@ -412,8 +412,26 @@ inline std::string catalogue_length_rules(const document::PartDocument& part,con
     const auto first=part.dimension_identifiers.identifier(owner,"parameter:side0_length");
     const auto second=part.dimension_identifiers.identifier(owner,"parameter:side1_length");
     if(first.empty()||second.empty())throw std::invalid_argument("Invalid planar frame layout");
-    return "input(L, length)\nrequire(L >= 1 and L <= 6000 and on_step(L, 1))\n"+
-        first+" = L / 2\n"+second+" = L / 2";
+    // Only consume the factory block. Keep all other requirements intact
+    // and accept a changed stock range or increment without baking in 6 m.
+    constexpr std::string_view header="input(L, length)\nrequire(L >= ";
+    const auto at=part.relations.find(header);
+    if(at==std::string::npos)throw std::invalid_argument("Invalid planar frame layout");
+    std::string_view tail(part.relations);
+    tail.remove_prefix(at+header.size());
+    const auto consume=[&](std::string_view suffix){
+        double value{};
+        auto [end,error]=std::from_chars(tail.data(),tail.data()+tail.size(),value);
+        tail.remove_prefix(end-tail.data());
+        if(error!=std::errc{}||!std::isfinite(value)||!tail.starts_with(suffix))
+            throw std::invalid_argument("Invalid planar frame layout");
+        tail.remove_prefix(suffix.size());
+    };
+    consume(" and L <= ");
+    consume(" and on_step(L, ");
+    consume("))\n"+first+" = L / 2\n"+second+" = L / 2");
+    if(!tail.empty()&&tail.front()!='\n')throw std::invalid_argument("Invalid planar frame layout");
+    return part.relations.substr(at,part.relations.size()-at-tail.size());
 }
 
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
@@ -636,7 +654,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     }
     if(saved!=next.frames.end()){
         for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
-        if(!repairing&&!copies_only&&!saved->route)secondary=previous_secondary_cuts(*saved);
+        if(!repairing&&!copies_only&&!saved->route&&!saved->division)secondary=previous_secondary_cuts(*saved);
     }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
     std::map<std::string,std::size_t> masters;
@@ -681,7 +699,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             // Route cuts may refer to a rail outside this stock piece.
             // Their former support geometry cannot be reconstructed from
             // the manufactured positions alone.
-            if(frame.route&&(m.settings.section.tube()||before.profile_gap_mm[0]||before.profile_gap_mm[1]||
+            if((frame.route||frame.division||saved->division)&&(m.settings.section.tube()||before.profile_gap_mm[0]||before.profile_gap_mm[1]||
                 m.settings.profile_gap_mm[0]||m.settings.profile_gap_mm[1]||before.slope[0]||before.slope[1]))reuse=false;
             if(reuse&&m.bend_radius_mm){
                 // A changed source arc can have the same radius and cut
@@ -737,10 +755,73 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             next.components.push_back(std::move(item));
         }
     }
+    if(frame.division){
+        std::map<std::string,const std::string*> stamps;
+        for(const auto& p:frame.positions)stamps.emplace(p.occurrence,&p.source_stamp);
+        for(auto& run:frame.division->runs)run.source_stamp=*stamps.at(run.occurrence);
+    }
     // Deselected sketches release their occurrences as ordinary Parts.
     if(saved==next.frames.end())next.frames.push_back(std::move(frame));
     else *saved=std::move(frame);
     refresh_frame_sources(next,frame_id,added);
+}
+
+inline void remove_replaced_stock(Workspace& live,assembly::AssemblyDocument& next,
+        const assembly::FrameDefinition* previous,const assembly::FrameDefinition& replacement){
+    // A shortened run must not leave the former tail overlaid on new stock.
+    // Keep user-edited or independently referenced Parts intact on failure.
+    if(previous){
+        std::set<std::string> keep,removed;
+        for(const auto& p:replacement.positions)keep.insert(p.occurrence);
+        // Deselecting a Sketch deliberately detaches all of its Parts.
+        if(previous->division)for(const auto& p:previous->positions)
+            if(std::ranges::find(replacement.sketches,p.sketch)==replacement.sketches.end())keep.insert(p.occurrence);
+        for(const auto& p:previous->positions)if(!keep.contains(p.occurrence)){
+            if(previous->unresolved&&p.source_stamp.empty())continue;
+            const auto* part=next.find_occurrence(p.occurrence);
+            if(!part)throw std::runtime_error("Frame source changed.");
+            const auto dep=component_removal_dependencies(next,p.occurrence);
+            const auto* open=live.open_part(part->source_document_id);
+            if(dep.blocked()||!dep.placement_components.empty()||!part->placement_references.empty()||
+               (open&&open->session.is_dirty())||source_stamp(part->source_path)!=p.source_stamp||
+               std::ranges::any_of(next.cuts,[&](const auto& cut){
+                   return std::ranges::find(cut.target_occurrence_ids,p.occurrence)!=cut.target_occurrence_ids.end();
+               })||std::ranges::any_of(next.components,[&](const auto& c){
+                   return c.derived_copy&&std::ranges::find(c.derived_copy->source_ids,p.occurrence)!=c.derived_copy->source_ids.end();
+               }))throw std::runtime_error("Frame source changed.");
+            removed.insert(p.occurrence);
+        }
+        if(!removed.empty()){
+            std::erase_if(next.components,[&](const auto& c){return removed.contains(c.occurrence_id);});
+            std::erase_if(next.dependencies,[&](const auto& edge){return removed.contains(edge.dependent_occurrence_id);});
+            next.synchronize_history();
+        }
+    }
+}
+
+inline bool prepare_frame(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
+        assembly::AssemblyDocument& next,assembly::FrameDefinition frame,const StockPaths& paths,
+        std::span<const Member> members,Output& output){
+    const auto row=std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
+    const auto* previous=row==next.frames.end()?nullptr:&*row;
+    if(!frame.division){
+        if(previous&&previous->division)remove_replaced_stock(live,next,previous,frame);
+        prepare_members(live,assembly_path,engine,next,std::move(frame),paths,members,output);
+        return true;
+    }
+    std::map<std::string,StockLimits> limits;
+    auto plan=divide_frame(std::move(frame),members,previous,[&](const Section& section){
+        auto [it,added]=limits.try_emplace(section.stock);
+        if(added){
+            if(!paths.contains(section.stock))throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
+            it->second=frame_stock_limits(document::PartDocument::load(paths.at(section.stock)),section);
+        }
+        return it->second;
+    });
+    if(previous&&plan.frame==*previous)return false;
+    remove_replaced_stock(live,next,previous,plan.frame);
+    prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output);
+    return true;
 }
 
 // A route is solved once on its full sources. Resolve the catalogue once
@@ -819,31 +900,7 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
            source.history.front().feature_kind==document::FeatureKind::Sweep3D&&
            same_spline(*curve.path,source.history.front().sweep3d.path))return false;
     }
-    // A shortened run must not leave the former tail overlaid on new stock.
-    // Keep user-edited or independently referenced Parts intact on failure.
-    if(previous){
-        std::set<std::string> keep,removed;
-        for(const auto& p:plan.frame.positions)keep.insert(p.occurrence);
-        for(const auto& p:previous->positions)if(!keep.contains(p.occurrence)){
-            const auto* part=next.find_occurrence(p.occurrence);
-            if(!part)throw std::runtime_error("Frame source changed.");
-            const auto dep=component_removal_dependencies(next,p.occurrence);
-            const auto* open=live.open_part(part->source_document_id);
-            if(dep.blocked()||!dep.placement_components.empty()||!part->placement_references.empty()||
-               (open&&open->session.is_dirty())||source_stamp(part->source_path)!=p.source_stamp||
-               std::ranges::any_of(next.cuts,[&](const auto& cut){
-                   return std::ranges::find(cut.target_occurrence_ids,p.occurrence)!=cut.target_occurrence_ids.end();
-               })||std::ranges::any_of(next.components,[&](const auto& c){
-                   return c.derived_copy&&std::ranges::find(c.derived_copy->source_ids,p.occurrence)!=c.derived_copy->source_ids.end();
-               }))throw std::runtime_error("Frame source changed.");
-            removed.insert(p.occurrence);
-        }
-        if(!removed.empty()){
-            std::erase_if(next.components,[&](const auto& c){return removed.contains(c.occurrence_id);});
-            std::erase_if(next.dependencies,[&](const auto& edge){return removed.contains(edge.dependent_occurrence_id);});
-            next.synchronize_history();
-        }
-    }
+    remove_replaced_stock(live,next,previous,plan.frame);
     prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output,layers);
     place_stations();
     return true;
@@ -856,8 +913,8 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
         assembly::AssemblyDocument& next,const assembly::FrameDefinition& saved,const SourceLines& sources,
         const std::function<const StockPaths&()>& catalogue,Output& output){
     std::vector<Line> lines;
-    bool changed=saved.unresolved||saved.route.has_value();
-    for(const auto& p:saved.route?saved.route->runs:saved.positions){
+    bool changed=saved.unresolved||saved.route.has_value()||saved.division.has_value();
+    for(const auto& p:saved.design_positions()){
         const auto it=sources.find({p.sketch,p.segment});
         if(it==sources.end())throw std::runtime_error("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent.");
         const auto& l=*it->second;
@@ -892,15 +949,14 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
         if(!moved)return false;
     }
     if(assembly_path.empty()||!fs::is_regular_file(assembly_path))throw std::runtime_error("Save the assembly first.");
-    prepare_members(live,assembly_path,engine,next,std::move(frame),catalogue(),members,output);
-    return true;
+    return prepare_frame(live,assembly_path,engine,next,std::move(frame),catalogue(),members,output);
 }
 
 inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,
         assembly::FrameDefinition frame,const StockPaths& paths,std::span<const Member> members){
     auto next=state.session.document();
     Output output;
-    prepare_members(live,state.path,engine,next,std::move(frame),paths,members,output);
+    if(!prepare_frame(live,state.path,engine,next,std::move(frame),paths,members,output))return;
     state.session.commit(std::move(next));
     output.committed=true;
 }

@@ -1,4 +1,5 @@
 #include <zima/workspace/frame_layout.hpp>
+#include <zima/workspace/frame_division.hpp>
 #include <zima/workspace/pipe_route.hpp>
 #include <zima/kernel/dimension_layout.hpp>
 #include <algorithm>
@@ -553,6 +554,48 @@ void circular_members(){
     const auto radial=solve(angle,shs);
     check(!radial.front().manual&&radial.back().circular_cut[0].has_value());
 }
+void division(){
+    using namespace zima;
+    auto stock=document::PartDocument::create_default();
+    stock.relations="input(L, length)\nrequire(L >= 1 and L <= 4800 and on_step(L, 1))";
+    const auto custom=frame_stock_limits(stock,shs.section);
+    near(custom.minimum,1.);near(custom.maximum,4800.);
+    for(const bool equal:{false,true}){
+        check(stock_lengths(13200,{1,6000},1.e-7,equal)==(equal?std::vector<double>{4400,4400,4400}:
+            std::vector<double>{6000,6000,1200}));
+        for(double sweep:{-4.9,-1.7,1.7,4.9}){
+            const auto r=4000.;
+            auto arc=segment(0,{r,0.,0.},{r*std::cos(sweep),r*std::sin(sweep),0.});
+            arc.arc={{},{0.,0.,1.},sweep};
+            auto layout=prepare(std::array{arc});
+            Draft draft({});
+            draft.defaults=shs;draft.selected={"sketch0"};
+            draft.restore(layout);draft.remember(layout);
+            auto members=solve(layout,shs);
+            int errors=0;
+            auto input=draft.definition(layout,members,errors);
+            input.division.emplace().equal=equal;
+            auto plan=divide_frame(input,members,nullptr,[](const auto&){return StockLimits{1.,6000.};});
+            double sum=0.;
+            check(plan.pieces.size()==std::size_t(std::ceil(std::abs(sweep)*r/6000.)));
+            for(const auto& part:plan.pieces){
+                const double size=part.blank_mm();
+                near(size,equal?std::abs(sweep)*r/plan.pieces.size():std::min(6000.,std::abs(sweep)*r-sum));
+                const auto angle=std::copysign((sum+size*.5)/r,sweep);
+                near(part.midpoint.x,r*std::cos(angle));near(part.midpoint.y,r*std::sin(angle));
+                near(part.tangent.x,-std::copysign(1.,sweep)*std::sin(angle));
+                near(part.tangent.y,std::copysign(1.,sweep)*std::cos(angle));
+                for(int end:{0,1}){
+                    const auto p=stock_axis_point(part,end?part.reach_mm[1]:-part.reach_mm[0]);
+                    const auto a=std::copysign((sum+end*size)/r,sweep);
+                    near(p.x,r*std::cos(a));near(p.y,r*std::sin(a));
+                }
+                sum+=size;
+            }
+            near(sum,r*std::abs(sweep));
+        }
+    }
+}
 void curved_corners(){
     for(double angle:{-.45,.2,.6})for(bool outside:{false,true})
     for(bool reverse:{false,true})for(bool swap:{false,true}){
@@ -584,6 +627,18 @@ void curved_corners(){
             near(std::abs(norm(p)-500.),rhs.width()*.5);
             near(std::min(norm(dimension_sub(p,ends_post[0])),norm(dimension_sub(p,ends_post[1]))),0.);
         }
+        // Divide the bent member at its midpoint and compare the two
+        // physical corners of the retained cut with the unsplit solution.
+        const auto& original=m[swap];
+        const auto split=arc_stock_piece(original,reverse?0.:-original.reach_mm[0],
+            reverse?original.reach_mm[1]:0.,!reverse,reverse);
+        check(split.arc_mitre[reverse]&&!split.arc_mitre[!reverse]);
+        for(double y:{-.5*rhs.width(),.5*rhs.width()}){
+            const auto a=(reverse?1.:-1.)*split.arc_reach(reverse,y)/500.;
+            const auto p=dimension_scale(dimension_sub(dimension_scale(split.tangent,std::sin(a)),
+                dimension_scale(split.transverse,std::cos(a))),500.-y);
+            near(std::min(norm(dimension_sub(p,ends_arc[0])),norm(dimension_sub(p,ends_arc[1]))),0.);
+        }
         const auto normal=dimension_unit(dimension_cross(g.normal,dimension_sub(ends_arc[1],ends_arc[0])));
         set_mitre_gaps(n,m,edits,{.75,2.25});
         m=solve(g,shs,edits);
@@ -604,4 +659,4 @@ void many(){
     std::cout<<"1000 positions to 2 masters in "<<std::chrono::duration<double,std::milli>(end-start).count()<<" ms\n";
 }
 }
-int main(){try{spatial_route();pipe_network();routing();corners();branches();grouping();vee();brace();junctions();heights();circular_members();curved_corners();many();}catch(zima::workspace::pipe::Error e){std::cerr<<"Pipe error "<<int(e);return 1;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}
+int main(){try{spatial_route();pipe_network();routing();corners();branches();grouping();vee();brace();junctions();heights();circular_members();division();curved_corners();many();}catch(zima::workspace::pipe::Error e){std::cerr<<"Pipe error "<<int(e);return 1;}catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

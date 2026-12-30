@@ -69,6 +69,16 @@ struct RouteDefinition {
     std::vector<RouteStation> stations;
     bool operator==(const RouteDefinition&) const = default;
 };
+// One design row per authored entity, independent of the number of blanks.
+// Its occurrence identifies the first piece. Further keys are local to it.
+struct FrameDivision {
+    bool equal{};
+    std::vector<FramePosition> runs;
+    static std::string segment(const FramePosition& run,std::size_t index) {
+        return index?run.occurrence+"/piece/"+std::to_string(index):run.segment;
+    }
+    bool operator==(const FrameDivision&) const = default;
+};
 struct FrameDefinition {
     std::string id;
     std::vector<std::string> sketches;
@@ -76,6 +86,10 @@ struct FrameDefinition {
     std::vector<FrameGap> gaps;
     bool unresolved{}; // Definition retained without a current set of calculated Parts.
     std::optional<RouteDefinition> route;
+    std::optional<FrameDivision> division;
+    const std::vector<FramePosition>& design_positions() const {
+        return route?route->runs:division?division->runs:positions;
+    }
     bool operator==(const FrameDefinition&) const = default;
 };
 } // namespace zima::assembly

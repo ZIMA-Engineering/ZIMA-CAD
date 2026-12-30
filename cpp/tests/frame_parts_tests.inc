@@ -31,6 +31,96 @@ void catalogue_stock(){
     std::cout<<"Catalogue stock lengths: "<<count<<" passed, "<<errors<<" failed"<<std::endl;
     check(count>0&&!errors,"Stock length inventory failed");
 }
+void divided_frames(const std::filesystem::path& directory){
+    using namespace workspace::frame;
+    const auto src=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS/02-RHS/RHS-EN10219-2-020x010x002-L200.prtz");
+    const auto stamp=source_stamp(src);
+    const auto file=directory/"divided.asmz";
+    const StockPaths paths{{"RHS",src}};
+    auto next=assembly::AssemblyDocument::create_default();
+    next.save(file);
+    workspace::Workspace live;
+    kernel::OcctKernel engine;
+    assembly::FrameDefinition previous;
+    previous.id=kernel::make_stable_id();
+    std::string first,second,arch;
+    const auto before=std::chrono::steady_clock::now();
+    for(const double length:{13200.,13200.,6750.5,6000.,12000.}){
+        const double sweep=-2.5;
+        Line lines[]={{{"","","s","bar"},{0,0,0},{length,0,0},"a","b"},
+            {{"","","s","arc"},{4000,8000,0},{4000*std::cos(sweep),8000+4000*std::sin(sweep),0},"c","d",
+                {{0,8000,0},{0,0,1},sweep}}};
+        const SourceLines sources{{Draft::key(lines[0]),&lines[0]},{Draft::key(lines[1]),&lines[1]}};
+        const auto count=kernel::body_calculation_count.load();
+        Output output;
+        if(first.empty()){
+            auto layout=prepare(lines);
+            Draft draft(previous);
+            draft.defaults={{"RHS",20.,10.}};draft.selected={"s"};
+            draft.restore(layout);draft.remember(layout);
+            auto members=solve(layout,draft.defaults,draft.edits);
+            int errors=0;
+            auto input=draft.definition(layout,members,errors);
+            input.division.emplace();
+            check(!errors&&prepare_frame(live,file,engine,next,input,paths,members,output),"Initial frame division failed");
+        }else{
+            if(length==6000.){
+                auto dependent=next;
+                auto& mate=dependent.find_occurrence(arch)->placement_references.emplace_back();
+                mate.target_reference.instance_path=assembly::InstancePath{}.child(second);
+                Output pending;
+                bool blocked=false;
+                try{refresh_frame(live,file,engine,dependent,previous,sources,[&]()->const StockPaths&{return paths;},pending);}
+                catch(const std::runtime_error& e){blocked=std::string_view(e.what())=="Frame source changed.";}
+                check(blocked&&dependent.find_occurrence(second)&&pending.created.empty(),"Discarded a referenced stock piece");
+            }
+            const auto changed=refresh_frame(live,file,engine,next,previous,sources,[&]()->const StockPaths&{return paths;},output);
+            if(length==13200.){
+                check(!changed&&output.created.empty()&&kernel::body_calculation_count.load()==count,"Unchanged split regenerated");
+                continue;
+            }
+            check(changed,"Split did not follow edited sketch");
+        }
+        output.committed=true;
+        const auto& frame=next.frames.at(0);
+        const auto n=std::size_t(std::ceil(length/6000.));
+        check(frame.positions.size()==n+2&&next.components.size()==n+2&&frame.division->runs.size()==2,"Wrong stock count");
+        if(first.empty()){
+            first=frame.positions[0].occurrence;second=frame.positions[1].occurrence;arch=frame.positions[n].occurrence;
+        }
+        check(frame.positions[0].occurrence==first&&frame.positions[n].occurrence==arch,"Frame head identity changed");
+        if(length==6750.5)check(frame.positions[1].occurrence==second,"Existing tail identity changed");
+        double consumed=0.;
+        for(std::size_t i=0;i<frame.positions.size();++i){
+            const auto& p=frame.positions[i];
+            const auto* part=next.find_occurrence(p.occurrence);
+            check(part&&part->grounded&&part->placement_valid,"Invalid piece placement");
+            auto model=document::PartDocument::load(part->source_path);
+            const auto L=std::stod(model.user_parameters.at("L"));
+            const double expected=i<n?std::min(6000.,length-consumed):i==n?6000.:4000.;
+            near(L,expected);
+            if(i<n){
+                near(p.first.x,consumed);consumed+=expected;near(p.last.x,consumed);
+            }else{
+                near(p.arc.sweep,-expected/4000.);
+                const auto angle=i==n?0.:-1.5;
+                near(p.first.x,4000*std::cos(angle));near(p.first.y,8000+4000*std::sin(angle));
+                near(p.last.x,4000*std::cos(angle+p.arc.sweep));near(p.last.y,8000+4000*std::sin(angle+p.arc.sweep));
+            }
+        }
+        near(consumed,length);
+        next.save(file);
+        previous=frame;
+        next=assembly::AssemblyDocument::load(file);
+        check(next.frames.front()==previous,"Lost split on reopen");
+        const auto rows=workspace::build_bom_rows_for_source(next.document_id,file,nullptr);
+        double total=0.;
+        for(const auto& row:rows)total+=row.quantity*std::stod(row.parameters.at("L"));
+        near(total,length+10000.);
+    }
+    check(stamp==source_stamp(src),"Changed the catalogue profile");
+    std::cout<<"Frame division, edits, BOM and reopen passed in "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-before).count()<<" s"<<std::endl;
+}
 void member_parts(const std::filesystem::path& directory){
     using namespace workspace::frame;
     const auto src=std::filesystem::path("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS")/

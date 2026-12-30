@@ -6,7 +6,10 @@
                 auto feature=document::PartDocument::create_sketch_container();
                 sketch.owner_container_id=feature.id;
                 sketch.name="S"+std::to_string(i+1);
-                if(i==0){
+                if(i==0&&qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_DIVISION")){
+                    (void)sketch.add_segment(0,0,13200,0);
+                    (void)sketch.add_arc(6600,5000,3600,5000,9600,5000,false,1.e-6,true);
+                }else if(i==0){
                     (void)sketch.add_segment(0,0,400,0);
                     (void)sketch.add_segment(0,300,400,300);
                 }else{
@@ -120,6 +123,47 @@
                 check(refs->rowCount()==2,"Assembly sketch container not selected");
                 tree_pick(a.id,"assembly-sketch");
                 check(refs->rowCount()==2,"Duplicate assembly sketch selection");
+                if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_DIVISION")){
+                    const auto choose=[&](int expected,int mode){
+                        auto* box=d->findChild<QComboBox*>("frameStockDivision");
+                        check(box&&box->count()==3&&box->currentIndex()==expected,"Frame division not restored");
+                        box->setCurrentIndex(mode);flush();
+                    };
+                    const auto accept=[&]{
+                        QPointer<QDialog> pending=d;
+                        d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
+                        if(pending)throw std::runtime_error("Frame division failed: "+d->findChild<QLabel*>("frameStatus")->text().toStdString());
+                    };
+                    choose40(d);d->findChild<QPushButton*>("frameAssignAll")->click();flush();
+                    choose(0,1);accept();
+                    auto& session=owner->session;
+                    const auto equal=session.document().frames.at(0);
+                    check(equal.division&&equal.division->equal&&equal.division->runs.size()==2&&
+                        equal.positions.size()==5&&session.document().components.size()==5,"Wrong equal cut count");
+                    auto open=[&]{
+                        window.show_frame_layout(equal.id);flush();
+                        d=window.findChild<QDialog*>("frameLayoutDialog");
+                        check(d,"Cannot edit divided frame");
+                    };
+                    const auto generation=session.data_generation();
+                    open();choose(1,2);d->reject();flush();
+                    open();choose(1,1);accept();
+                    check(generation==session.data_generation(),"Cancel or unchanged OK committed a divided frame");
+                    open();choose(1,2);accept();
+                    const auto full=session.document().frames.at(0);
+                    check(full.division&&!full.division->equal&&full.positions.size()==5,"Wrong full length count");
+                    for(std::size_t i=0;i<5;++i)check(full.positions[i].occurrence==equal.positions[i].occurrence,"Lost piece identity");
+                    session.document().save(file);
+                    const auto cold=assembly::AssemblyDocument::load(file);
+                    check(cold.frames.at(0)==full&&cold.components.size()==5,"Cold frame division failed");
+                    open();choose(2,0);accept();
+                    check(!session.document().frames.at(0).division&&session.document().components.size()==2,"Stale frame pieces");
+                    check(session.undo()&&session.document().frames.at(0)==full&&
+                          session.undo()&&session.document().frames.at(0)==equal&&
+                          session.redo()&&session.document().frames.at(0)==full,"Frame division Undo/Redo");
+                    std::cout<<"Straight and circular frame division, edit, Cancel, unchanged OK, persistence and Undo/Redo passed"<<std::endl;
+                    return 0;
+                }
                 if(!route){
                     d->reject();flush();
                     window.selection_filter_combo_->setCurrentIndex(int(start_filter));flush();
@@ -841,6 +885,10 @@
                 auto* rows=dialog->findChild<QTableWidget*>("framePositions");
                 check(tree&&modes&&rows&&tree->topLevelItemCount()==2&&tree->topLevelItem(1)->text(0)==settings.qt_translations.value("Nodes"),"Missing frame controls");
                 check(modes->tabText(0)==settings.qt_translations.value("Network"),"Untranslated frame tab");
+                const auto* stock_modes=dialog->findChild<QComboBox*>("frameStockDivision");
+                check(stock_modes&&stock_modes->count()==3&&stock_modes->itemText(0)==settings.qt_translations.value("No division")&&
+                    stock_modes->itemText(1)==settings.qt_translations.value("Equal lengths")&&
+                    stock_modes->itemText(2)==settings.qt_translations.value("Full lengths and remainder"),"Untranslated frame division");
                 check(dialog->findChild<QLabel*>("frameMixedSources")->text()==settings.qt_translations.value(
                     "This frame combines assembly and skeleton sketches. Only connected members need a common plane."),"Untranslated mixed-source notice");
                 for(const char* label:{"Delete","Delete this frame and its members from the assembly? The source sketches and part files will be kept.",
@@ -852,7 +900,7 @@
                         "Up to nearest face",
                         "Ends with a matching face: %1",
                         "Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames.",
-                        "Each line or arc creates one member. Posts are trimmed to the curved profile. Split the sketch geometry where a member should end.",
+                        "Stock division","Division uses the maximum length from each profile’s Relations. Circular arcs are measured along the profile axis. Posts are trimmed to the curved profile.",
                         "Click a member, profile number or joint to edit it. Drag the purple point in the 3D view to adjust the height.",
                         "V joint","Copy of profile %1","Copy orientation","Original orientation","Swap ends","Turn over","Swap ends and turn over","Standard trim","Trim by section",
                         "Select a sketch in the tree or click its line or arc in the 3D view."}){
