@@ -258,6 +258,9 @@ on a clean factory tree and capture its UTF-8 output in a temporary file
 using `zima_catalogue_parameters config/lib/02-ENGINEERING-TABLES`.
 Check for exit status zero and sort the lines by digest before replacing the
 index. An index is unnecessary for choosing, calculating or saving a member.
+Refresh it after changing native factory files, including changes to their
+metadata. The 2026-12-30 refresh matched 425 factory digests and 5,058
+members. The ISO 10511 rows reflect the mass of the polymer insert.
 
 For the generated ISO 4014 bolt, select the diameter row, choose **Length**
 and use **Copy and open**. An unchanged choice opens the original size.
@@ -572,6 +575,21 @@ calculated boundaries or assembly snapshots intact. Normal native saving
 atomically replaces the current file and does not create numbered copies.
 Manual metadata values remain available for folders and file types that have no
 native parameter provider.
+
+When a Files tab opens, it collects uncached native files in the current
+directory and reads their saved parameters serially in one background
+task. The GUI thread resolves open documents and checks again for documents
+opened during the read. The cache uses path, size, last modification time
+and live document revision. A failed read is never cached. Directory scans
+retain Qt's folder type so expanded branches continue to receive children.
+
+On Windows the time from process launch to the first instance report for a
+private copy of the 6,721-file RMQC directory went from 42.24 s to 10.39 s
+and 9.91 s in repeat runs. An empty folder took 2.02 s before and 1.71 s
+afterwards. A separate launch after the distribution tests took 54.57 s
+for RMQC with 12.84 s of process CPU time. The batch eliminates thousands
+of worker launches. Disk and OS cache state can still dominate startup.
+These timings cover the Files tab without opening the Assembly.
 
 Sources marked read-only never create or update `metadata.ini` merely by being
 browsed or by automatic native-parameter mirroring. Their native parameters

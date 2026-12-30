@@ -82,6 +82,7 @@ public:
     std::function<void(const QString&)> working_directory_requested;
     std::function<void(const QString&)> title_changed;
     std::function<FileManagerNativeParameters(const QString&)> native_parameters_requested;
+    std::function<QMap<QString,FileManagerNativeParameters>(QStringList)> saved_parameters_requested;
     std::function<QString(const QString&)> native_parameters_revision_requested;
     std::function<QString(const QString&,const QString&,const QString&)> native_parameter_edit_requested;
     std::function<void(const QString&)> component_selection_changed;

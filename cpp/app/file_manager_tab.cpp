@@ -211,7 +211,11 @@ public:
     QIcon icon(const QFileInfo& entry) const override {
         return entry.isDir()?QFileIconProvider::icon(entry):QIcon{};
     }
-    QString type(const QFileInfo&) const override { return {}; }
+    // Keep the directory type when Qt gathers a branch asynchronously.
+    // The tree never displays files, so skip their shell type lookups.
+    QString type(const QFileInfo& entry) const override {
+        return entry.isDir()?QFileIconProvider::type(entry):QString{};
+    }
 };
 
 // QFileSystemModel owns the asynchronous directory scan. Track actual requests,
@@ -4016,9 +4020,52 @@ void FileManagerTab::refresh_files(){
     if(purpose_==Purpose::DxfBlock)
         entries.removeIf([](const QFileInfo& info){return !info.isDir()&&info.suffix().compare("dxf",Qt::CaseInsensitive)!=0;});
     QMap<QString,FileManagerNativeParameters> native_parameters;
-    const auto read_native=[this](const QFileInfo& info){const QString stamp=info.lastModified().toUTC().toString(Qt::ISODateWithMs)+QLatin1Char(':')+QString::number(info.size())+(native_parameters_revision_requested?QLatin1Char(':')+native_parameters_revision_requested(info.absoluteFilePath()):QString{});auto cached=native_parameter_cache_.constFind(info.absoluteFilePath());if(cached!=native_parameter_cache_.cend()&&cached->first==stamp)return cached->second;auto data=native_parameters_requested(info.absoluteFilePath());if(data.error.isEmpty())native_parameter_cache_.insert(info.absoluteFilePath(),{stamp,data});return data;};
     const auto native_file=[](const QFileInfo& info){return info.isFile()&&QStringList{"toolz","prtz","asmz","frmz","tblz","symz","matz"}.contains(info.suffix().toLower());};
-    if(native_parameters_requested)for(const auto& info:entries){loading_->paint();if(!native_file(info))continue;auto data=read_native(info);if(!data.error.isEmpty())continue;native_parameters.insert(info.absoluteFilePath(),std::move(data));}
+    const auto stamp_for=[](const QFileInfo& info,const QString& revision){
+        return info.lastModified().toUTC().toString(Qt::ISODateWithMs)+QLatin1Char(':')+QString::number(info.size())+QLatin1Char(':')+revision;
+    };
+    const auto revision_for=[this](const QString& path){
+        return native_parameters_revision_requested?native_parameters_revision_requested(path):QString{};
+    };
+    // Visit open documents only on the GUI thread. Uncached disk reads share
+    // one worker and one event loop, even for thousands of imported Parts.
+    const auto cached_parameters=[&](const QString& path,const QString& stamp)->const FileManagerNativeParameters*{
+        const auto it=native_parameter_cache_.constFind(path);
+        return it!=native_parameter_cache_.cend()&&it->first==stamp?&it->second:nullptr;
+    };
+    const auto read_native=[&](const QFileInfo& info){
+        const auto path=info.absoluteFilePath();
+        const auto stamp=stamp_for(info,revision_for(path));
+        if(const auto* cached=cached_parameters(path,stamp))return *cached;
+        auto data=native_parameters_requested(path);
+        if(data.error.isEmpty())native_parameter_cache_.insert(path,{stamp,data});
+        return data;
+    };
+    QStringList pending;
+    if(native_parameters_requested)for(const auto& info:entries){
+        loading_->paint();
+        if(!native_file(info))continue;
+        const auto path=info.absoluteFilePath();
+        if(saved_parameters_requested&&native_parameters_revision_requested&&revision_for(path).isEmpty()){
+            if(const auto* cached=cached_parameters(path,stamp_for(info,{})))native_parameters.insert(path,*cached);
+            else pending.push_back(path);
+            continue;
+        }
+        auto data=read_native(info);
+        if(data.error.isEmpty())native_parameters.insert(path,std::move(data));
+    }
+    if(!pending.empty()){
+        auto saved=saved_parameters_requested(std::move(pending));
+        for(const auto& info:entries){
+            const auto path=info.absoluteFilePath();
+            auto it=saved.find(path);
+            if(it==saved.end())continue;
+            // A timer may have opened a document while processing paints.
+            if(!revision_for(path).isEmpty())*it=read_native(info);
+            else if(it->error.isEmpty())native_parameter_cache_.insert(path,{stamp_for(info,{}),*it});
+            if(it->error.isEmpty())native_parameters.insert(path,std::move(*it));
+        }
+    }
     QSet<QString> stems;for(const auto& info:entries)if(info.isFile())stems.insert(info.completeBaseName());
     for(int source_index=1;source_index<parameter_sources.directories.size();++source_index){
         const auto& source=parameter_sources.directories[source_index];QSettings included(metadata_path(source),QSettings::IniFormat);QMap<QString,QVariant> values;

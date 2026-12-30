@@ -228,6 +228,56 @@ template<class Document> void set_parameter(Document& doc,const QString& paramet
 }
 }
 
+static FileManagerNativeParameters disk_parameters(const QString& path,const QString& indexPath,const QString& language){
+    try{
+        const auto requested=std::filesystem::absolute(native_path(path)).lexically_normal();
+        const auto suffix=QFileInfo(path).suffix().toLower();
+        FileManagerNativeParameters result;
+        if(suffix=="matz") {
+            const auto material=document::load_material_library(requested);
+            for(const auto& [property,value]:material.properties) {
+                const auto key=QString::fromStdString(property);
+                if(property=="MATERIAL_NAME")result.order.prepend(key);else result.order.push_back(key);
+                result.values.insert(key,QString::fromStdString(value));
+                const auto descriptions=material.descriptions.find(property);
+                const auto unit=material.units.find(property);
+                if(unit!=material.units.end())result.units.insert(key,QString::fromStdString(unit->second));
+                for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                    std::string label=property;
+                    if(descriptions!=material.descriptions.end()) {
+                        auto found=descriptions->second.find(language);
+                        if(found==descriptions->second.end())found=descriptions->second.find("");
+                        if(found!=descriptions->second.end()&&!found->second.empty())label=found->second;
+                    }
+                    result.labels[key].insert(language,QString::fromStdString(label));
+                }
+            }
+            return result;
+        }
+        if(QStringList{"toolz","prtz","asmz","frmz","tblz","symz"}.contains(suffix)){
+            document::CatalogueMetadata options;
+            const auto data=suffix=="prtz"||suffix=="asmz"
+                ?document::read_catalogue_parameters(requested,options)
+                :document::read_native_user_parameters(requested);
+            struct ParameterInspection {
+                const decltype(data.flat)& user_parameters;
+                const decltype(data.order)& user_parameter_order;
+                const decltype(data.labels)& user_parameter_labels;
+                const decltype(data.values)& user_parameter_values;
+            };
+            result=parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
+            result.decimals=options.decimals;
+            if(!options.document_id.empty())add_catalogue(result,options.document_id,options.family_table,
+                options.relations,options.units,language,suffix=="asmz",path,indexPath);
+        }
+        return result;
+    }catch(const std::exception& error){
+        FileManagerNativeParameters result;
+        result.error=QString::fromUtf8(error.what());
+        return result;
+    }
+}
+
 FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initial_path) {
     if(properties_dialog_||!active_sketch_id_.empty()) {
         state_->setText(tr("Nejprve dokončete nebo zrušte otevřené vlastnosti."));return nullptr;
@@ -495,6 +545,14 @@ FileManagerTab* AssemblyWorkspaceWindow::open_file_manager(const QString& initia
         }
     };
     page->native_parameters_requested=[this](const QString& path){return file_manager_native_parameters(path);};
+    page->saved_parameters_requested=[this](QStringList paths){
+        const auto indexPath=QFileInfo(application_settings_.base_config_path).dir().filePath("file-manager/family-parameters.jsonl");
+        return ui::run_background_task([paths=std::move(paths),indexPath,language=application_settings_.language]{
+            QMap<QString,FileManagerNativeParameters> result;
+            for(const auto& path:paths)result.insert(path,disk_parameters(path,indexPath,language));
+            return result;
+        });
+    };
     page->native_parameters_revision_requested=[this](const QString& path){
         const auto requested=std::filesystem::absolute(native_path(path)).lexically_normal();
         for(const auto& state:workspace_.documents()){
@@ -707,49 +765,8 @@ FileManagerNativeParameters AssemblyWorkspaceWindow::file_manager_native_paramet
                 else return std::nullopt;
             },state);if(found)return *found;
         }
-        const QString suffix=QFileInfo(path).suffix().toLower();
-        // Open documents above stay authoritative on the GUI thread. Disk-only
-        // metadata reads own their path and may keep the loading indicator alive.
-        return ui::run_background_task([requested,suffix,path,indexPath,language=application_settings_.language]{
-        FileManagerNativeParameters result;
-        if(suffix=="matz") {
-            const auto material=document::load_material_library(requested);
-            for(const auto& [property,value]:material.properties) {
-                const auto key=QString::fromStdString(property);
-                if(property=="MATERIAL_NAME")result.order.prepend(key);else result.order.push_back(key);
-                result.values.insert(key,QString::fromStdString(value));
-                const auto descriptions=material.descriptions.find(property);
-                const auto unit=material.units.find(property);
-                if(unit!=material.units.end())result.units.insert(key,QString::fromStdString(unit->second));
-                for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
-                    std::string label=property;
-                    if(descriptions!=material.descriptions.end()) {
-                        auto found=descriptions->second.find(language);
-                        if(found==descriptions->second.end())found=descriptions->second.find("");
-                        if(found!=descriptions->second.end()&&!found->second.empty())label=found->second;
-                    }
-                    result.labels[key].insert(language,QString::fromStdString(label));
-                }
-            }
-            return result;
-        }
-        if(QStringList{"toolz","prtz","asmz","frmz","tblz","symz"}.contains(suffix)){
-            document::CatalogueMetadata options;
-            const auto data=suffix=="prtz"||suffix=="asmz"
-                ?document::read_catalogue_parameters(requested,options)
-                :document::read_native_user_parameters(requested);
-            struct ParameterInspection {
-                const decltype(data.flat)& user_parameters;
-                const decltype(data.order)& user_parameter_order;
-                const decltype(data.labels)& user_parameter_labels;
-                const decltype(data.values)& user_parameter_values;
-            };
-            result=parameters_from(ParameterInspection{data.flat,data.order,data.labels,data.values});
-            result.decimals=options.decimals;
-            if(!options.document_id.empty())add_catalogue(result,options.document_id,options.family_table,
-                options.relations,options.units,language,suffix=="asmz",path,indexPath);
-        }
-        return result;
+        return ui::run_background_task([path,indexPath,language=application_settings_.language]{
+            return disk_parameters(path,indexPath,language);
         });
     }catch(const std::exception& error){result.error=QString::fromUtf8(error.what());}
     return result;
