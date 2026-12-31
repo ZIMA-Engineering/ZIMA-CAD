@@ -60,7 +60,25 @@
                 const auto* part=owner->session.document().find_occurrence(id);
                 check(chosen&&part&&part->suppressed==suppress,"Tree suppression failed");
             };
+            const auto check_branch=[&](QDialog* dialog,int row,Qt::CheckState expected,bool toggle){
+                auto* tree=dialog->findChild<QTreeWidget*>("frameSources");
+                auto* item=tree->topLevelItem(0)->child(row);
+                check(item->data(0,Qt::CheckStateRole).isValid()&&item->checkState(0)==expected,
+                    "Members list lost activity");
+                if(!toggle)return;
+                tree->scrollToItem(item);flush();
+                const auto r=tree->visualItemRect(item);
+                const auto p=QPoint(r.left()+8,r.center().y());
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent event(type,p,tree->viewport()->mapToGlobal(p),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(tree->viewport(),&event);
+                }
+                flush();
+                check(item->checkState(0)==(expected==Qt::Checked?Qt::Unchecked:Qt::Checked),"Member list click failed");
+            };
             const auto member_check=[&](QDialog* dialog,int row,Qt::CheckState expected,bool toggle){
+                check_branch(dialog,row,expected,false);
                 auto* table=dialog->findChild<QTableWidget*>("framePositions");
                 check(table&&table->columnCount()==11&&table->horizontalHeader()->visualIndex(10)==1&&
                     table->horizontalHeaderItem(10)->text()==window.tr("Aktivní"),"Missing active column");
@@ -192,7 +210,7 @@
                     open();choose(1,2);member_check(d,0,Qt::Checked,true);d->reject();flush();
                     open();choose(1,1);member_check(d,0,Qt::Checked,true);member_check(d,0,Qt::Unchecked,true);accept();
                     check(generation==session.data_generation(),"Cancel or unchanged OK committed a divided frame");
-                    open();member_check(d,0,Qt::Checked,true);accept();
+                    open();check_branch(d,0,Qt::Checked,true);member_check(d,0,Qt::Unchecked,false);accept();
                     const auto activity=[&](const auto& doc,bool suppressed){
                         for(int i=0;i<5;++i){
                             const auto& id=equal.positions[i].occurrence;
@@ -209,7 +227,8 @@
                     check(session.redo(),"Activity Redo failed");activity(session.document(),true);
                     open();member_check(d,0,Qt::Unchecked,true);accept();activity(session.document(),false);
                     tree_suppression(equal.positions[1].occurrence,true);
-                    open();member_check(d,0,Qt::PartiallyChecked,true);accept();activity(session.document(),false);
+                    open();member_check(d,0,Qt::PartiallyChecked,false);
+                    check_branch(d,0,Qt::PartiallyChecked,true);accept();activity(session.document(),false);
                     open();choose(1,2);accept();
                     const auto full=session.document().frames.at(0);
                     check(full.division&&!full.division->equal&&full.positions.size()==5,"Wrong full length count");
@@ -787,12 +806,21 @@
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_VEE")){
                     auto* stock=editor->findChild<QComboBox*>("frameAllSection");
                     const bool tubes=qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_ARCH_TUBES");
-                    if(tubes)choose40(editor,false,true,true);
+                    const auto roll=qEnvironmentVariable("ZIMA_VERIFY_FRAME_BRACE_ROLL");
+                    if(!roll.isEmpty()){
+                        check(repair&&size==7&&!tubes,"Expected an existing seven-member RHS frame");
+                        tree->setCurrentItem(tree->topLevelItem(0)->child(0));flush();
+                        auto* table=editor->findChild<QTableWidget*>("frameEditorRows");
+                        auto* angle=qobject_cast<QDoubleSpinBox*>(table->cellWidget(0,3));
+                        angle->setValue(-12.);angle->setValue(roll.toDouble());flush();
+                        editor->findChild<QPushButton*>("frameBack")->click();flush();
+                    }else if(tubes)choose40(editor,false,true,true);
                     else{
                         stock->setCurrentText("RHS 60×20×2");flush();
                         check(stock->currentText()=="RHS 60×20×2","Missing RHS 60");
                     }
-                    editor->findChild<QPushButton*>("frameAssignAll")->click();flush();
+                    if(roll.isEmpty())editor->findChild<QPushButton*>("frameAssignAll")->click();
+                    flush();
                     check(count()==size,"Missing V overview");
                     auto* joints=tree->topLevelItem(1);
                     auto lines=sk->lines;
@@ -810,6 +838,14 @@
                         if(node.kind!=workspace::frame::Joint::Vee&&!node.brace)continue;
                         tree->setCurrentItem(joints->child(i));flush();
                         check(count()==3,"Missing V joint or brace wires");
+                        if(node.brace&&!roll.isEmpty()){
+                            auto* table=editor->findChild<QTableWidget*>("frameEditorRows");
+                            auto* cut=qobject_cast<QComboBox*>(table->cellWidget(2,5));
+                            check(cut&&cut->currentIndex()==1,"No automatic section cope on corner brace");
+                            cut->setCurrentIndex(0);flush();
+                            check(cut->currentIndex()==0,"Cannot select straight brace cut");
+                            cut->setCurrentIndex(1);flush();
+                        }
                         ++three;
                         editor->grab().save(QString::fromStdWString((directory/(node.brace?"brace.png":"vee.png")).wstring()));
                     }
@@ -861,6 +897,11 @@
                     auto& session=window.workspace_.open_assembly(root)->session;
                     check(session.document().frames.size()==1&&!session.document().frames.front().unresolved,"V frame did not calculate");
                     const auto saved=session.document().frames.front();
+                    if(!roll.isEmpty()){
+                        check(saved.positions[0].roll_degrees==roll.toDouble(),"Lost base roll");
+                        for(int i:{3,4,5})check(std::ranges::count(saved.positions[i].profile_gap_mm,0.)==1,
+                            "Missing saved cope on diagonal or post");
+                    }
                     check(saved.positions.size()==size&&saved.positions[0].section==(tubes?"CHS-EN10219 42.4x2.5":"RHS 60×20×2"),"Lost V material");
                     if(tubes){
                         const auto& arc=saved.positions.at(5);
@@ -876,10 +917,13 @@
                         const auto* part=reopened.find_occurrence(p.occurrence);
                         check(part,"Missing reopened V position");
                         const auto source=document::PartDocument::load(part->source_path);
+                        if(!roll.isEmpty()&&(&p==&saved.positions[3]||&p==&saved.positions[4]))
+                            check(std::ranges::count(source.history,document::CombineMode::Subtract,
+                                [](const auto& f){return f.combine_mode;})>=2,"Missing native brace cutters");
                         auto result=window.kernel_.evaluate_history(source.kernel_operations());
                         check(!result.empty()&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid V member");
                     }
-                    if(tubes){
+                    if(tubes||!roll.isEmpty()){
                         const auto rev=session.revision(),calls=kernel::body_calculation_count.load();
                         window.show_frame_layout(saved.id);flush();
                         window.findChild<QDialog*>("frameLayoutDialog")->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
@@ -1046,7 +1090,8 @@
                 check(rows->item(0,0)->foreground().color()==QColor(125,125,125),"Suppressed member lost its tree colour");
                 if(std::string_view(language)=="cs")
                     check(dialog->grab().save(QString::fromStdWString((directory/"cs-suppressed.png").wstring())),"Suppressed frame capture failed");
-                member_check(dialog,0,Qt::Unchecked,true);
+                check_branch(dialog,0,Qt::Unchecked,true);
+                member_check(dialog,0,Qt::Checked,false);
                 check(view->transient_edges().size()==full_preview,"Restored wire missing");
                 auto* plan=dialog->findChild<QWidget*>("framePlan");
                 auto* section=dialog->findChild<QComboBox*>("frameSection");
@@ -1081,6 +1126,13 @@
                     fields->item(0,0)->text()=="02"&&section->isVisible(),"Network number missed its profile editor");
                 check(detail->isVisible()&&back->isVisible()&&!all->isVisible(),"Individual editor still offers global tools");
                 check(view->transient_edges().size()==12,"Missing member wire after number click");
+                auto* active_box=fields->cellWidget(0,9)?fields->cellWidget(0,9)->findChild<QCheckBox*>():nullptr;
+                check(active_box&&active_box->isVisible()&&active_box->isChecked()&&
+                    fields->horizontalHeaderItem(9)->text()==window.tr("Aktivní")&&fields->horizontalHeader()->visualIndex(9)==1,
+                    "Individual member missing activity");
+                active_box->click();flush();check_branch(dialog,1,Qt::Unchecked,true);
+                check(modes->currentIndex()==1&&active_box->isChecked()&&fields->item(0,0)->text()=="02",
+                    "Member activity lost the selected profile");
                 auto* height=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,7));
                 check(height&&fields->horizontalHeaderItem(7)->text()==settings.qt_translations.value("Height offset")&&
                     height->toolTip()==settings.qt_translations.value("Move the entire profile along the sketch normal"),
@@ -1110,6 +1162,14 @@
                 check(!section->isVisible()&&fields->isVisible()&&fields->rowCount()==2&&
                     fields->item(0,0)->text()=="02"&&fields->item(1,0)->text()=="03"&&
                     tree->currentItem()->parent()==tree->topLevelItem(1),"Node selection lost");
+                auto* node_cell=fields->cellWidget(0,9);
+                auto* node_check=node_cell?node_cell->findChild<QCheckBox*>():nullptr;
+                check(node_check&&node_check->isChecked(),"Missing joint member activity");
+                node_check->click();flush();
+                check(modes->currentIndex()==0,"Suppressed member left a stale joint open");
+                member_check(dialog,1,Qt::Unchecked,true);
+                plan_click({-200*scale(40),-150*scale(40)});
+                check(fields->isVisible()&&fields->rowCount()==2,"Restored joint unavailable");
                 const auto box=[&](int row,int col){return qobject_cast<QComboBox*>(fields->cellWidget(row,col));};
                 auto* side_a=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(0,6));
                 auto* side_b=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,6));
@@ -1621,6 +1681,33 @@
             check(session.revision()==joined_revision&&kernel::body_calculation_count.load()==joined_calls&&
                 session.undo()&&session.document().frames.front()==frame&&session.redo()&&
                 session.document().frames.front()==joined&&session.undo(),"Butt frame repeat or history failed");
+            {
+                auto vee=session.document();
+                (void)vee.sketches[0].add_segment(200,0,120,120);
+                (void)vee.sketches[0].add_segment(200,0,280,120);
+                session.commit(std::move(vee));
+                dialog=open_frame(frame.id);
+                source=dialog->findChild<QTreeWidget*>("frameSources");
+                auto* joints=source->topLevelItem(1);
+                edit=dialog->findChild<QTableWidget*>("frameEditorRows");
+                for(int i=0;i<joints->childCount();++i){
+                    source->setCurrentItem(joints->child(i));flush();
+                    if(edit->rowCount()==3)break;
+                }
+                std::vector<QDoubleSpinBox*> gaps;
+                for(int row=0;row<edit->rowCount();++row){
+                    auto* gap=qobject_cast<QDoubleSpinBox*>(edit->cellWidget(row,6));
+                    if(!gap||!gap->isEnabled())continue;
+                    auto* cut=qobject_cast<QComboBox*>(edit->cellWidget(row,5));
+                    check(cut&&cut->currentIndex()==1,"V branch did not default to section trim");
+                    gaps.push_back(gap);
+                }
+                check(edit->rowCount()==3&&gaps.size()==2,"Missing V branch clearances");
+                gaps[0]->setValue(.75);
+                check(gaps[1]->value()==.75,"V branch lost the shared clearance");
+                dialog->reject();flush();
+                check(session.undo()&&session.document().frames.front()==frame,"V preview changed the frame");
+            }
             auto braced=session.document();
             (void)braced.sketches[0].add_segment(0,0,180,180);
             session.commit(std::move(braced));
@@ -1628,8 +1715,13 @@
             source=dialog->findChild<QTreeWidget*>("frameSources");
             source->setCurrentItem(source->topLevelItem(1)->child(0));flush();
             edit=dialog->findChild<QTableWidget*>("frameEditorRows");
-            check(edit->rowCount()==3&&edit->item(2,5)&&edit->item(2,0)->text()=="05","Missing third profile");
+            auto* brace_cut=qobject_cast<QComboBox*>(edit->cellWidget(2,5));
+            check(edit->rowCount()==3&&brace_cut&&brace_cut->currentIndex()==1&&
+                edit->item(2,0)->text()=="05","Missing third profile or default brace cut");
             qobject_cast<QDoubleSpinBox*>(edit->cellWidget(2,6))->setValue(.75);
+            brace_cut->setCurrentIndex(0);
+            check(qobject_cast<QDoubleSpinBox*>(edit->cellWidget(2,6))->value()==.75,"Standard cut lost brace gap");
+            brace_cut->setCurrentIndex(1);
             qobject_cast<QDoubleSpinBox*>(edit->cellWidget(0,6))->setValue(.5);
             check(dialog->grab().save(QString::fromStdWString((directory/"corner-brace.png").wstring())),"Missing brace detail");
             dialog->findChild<QPushButton*>("frameBack")->click();
@@ -1637,7 +1729,8 @@
             dialog->findChild<QPushButton*>("frameUse")->click();
             save_frame(dialog);
             const auto tip=session.document().frames.front();
-            check(tip.gaps.size()==2&&tip.positions.size()==5,"Brace changed frame supports");
+            check(tip.gaps.size()==2&&tip.positions.size()==5&&
+                std::ranges::count(tip.positions[4].profile_gap_mm,.75)==1,"Brace changed frame supports or lost clearance");
             const auto tip_revision=session.revision(),tip_calls=kernel::body_calculation_count.load();
             dialog=open_frame(frame.id);
             source=dialog->findChild<QTreeWidget*>("frameSources");

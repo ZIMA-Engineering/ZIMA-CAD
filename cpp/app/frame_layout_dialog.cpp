@@ -121,11 +121,11 @@ QPolygonF plan_outline(const fr::Member& m,const auto& project,const PlanProject
         }
         return shape;
     }
-    if(!m.manual&&m.settings.section.tube()&&(m.copes[0]||m.copes[1])){
+    if(!m.manual&&m.has_copes()){
         using namespace kernel;
         const double half=.5*m.settings.width();
         for(int e:{1,0}){
-            const int count=m.copes[e]&&m.copes[e]->radius?24:1;
+            const int count=m.second_cut[e]||m.circular_cut[e]||(!m.copes[e].empty()&&m.copes[e].front().radius)?24:1;
             for(int j=0;j<=count;++j){
                 const double across=(e?1.:-1.)*std::lerp(-half,half,double(j)/count);
                 const double axial=(e?1.:-1.)*m.rim_reach(e,across,0.);
@@ -579,8 +579,9 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     HeightDrag* drag=new HeightDrag(this);
     bool busy{};
     using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&,int,const fr::Activities&,workspace::ModelingConfirmation&)>;
-    static constexpr int active_column=10;
+    static constexpr int active_column=10,editor_active_column=9;
     fr::Activities initial_activity,activity;
+    std::set<std::pair<std::string,int>> standard_ends;
     workspace::ModelingConfirmation confirmation;
     Commit commit;
     fr::StockPaths paths;
@@ -890,6 +891,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(m.settings.section.stock==stock.at(index).stock)return;
         auto s=m.settings;s.section=stock.at(index);
         edits[m.position]=std::move(s);
+        prefer_section_cuts(row);
         calculate();
         if(modes->currentIndex()==0&&selection_changed)selection_changed();
     }
@@ -1010,7 +1012,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         segments->setExpanded(true);nodes->setExpanded(true);
         modes->setTabEnabled(1,ready);
         if(ok){
-            if(ready)calculate();
+            if(ready){prefer_section_cuts();calculate();}
             else status->setText(tr("Choose a section from Engineering Tables"));
             network();
         }
@@ -1033,10 +1035,70 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             item->setToolTip(0,QString("(%1, %2, %3) mm").arg(v.x).arg(v.y).arg(v.z));
         }
     }
+    // Choose the treatment when authoring a joint or changing its stock.
+    // Opening an existing frame and ordinary preview refreshes keep its cuts.
+    static constexpr int new_joints=-1,all_joints=-2;
+    void prefer_section_cuts(int changed=new_joints){
+        const auto& g=view->graph;
+        if(original.route||g.independent||g.spatial)return;
+        auto position=[&](std::size_t i){
+            return fr::Position{i,g.stations[i].front(),g.stations[i].back()};
+        };
+        auto settings_for=[&](std::size_t i)->const fr::Settings&{
+            const auto it=edits.find(position(i));
+            return it==edits.end()?defaults:it->second;
+        };
+        for(const auto& n:g.nodes){
+            if(!n.brace&&!n.through)continue;
+            if(changed>=0&&std::ranges::find(n.sources,std::size_t(changed))==n.sources.end())continue;
+            if(changed==new_joints&&std::ranges::none_of(n.sources,[&](auto i){
+                return cached.at(key(g.lines[i])).section.empty();
+            }))continue;
+            if(!std::ranges::all_of(n.sources,[&](auto i){
+                const auto& stock=settings_for(i).section.stock;
+                return !g.lines[i].arc.sweep&&(stock.starts_with("RHS ")||stock.starts_with("SHS "));
+            }))continue;
+            for(auto i:n.sources){
+                if(n.brace?i!=*n.brace:i==*n.through)continue;
+                const auto pos=position(i);
+                const int end=pos.first==n.station?0:1;
+                if(standard_ends.contains({cached.at(key(g.lines[i])).occurrence,end}))continue;
+                auto& s=edits.try_emplace(pos,defaults).first->second;
+                if(!s.profile_gap_mm[end])s.profile_gap_mm[end]=n.brace?n.brace_gap_mm:n.gap_mm;
+            }
+        }
+    }
+    Qt::CheckState run_state(int i)const{
+        const auto& id=cached.at(key(view->graph.lines.at(i))).occurrence;
+        const auto it=activity.find(id);
+        if(it==activity.end())return Qt::Checked;
+        return it->second==fr::Activity::Partial?Qt::PartiallyChecked:Qt::Unchecked;
+    }
+    void activity_cell(QTableWidget* table,int row,int i){
+        const int col=table==rows?active_column:editor_active_column;
+        auto* cell=table->cellWidget(row,col);
+        auto* check=cell?cell->findChild<QCheckBox*>():nullptr;
+        if(!check){
+            check=new QCheckBox;
+            check->setAccessibleName(tr("Aktivní")+" · "+tr("Profile %1").arg(position_number(i)));
+            check->setToolTip(tr("Suppress or restore this member in the assembly tree. For a divided member this affects all pieces."));
+            table->setCellWidget(row,col,ui::centered_cell_widget(check));
+            connect(check,&QCheckBox::clicked,this,[this,i](bool on){toggle_run(i,on);});
+        }
+        const auto state=run_state(i);
+        check->setTristate(state==Qt::PartiallyChecked);
+        check->setCheckState(state);
+    }
     void toggle_run(int row,bool enabled){
         if(busy)return;
         QScopedValueRollback guard(busy,true);
         const QSignalBlocker block(tree);
+        // A joint may disappear. A member retains its index across reclassification.
+        if(view->node_mode){
+            modes->setCurrentIndex(0);
+            view->node_mode=false;
+            view->selected=view->active=-1;
+        }
         auto& g=view->graph;
         remember(g);
         const auto& id=cached.at(key(g.lines.at(row))).occurrence;
@@ -1050,7 +1112,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         populate_nodes();
         view->marks.clear();view->picks.clear();
         calculate();
-        network();
+        if(!modes->currentIndex())network();
     }
     bool tangent_joint(const fr::Node& n)const{
         return n.kind==Joint::Mitre&&!n.corner_arc&&std::ranges::any_of(n.sources,[&](auto i){return view->graph.lines[i].arc.sweep!=0.;});
@@ -1189,6 +1251,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             if(clash)caption+="  ·  "+view->shortage(i);
             branch->setText(0,caption);
             const bool inactive=view->graph.inactive.contains(i);
+            if(!original.route)branch->setCheckState(0,run_state(i));
             branch->setForeground(0,clash?QBrush(QColor("#e87447")):inactive?QBrush(suppressed_member_color):QBrush{});
             const bool bad=clash||mismatch||m.manual||!paths.contains(m.settings.section.stock);
             if(pair==pairs.end())unique+=1+joints;
@@ -1201,19 +1264,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 target!=i?tr("Copy of profile %1").arg(position_number(target)):QString("—");
             const auto& shown=view->displayed(i);
             if(!original.route){
-                auto* cell=rows->cellWidget(i,active_column);
-                auto* check=cell?cell->findChild<QCheckBox*>():nullptr;
-                if(!check){
-                    check=new QCheckBox;
-                    check->setAccessibleName(tr("Aktivní")+" · "+key(i));
-                    check->setToolTip(tr("Suppress or restore this member in the assembly tree. For a divided member this affects all pieces."));
-                    rows->setCellWidget(i,active_column,ui::centered_cell_widget(check));
-                    connect(check,&QCheckBox::clicked,this,[this,i](bool on){toggle_run(i,on);});
-                }
-                const auto& id=cached.at(fr::Draft::key(view->graph.lines[i])).occurrence;
-                const bool partial=activity.contains(id)&&activity.at(id)==fr::Activity::Partial;
-                check->setTristate(partial);
-                check->setCheckState(partial?Qt::PartiallyChecked:inactive?Qt::Unchecked:Qt::Checked);
+                activity_cell(rows,i,i);
                 if(inactive)state=tr("Suppressed");
             }
             const QStringList cells{position_number(i),stock_name(m.settings),QLocale().toString(m.settings.angle(),'g',8)+"°",
@@ -1275,9 +1326,21 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         auto& n=view->graph.nodes.at(view->active);
         const auto& member=view->members.at(source_at(row));
         const auto side=end_at(member);
-        if(side>=0&&member.copes[side]){
+        if(n.kind==Joint::Vee){
+            // Both branches share the clearance to each other and to the rail.
+            n.gap_mm=std::max(0.,value);
+            for(auto i:n.sources){
+                if(i==n.through)continue;
+                const auto& branch=view->members.at(i);
+                const int end=end_at(branch);
+                if(end<0||!branch.settings.profile_gap_mm[end])continue;
+                auto s=branch.settings;s.profile_gap_mm[end]=n.gap_mm;
+                edits[branch.position]=s;
+            }
+        }else if(side>=0&&!member.copes[side].empty()){
             auto s=member.settings;s.profile_gap_mm[side]=std::max(0.,value);edits[member.position]=s;
-        }else if(n.kind==Joint::Radial||n.kind==Joint::Vee){
+            if(n.brace==member.position.source)n.brace_gap_mm=*s.profile_gap_mm[side];
+        }else if(n.kind==Joint::Radial){
             n.gap_mm=value;
         }else if(n.brace==source_at(row)){
             n.brace_gap_mm=value;
@@ -1317,13 +1380,19 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             calculate();
             return;
         }
-        if(n.kind==Joint::Tee||n.kind==Joint::Cross){
+        if(n.kind==Joint::Tee||n.kind==Joint::Cross||n.kind==Joint::Vee||n.brace==source_at(row)){
             const auto& m=view->members.at(source_at(row));
             const int end=end_at(m);
             if(end<0||m.position.source==n.through)return;
             auto s=m.settings;
-            if(choice)s.profile_gap_mm[end]=n.gap_mm;
-            else s.profile_gap_mm[end].reset();
+            const auto id=std::pair{cached.at(key(view->graph.lines[m.position.source])).occurrence,end};
+            if(choice){
+                standard_ends.erase(id);
+                s.profile_gap_mm[end]=n.brace?n.brace_gap_mm:n.gap_mm;
+            }else{
+                standard_ends.insert(id);
+                s.profile_gap_mm[end].reset();
+            }
             edits[m.position]=s;
             calculate();
             return;
@@ -1343,15 +1412,21 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     void build_editor(){
         editor_rows->setRowCount(0);
         const bool joint=view->node_mode;
-        editor_rows->setColumnCount(9);
+        editor_rows->setColumnCount(original.route?9:10);
         QStringList labels{tr("Position"),tr("Section"),tr("Blank [mm]"),tr("Profile rotation")};
         if(joint)labels<<tr("Profile end")<<tr("End cut")<<tr("Weld gap")<<tr("Axial offset");
         else labels<<tr("Correction 1")<<tr("Correction 2")<<tr("Assigned part");
         labels<<tr("Height offset");
         if(!joint)labels<<tr("Copy orientation");
+        if(!original.route)labels<<tr("Aktivní");
         editor_rows->setHorizontalHeaderLabels(labels);
         auto* header=editor_rows->horizontalHeader();
         header->setSectionResizeMode(QHeaderView::Stretch);
+        if(!original.route){
+            header->setMinimumSectionSize(34);
+            header->moveSection(header->visualIndex(editor_active_column),1);
+            header->setSectionResizeMode(editor_active_column,QHeaderView::ResizeToContents);
+        }
         for(int col:{0,2,3,4})if(joint||col!=4){
             header->setSectionResizeMode(col,QHeaderView::Fixed);
             header->resizeSection(col,std::max(col==2?115:col==3?90:76,header->sectionSizeHint(col)+8));
@@ -1370,6 +1445,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 focus_row(row);
                 const auto& m=view->members.at(source_at(row));
                 auto s=m.settings;s.set_angle(angle);edits[m.position]=std::move(s);
+                prefer_section_cuts(int(m.position.source));
                 calculate();
             });
             if(view->graph.lines[m.position.source].sketch_normal!=fr::Point{}){
@@ -1439,9 +1515,11 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             editor_rows->setItem(row,4,new QTableWidgetItem(end<0?QString("—"):QString::number(end+1)));
             if(n.kind==Joint::Radial){
                 editor_rows->setItem(row,5,new QTableWidgetItem(tr("Angle bisectors")));
-            }else if(n.brace==m.position.source){
+            }else if(n.brace==m.position.source&&(original.route||m.settings.section.tube())){
                 editor_rows->setItem(row,5,new QTableWidgetItem);
-            }else if(n.corner_arc||((n.kind==Joint::Tee||n.kind==Joint::Cross)&&n.through!=m.position.source&&end>=0)){
+            }else if(n.brace==m.position.source||n.corner_arc||
+                     ((n.kind==Joint::Tee||n.kind==Joint::Cross||(!original.route&&n.kind==Joint::Vee&&!m.settings.section.tube()))&&
+                        n.through!=m.position.source&&end>=0)){
                 auto* combo=new QComboBox;
                 if(n.corner_arc==m.position.source)combo->addItem(tr("Through profile"));
                 else combo->addItems({tr("Standard trim"),tr("Trim by section")});
@@ -1583,6 +1661,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const auto& m=view->members.at(i);
             const auto& s=m.settings;
             const auto label=tr("Profile %1").arg(position_number(i));
+            if(!original.route)activity_cell(editor_rows,row,i);
             editor_rows->setItem(row,0,new QTableWidgetItem(position_number(i)));
             editor_rows->setItem(row,1,new QTableWidgetItem(stock_name(s)));
             editor_rows->setItem(row,2,new QTableWidgetItem(m.manual||view->shortages.contains(i)?QString("—"):QLocale().toString(view->pipe_length(i),'f',3)));
@@ -1619,13 +1698,13 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             }
             const int end=end_at(m);
             if(end<0)continue;
-            if(node->brace==m.position.source)
+            if(node->brace==m.position.source&&!combo(5))
                 editor_rows->item(row,5)->setText(m.second_cut[end]?tr("Pointed end"):tr("Butt joint"));
             if(node->corner_arc){
                 const auto& post=view->members.at(node->sources[node->sources[0]==*node->corner_arc?1:0]);
                 if(node->corner_arc==m.position.source)combo(5)->setCurrentIndex(int(node->kind==Joint::Mitre));
                 else combo(5)->setCurrentIndex(node->kind==Joint::Mitre?2:int(bool(post.settings.profile_gap_mm[end_at(post)])));
-            }else if(auto* cut=combo(5))cut->setCurrentIndex(node->through?int(bool(s.profile_gap_mm[end])):
+            }else if(auto* cut=combo(5))cut->setCurrentIndex(node->through||node->brace==m.position.source?int(bool(s.profile_gap_mm[end])):
                 !node->extended?0:*node->extended==m.position.source?1:2);
             const bool fixed=elbow&&elbow->isChecked();
             if(auto* cut=combo(5)){
@@ -1644,7 +1723,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 gap->setEnabled(adjustable);
                 gap->setSpecialValueText(adjustable?QString{}:QString("—"));
                 gap->setSuffix(adjustable?" mm":"");
-                const double value=!adjustable?0.:m.copes[end]?m.copes[end]->gap:
+                const double value=!adjustable?0.:!m.copes[end].empty()?m.copes[end].front().gap:
                     (node->kind==Joint::Radial||node->kind==Joint::Vee)?node->gap_mm:
                     node->brace==m.position.source?node->brace_gap_mm:
                     node->kind==Joint::Mitre&&!node->extended?
@@ -1886,7 +1965,7 @@ public:
             for(const auto& layer:view->layers)if(layer.run==row)layer_wire(edges,layer);
             return;
         }
-        if(s.roll_degrees||m.copes[0]||m.copes[1]){
+        if(s.roll_degrees||m.has_copes()){
             // Parametric rails of the rolled box, clipped in section coordinates.
             const auto normal=dimension_cross(m.tangent,m.transverse);
             auto corner=[&](int i){
@@ -1919,7 +1998,7 @@ public:
                         return point(y,depth,(end?1.:-1.)*m.rim_reach(end,y,depth));
                     };
                     stroke(at(0.),at(1.));
-                    if(m.circular_cut[end]||m.copes[end]){
+                    if(m.circular_cut[end]||!m.copes[end].empty()){
                         auto& wire=edges.back().points;wire.clear();
                         for(int j=0;j<=32;++j)wire.push_back(at(j/32.));
                     }else if(const auto& plane=m.second_cut[end];plane&&v!=w){
@@ -2301,6 +2380,11 @@ public:
         status->setObjectName("frameStatus");status->setWordWrap(true);
         body->addWidget(status);
         connect(tree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){inspect(item);});
+        connect(tree,&QTreeWidget::itemChanged,this,[this](QTreeWidgetItem* item,int){
+            if(busy||original.route||item->parent()!=segments||view->members.empty())return;
+            const int i=segments->indexOfChild(item);
+            if(item->checkState(0)!=run_state(i))toggle_run(i,item->checkState(0)==Qt::Checked);
+        });
         connect(rows,&QTableWidget::cellClicked,this,[this](int row,int column){if(column!=active_column)inspect(segments->child(row));});
         connect(rows,&QTableWidget::cellActivated,this,[this](int row,int column){if(column!=active_column&&!modes->currentIndex())inspect(segments->child(row));});
         connect(editor_rows,&QTableWidget::currentCellChanged,this,[this](int row){
@@ -2329,6 +2413,7 @@ public:
             if(view->graph.lines.empty())return;
             all->setEnabled(true);find_matches->setEnabled(true);
             modes->setTabEnabled(1,true);
+            prefer_section_cuts();
             calculate();network();
         });
         connect(whole_turn,&QCheckBox::toggled,this,[this](bool on){
@@ -2338,6 +2423,7 @@ public:
             if(whole_section->currentIndex()<0)return;
             defaults.section=stock.at(whole_section->currentData().toInt());defaults.set_angle(whole_turn->isChecked()?90.:0.);
             for(auto& [key,s]:edits){s.section=defaults.section;s.set_angle(defaults.angle());}
+            prefer_section_cuts(all_joints);
             calculate();network();
         });
         connect(find_matches,&QPushButton::clicked,this,[this]{

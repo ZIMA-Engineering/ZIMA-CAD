@@ -419,7 +419,7 @@ inline Member stock_piece(const Member& m,double start,double finish,bool first,
         const int e=first?0:1;
         const double inset=std::abs(m.slope[e])*.5*m.settings.width();
         if(inset>=half-truss::tolerance_mm&&!m.second_cut[e]&&!m.circular_cut[e]&&
-           !m.copes[e]&&m.saddles[e].empty())shift_origin=(first?.5:-.5)*inset;
+           m.copes[e].empty()&&m.saddles[e].empty())shift_origin=(first?.5:-.5)*inset;
     }
     const double middle=std::midpoint(start,finish)+shift_origin;
     piece.midpoint=dimension_add(m.midpoint,dimension_scale(m.tangent,middle));
@@ -436,7 +436,7 @@ inline Member stock_piece(const Member& m,double start,double finish,bool first,
             piece.settings.profile_gap_mm[e].reset();
             piece.slope[e]=piece.cut_azimuth[e]=0.;
             piece.second_cut[e].reset();piece.circular_cut[e].reset();
-            piece.saddles[e].clear();piece.copes[e].reset();piece.tees[e].reset();
+            piece.saddles[e].clear();piece.copes[e].clear();piece.tees[e].reset();
         }
         const auto width=.5*piece.settings.width();
         for(double side:{-width,width}){

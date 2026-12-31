@@ -119,9 +119,11 @@ struct Member {
     struct Cope {
         Section section;
         double angle, slope, gap, depth_shift, radius, across_sign, depth_sign;
+        double axial_offset{}; // Mating axis relative to the primary cap at a V.
         bool operator==(const Cope&) const = default;
     };
-    std::array<std::optional<Cope>,2> copes;
+    std::array<std::vector<Cope>,2> copes; // One support, or both rails at an inside corner.
+    bool has_copes()const{return !copes[0].empty()||!copes[1].empty();}
     // Signed displacement of the cut plane along the outward end tangent.
     std::array<std::optional<double>,2> arc_mitre;
     // Azimuth about the stock axis measured from transverse towards tangent × transverse.

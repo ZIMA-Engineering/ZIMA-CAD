@@ -20,7 +20,7 @@ Click a line or position number in the overview to edit one member. The **Proper
 
 ## Suppressing a member
 
-Clear **Active** beside a position in **Network** to suppress that member. The plan keeps a selectable grey outline and position number. The corresponding list entry and table row turn grey. The 3D overview omits the member and shows the adjoining cuts with that member removed from the joint. **Cancel** discards the preview. **OK** commits the suppression and changed cuts together.
+Clear the checkbox beside a position in **Members**, or clear **Active** in **Network**, member Properties or a joint row. These controls share one suppression state. Changing activity in a joint returns to the overview because that joint may disappear. The plan keeps a selectable grey outline and position number. The corresponding list entry and table row turn grey. The 3D overview omits the member and shows the adjoining cuts with that member removed from the joint. **Cancel** discards the preview. **OK** commits the suppression and changed cuts together.
 
 The Assembly Tree's **Suppress** and **Restore** commands change the same occurrence flag directly. The next visit to the frame editor shows that state. **Hide** only controls visibility. A suppressed occurrence remains in the Tree with its Part file and source references, and is excluded from assembly mass and the bill of materials. Restoring it reconnects the joints. The Assembly stores the existing occurrence flag in the native file.
 
@@ -46,11 +46,15 @@ Free ends and tangent transitions between lines and circular arcs or between arc
 
 ## Joint geometry
 
-The solver uses the nominal outside dimensions. It leaves the Sketch axes fixed. The native Part calculation uses the stock's rounded section and wall. Apart from round tube joints, internal coping is outside the automatic joint model.
+The solver uses the nominal outside dimensions and leaves the Sketch axes fixed. The native Part calculation uses the stock section and wall.
+
+For straight RHS and SHS in a planar frame, the editor defaults to **Trim by section** for incoming members at tees, crosses, V joints and inside corner braces. The default applies when adding a member or changing the stock or roll at the joint. Opening an existing frame preserves its saved treatments. A manual choice of the standard cut takes priority for the rest of the editing session.
+
+An inside brace starts with a blank bounded by both support axes. Two subtractive extrusions use the outside contours of the supporting sections, their individual rolls and relative depth offsets. A single clearance applies to both contours. At a V joint, each arriving branch keeps its dividing plane against its neighbour and uses the continuous member's section for its other limit. These cuts use the existing end treatment and ordinary Part features. They require no new document fields.
 
 - At a corner, choose a mitre or extend either profile to the outside face of the other. The companion row updates to the complementary trim. Normal clearance and axial correction apply to the selected end. A quarter turn changes the entire member, including the opposite joint.
 - A tee keeps the continuous profile. A cross keeps the continuous profile and trims the incoming branches independently.
-- For three ending members, a ray strictly inside the open angle of the other two identifies an internal brace. Solve the two outer rails first. Trim the brace to both inner faces with its own normal clearance. An oblique or off-centre brace may intersect only one face. If the intersection of the planes lies outside the section or at its edge, the brace uses a single butt cut. The classification is local to the joint and independent of Sketch order and line reversal.
+- For three ending members, a ray strictly inside the open angle of the other two identifies an internal brace. Solve the two outer rails first. In the standard planar treatment, trim the brace to both inner faces with its own normal clearance. An oblique or off-centre brace may intersect only one face. If the intersection of the planes lies outside the section or at its edge, the brace uses a single butt cut. The classification is local to the joint and independent of Sketch order and line reversal.
 - At an interior junction without an identified outer pair or continuous member, order the outgoing unit rays by their actual angles. For each adjacent pair `u, v`, the plane normal is parallel to `u - v`. Offset each side by half the shared clearance. This experimental treatment can produce two cuts on a single end. A joint marked for manual trimming requires a change before the frame can generate material.
 
 Mitre fields identify the profiles by their current position numbers. For end slope `s`, moving the cut by `d` along its normal changes its axial reach by `d * hypot(1, s)`. The existing gap stores the symmetric offset. The two existing axial corrections encode the difference from an equal split. The fields read the resulting normal distances, including any direct end corrections. An extension across the nominal cut plane can therefore show a negative contribution. Perpendicular distances were checked on the actual outline corners with both member directions, equal and unequal widths, and four joint angles. No native format change was needed.
@@ -87,6 +91,12 @@ The three-point arc native matrix covered 440 cases, 4536 drag attempts and 540 
 
 ### Frame command
 
+The December 31 Windows GUI checks toggled **Active** in the Members list, member Properties and a joint row. They compared the Network state, tested restoring a partially suppressed run and checked the shared gap on both sides of a V. Switching a corner brace from section trim to standard trim and back retained its 0.75 mm clearance through save and reopen.
+
+The native RHS tests reopened the generated Parts and compared the regenerated vertices with independent equations for the two support sections. Corner cases covered 45°, 101° and −30° rail rotations in both directions, including a 1 mm depth shift and 0.35 mm clearance in the reversed cases. Two symmetrical V cases checked the 0.8 mm rail clearance and the 0.4 mm offset from the centre plane in both branch directions.
+
+Two independent copies of a seven-member RHS 60 × 20 × 2 mm roof used 101° and 45° rail rotations. Both diagonals acquired two native subtractive features. The centre post kept its 14 mm height correction. The tests reopened the Assembly, evaluated all seven saved Parts, confirmed unchanged Properties without a Body calculation or revision change, then exercised Undo, Redo and explicit regeneration. The complete GUI checks took 10.4 and 10.7 seconds respectively on this Windows machine while other tests were running.
+
 The Windows suppression checks cover the Network checkbox, the Tree context menu, partial and complete stock division, Cancel, unchanged OK, Undo/Redo, native reopen and all seven languages. A 20 × 10 mm RHS tee changed its branch length from 290 to 300 mm and back when its rail was suppressed and restored. Only the branch needed new stock. The mass and the reopened BOM reflected the active lengths. A repeat regeneration created no files and calculated no Bodies. The corner tests covered a 1.5 mm gap, mitres and both choices of the extended member.
 
 An isolated six-position roof with RHS 50×20×1.5 produced six overview wires, one selected wire and four curved post cuts with the rail rolled 90 degrees. Native save and regeneration succeeded. The post matrix tested inclinations of ±15 and ±30 degrees, reversed endpoints, both section orientations and 1.5 mm clearance. It checked the regenerated cut against the circle equation. Narrow braces at 15 and 30 degrees used one plane where the tip was outside the section. The rolled stock test generated one size of each of the ten added series at both orientations with oblique limits and reopened the Parts. It did not cover every catalogue size or internal coping.
@@ -111,7 +121,7 @@ The truss storage suite checks the [four seal compounds](20261222-catalogue-and-
 
 ## Further design
 
-The following design includes future extensions beyond the current implementation. Arcs, arbitrary roll, flange copes, automatic bevels, and comparisons of drilled solids remain open.
+The following design includes future extensions beyond the current implementation. Further combinations of arcs and rolled sections, flange copes, automatic bevels and comparisons of drilled solids remain open.
 
 ## Two views of the same frame
 

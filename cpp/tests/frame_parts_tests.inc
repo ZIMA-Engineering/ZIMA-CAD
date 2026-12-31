@@ -800,6 +800,41 @@ void member_parts(const std::filesystem::path& directory){
         }
         check(bottom&&tip&&roof,"V lost a cap");
     }
+    // At a V the shared clearance shifts the divider, but the rail cutter
+    // must keep its own axis. Verify both interfaces in assembly coordinates.
+    for(bool reverse:{false,true}){
+        Line rail{{"","","s","rail"},{-300,0,0},{300,0,0}};
+        Line left{{"","","s","left"},{},{-140,480,0}},right{{"","","s","right"},{},{140,480,0}};
+        if(reverse)std::swap(left.a,left.b);
+        auto g=prepare(std::array{rail,left,right});
+        Settings base{{"RHS",20.,10.}},branch=base;
+        base.set_angle(45.);
+        const auto initial=solve(g,base);
+        const auto pos=initial[1].position;
+        g.nodes[reverse?pos.last:pos.first].gap_mm=.8;
+        branch.profile_gap_mm[reverse]=.8;
+        // Equal projected branch widths put the unshifted divider at x = 0.
+        auto other=branch;
+        other.profile_gap_mm={.8,std::nullopt};
+        const auto m=solve(g,base,{{pos,branch},{initial[2].position,other}})[1];
+        check(m.copes[reverse].size()==1&&m.second_cut[reverse]&&!m.manual,"Missing V rail cutter");
+        auto item=make_member(engine,stock,src,directory/("vee-cope-"+std::to_string(++test)+".prtz"),m,
+            [&](const std::string&)->const auto&{return stock;});
+        const auto part=document::PartDocument::load(item.source_path);
+        const auto result=engine.evaluate_history(part.kernel_operations());
+        check(result.size()==2&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid V cope");
+        bool divider=false,contact=false;
+        for(const auto& v:result.back().mesh.vertices){
+            const auto x=m.midpoint.x+m.tangent.x*v.z+m.transverse.x*v.y;
+            const auto y=m.midpoint.y+m.tangent.y*v.z+m.transverse.y*v.y;
+            const auto d=std::max(std::abs(y+v.x)/std::sqrt(2.)-5.,std::abs(y-v.x)/std::sqrt(2.)-10.);
+            check(d>=.8-1.e-5&&x<=-.4+1.e-5,"V crossed the rail or divider");
+            divider|=std::abs(x+.4)<1.e-5;
+            contact|=std::abs(d-.8)<1.e-5;
+        }
+        check(divider,"V lost the shared divider after coping");
+        check(contact,"V lost contact with the rolled rail after coping");
+    }
     // Real section over a straight rail. Both tilted faces cut the post.
     for(double roll:{-30.,15.,45.})for(bool reverse:{false,true}){
         Line rail{{"","","t","rail"},{-300,0,0},{300,0,0}};
@@ -825,6 +860,43 @@ void member_parts(const std::filesystem::path& directory){
             if(std::abs(d-.8)<1.e-5)++contact;
         }
         check(contact>=3,"Section cope lost face contact");
+    }
+    // Both rails trim the same brace. Test the actual Part in the assembly
+    // frame against the two independent, rotated rectangles after reload.
+    for(double roll:{45.,101.,-30.})for(bool reverse:{false,true}){
+        Line base{{"","","s","base"},{},{500,0,0}},post{{"","","s","post"},{},{0,500,0}};
+        Line leg{{"","","s","leg"},{},{300,240,0}};
+        leg.sketch_normal={0,0,1};
+        if(reverse){std::swap(leg.a,leg.b);std::swap(base.a,base.b);}
+        const auto g=prepare(std::array{base,post,leg});
+        Settings rail{{"RHS",20.,10.}},upright=rail,brace=rail;
+        rail.set_angle(roll);upright.set_angle(90.);
+        const double gap=reverse?.35:0.;
+        brace.profile_gap_mm[reverse]=gap;
+        brace.height_offset_mm=reverse?1.:0.;
+        const auto initial=solve(g,rail);
+        auto m=solve(g,rail,{{initial[1].position,upright},{initial[2].position,brace}})[2];
+        check(m.copes[reverse].size()==2&&m.second_cut[reverse]&&!m.manual,"Missing paired brace cutters");
+        auto item=make_member(engine,stock,src,directory/("brace-cope-"+std::to_string(++test)+".prtz"),m,
+            [&](const std::string&)->const auto&{return stock;});
+        const auto part=document::PartDocument::load(item.source_path);
+        const auto result=engine.evaluate_history(part.kernel_operations());
+        check(result.size()==3&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid brace cope");
+        bool base_contact=false,post_contact=false;
+        for(const auto& v:result.back().mesh.vertices){
+            const auto x=m.midpoint.x+m.tangent.x*v.z+m.transverse.x*v.y;
+            const auto y=m.midpoint.y+m.tangent.y*v.z+m.transverse.y*v.y;
+            const auto z=m.midpoint.z-v.x;
+            const auto u=reverse?-y:y;
+            const auto a=std::max(std::abs(u*rail.sine()-z*rail.cosine())-5.,
+                                  std::abs(u*rail.cosine()+z*rail.sine())-10.);
+            check(a>=gap-1.e-5&&x>=5.+gap-1.e-5,"Brace interferes with rolled rail or post");
+            base_contact|=std::abs(a-gap)<1.e-5;
+            post_contact|=std::abs(x-5.-gap)<1.e-5;
+            const auto limit=m.rim_reach(reverse,v.y,-v.x);
+            check((reverse?v.z:-v.z)<=limit+1.e-5,"Brace projects behind the visible rail face");
+        }
+        check(base_contact&&post_contact,"Brace misses one of its two supports");
     }
     // A continuous roof, with intermediate and terminal posts. Check the
     // calculated Part after a native reload, including both local Sketch planes.

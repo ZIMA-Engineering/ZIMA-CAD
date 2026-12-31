@@ -237,11 +237,10 @@ inline std::vector<Point> offset_section(const sketcher::Sketch& stock,double ga
     }
     return offset;
 }
-inline void cope_to_section(document::PartDocument& part,const Member& m,int end,
+inline void cope_to_section(document::PartDocument& part,const Member& m,int end,const Member::Cope& cut,
                             const document::PartDocument& rail){
     using namespace document;
     using namespace kernel;
-    const auto& cut=*m.copes[end];
     const double sign=end?1.:-1.;
     const auto center=section_center(m.settings.section);
     const auto s=m.settings.sine(),c=m.settings.cosine();
@@ -254,7 +253,7 @@ inline void cope_to_section(document::PartDocument& part,const Member& m,int end
     owner.combine_mode=CombineMode::Subtract;
     auto& p=owner.placement;
     p.x=center.x+depth.x*cut.depth_shift;p.y=center.y+depth.y*cut.depth_shift;
-    p.z=sign*m.reach_mm[end];
+    p.z=sign*(m.reach_mm[end]+cut.axial_offset);
     const double xy=std::hypot(x.x,x.y),deg=180./std::numbers::pi;
     p.rotation_x=p.absolute_rotation_x=p.rotation_offset_x=xy>1.e-10?std::atan2(depth.z,z.z)*deg:0.;
     p.rotation_y=p.absolute_rotation_y=p.rotation_offset_y=std::atan2(-x.z,xy)*deg;
@@ -313,7 +312,7 @@ inline void tube_interfaces(document::PartDocument& part,const kernel::ViewerRef
         const auto at=part.relations.find(old);
         if(at==std::string::npos)continue; // Preserve user-authored statements.
         if(member.slope[e]!=0.||member.second_cut[e]||member.arc_mitre[e]||member.circular_cut[e]||
-           !member.saddles[e].empty()||member.copes[e]){
+           !member.saddles[e].empty()||!member.copes[e].empty()){
             part.relations.erase(at,old.size());
         }else if(member.bend_radius_mm){
             auto port=source;
@@ -462,7 +461,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     graph.activate(body->scope.id);
     graph.set_history_cursor(graph.active_body_id(),stock_index);
     const auto center=section_center(m.settings.section);
-    const bool limits=m.copes[0]||m.copes[1]||!m.saddles[0].empty()||!m.saddles[1].empty()||m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
+    const bool limits=m.has_copes()||!m.saddles[0].empty()||!m.saddles[1].empty()||m.circular_cut[0]||m.circular_cut[1]||m.slope[0]!=0.||m.slope[1]!=0.||m.second_cut[0]||m.second_cut[1]||
         m.reach_mm[0]!=m.endpoint_reach_mm||m.reach_mm[1]!=m.endpoint_reach_mm;
     if(const auto radius=m.bend_radius_mm){
         // The middle section stays at the stock Sketch origin. Local +Z
@@ -549,7 +548,7 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         for(int e:{0,1})if(m.arc_mitre[e])trim_arc_corner(part,m,e,blank[e]);
         for(int e:{0,1})if(m.circular_cut[e])trim_to_arch(part,m,e);
         for(int e:{0,1})for(const auto& cut:m.saddles[e])cope_tube(part,m,e,cut);
-        for(int e:{0,1})if(m.copes[e])cope_to_section(part,m,e,rail_stock(m.copes[e]->section.stock));
+        for(int e:{0,1})for(const auto& cut:m.copes[e])cope_to_section(part,m,e,cut,rail_stock(cut.section.stock));
         for(const auto& opening:m.openings)pierce_tee(part,m,opening);
         part.resolve_constructions();
         part.synchronize_dimension_identifiers();
@@ -651,7 +650,7 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
         setting.height_offset_mm=0.;
     }
     for(const auto& m:previous.solve_members(layout)){
-        if(offset&&(m.copes[0]||m.copes[1]))continue;
+        if(offset&&m.has_copes())continue;
         result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut,m.saddles,m.copes});
     }
     return result;
