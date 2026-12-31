@@ -41,7 +41,7 @@ for folder, identity, translations, native_files in NATIVE_EXAMPLES:
         assert set(row["parts"]) == {Path(name).stem for name in native_files[1:]} and all(row["parts"].values())
 SPRING_FILES = ("SPRING-COMPRESSION-FLAT.prtz", "SPRING-EXTENSION-EYES.prtz", "SPRING-LEAF-RIGID-ENDS.prtz",
                 "SPRING-FLAT-SPIRAL.prtz", "SPRING-LEAF-AXLE.asmz")
-assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it"}
+assert set(CONTENT) == {"cs", "en", "de", "fr", "ru", "pl", "it", "es", "pt", "zh", "ja", "ar", "fa", "he", "tr", "hi"}
 assert set(SPRINGS) == set(CONTENT)
 DEST = ROOT / "www/0300-documentation/work-examples"
 

@@ -82,5 +82,113 @@
     },
     "download": "Pobierz trzy skrzydła",
     "files": "Każdą część można otworzyć osobno. Skrzydła eliptyczne i delta zawierają importowane bryły."
+  },
+  "es": {
+    "title": "CFD",
+    "intro": "Compare tres alas NACA 0012 con el mismo área planificada de 8 m2. Las alas rectangulares y elípticas abarcan 8 m. El ala delta abarca 4 m.",
+    "run": "Abrir CFD en la Parte y crear un estudio 3D. Escoge el cuerpo en el árbol o la vista y establece la velocidad. Flujo es normal en el plano de entrada. Introdúcelo arriba. Para una sección, utilice Sketch para cambiar el tamaño del rectángulo y ajustar el área de referencia en consecuencia. Para toda la ala, utilice el sobre automático. Enter 8 m2 como área de referencia, solucione y elija presión superficial o agilice la velocidad. Confirme con OK . Este modelo inviscido sin circulación no puede predecir ascensor, arrastre total o separación. Para un estudio de 2D, utilice la sección en el ala rectangular. En 3D, sección Vorticidad muestra la magnitud del rizo. Para Q isosurface establecer el umbral Q en s−2. Los efectos de la malla pueden aparecer como vórtices aparentes.",
+    "name": "Ejemplo",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Ala elíptica",
+      "NACA-0012-Delta-4m": "Ala Delta"
+    },
+    "download": "Descarga las tres alas",
+    "files": "Abra cada Parte de forma independiente. Las alas elípticas y delta contienen sólidos importados."
+  },
+  "pt": {
+    "title": "CFD",
+    "intro": "Compare três asas NACA 0012 com a mesma área de 8 m2. As asas retangulares e elípticas são de 8 m. A asa delta se estende por 4 m.",
+    "run": "Abra o CFD na Parte e crie um estudo 3D. Escolha o corpo na árvore ou vista e definir a velocidade. O fluxo é normal para o avião de entrada. Desloque-o rio acima. Para uma seção, use o Sketch para redimensionar o retângulo e ajustar a área de referência em conformidade. Para toda a asa, use o envelope automático. Enter 8 m2 como a área de referência, resolver e escolher a pressão da superfície ou velocidade simplificada. Confirme com OKEste modelo invisível sem circulação não pode prever elevação, arrasto total ou separação. Para um estudo 2D, use a seção na asa retangular. Em 3D, a seção Vorticity mostra a magnitude do cacho. Para Q isosuperfície definido Q limiar em s−2. Os efeitos da mistura podem aparecer como vórtices aparentes.",
+    "name": "Exemplo",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Asa elíptica",
+      "NACA-0012-Delta-4m": "Asa Delta"
+    },
+    "download": "Baixe todas as três asas",
+    "files": "Abra cada parte independentemente. As asas elípticas e delta contêm sólidos importados."
+  },
+  "ja": {
+    "title": "CFD",
+    "intro": "8m2の同じプランフォームエリアで3つのNACA 0012羽を比較. 長方形および楕円の翼は8つのmに広がります. デルタの翼は4つのメートルに及ぶ。",
+    "run": "パートでCFDを開き、3Dの研究を作成します. 木または眺めのボディを拾い、速度を置いて下さい. 入口平面への流れは普通です. それを上流にオフセットする. セクションのために、Sketchを使用して矩形のサイズを変更し、それに応じて参照領域を調整します. 全翼のために、自動封筒を使用して下さい. 参照区域としてEnter 8のm2は、表面圧力を解決し、選びますまたは速度を合流します. OK で確認して下さい。循環のないこの inviscid モデルは上昇、合計のドラッグか分離を予測できません. 2D の調査のために、長方形の翼のセクションを使用して下さい. 3Dでは、Vorticityセクションはカールのの大きさを示します. Q isosurfaceはs-2のQのしきい値を置くため. メッシュ効果は、明らかな渦のように見えることができます。",
+    "name": "事例紹介",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "楕円翼",
+      "NACA-0012-Delta-4m": "デルタウィング"
+    },
+    "download": "3羽すべてをダウンロード",
+    "files": "各パートを独立して開きます. 楕円およびデルタの翼は輸入された固体を含んでいます。"
+  },
+  "ar": {
+    "title": "CFD",
+    "intro": "Compare three NACA 0012 wings with same planform area of 8 m2. وتمتد الأجنحة الارتجاعية والهجائية إلى 8 أمتار. أجنحة الدلتا ترتفع 4 أمتار.",
+    "run": "(ج) أن تُفتح أبوابها في الجزء وأن تُعدّ دراسة لـ3D. اختر الجثة في شجرة أو فيو وضبط السرعة. الإنفجار طبيعي للطائرة. ضعه في المجرى. بالنسبة لقسم ما، استخدام الرسم البياني لإعادة التراجع وتعديل المجال المرجعي تبعاً لذلك. من أجل الجناح بأكمله، استخدم المظروف الآلي. Enter 8 m2 as the reference area, solve and choose surface pressure or streamline speed. تأكيد بـ OK - لا يمكن لهذا النموذج الموصوف دون تداول أن يتوقّع رفعه أو سحبه كليا أو انفصاله. من أجل دراسة رقم 2D، استخدم القسم في الجناح الترفيهي. في عام 3D قسم العاطفة يُظهر حجم الفضول. For Q isosurface set Q threshold in s -2. يمكن أن تظهر التأثيرات الجلدية على أنها دوامة واضحة.",
+    "name": "مثال",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "الجناح الشقلبي",
+      "NACA-0012-Delta-4m": "جناح دلتا"
+    },
+    "download": "تحميل جميع الأجنحة الثلاثة",
+    "files": "يُفتح كل جزء على حدة. وتحتوي أجنحة النحل والدلتا على مواد صلبة مستوردة."
+  },
+  "fa": {
+    "title": "CFD",
+    "intro": "مقایسه سه بال NACA 0012 با مساحت مشابه 8 متر مربع. بال های مستطیلی و بیضیی حدود 8 متر. بال دلتا ۴ متر است.",
+    "run": "CFD باز در بخش و ایجاد یک مطالعه 3D. بدن را در درخت یا View انتخاب کنید و سرعت را تنظیم کنید. جریان به طور طبیعی برای هواپیمای ورودی. آن را بالا می برد. برای یک بخش، از Sketch برای اندازه گیری مستطیل و تنظیم منطقه مرجع بر اساس آن استفاده کنید. برای کل بال، از پاکت اتوماتیک استفاده کنید. Enter 8 متر مربع به عنوان منطقه مرجع، حل و انتخاب فشار سطح یا سرعت ساده. تایید شده با OK.این مدل مشاوره بدون گردش نمی تواند پیش بینی آسانسور، کشیدن کامل یا جدایی. برای یک مطالعه 2D، از بخش در بال مستطیلی استفاده کنید. در 3D، بخش Vorticity نشان می دهد که اندازه پیچ. برای Q isolevel تعیین آستانه Q در s - 2. اثرات مش می تواند به عنوان vortics آشکار ظاهر شود.",
+    "name": "مثال مثال",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "بال های شفاف",
+      "NACA-0012-Delta-4m": "بال دلتا"
+    },
+    "download": "دانلود بازی همه سه بال",
+    "files": "هر بخش را به طور مستقل باز کنید. بال های بیضی و دلتا حاوی جامدات وارداتی هستند."
+  },
+  "zh": {
+    "title": "CFD",
+    "intro": "比较三个NACA 0012翼,同平面面积为8平方米. 长方形和椭圆形的翅膀长8米. 三角洲的翼宽为4米.",
+    "run": "在部分中打开 CFD 并创建一个 3D 研究. 在树上或视图中选择尸体并设定速度. 流到空投平面是正常的. 向上游倾斜. 对于一个区域,请使用 Sketch 来调整矩形大小并相应调整引用区域. 整个机翼,用自动信封. Enter 8平方米作为参考区,解决和选择表面压力或精简速度. 与 OK 确认。 这个没有循环的隐形模型无法预测升力、总拖动或分离. 在2D研究中,使用长方形翼中的部分. 在3D年,体质部分显示了卷曲的大小. Q同位素设定的Q阈值,以s−2计. 网状效应可以表现为明显的漩涡.",
+    "name": "示例",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "椭圆翼",
+      "NACA-0012-Delta-4m": "德尔塔机翼"
+    },
+    "download": "下载全部三个翅膀",
+    "files": "独立打开每个部分. 椭圆形和三角形机翼中含有进口固体."
+  },
+  "he": {
+    "title": "CFD",
+    "intro": "השוואה בין שלוש כנפיים NACA 0012 עם אותו אזור תוכנית של 8 m2. כנפיים מלבניות ואלפטיות משתרעות על 8 מ'. כנף דלתא משתרעת על 4 מ'.",
+    "run": "פתח את CFD בחלק ויוצר מחקר 3D. בחרו את הגוף בעץ או בתצוגה והניחו את המהירות. זרימה היא נורמלית למטוס החדירה. עקבו אחריstream. עבור סעיף, השתמש ב- Sketch כדי לעצב מחדש את המלבן ולהתאים את אזור ההתייחסות בהתאם. לכל הזרוע, השתמש במעטפה האוטומטית. Enter 8 מ\"ר כאזור ההתייחסות, לפתור ולבחור לחץ על פני השטח או מהירות זרם. אישור עם OK .מודל זה ללא מחזור לא יכול לחזות מעלית, גרר הכולל או הפרדה. עבור מחקר 2D, השתמש בסעיף באגף המלבני. ב 3D, Vorticity סעיף מראה את גודל הסולסל. עבור Q isosurface להגדיר Q סף ב s -2. תופעות לוואי יכולות להיראות כמו מערבות לכאורה.",
+    "name": "דוגמא",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "כנף אלסטית",
+      "NACA-0012-Delta-4m": "כנף דלתא"
+    },
+    "download": "הורד את כל שלושת הכנפיים",
+    "files": "פתח כל חלק באופן עצמאי. הכנפיים האלפטיות והדלאטה מכילות מוצקים מיובאים."
+  },
+  "tr": {
+    "title": "CFD",
+    "intro": "8 m2 aynı planform alanı ile üç NACA 0012 kanat karşılaştırın. Dikdörtgen ve eliptik kanatlar 8 m. Delta kanadı 4 m'ye yayılmıştır.",
+    "run": "Bölümde açık CFD ve 3D bir çalışma yaratıyor. Ağaçtaki vücudu veya görünümünde seçin ve hızı ayarlayın. Akış, inlet uçağına normaldir. Onu yukarı dengelemek. Bir bölüm için, Sketch'i yeniden dikmek ve referans alanını uygun bir şekilde ayarlamak için kullanın. Tüm kanat için, otomatik zarf kullanın. Enter 8 m2 referans alanı olarak, yüzey basıncı veya daha hızlı hız seçin. OK ile onaylayın. dolaşım olmadan bu inviscid modeli asansör, toplam sürükle veya ayrılık tahmin edemez. 2D çalışması için, bölümü dikdörtgen kanatta kullanın. 3D'de Vorticity bölümü, eğriliğin boyutunu gösterir. Q isosurface, s-2'de Q eşini belirledi. Meşru etkiler belirgin vortikler olarak görünebilir.",
+    "name": "Örnek Örnek Örnek Örnek Örnek Örnek Örnek Örnek Örnek",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "Elliptical kanat",
+      "NACA-0012-Delta-4m": "Delta kanat"
+    },
+    "download": "Tüm üç kanat indirin",
+    "files": "Her bölüm bağımsız olarak açın. Elptal ve delta kanatları ithal sağlamları içerir."
+  },
+  "hi": {
+    "title": "CFD",
+    "intro": "तीन NACA 0012 पंखों की तुलना 8 m2 के समान प्लैटफॉर्म क्षेत्र के साथ. आयताकार और अंडाकार पंख 8 मीटर फैले. डेल्टा विंग 4 मीटर तक फैलता है।",
+    "run": "भाग में सीएफडी खोलें और 3D अध्ययन करें. पेड़ में शरीर को चुनें या देखें और गति निर्धारित करें. प्रवाह इनलेट विमान के लिए सामान्य है. इसे अपस्ट्रीम ऑफसेट करें. एक अनुभाग के लिए, आयत को आकार देने और तदनुसार संदर्भ क्षेत्र समायोजित करने के लिए स्केच का उपयोग करें. पूरे पंख के लिए, स्वचालित लिफाफे का उपयोग करें. Enter 8 m2 संदर्भ क्षेत्र के रूप में, सतह के दबाव या सुव्यवस्थित गति को हल और चुनें. OK के साथ पुष्टि करें। परिसंचरण के बिना यह दृश्य मॉडल लिफ्ट, कुल खींचें या अलगाव की भविष्यवाणी नहीं कर सकता है।. एक 2D अध्ययन के लिए, आयताकार विंग में अनुभाग का उपयोग करें. 3D में, वोर्टिसिटी सेक्शन कर्ल की परिमाण को दर्शाता है. Q isosurface के लिए S-2 में Q सीमा निर्धारित की है।. मेष प्रभाव स्पष्ट vortices के रूप में दिखाई दे सकते हैं।",
+    "name": "उदाहरण",
+    "parts": {
+      "NACA-0012-Ellipse-8m": "अण्डाकार विंग",
+      "NACA-0012-Delta-4m": "डेल्टा विंग"
+    },
+    "download": "डाउनलोड सभी तीन पंख",
+    "files": "प्रत्येक भाग को स्वतंत्र रूप से खोलें. अण्डाकार और डेल्टा पंखों में आयातित ठोस होते हैं।"
   }
 }

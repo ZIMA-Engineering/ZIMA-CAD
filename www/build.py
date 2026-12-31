@@ -82,7 +82,7 @@ COMMAND_CATALOGS = {
 
 def load_command_catalogs(docs, languages):
     """Validate authored command content without generating pages or reading images."""
-    assert set(languages) == {"cs", "en", "de", "fr", "ru", "pl", "it"}, "Expected all seven CAD languages"
+    assert set(languages) == {"cs", "en", "de", "fr", "ru", "pl", "it", "es", "pt", "zh", "ja", "ar", "fa", "he", "tr", "hi"}, "Expected all CAD languages"
     assert dict(docs["CommandCatalogs"]) == COMMAND_CATALOGS, "Unknown command catalog registry"
     commands, slugs = {}, set()
     fields = {"title", "intro", "prerequisites", "steps", "result", "note"}
@@ -317,7 +317,7 @@ def build(check=False):
         language_links = "".join(f'<a lang="{lang}" hreflang="{lang}" href="{escape(Path(page).name.replace("index_" + language, "index_" + lang))}"' + (' aria-current="true"' if lang == language else '') + f'>{escape(name)}</a>' for lang, name in languages.items())
         alternates = "".join(f'<link rel="alternate" hreflang="{lang}" href="{canonical}/{page.replace("index_" + language, "index_" + lang)}">' for lang in languages)
         return f'''<!doctype html>
-<html lang="{language}" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="{language}"{' dir="rtl"' if language in ('ar', 'fa', 'he') else ''} data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{escape(title)} · ZIMA-CAD</title><meta name="description" content="{escape(t['contractPledge'] if active == 'contract' else t['intro'])}"><meta name="color-scheme" content="dark light">
 <link rel="canonical" href="{canonical}/{page}">{alternates}<link rel="icon" href="{asset('app-icon.svg', page)}" type="image/svg+xml">
 <link rel="stylesheet" href="{asset('site.css', page)}"><script defer src="{asset('site.js', page)}"></script></head>
@@ -328,7 +328,7 @@ def build(check=False):
 <main id="content"{' class="guide-page"' if article else ''}>{content}</main>
 <footer><div><a class="footer-brand" href="{local(route('home', language), page)}">ZIMA-CAD</a><span>{escape(t['footer'])}</span></div><div class="socials"><a href="{links['Facebook']}" rel="noopener">Facebook</a><a href="{links['Repository']}" rel="noopener">GitHub</a></div>
 <section class="footer-developer" aria-label="{escape(t['developer'])}"><p><span>{escape(t['developedBy'])}</span> <strong>{escape(developer['Name'])}</strong> · <a href="{escape(developer['Website'])}">{escape(developer['Brand'])}</a></p><dl><div><dt>{escape(t['registeredOffice'])}</dt><dd>{escape(developer['Address'])}, {escape(t['czechRepublic'])}</dd></div><div><dt>{escape(t['businessId'])}</dt><dd><a href="{escape(developer['Registry'])}">{escape(developer['BusinessId'])}</a></dd></div><div><dt>{escape(t['taxId'])}</dt><dd>{escape(developer['TaxId'])}</dd></div></dl></section>
-<p class="footer-contact"><a href="{local(route('contact', language), page)}">{escape(t['contact'])}</a><a href="mailto:{escape(contact_email)}">{escape(contact_email)}</a></p><small>© 2026 {escape(developer['Brand'])} · GPL-3.0-or-later</small></footer>
+<p class="footer-contact"><a href="{local(route('contact', language), page)}">{escape(t['contact'])}</a><a href="mailto:{escape(contact_email)}">{escape(contact_email)}</a></p><small>© 2026 {escape(developer['Brand'])} · GPL-3.0-or-later</small>{'<small class="translation-notice">' + escape(t["translationNotice"]) + '</small>' if language in ("es","pt","zh","ja","ar","fa","he","tr","hi") else ''}</footer>
 <dialog class="lightbox" aria-label="{escape(t['fullscreen'])}" data-actual-size="false"><div class="lightbox-toolbar"><button type="button" class="lightbox-zoom" aria-controls="lightbox-image-viewport" data-actual="{escape(t['actualSize'])}" data-fit="{escape(t['fitImage'])}">{escape(t['actualSize'])}</button><button type="button" class="lightbox-close" aria-label="{escape(t['close'])}" autofocus>×</button></div><div class="lightbox-viewport" id="lightbox-image-viewport" role="region" tabindex="0" aria-label="{escape(t['imageViewport'])}"><img alt=""></div><p></p></dialog></body></html>'''
 
     def caption(path, t):

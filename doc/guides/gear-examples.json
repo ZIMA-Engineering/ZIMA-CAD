@@ -89,5 +89,122 @@
       "Coppia conica a spirale",
       "Coppia ipoide"
     ]
+  },
+  "es": {
+    "title": "Parejas de engranaje",
+    "intro": "Cinco conjuntos con engranajes editables. Cada ejemplo enumera los recuentos de dientes conducidos y la relación de velocidad n2/n1.",
+    "run": "Copiar los tres archivos con el mismo número en una carpeta y abrir la ensamblaje. En Mecanismos, active el motor del par de engranajes, evalúe las restricciones y comience el motor. Pausa y regreso a la posición de construcción.",
+    "edit": "Regenerar la ensamblaje después de editar los engranajes. Ajuste la relación, el espaciamiento del eje y la fase por separado. Estos ejemplos de movimiento no incluyen un cálculo de la fuerza.",
+    "items": [
+      "Equipos de herradura CNC",
+      "Equipos de doble helicoidal en expansión",
+      "Engranajes helicoidales internos",
+      "Engranajes de bisagra espiral",
+      "Engranajes hipoideos"
+    ]
+  },
+  "pt": {
+    "title": "Pares de engrenagem",
+    "intro": "Cinco montagens com engrenagens editáveis. Cada exemplo lista o motorista e contagem de dentes conduzidos e a taxa de velocidade n2/n1.",
+    "run": "Copie os três arquivos com o mesmo número em uma pasta e abra a montagem. Em Mecanismos, ative o motor Engrenagem par, avaliar restrições e ligar o motor. Pause-o e volte para a construção.",
+    "edit": "Regenere a montagem depois de editar as engrenagens. Ajuste a relação, o espaçamento do eixo e a fase separadamente. Estes exemplos de movimento não incluem um cálculo de força.",
+    "items": [
+      "CNC engrenagens de ossos de arenque",
+      "Engrenagens helicoidais dobradas",
+      "Engrenagens helicoidais internas",
+      "Engrenagens cônicas espirais",
+      "Engrenagens hipódicas"
+    ]
+  },
+  "ja": {
+    "title": "ギアペア",
+    "intro": "編集可能なギヤが付いている5つの運転されたアセンブリ. 各例では、ドライバーと駆動歯数と速度比n2/n1を一覧表示します。",
+    "run": "同じ数の3つのファイルを1つのフォルダにコピーし、アセンブリを開きます. メカニズムで、ギヤ対モーターを活動化させて下さい、制約を評価し、モーターを始めて下さい. それを使用し、構造の位置に戻して下さい。",
+    "edit": "ギヤを編集した後アセンブリを再生して下さい. 比率、軸線の間隔および段階を別に調節して下さい. これらのモーション例には、強度計算は含まれていません。",
+    "items": [
+      "CNC のヘリンボンギヤ",
+      "溝付き二重ヘリカルギア",
+      "内部ヘリカルギア",
+      "スパイラルベベルギア",
+      "ハイポイドギア"
+    ]
+  },
+  "ar": {
+    "title": "أزواج الجعة",
+    "intro": "خمس جمعيات متحركة مع معدات قابلة للتقسيم. ويورد كل مثال قائمة بأسماء السائقين وإحصاءات الأسنان المدفوعة والمعدل السريع رقم 2/ن1.",
+    "run": "نسخ الملفات الثلاثة مع نفس الرقم إلى ملف واحد وفتح التجميع. في الآليات، تفعيل محرك الجعة وتقييم القيود وبدء المحرك. اوقفه واعود الى موقع البناء",
+    "edit": "تجديد التجمع بعد تحرير التروس. تعديل النسبة، والمحور المباعد بين المسافات والمراحل على حدة. ولا تشمل الأمثلة على هذه الاقتراحات حساب القوة.",
+    "items": [
+      "معدات الرنغبون CNC",
+      "معدات معالجة مزدوجة",
+      "المعدات الوبائية الداخلية",
+      "معدات الصابورة الروحية",
+      "معدات الهيدروجين"
+    ]
+  },
+  "fa": {
+    "title": "Gear دو جفت",
+    "intro": "پنج مجموعه رانده شده با دنده های قابل ویرایش. هر نمونه شامل راننده و تعداد دندان های رانده شده و نسبت سرعت n2/n1 است.",
+    "run": "سه فایل را با همان شماره به یک پوشه کپی کنید و مونتاژ را باز کنید. در مکانیزم ها، موتور جفت Gear را فعال کنید، محدودیت ها را ارزیابی کرده و موتور را شروع کنید. از آن استفاده کنید و به موقعیت ساخت و ساز برگردید.",
+    "edit": "بازسازی مونتاژ پس از ویرایش دنده ها. نسبت، فاصله محور و فاز به طور جداگانه تنظیم کنید. این نمونه های حرکت شامل محاسبه قدرت نیستند.",
+    "items": [
+      "CNC چرخ دنده",
+      "چرخ دنده های دوگانه Helical",
+      "دنده های داخلی",
+      "چرخ دنده های مارپیچی",
+      "دنده های فرضی"
+    ]
+  },
+  "zh": {
+    "title": "齿轮对",
+    "intro": "5个带有可编辑齿轮的驱动组件. 每个例子都列出驱动器和驱动的牙齿计数以及速度比n2/n1.",
+    "run": "将三个相同号码的文件复制到一个文件夹并打开集合. 在机制中,激活Gear对电动机,评估制约因素并启动电动机. 暂停 回到施工位置",
+    "edit": "在编辑齿轮后重新生成组装. 分别调整比例、轴距和相位. 这些运动示例不包括强度计算.",
+    "items": [
+      "CNC 灵骨齿轮",
+      "双螺旋齿轮",
+      "内部螺旋齿轮",
+      "螺旋贝壳齿轮",
+      "假齿轮"
+    ]
+  },
+  "he": {
+    "title": "זוג Gear זוגות",
+    "intro": "5 אסיפות מונעות עם ציוד לערוך. כל דוגמה מפרטת את הנהג וספירת שיניים מונעת ואת יחס המהירות N2/n1.",
+    "run": "העתק את שלושת הקבצים עם אותו מספר לתיקיה אחת ופותח את ההרכבה. במכניזם, הפעלת מנוע זוג של Gear, להעריך מגבלות ולהתחיל את המנוע. נצלו אותו וחזרו לעמדת הבנייה.",
+    "edit": "רשם את ההרכבה לאחר ביצוע הציוד. להתאים את היחס, ציר ספאק ושלב בנפרד. דוגמאות תנועה אלה אינן כוללות חישוב כוח.",
+    "items": [
+      "CNC ציוד ה-Herringbone",
+      "הילוך כפול",
+      "ציוד פנימי",
+      "ציוד זכוכית Spiral bevel",
+      "ציוד Hypoid"
+    ]
+  },
+  "tr": {
+    "title": "Gear çiftleri",
+    "intro": "Değiştirilebilir dişlilerle 5 tahrikli meclisler. Her örnek sürücüyü listeler ve diş sayılarını ve hız oranını n2/n1.",
+    "run": "Üç dosyayı aynı numarayla bir klasöre kopyalayın ve montajı açın. Mechanisms'te, Gear çift motorunu etkinleştirin, kısıtlamaları değerlendirin ve motora başlayın. Pause it and return to the construction location.",
+    "edit": "Fabrikaları düzenlemeden sonra yenidenjenize etmek. Oranları ayarlayın, aksaklık ve faz ayrı ayrı ayrı ayrı. Bu hareket örnekleri bir güç hesaplaması içermez.",
+    "items": [
+      "CNC Onunring Bone dişlileri",
+      "Yörek çift helical dişliler",
+      "İç helical dişliler",
+      "Spiral bevel dişliler",
+      "Hipoid dişlileri"
+    ]
+  },
+  "hi": {
+    "title": "गियर जोड़े",
+    "intro": "संपादन योग्य गियर के साथ पांच संचालित असेंबली. प्रत्येक उदाहरण ड्राइवर को सूचीबद्ध करता है और दांत की गिनती को संचालित करता है और गति अनुपात n2/n1.",
+    "run": "एक ही नंबर के साथ तीन फ़ाइलों को एक फ़ोल्डर में कॉपी करें और असेंबली खोलें. तंत्र में, गियर जोड़ी मोटर को सक्रिय करें, बाधाओं का मूल्यांकन करें और मोटर शुरू करें. इसे रोकें और निर्माण की स्थिति में वापस लौटें।",
+    "edit": "गियर्स को संपादित करने के बाद असेंबली को पुनर्जीवित करें. अनुपात, अक्ष रिक्ति और चरण को अलग से समायोजित करें. इन मोशन उदाहरणों में ताकत की गणना शामिल नहीं है।",
+    "items": [
+      "CNC हेरिंगबोन गियर",
+      "ग्रोव्ड डबल हेलिक गियर",
+      "आंतरिक हेलीकल गियर",
+      "सर्पिल बेवल गियर",
+      "हाइपोड गियर।"
+    ]
   }
 }

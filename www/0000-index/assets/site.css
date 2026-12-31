@@ -98,3 +98,8 @@ footer .footer-contact{flex-basis:100%;display:flex;align-items:baseline;flex-wr
 .social-contract .signature em{margin-bottom:.4rem}
 .contract-links{display:flex;flex-wrap:wrap;gap:.6rem 1.5rem;padding-top:1.25rem;border-top:1px solid var(--line);font-size:1rem;color:var(--accent)}
 .contract-links a:hover{text-decoration:underline}
+
+.languages>div{right:auto;inset-inline-end:0;max-height:min(65vh,36rem);overflow-y:auto;overscroll-behavior:contain}
+.translation-notice{display:block;grid-column:1/-1;line-height:1.55}
+[dir=rtl] :is(code,pre,.brand,.product-name,a[href^="mailto:"]){direction:ltr;unicode-bidi:isolate}
+[dir=rtl] .languages a{unicode-bidi:isolate}

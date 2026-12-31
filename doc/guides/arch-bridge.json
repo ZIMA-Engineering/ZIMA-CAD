@@ -47,5 +47,68 @@
     "run": "Aprire Arch-Bridge.prtz. Nell’albero sotto FEM fare doppio clic su Telaio 3D 1 o Telaio 3D 2 e scegliere Calcola. Confrontare gli spostamenti verticali dei nodi. Il modello didattico trascura il peso proprio.",
     "name": "Nome",
     "parts": {}
+  },
+  "es": {
+    "title": "Puente de arco 3D",
+    "intro": "Dos costillas circulares, travesaños y frenos diagonales forman un marco de 12 m de largo y 3 m de ancho. Ambos estudios aplican 100 kN en total. La primera carga ambos lados por igual. El segundo carga sólo un lado.",
+    "run": "Open Arch-Bridge .prtz. Bajo FEM en el árbol, doble clic 3D marco 1 o 3D marco 2 y elegir Calcular. Compare los desplazamientos verticales de nodal. Este modelo de enseñanza excluye el peso propio.",
+    "name": "Nombre",
+    "parts": {}
+  },
+  "pt": {
+    "title": "3D Arch Bridge",
+    "intro": "Duas costelas circulares, vigas cruzadas e cintas diagonais formam uma moldura de 12 m de comprimento e 3 m de largura. Ambos os estudos aplicam 100 kN no total. O primeiro carrega os dois lados igualmente. O segundo carrega apenas um lado.",
+    "run": "Abra a Ponte Arqui .prtz. Abaixo de FEM na árvore, clique duas vezes em 3D quadro 1 ou 3D quadro 2 e escolha calcular. Compare deslocamentos nodais verticais. Este modelo de ensino exclui peso próprio.",
+    "name": "Nome",
+    "parts": {}
+  },
+  "ja": {
+    "title": "3D アーチ橋",
+    "intro": "2つの円形の肋骨、十字および対角の支柱はフレーム12 mの長さおよび幅3 mを形作る. 両研究は、合計で100kNを適用します. 両側を均等に荷を積む最初の負荷. 2つ目の負荷は1つの側面だけ。",
+    "run": "開いたアーチ橋 .prtz. ツリーのFEMの下、3Dフレーム1または3Dフレーム2をダブルクリックし、計算を選択します。. 縦のノダルの変位を比較して下さい. 自己体重を除いた教材です。",
+    "name": "名前",
+    "parts": {}
+  },
+  "ar": {
+    "title": "3D جسر أرتش",
+    "intro": "أضلاعين دائريين، وخطابات متداخلة وحمالات تشخيصية تشكل إطاراً طوله 12 متراً و3 أمتار. وتنطبق كلتا الدراستين على 100 كيلوني في المجموع. الحمولات الأولى على الجانبين بالتساوي. الثاني يحمّل جانب واحد فقط.",
+    "run": "Arch-Bridge .prtz. تحت FEM في الشجرة، الإطار 1 أو 3D الإطار 2 من البقعة المضاعفة 3D واختيار الحساب. Compare standard nodal displacements. ويستبعد هذا النموذج التعليمي الوزن الذاتي.",
+    "name": "الاسم",
+    "parts": {}
+  },
+  "fa": {
+    "title": "3D پل قوس",
+    "intro": "دو دنده دایره ای، crossbeam ها و براکت های مورب یک فریم 12 متر طولانی و 3 متر عرض تشکیل می دهند. هر دو مطالعه در مجموع 100 λ را اعمال می کنند. اولین بار هر دو طرف را به همان اندازه بارگیری می کند. دوم فقط یک طرف را می بارید.",
+    "run": "دانلود بازی Arch-Bridge .prtz. در زیر FEM در درخت، دو کلیک 3D فریم 1 یا 3D فریم 2 و انتخاب Calculate. مقایسه جابجایی های عمودی. این مدل آموزشی وزن خود را حذف می کند.",
+    "name": "نام",
+    "parts": {}
+  },
+  "zh": {
+    "title": "3D拱桥",
+    "intro": "两根圆形肋骨、横梁和对角支架组成一个长12米和宽3米的框架. 两项研究共应用100千牛顿. 第一次是两边都一样的. 第二只负一面.",
+    "run": "开放拱桥.prtz. 在树上的FEM下,双击3D帧 1或3D帧 2并选择计算. 比较垂直节点移动. 这种教学模式排除了自重.",
+    "name": "名称",
+    "parts": {}
+  },
+  "he": {
+    "title": "3D גשר קשת",
+    "intro": "שני צלעות מעגליות, crossbeams ו braces diagonal יוצרים מסגרת 12 מ 'זמן ו 3 m רחב. שני המחקרים מיישמים 100 kN בסך הכל. הראשון טוען את שני הצדדים באותה מידה. השני מבסס צד אחד בלבד.",
+    "run": "קשת פתוחה-ברידג' .prtz. מתחת ל-FEM בעץ, מסגרת 3D כפול 1 או 3D המסגרת 2 ולבחור Calculate. השוואת עקירה אנכית. מודל הוראה זה אינו כולל משקל עצמי.",
+    "name": "שם",
+    "parts": {}
+  },
+  "tr": {
+    "title": "3D Arch köprü köprüsü",
+    "intro": "İki dairesel kaburgalar, haçlar ve köşegonal parantezler 12 m uzun ve 3 m geniş kapsamlı bir çerçeve oluşturur. Her iki çalışma da toplam 100 kN uygular. İlk yükler her iki taraf da aynı şekilde eşitleniyor. İkinci yükler sadece bir taraftır.",
+    "run": "Open Arch-Bridge .prtz. Ağaçta FEM'in altında, çift tıklama 3D çerçeve 1 veya 3D çerçevesi 2 ve Hesaplamayı seçin. Dikey nodal yer değiştirmeleriyle karşılaştırıldığında. Bu öğretim modeli kendi ağırlığı dışlamaktadır.",
+    "name": "Ad",
+    "parts": {}
+  },
+  "hi": {
+    "title": "3D आर्क पुल",
+    "intro": "दो परिपत्र पसलियों, क्रॉसबीम और विकर्ण ब्रेसेस एक फ्रेम 12 मीटर लंबा और 3 मीटर चौड़ा बनाते हैं. दोनों अध्ययनों में कुल 100 केएन लागू होते हैं. पहले दोनों पक्षों को समान रूप से लोड करता है. दूसरा भार केवल एक तरफ होता है।",
+    "run": "ओपन आर्क-ब्रिज .prtz. पेड़ में FEM के तहत, डबल-क्लिक 3D फ्रेम 1 या 3D फ्रेम 2 और कैलकुलेट चुनें. ऊर्ध्वाधर नोडल विस्थापन की तुलना करें. यह शिक्षण मॉडल आत्म-वजन को बाहर करता है।",
+    "name": "नाम",
+    "parts": {}
   }
 }

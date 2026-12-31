@@ -354,5 +354,437 @@
         "La parte di prova CUBES-FILLETS combina raccordi successivi e uno smusso. Espandi la cronologia per studiare la sequenza delle operazioni. Salva una copia prima di modificare il modello."
       ]
     ]
+  },
+  "es": {
+    "title": "Modelo de ejemplos de comandos",
+    "intro": "Diez modelos muestran variantes de extrusión, filetes, chamfer, Sweep, Blend y Superficie General. Cada uno contiene historia editable. Abra un modelo usando su enlace o la pestaña Parts; utilice Guardar como antes de editar.",
+    "open": "Modelo abierto",
+    "try": "Ampliar el Cuerpo, abrir Propiedades de la última operación y cambiar una dimensión. Confirma, prueba Deshacer y Redo, y guarda tu copia. Los escarabajos están contenidos en la parte nativa.",
+    "items": [
+      [
+        "01 · Extrusión unilateral",
+        "Un rectángulo de 60 × 40 mm es extruido 30 mm a un lado. Compare su posición relativa al avión Sketch con las dos próximas partes."
+      ],
+      [
+        "02 · Extrusión simétrica",
+        "El mismo perfil se extiende 15 mm a cada lado. El avión Sketch se encuentra en medio del Cuerpo resultante."
+      ],
+      [
+        "03 · Dos lados independientes",
+        "El primer lado es de 10 mm de largo y el segundo 25 mm. Propiedades le permite editar ambas longitudes de forma independiente."
+      ],
+      [
+        "04 · Relleno constante",
+        "Una operación separada redondea un borde con R6 mm. Cambia el radio e inspecciona la transición entre las caras originales."
+      ],
+      [
+        "05 · Relleno variable",
+        "El radio varía linealmente de R3 a R8 mm por el borde seleccionado. Inspeccione el vértice inicial y los valores de punto final."
+      ],
+      [
+        "06 · Inigualable chamfer",
+        "Las dos distancias de chamfer son 4 y 8 mm. Compare con el perfil circular de un filete."
+      ],
+      [
+        "07 · Sweep a lo largo de un camino curvado",
+        "Un perfil circular R6 mm sigue dos segmentos de 40 mm unidos por un cuatrimestre tangente R30 mm. El camino es una curva nativa editable."
+      ],
+      [
+        "08 · Tercera sección Blend",
+        "Los círculos de R20, R12 y R20 mm se encuentran en las alturas 0, 35 y 70 mm. La forma transiciones entre secciones; cambiar el perfil medio y comparar el resultado con Sweep."
+      ],
+      [
+        "09 · Cuenco de red de curvas",
+        "Superficie General utiliza un perímetro elíptico de 100 × 80 mm y dos guías de cruce Sketches. Su profundidad es de 15 mm. Abra ambos escaraches en la segunda mesa y cambie sus puntos de control medio de −30 a −36 mm para obtener una profundidad de 18 mm. Las curvas deben compartir su intersección; el resultado es liso sin un ápice afilado. Este ejemplo es una superficie sin espesor."
+      ],
+      [
+        "10 · Fillets y chamfer - prueba original",
+        "La prueba original CUBES-FILLETS Part combina varios filetes sucesivos y un chamfer. Ampliar su historia para inspeccionar cada operación y su orden. Guarda tu propia copia antes de editarla."
+      ]
+    ]
+  },
+  "pt": {
+    "title": "Exemplos de comando de modelagem",
+    "intro": "Dez modelos demonstram variantes de extrusão, filés, chamfer, varrimento, mistura e superfície geral. Cada um contém um histórico editável. Abra um modelo usando seu link ou a guia de Peças; use Salvar como antes de editar.",
+    "open": "Modelo aberto",
+    "try": "Expandir o corpo, abrir propriedades da última operação e mudar uma dimensão. Confirme, tente Desfazer e Refazer, e salve sua cópia. Os desenhos estão contidos na parte nativa.",
+    "items": [
+      [
+        "Extrusão unilateral",
+        "Um retângulo de 60 × 40 mm é extrudado 30 mm para um lado. Compare sua posição em relação ao avião Sketch com as próximas duas partes."
+      ],
+      [
+        "02 · Extrusão simétrica",
+        "O mesmo perfil se estende 15 mm para cada lado. O plano Sketch está no meio do corpo resultante."
+      ],
+      [
+        "03 · Dois lados independentes",
+        "O primeiro lado tem 10 mm de comprimento e o segundo 25 mm. Propriedades permitem editar ambos os comprimentos independentemente."
+      ],
+      [
+        "04 · Filete Constante",
+        "Uma operação separada gira em uma borda com R6 mm. Mude o raio e inspecione a transição entre os rostos originais."
+      ],
+      [
+        "05 · Filé variável",
+        "O raio varia linearmente de R3 a R8 mm ao longo da borda selecionada. Inspecione o vértice inicial e os valores finais."
+      ],
+      [
+        "\"Desigual chamfer\"",
+        "As duas distâncias são de 4 e 8 mm. Compare-os com o perfil circular de um filé."
+      ],
+      [
+        "# Vasculhe um caminho curvo #",
+        "Um perfil circular de R6 mm segue dois segmentos de 40 mm unidos por uma tangente de R30 mm. O caminho é uma curva nativa editável."
+      ],
+      [
+        "08 · Mistura de três seções",
+        "Círculos de R20, R12 e R20 mm estão nas alturas 0, 35 e 70 mm. As transições de forma entre seções, mudam o perfil médio e comparam o resultado com a varredura."
+      ],
+      [
+        "09 · Bowl de rede curva",
+        "Superfície geral usa um perímetro elíptico de 100 × 80 mm e dois esboços de guia de cruzamento. Sua profundidade é de 15 mm. Abra ambos os esboços na segunda mesa e mude seus pontos de controle médio de -30 para -36 mm para obter uma profundidade de 18 mm. As curvas devem compartilhar sua interseção, o resultado é suave sem um ápice afiado. Este exemplo é uma superfície sem espessura."
+      ],
+      [
+        "10 · Filés e chamfer - teste original",
+        "A parte original do teste CUBES-FILETS combina vários filés sucessivos e um chamfer. Expanda sua história para inspecionar cada operação e sua ordem. Guarde sua própria cópia antes de editar."
+      ]
+    ]
+  },
+  "ja": {
+    "title": "コマンド例のモデリング",
+    "intro": "10モデルは放出の変形、フィレット、面取り、広がり、ブレンドおよび概要の表面を実証します. 編集可能な履歴がそれぞれ含まれています。. リンクまたは部品タブを使用してモデルを開きます。 編集前に Save As を使用します。",
+    "open": "オープンモデル",
+    "try": "ボディを拡大し、最後の操作の開いた特性および1次元を変えて下さい. 確認、UndoとRedoを試して、コピーを保存します。. Sketchesはネイティブパートに含まれています。",
+    "items": [
+      [
+        "01・片面押出",
+        "60×40mmの長方形は1つの側面に30 mm突き出ます. 次の2つの部品でSketch平面に相対的な位置を比較します。"
+      ],
+      [
+        "02・対称押出",
+        "同じプロフィールは各側面に15のmmを拡張します. Sketch平面は、結果の本文の真ん中にあります。"
+      ],
+      [
+        "03・2つの独立した側面",
+        "最初の側面は10のmm長さおよび第225のmmです. プロパティは、両方の長さを独立して編集することができます。"
+      ],
+      [
+        "04・定番のフィレ",
+        "別の操作はR6 mmの1つの端を円形にします. 半径を変更し、元の顔間の遷移を検査します。"
+      ],
+      [
+        "05・可変フィレット",
+        "半径は選択された端に沿ってR3からR8 mmに線形的に変わります. 開始頂点とエンドポイント値の特定。"
+      ],
+      [
+        "06・非等面面面",
+        "2つの面取り距離は4および8のmmです. フィレットの円形プロフィールとそれらを比較します。"
+      ],
+      [
+        "07 · カーブされた道に沿って広がります",
+        "円形 R6 mm プロファイルは、2つの 40 mm のセグメントが一直線に R30 mm 四分の一円で結合します. パスは編集可能なネイティブカーブです。"
+      ],
+      [
+        "08・3セクションブレンド",
+        "R20、R12およびR20 mmの円は高さ0、35および70のmmを取り除きます. セクション間の形状遷移;中間プロファイルを変更し、Sweepで結果を比較します。"
+      ],
+      [
+        "09・カーブネットボウル",
+        "一般表面は100の× 80のmmの楕円の周囲および2交差ガイドのスケッチを使用します. その深さは15のmmです. 2番目のテーブルでSketchesを開き、ミドルコントロールポイントを30〜36 mmに変えて18 mmの深さを得る. 曲線は、その交差点を共有しなければなりません。結果は鋭い apex なしで滑らかです. この例は、厚さのない表面です。"
+      ],
+      [
+        "10 · フィレットとシャムファー — オリジナルテスト",
+        "オリジナルのCUBES-FILLETSテストパートは、いくつかの成功したフィレットと面取りを組み合わせます. それぞれの操作と注文を検査する歴史を拡大. 編集する前に、自分のコピーを保存します。"
+      ]
+    ]
+  },
+  "ar": {
+    "title": "أمثلة للقيادة النموذجية",
+    "intro": "وتظهر عشرة نماذج متغيرات تفجر، وملئ، وشامفير، وسويب، وبليند، وساحة عامة. كل منها يحتوي على تاريخ قابل للتجزئة. افتح نموذجاً باستخدام الرابط الخاص به أو ملصقات القطع؛ واستخدم الإنقاذ كما قبل التحرير.",
+    "open": "النموذج المفتوح",
+    "try": "توسيع نطاق الهيئة، والاختبارات المفتوحة للعملية الأخيرة وتغيير بعد واحد. تأكدي، حاولي أن تتراجعي و أعيدي، و أنقذي نسختك. والرسومات الواردة في الجزء الأصلي.",
+    "items": [
+      [
+        "01: 1 - تهجير جانبي",
+        "A 60 × 40 مليمتر إبادة 30 ملليمتر إلى جانب واحد. قارن موقعها بطائرة (سكيتش) بالجزأين التاليين"
+      ],
+      [
+        "02:",
+        "ويمتد نفس الملف إلى 15 ملم لكل جانب. طائرة (سكيتش) تقع في منتصف الجسم الناتج"
+      ],
+      [
+        "03: جانبان مستقلان",
+        "الجزء الأول طوله 10 ملم والثاني 25 مم. الاختبارات تجعلك تتحرّر كلا الطولين بشكل مستقل."
+      ],
+      [
+        "04: ثابت الملاءة",
+        "عملية منفصلة تدور على حافة واحدة بـ6 ملم. غيّر نطاق الانتقال وتفقده بين الوجوه الأصلية."
+      ],
+      [
+        "05: مقولة متغيرة",
+        "ويتفاوت نطاق الإشعاع بشكل خطي من عيار 3 إلى 8 ملم على طول الطرف المختار. تفحص منعطف البداية و قيم النهاية"
+      ],
+      [
+        "06: Unequal chamfer",
+        "مسافتا شامفير 4 و 8 مم. قارنهم بالملف التعميمي"
+      ],
+      [
+        "07: Sweep along a curved path",
+        "A circular R6 mm profile follows two 40 mm segments joined by a tangent R30 mm quarter-circle. الطريق هو منحنى أصلى قابل للتقسيم"
+      ],
+      [
+        "08: 3 قسم Blend",
+        "وتقع دوائر R20 وR12 وR20 ملم في المرتفعات صفر و35 و70 مم. The shape transitions between sections; change the middle profile and comparison the result with Sweep."
+      ],
+      [
+        "09 - وعاء شباك العنق",
+        "يستخدم الجنرال السطحي محيطاً مليّاً من عيار 100 × 80 ملليمتراً ودليلاً للمرور. عمقها 15 مم. فتح كلا الهيكلين في الجدول الثاني وتغيير نقاط المراقبة المتوسطة بينهما من 30 إلى 36 ملم للحصول على عمق 18 مم. يجب أن يتقاسم المنحنى تقاطعهم؛ النتيجة سلسة بدون ضربة حادة. هذا المثال سطح بدون سميك"
+      ],
+      [
+        ")١٠(ملفات وشاشات - اختبار أصلي",
+        "الجزء الأصلي لفحص المكعبات يجمع بين عدة مليئات متتالية و شامفر. توسيع تاريخها لتفتيش كل عملية وأوامرها. احفظ نسختك قبل التحرير"
+      ]
+    ]
+  },
+  "fa": {
+    "title": "مدل سازی نمونه های فرمان",
+    "intro": "ده مدل نشان دهنده انواع اکستروژن، پریت ها، chamfer، اسفنج، Blend و General Surface. هر کدام شامل تاریخ قابل ویرایش است. یک مدل را با استفاده از لینک یا برگه قطعات باز کنید؛ قبل از ویرایش از Save استفاده کنید.",
+    "open": "مدل باز",
+    "try": "بدن را گسترش دهید، Properties باز از آخرین عملیات و تغییر یک بعد. تایید کنید، Undo و Redo را امتحان کنید و کپی خود را ذخیره کنید. طرح ها در بخش بومی قرار دارند.",
+    "items": [
+      [
+        "1 - یک طرفه اکستروژن",
+        "یک مستطیل 60 × 40 میلی متری 30 میلی متر به یک طرف است. موقعیت خود را نسبت به هواپیمای Sketch با دو بخش بعدی مقایسه کنید."
+      ],
+      [
+        "۲- Sdaptive اکستروژن",
+        "همان پروفایل 15 میلی متر به هر طرف گسترش می یابد. هواپیمای Sketch در وسط بدن نتیجه قرار دارد."
+      ],
+      [
+        "· دو طرف مستقل",
+        "قسمت اول 10 میلی متر طول دارد و 25 میلی متر دوم. املاک به شما اجازه می دهد هر دو طول را به طور مستقل ویرایش کنید."
+      ],
+      [
+        "۴- پر کردن دائمی",
+        "یک دور عملیات جداگانه با R6mm. شعاع را تغییر دهید و انتقال بین چهره های اصلی را بررسی کنید."
+      ],
+      [
+        "05 · Variable Fillet",
+        "شعاع به صورت خطی از R3 تا R8 میلی متر در امتداد لبه انتخاب شده متفاوت است. بررسی ارزش های نقطه شروع و نهایی"
+      ],
+      [
+        "· Unequal chamfer",
+        "دو فاصله چهار و هشت میلی متر. آنها را با مشخصات دایره ای پر کردن مقایسه کنید."
+      ],
+      [
+        "· در امتداد یک مسیر منحنی",
+        "یک پروفایل دایره ای R6mm دو بخش 40 میلیمتری را دنبال می کند که توسط یک تخته نر R30 میلی متر به هم پیوسته اند. مسیر یک منحنی بومی قابل ویرایش است."
+      ],
+      [
+        "۳- ترکیب سه بخش",
+        "دایره های R20، R12 و R20 میلی متر در ارتفاع 0، 35 و 70 میلیمتر دروغ می گویند. انتقال شکل بین بخش ها؛ تغییر مشخصات متوسط و مقایسه نتیجه با دستمال."
+      ],
+      [
+        "دانلود بازی Curve-شبکه بول",
+        "Surface عمومی از یک محیط 100 × 80 میلی متری و دو راهنمای عبور استفاده می کند. عمق آن 15 میلی متر است. هر دو Sketches را در جدول دوم باز کنید و نقاط کنترل متوسط خود را از 30 تا 36 میلی متر برای به دست آوردن عمق 18 میلیمتری تغییر دهید. منحنی ها باید تقاطع خود را به اشتراک بگذارند؛ نتیجه بدون اوج تیز صاف است. این مثال یک سطح بدون ضخامت است."
+      ],
+      [
+        "10 · Fillets و chamfer - تست اصلی",
+        "بخش آزمایشی CUBES-FILLETS شامل چندین پریز متوالی و یک chamfer است. گسترش تاریخ خود را برای بازرسی هر عملیات و سفارش آنها. نسخه خود را قبل از ویرایش ذخیره کنید."
+      ]
+    ]
+  },
+  "zh": {
+    "title": "模拟命令示例",
+    "intro": "10种模型显示挤压变体、平面、色粉、扫荡、混合和普通表面. 每个都包含可编辑的历史. 使用其链接或部件标签打开模型;在编辑前使用“另存为”。",
+    "open": "打开模式",
+    "try": "扩展正文, 打开上次操作的属性并更改一个维度. 确认, 尝试 Undo 和 Redo, 并保存副本. 石膏包含在原生部分中.",
+    "items": [
+      [
+        "01 单侧挤压",
+        "60×40毫米长方形外推30毫米至一侧. 将其相对于Sketch平面的位置与下两个部分相比较."
+      ],
+      [
+        "02-对称挤压",
+        "同一剖面每侧15毫米. 斯凯奇平面位于结果的\"躯体\"中间."
+      ],
+      [
+        "03- 双方独立",
+        "第一面长10毫米,第二面长25毫米. 属性允许您独立编辑两个长度。"
+      ],
+      [
+        "04- 固定平方英寸",
+        "用R6毫米单边进行单独操作. 改变半径,检查原面之间的过渡."
+      ],
+      [
+        "05 变量平方英寸",
+        "半径沿着选定的边缘线性地从R3到R8毫米不等. 检查起始顶点和终点值。"
+      ],
+      [
+        "06-不平等的裂缝",
+        "两只相距4和8毫米. 把它们与一个小马片的圆形剖面图相比较."
+      ],
+      [
+        "07) 沿着弯曲的路径扫荡;",
+        "圆形R6毫米轮廓沿两个40毫米段,加上正切的R30毫米四圆圈. 路径是一个可编辑的本土曲线."
+      ],
+      [
+        "08-三节混合",
+        "高度为0、35和70毫米的R20、R12和R20毫米圆形. 形状在各节间过渡;改变中间剖面,并将结果与Sweep进行比较."
+      ],
+      [
+        "09) 曲线网络碗",
+        "一般水面使用100×80毫米椭圆形周边和2个跨线向导Sketches. 它的深度为15毫米. 在第二个表格中打开两个Sketches,并将其中间控制点从−30改为−36毫米,以获得18毫米深度. 曲线必须共享其交汇点;结果平滑而无尖端. 这个例子是一个没有厚度的表面."
+      ],
+      [
+        "10- Fillets和chamfer——原始测试",
+        "原CUBES-FILLETS测试部分结合了数个连续的平板电脑和一个chamfer. 扩展其历史以检查每个操作及其顺序. 在编辑前保存自己的副本."
+      ]
+    ]
+  },
+  "he": {
+    "title": "דוגמאות פקודה",
+    "intro": "עשרה דגמים מפגינים גרסאות של חדירה, מילויים, chamfer, סוויפ, בלנדר וג'נרל Surface. כל אחד מהם מכיל היסטוריה בת קיימא. פתח מודל באמצעות הקישור שלו או הכרטיסייה של Parts; השתמש לחסוך לפני העריכה.",
+    "open": "מודל פתוח",
+    "try": "להרחיב את הגוף, תכונות פתוחות של הפעולה האחרונה ולשנות ממד אחד. נסה Undo ו- Redo, ולשמור את העותק שלך. ציורים נכללים בחלק הילידים.",
+    "items": [
+      [
+        "1 - חד-צדדי",
+        "מלבן 60 × 40 מ\"מ מלבניה הוא 30 מ\"מ לצד אחד. השוו את עמדתה ביחס למטוס ה- Sketch עם שני החלקים הבאים."
+      ],
+      [
+        "המונחים: Symmetric extrusion",
+        "אותו פרופיל מרחיב 15 מ\"מ לכל צד. המטוס המצויר נמצא באמצע הגוף."
+      ],
+      [
+        "2 צדדים עצמאיים",
+        "הצד הראשון הוא 10 מ\"מ ארוך והשני 25 מ\"מ. נכסים מאפשרים לך לערוך את שני האורכו באופן עצמאי."
+      ],
+      [
+        "תגית: Constant Fillet",
+        "פעולה נפרדת עגולה קצה אחד עם R6 מ\"מ. לשנות את הרדיוס ולבחון את המעבר בין הפנים המקוריות."
+      ],
+      [
+        "תגית: Variableמילוי",
+        "הרדיוס משתנה ליניארית מ R3 עד R8 מ\"מ לאורך הקצה שנבחר. בדוק את ערכי ההתחלה ואת נקודות הקצה."
+      ],
+      [
+        "תגית: Unequal chamfer",
+        "שני המרחקים chamfer הם 4 ו 8 מ\"מ. השוו אותם עם פרופיל מעגלי של מלא."
+      ],
+      [
+        "07 - סופ לאורך נתיב מעוקל",
+        "פרופיל R6 מ\"מ עגול הוא שני 40 מ\"מ פלחים שהצטרפו על ידי טנgent R30 מ\"מ רבע-circle. הדרך היא עקומת Native מותאמת."
+      ],
+      [
+        "0 - 3 חלקים",
+        "עיגולים של R20, R12 ו-R20 מ\"מ נמצאים בגובה 0, 35 70 מ\"מ. צורת המעבר בין חלקים; לשנות את הפרופיל האמצעי ולהשוות את התוצאה עם סופ."
+      ],
+      [
+        "כתובת: Curve-networkקערה",
+        "כללי Surface משתמשת 100 × 80 מ\"מ perimeter ו 2 מעבר מדריך Sketches. עומקו הוא 15 מ\"מ. פתח את שתי הסקיצות בטבלה השנייה ולשנות את נקודות השליטה האמצעיות שלהם מ- -30 עד 36 מ\"מ כדי להשיג עומק של 18 מ\"מ. העקומה חייבת לחלוק את הצטלבות שלהם; התוצאה היא חלקה ללא apex חדה. דוגמה זו היא משטח ללא עובי."
+      ],
+      [
+        "10) מילויים ו chamfer - מבחן מקורי",
+        "החלק המקורי של CUBES-FILLETS מבחן משלב מספר אולמות מוצלחים ו chamfer. להרחיב את ההיסטוריה כדי לבדוק כל פעולה וסדר שלהם. שמור עותק משלך לפני העריכה."
+      ]
+    ]
+  },
+  "tr": {
+    "title": "Komut örneklerini modellemek",
+    "intro": "On model düzenli varyantlar, chamfer, Sweep, Blend ve General Surface. Her biri düzenlenebilir tarihi içeriyor. Bağlantısını veya Parçalar sekmesini kullanarak bir model açın; düzenlemeden önce Kaydet'i kullanın.",
+    "open": "Açık model",
+    "try": "Vücutı genişletin, son işlemin açık özellikleri ve bir boyut değiştirir. Onaylayın, Undo ve Redo'yu deneyin ve kopyalarınızı kurtarın. Sketches, ana bölümde yer almaktadır.",
+    "items": [
+      [
+        "01 · One-sided Cut",
+        "60 × 40 mm dikdörtgen, 30 mm'yi tek bir tarafa eklenmiştir. Bir sonraki iki parça ile Sketch uçağına göre konumuyla karşılaştırın."
+      ],
+      [
+        "02 · Symmetric Capsule",
+        "Aynı profil her tarafa 15 mm uzatıyor. Sketch uçağı, ortaya çıkan bedenin ortasında yatıyor."
+      ],
+      [
+        "03 · İki bağımsız taraf",
+        "İlk taraf 10 mm uzunluğunda ve ikinci 25 mm. Özellikler, her iki uzunluğu da bağımsız olarak düzenlemenize olanak sağlar."
+      ],
+      [
+        "04 · Sürekli dolum",
+        "R6 mm ile ayrı bir işlem turu. Depremi değiştirin ve orijinal yüzler arasındaki geçişi inceleyin."
+      ],
+      [
+        "05 · Değişken dolgu",
+        "Yarısı, seçilmiş kenar boyunca R3'ten R8 mm'ye lineer olarak değişir. Başlangıç ve uç nokta değerleri.Inspect the start vertex and endpoint values."
+      ],
+      [
+        "06 · eşitsiz chamfer",
+        "İki chamfer mesafe 4 ve 8 mm. Onları bir dolumun dairesel profili ile karşılaştırın."
+      ],
+      [
+        "07 · Sweep bir eğri yol boyunca",
+        "Bir dairesel R6 mm profili, bir tangent R30 mm çeyrek-circle tarafından katılan iki 40 mm segmenti takip eder. Yol düzenlenebilir bir yerli eğridir."
+      ],
+      [
+        "08 · Üç bölüm",
+        "R20 Çemberleri, R12 ve R20 mm yüksekliklerde 0, 35 ve 70 mm. Bölümler arasındaki şekil geçişi; orta profili değiştirmek ve Sweep ile sonucu karşılaştırmak."
+      ],
+      [
+        "09 · Curve-network kase",
+        "Genel Yüzey 100 × 80 mm eliptik bir perimeter ve iki geçiş rehberi Sketches. Onun derinliği 15 mm. Her iki Sketches'i ikinci masada açın ve orta kontrol puanlarını -30'dan  -36 mm'ye kadar değiştirin. Eğriler kendi kesişimini paylaşmalı; sonuç keskin bir apex olmadan pürüzsüz. Bu örnek, kalınlığı olmayan bir yüzeydir."
+      ],
+      [
+        "10 · Ayılar ve chamfer - Orijinal test",
+        "Orijinal CUBES-FILLETS testi Bölüm birkaç başarı doldurma ve bir chamfer. Tarihini her operasyonu ve siparişlerini denetlemek için genişletin. Düzenlemeden önce kendi kopyalarınızı saklayın."
+      ]
+    ]
+  },
+  "hi": {
+    "title": "मॉडलिंग कमांड उदाहरण",
+    "intro": "दस मॉडल बाहर निकालना वेरिएंट, fillets, chamfer, स्वीप, ब्लेंड और जनरल सर्फेस प्रदर्शित करते हैं. प्रत्येक में संपादन योग्य इतिहास होता है. अपने लिंक या पार्ट्स टैब का उपयोग करके एक मॉडल खोलें; संपादन से पहले सेव As का उपयोग करें।",
+    "open": "ओपन मॉडल",
+    "try": "शरीर का विस्तार, अंतिम संचालन के खुले गुण और एक आयाम बदल जाते हैं. पुष्टि करें, कोशिश करो Undo और Redo, और अपनी प्रतिलिपि सहेजें. स्केच मूल भाग में निहित हैं।",
+    "items": [
+      [
+        "01 · एक तरफा बाहर निकालना",
+        "60 × 40 मिमी आयत को 30 मिमी से एक तरफ निकाला जाता है. अगले दो हिस्सों के साथ स्केच प्लेन के सापेक्ष इसकी स्थिति की तुलना करें।"
+      ],
+      [
+        "02 · सममित एक्सट्रूज़न",
+        "एक ही प्रोफ़ाइल प्रत्येक पक्ष के लिए 15 मिमी बढ़ा देता है. स्केच विमान परिणामस्वरूप शरीर के बीच में स्थित है।"
+      ],
+      [
+        "03 · दो स्वतंत्र पक्ष",
+        "पहला पक्ष 10 मिमी लंबा और दूसरा 25 मिमी है।. गुण आपको स्वतंत्र रूप से दोनों लंबाई को संपादित करने देता है।"
+      ],
+      [
+        "04 · लगातार fillet",
+        "R6 मिमी के साथ एक अलग ऑपरेशन राउंड एक किनारे. त्रिज्या बदलें और मूल चेहरे के बीच संक्रमण का निरीक्षण करें।"
+      ],
+      [
+        "05 · परिवर्तनीय fillet",
+        "त्रिज्या चयनित किनारे के साथ R3 से R8 मिमी तक रैखिक रूप से बदलता रहता है. प्रारंभिक वर्टेक्स और समापन बिंदु मूल्यों का निरीक्षण करें।"
+      ],
+      [
+        "06 · असमान chamfer",
+        "दो चम्फर दूरी 4 और 8 मिमी है. उन्हें एक पट्टिका की परिपत्र प्रोफ़ाइल के साथ तुलना करें।"
+      ],
+      [
+        "07 · एक घुमावदार पथ के साथ स्वीप",
+        "एक परिपत्र R6 मिमी प्रोफ़ाइल दो 40 मिमी खंडों का अनुसरण करता है जो एक स्पर्शरेखा R30 मिमी क्वार्टर-सर्कल से जुड़ जाता है. पथ एक संपादन योग्य मूल वक्र है।"
+      ],
+      [
+        "08 · तीन-धारा ब्लेंड",
+        "R20, R12 और R20 मिमी के सर्किल 0, 35 और 70 मिमी ऊंचाई पर झूठ बोलते हैं. अनुभागों के बीच आकार में बदलाव; मध्य प्रोफ़ाइल को बदल दें और स्वीप के साथ परिणाम की तुलना करें।"
+      ],
+      [
+        "09 · वक्र-नेटवर्क कटोरा",
+        "सामान्य सतह 100 × 80 मिमी अंडाकार परिधि और दो क्रॉसिंग गाइड स्केच का उपयोग करती है. इसकी गहराई 15 मिमी है. दूसरी तालिका में दोनों स्केच खोलें और 18 मिमी गहराई प्राप्त करने के लिए अपने मध्य नियंत्रण बिंदुओं को 30 से 36 मिमी तक बदल दें. वक्र अपने चौराहे को साझा करना चाहिए; परिणाम एक तेज अपैक्स के बिना चिकनी है. यह उदाहरण मोटाई के बिना एक सतह है।"
+      ],
+      [
+        "10 · fillets और chamfer — मूल परीक्षण",
+        "मूल CUBES-FILLETS परीक्षण भाग कई उत्तरदायित्व fillets और एक chamfer जोड़ती है. प्रत्येक ऑपरेशन और उनके आदेश का निरीक्षण करने के लिए अपने इतिहास का विस्तार करें. संपादन से पहले अपनी खुद की प्रतिलिपि सहेजें।"
+      ]
+    ]
   }
 }

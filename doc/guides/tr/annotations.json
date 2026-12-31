@@ -1,0 +1,404 @@
+{
+  "sketch": {
+    "image": "sketch.png",
+    "alt": "ZIMA-CAD Sketcher bir çemberi 9 mm yarılık bir boyutla gösterir, geometri ağacı, görüş kontrolleri ve OK ve İptal eylemleri.",
+    "markers": [
+      {
+        "x": 63.3,
+        "y": 49.9,
+        "title": "Circle and center",
+        "body": "Beyaz daire çizilmiş eğri. Beyaz merkezi noktası, daha düşük soldaki kahverengi çizik kökenlin ayrıdır."
+      },
+      {
+        "x": 77.1,
+        "y": 48.7,
+        "title": "Yarıyı Hazırlayın",
+        "body": "Gösterilmiş R9mm boyutunu değer editörünü açmak için tıklayın. Aynı yarı boyutu, ağaçtaki Boyutlar altında listelenir."
+      },
+      {
+        "x": 92.9,
+        "y": 40.1,
+        "title": "Çizime normal görün",
+        "body": "Normal görüş, kamerayı Sketch uçağı ile uyumlulaştırıyor. İki sonraki kontroller hem Flip'u okudu: ilk anahtarlar ön / geri, ikincisi 90° adımda görünümü döndürür."
+      },
+      {
+        "x": 91.5,
+        "y": 27.8,
+        "title": "Düzenlemeyi bitirin",
+        "body": "OK, Sketch editing. Bir gömülü Sketch, taslağını kendi işlem özelliklerine döndürür ve bu da onay onayına ihtiyaç duyar. Bu seansın düzenlemelerini aşağıda iptal edin."
+      }
+    ]
+  },
+  "feature": {
+    "image": "feature.png",
+    "alt": "Boş yerleştirme referansları ile birlikte ZIMA-CAD Özel Özellikler, XY uçak, Sketch, Add and Subtract ve OK ve Cancel.",
+    "markers": [
+      {
+        "x": 26.62,
+        "y": 17.7,
+        "title": "Konum",
+        "body": "Form geometri seçimi için referans alanına tıklayın. Aynı sıradaki göz ayrı bir denetim kontrolü. Bu yakalamanın yerleştirme referansı girilmedi."
+      },
+      {
+        "x": 87.41,
+        "y": 49.85,
+        "title": "Profili tanımlamak",
+        "body": "Özel profili düzenlemek için Sketch'i tıklayın. XY şu anda sol kontrollerde seçilir; uçak dengelemesi 0,000 mm okur."
+      },
+      {
+        "x": 41.01,
+        "y": 63.06,
+        "title": "Malzeme operasyonu seçin",
+        "body": "Ekle malzeme ekliyor; Subtract onu kaldırır. Ekle burada, vücut ile sonuç türü olarak seçilir."
+      },
+      {
+        "x": 75.9,
+        "y": 97.96,
+        "title": "Tamamlanan tanımı doğrulayın",
+        "body": "Profili ve sınırları tanımlamaktan sonra, özelliği doğrulamak ve hesaplamak için OK'e tıklayın. Beklenmeyen diyalog değişiklikleri iptal etcards the waiting dialog changes. Yakalama, ilk diyaloğu gösteriyor, tamamlanmamış bir sağlam değil."
+      }
+    ]
+  },
+  "fillet-chamfer": {
+    "image": "fillet-chamfer.png",
+    "alt": "ZIMA-CAD Katı Ayırt Özellikleri 1 mm sabit bir yarıçapla, üç seçilmiş giriş-body kenarlar ve onların cyan tel geri bildirimleri.",
+    "markers": [
+      {
+        "x": 80,
+        "y": 13.9,
+        "title": "Yarıyı ayarlayın",
+        "body": "Edit Radius R, dolgun yarıyı kurmak için. Gösterilen tanım, Constant tipi ve 1.000 mm'nin bir yarıçapını kullanır."
+      },
+      {
+        "x": 60.5,
+        "y": 33.1,
+        "title": "Bir kenar referansı ekle",
+        "body": "Click Select reference, sonra görüşteki bir giriş kenarını seçin. Üç referans zaten listelenir; her kırmızı haç, ilgili liste öğesini kaldırır."
+      },
+      {
+        "x": 48,
+        "y": 68,
+        "title": "Seçilmiş kenarları kontrol edin",
+        "body": "Cyan tel geri bildirimler, seçilen kenarları gerçek giriş bölümünde tanımlar. Diyalog hala açık, bu yüzden bu görüş, son dolum sonucu olarak okunmamalı."
+      },
+      {
+        "x": 90.5,
+        "y": 44.9,
+        "title": "Hesaplama ve doğrulama",
+        "body": "Beklemek için OK'i hesaplamak ve doğrulamak için tıklayın. Cancel, değişiklikleri taahhüt etmeden diyaloğu kapatır."
+      }
+    ]
+  },
+  "sheet-metal": {
+    "image": "sheet-metal.png",
+    "alt": "ZIMA-CAD Sheet Metal çalışma alanı, bir havalandırma açılışı ile bir sayfa gösterir, vücut tarihi ve plaka-metal komut aracıbar.",
+    "markers": [
+      {
+        "x": 82,
+        "y": 11.7,
+        "title": "Open Sheet Metal araçları",
+        "body": "Form-metal komut setini göstermek için Click Sheet Metal. Bu yakalamada seçilir; sağ el aletibar, Bend, Profil ve Form içerir."
+      },
+      {
+        "x": 5.3,
+        "y": 22.1,
+        "title": "Vücut tarihini okuyun",
+        "body": "Yeşil B01 sıra aktif Vücut Tanımladı. Tarihi F01, onun Sketch S01 ve daha sonra açılış oluşturan operasyonu içeriyor."
+      },
+      {
+        "x": 52.5,
+        "y": 57.6,
+        "title": "Oluşturulan geometriyi hayal edin",
+        "body": "Dar yükseltilmiş açılış, hesaplanan formasyon sonucu. Çevredeki kahverengi uçaklar ve renkli axes, görüntülenen vücut kökenine ait."
+      },
+      {
+        "x": 92,
+        "y": 51.1,
+        "title": "Ortaya çıkan kontrolleri bulun",
+        "body": "Unbend, açık komutdur. Bend Back doğrudan aşağıda, DXF ihracat tarafından takip ediliyor. Bu yakalama, katlanmış modeli gösterir, ihraç edilmiş bir düz model değil."
+      }
+    ]
+  },
+  "fem": {
+    "image": "fem.png",
+    "alt": "ZIMA-CAD FEM bir örgülü çubuk, aktif Body B2, kısıtlama C1, güç C2 = 100 N ve MPa'da bir von Mises stres ölçeği gösterir.",
+    "markers": [
+      {
+        "x": 5.2,
+        "y": 27.5,
+        "title": "Analiz tanımını okuyun",
+        "body": "B2 aktif analiz organı ve B1 onun kaynağı. B2 altındaki ağaç, C1'i ve C2'yi kısıtlamaktadır."
+      },
+      {
+        "x": 53.6,
+        "y": 33.8,
+        "title": "Yükler ve kısıtlamalar",
+        "body": "Sarı işaretleyiciler C2 = 100 N ve kısıtlama C1'i UX=0, UY=0, UZ=0. Bunlar bu lineer-statik örnekteki yükler ve kısıtlamalardır."
+      },
+      {
+        "x": 81,
+        "y": 30.5,
+        "title": "Sonuç ölçeklerini okuyun",
+        "body": "Von Mises stresi [MPa] efsanesi element-average stres gösteriyor. Blue, alt sonunu ve kırmızıyı üst sonu işaret eder; görüntülenen maksimum yaklaşık 0.93978 MPa'dır."
+      },
+      {
+        "x": 94,
+        "y": 50.8,
+        "title": "Sonuç bir görüntü seçin",
+        "body": "Sağ tarafta (mm) veya Von Mises stresi [MPa] seçin. Göster deformasyon toggles sonuç görünürlük. Daha düşük sol etiketi magnification ×1 ve statik bir sonuç rapor eder."
+      }
+    ]
+  },
+  "cam": {
+    "image": "cam.png",
+    "alt": "ZIMA-CAD Genric NC programı seçilmiş bir lineer hareketle, hareket adım kontrolleri, stoklamaları ve bir iş parçası üzerinde ilgili araç pozisyonuyla denetimlenir.",
+    "markers": [
+      {
+        "x": 75.8,
+        "y": 22.3,
+        "title": "Bir hareket seçin",
+        "body": "Aracı pozisyonunu göstermek için bir hareket çizgisine tıklayın. Row 8, LINEAR X0 Y-2 Z2, burada seçilir. Başlık bunu kontrol posta işlemleri gerektiren genel NC olarak tanımlar."
+      },
+      {
+        "x": 66.7,
+        "y": 41.8,
+        "title": "Program üzerinden adım",
+        "body": "Sonraki hareket ve önceki hareket hareketleri hareketler arasında hareket eder. Doğru interpolateseleri, seçilen hareket içindeki araç pozisyonuna kaydırır; tüm programı taramaz."
+      },
+      {
+        "x": 57.7,
+        "y": 44.6,
+        "title": "Show hesaplanan kalan hisse senedi",
+        "body": "Toggle Show, hesaplanan kalan stokları denetlemek için kalan hisseleri hesapladı. Kutu bu ekran görüntüsünde kontrol edilmez."
+      },
+      {
+        "x": 51.7,
+        "y": 45.6,
+        "title": "Programı görüşe yeniden davet edin",
+        "body": "Model görüşü, seçilen program hareketinde iş parçasının üzerindeki görüntülenen aracı yerleştirir.The model view places the displayed tool over the work partition at the selected program action. Bu görüşe devam edin ve seçilen NC sırayı yolu kontrol ederken birlikte tutun."
+      }
+    ]
+  },
+  "getting-started": {
+    "image": "getting-started.png",
+    "alt": "ZIMA-CAD Bölümle Yeni Doküman dialog, isim modeli, Modelleme ortamı ve OK.",
+    "markers": [
+      {
+        "x": 60.3,
+        "y": 17.7,
+        "title": "Belge Adı",
+        "body": "Enter File name in File name. Bu örnek model kullanıyor, kullanıcı tanımlı bir isim."
+      },
+      {
+        "x": 15.2,
+        "y": 29.7,
+        "title": "Bir Bölüm seçin",
+        "body": "Bir Part belgesi için bir bölüm seçin. Meclis bir Assembly yaratır ve bir çizim yaratır; radyo düğmeleri aşağıdadır."
+      },
+      {
+        "x": 73.3,
+        "y": 30.2,
+        "title": "Bölüm ortamını seçin",
+        "body": "Bölüm dışındaki bölüm ortamını seçin. Modelleme burada sıradan Bölüm modellemesi için seçilir."
+      },
+      {
+        "x": 68.2,
+        "y": 94.7,
+        "title": "Seçilen belgeyi oluşturun",
+        "body": "Adı kontrol ettikten sonra OK'e tıklayın, belge türü ve çevre. Bu ekran, bir belge oluşturulduktan önce yaratım dialogunu gösterir."
+      }
+    ]
+  },
+  "sweep": {
+    "image": "sweep.png",
+    "alt": "ZIMA-CAD ilk 2D Sweep Properties dialog with XY seçilmiş, Path Sketch düğmesine, iki profil istasyonları ve boş yerleştirme referansları.",
+    "markers": [
+      {
+        "x": 3.18,
+        "y": 51.6,
+        "title": "Yol uçağı seçin",
+        "body": "XY, XZ veya YZ'ü yol çizen konteyner uçağı seçmek için tıklayın. XY bu yakalamada seçilir."
+      },
+      {
+        "x": 92.06,
+        "y": 51.66,
+        "title": "Yolun çizilmesini Tanımlayın",
+        "body": "Click Pathgraph... süpürücü yolu düzenlemek için. Yukarıdaki yerleştirme referans tablosu bu ilk tanımda boş."
+      },
+      {
+        "x": 42.56,
+        "y": 65.01,
+        "title": "Define istasyonu profilleri",
+        "body": "Profilini düzenlemek için istasyondaki Sketch'e tıklayın. İlk satır 1 – başlangıç ve ikincisi 1 - son. Her ikisi de şu anda ilk profili ilk profilde doldurunuz."
+      },
+      {
+        "x": 77.59,
+        "y": 97.79,
+        "title": "Tam bir süpürücü onaylayın",
+        "body": "Yolu ve gerekli profilleri tanımlamadan sonra, süpürücüyü doğrulamak ve hesaplamak için OK'e tıklayın. Cancel discards bekleme değişiklikleri. Bu yakalama kontrolleri yapılandırıyor, hesaplanmış bir süpürme sonucu değil."
+      }
+    ]
+  },
+  "assembly": {
+    "image": "assembly.png",
+    "alt": "Bir Assembly'de ZIMA-CAD Bitirme Özellikleri, bir kaynak bölümü gösterir, sıfır dengelemede üç çift kök uçağı, bağımsız denetim gözleri ve geri kalan özgürlük derecelerini gösterir.",
+    "markers": [
+      {
+        "x": 58.5,
+        "y": 8.0,
+        "title": "Kaynağı kontrol edin",
+        "body": "Kaynak alanı, bu olay kaynağının kaynağı olarak bileşen-reference .prtz'i tanımlar. Meclis ağacı bu bölümün iki olayı içerir."
+      },
+      {
+        "x": 57.7,
+        "y": 23.8,
+        "title": "Yerleştirme çiftlerini okuyun",
+        "body": "Bu bölüm ve Hedef sütunları, bileşeni ve hedef referanslarını eşleştirir. XY, YZ ve XZ burada eşleştirilir, her biri Face type ve 0,000 mm dengeleme ile."
+      },
+      {
+        "x": 89.7,
+        "y": 23.8,
+        "title": "Her referans bağımsız olarak",
+        "body": "Parça referansını incelemek için göz gösterin veya hedef referansı denetlemek için gösteri hedefi altındaki komşu göz."
+      },
+      {
+        "x": 47.5,
+        "y": 47.6,
+        "title": "Kalan özgürlüğü kontrol edin",
+        "body": "Özgürlük derecelerini geride bırakma: 0 bu üç uçak çiftliği için kalan özgürlük derecelerini rapor etmiyor. Planlanan yerleştirmeyi doğrulamak için daha düşük OK'e tıklayın; Değişikliklerini iptal edin."
+      }
+    ]
+  },
+  "drawings": {
+    "image": "drawings.png",
+    "alt": "ZIMA-CAD Çizim View Properties, kaynak modelini gösterir, görünüm etiketi sıralarını, özel yönelimi, görünür-üst mod, 0,500 ve sayfa pozisyonunu gösterir.",
+    "markers": [
+      {
+        "x": 44.6,
+        "y": 12.1,
+        "title": "Kaynak modelini seçin",
+        "body": "Açık Kaynak, görüntü kaynağını seçmek veya bir dosyayı seçmek için tıklayın. Mevcut kaynak Çizim kaynağıdır - Yerli (generic)."
+      },
+      {
+        "x": 49.9,
+        "y": 44.6,
+        "title": "Yönelme yönelimini ayarlayın",
+        "body": "Open Standard view: bir temel görüş seçmek. Özel yönelim burada, yatay 17° ile, dikey -23° ve aşağıdaki alanlarda 31° açıyla seçilir."
+      },
+      {
+        "x": 35.8,
+        "y": 70.5,
+        "title": "Çizim ölçeklerini ayarlayın",
+        "body": "Ölçeği: Seçici Özel ve Değer 0,500, M1:2 etiketine yukarıda belirtilen. X ve Y alanları aşağıdaki pozisyonda, milimetredeki sayfaya bakın."
+      },
+      {
+        "x": 83.3,
+        "y": 98.0,
+        "title": "Görünüm özelliklerini doğrulayın",
+        "body": "Görme ayarlarını doğrulamak için OK'e tıklayın veya değişiklikleri iptal etmek için. Bu yakalama, görüş tanımı dialogunu gösterir; Projelenmiş sayfa geometrisi ekran görüntüsü dışındadır."
+      }
+    ]
+  },
+  "render": {
+    "image": "render.png",
+    "alt": "ZIMA-CAD Bir Maske Vücuttaki Özellikler, ağacın seçilmiş ışığını gösterir, yerleştirme kontrolleri, beyaz renkli, 1000 lm luminous flux ve 45 derecelik bir sahneyle birlikte 7-8.",
+    "markers": [
+      {
+        "x": 8.1,
+        "y": 29.3,
+        "title": "Sahne ışığını tanımlayın",
+        "body": "Spotlight 1, Camera 1 ve Sun 1'in yanında Render Body 1 olarak seçilir. Açık Özellikler duruşu düzenler."
+      },
+      {
+        "x": 76.6,
+        "y": 48.2,
+        "title": "Renkli ve aydınlatıcı flux",
+        "body": "Edit Color (#RGGBB) ışık rengi ve aydınlatıcı flux için Luminous güç için. Bu örnek #ffffffff ve 1000 lm'i kullanarak, Işık kontrol etti."
+      },
+      {
+        "x": 76.0,
+        "y": 53.6,
+        "title": "Kapıyı ayarlayın",
+        "body": "Kone açısını değiştirmek için Edit Cone açısı; burada 45° okur. Işık ikizi 5 mm ve Edge yumuşaklık komşu alanlarda 0,25."
+      },
+      {
+        "x": 51.6,
+        "y": 60.7,
+        "title": "Sahneye ışık to the scene",
+        "body": "Model görünümündeki cyan cone, görünüşe göre. View'da göster işaretleyici, dialogda kontrol edilir. Bekleyen ışık ayarlarını doğrulamak için alttaki OK'e tıklayın."
+      }
+    ]
+  },
+  "file-manager": {
+    "image": "file-manager.png",
+    "alt": "P-102 ile Folder ağacı, ağacın altında seçilmiş ve kataloglar.",
+    "markers": [
+      {
+        "x": 24,
+        "y": 5,
+        "title": "Çalışma rehberi",
+        "body": "Ev seni eve döndürür. Bir ok ile klasör, çalışma rehberiniz olarak görüntülenen dizinini ayarlar."
+      },
+      {
+        "x": 21,
+        "y": 33,
+        "title": "Bir klasör seçin",
+        "body": "İçeriklerini görmek için P-102 tıklayın. Son başlık ikonu tam kaynağı geri döndürür ve çalışma dizinini seçer."
+      },
+      {
+        "x": 21,
+        "y": 90,
+        "title": "Kataloglar",
+        "body": "Ağacın altındaki listeyi çöker veya genişletin."
+      }
+    ]
+  },
+  "ai-console": {
+    "image": "ai-console.png",
+    "alt": "Codex'i gösteren Konsol, onay modu, dictation ve mesaj alanı.",
+    "markers": [
+      {
+        "x": 18,
+        "y": 58,
+        "title": "Bağlantı ve izinler",
+        "body": "Codex ve AI ayarlarında bir izin modu seçin. Connect ve sağlayıcıyı kontrol edin. Varsayılan olarak, her değişikliği onaylayın."
+      },
+      {
+        "x": 72.5,
+        "y": 67,
+        "title": "Dictation",
+        "body": "Yerel fıstık ve bir model yapılandırın, sonra başlayın ve dictation durdurun. Belgeyi göndermeden önce gönderin. Kayıt 90 saniye sonra durur."
+      },
+      {
+        "x": 81,
+        "y": 67,
+        "title": "Geometrik referanslar",
+        "body": "Bir Bölüm veya Assembly'de, seçin **3D'de nokta**. Doğru giriş adaylara ve bir tane seçmek için sol tıkla. Tekrar 16 referansa kadar."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "image": "assembly-fem.png",
+    "alt": "Tank Body B-01 ile FEM özellikleri, ikinci bir bütün bölüm ve bir çift.",
+    "markers": [
+      {
+        "x": 42,
+        "y": 15,
+        "title": "Seçim kapsamı",
+        "body": "Bir sonraki seçim için tüm bir bölüm olayı veya tek bir sonuçlanmış vücut seçin. Ağaçtaki veya View'daki amaçlanan olayları seçin."
+      },
+      {
+        "x": 42,
+        "y": 26,
+        "title": "Kaynaklar ve malzeme",
+        "body": "Her satır göz ile göz ardı edilir. Bütün bir bölüm gizli, rahatsız edici olmayan Bodies içerir. Consumed Boolean girişleri sadece sonuç üzerinden sayılıyor. Bölüm materyali tedarik eder."
+      },
+      {
+        "x": 44,
+        "y": 64,
+        "title": "Yük transferi",
+        "body": "Bir bağlantı ekleyin ve iki Bodies bir yüzey paylaşıyor. Yerleşim veya kenar temas tek başına yük devretemez."
+      }
+    ]
+  }
+}

@@ -34,6 +34,10 @@ www/**/*.mp4 -text
 # Website-only recordings remain in Git and on the public server.
 # Keep the signed portable ZIP below the updater's 2 GiB limit.
 www/0250-videos/media/*.mp4 -text export-ignore
+# The portable runtime ships rendered guides. Keep their editable inputs
+# and native screenshots in the source archive, without a second rendered copy.
+www/0300-documentation/images/** export-ignore
+www/0300-documentation/**/index_*.html export-ignore
 www/**/*.webm -text
 www/**/*.prtz -text -diff -whitespace
 www/**/*.asmz -text -diff -whitespace

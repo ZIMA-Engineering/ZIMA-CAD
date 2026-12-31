@@ -215,5 +215,284 @@
       "La regione fissa rimane in posizione. L’estremità mobile mantiene la sua forma. La zona flessibile intermedia si deforma. Una variazione negativa comprime la molla, una positiva la allunga. Lo zero corrisponde alla posizione nominale definita, che può includere un precarico.",
       "Per scegliere i parametri della tabella di famiglia, fai clic su Flessibilità e seleziona il limite inferiore o superiore nella vista. La tabella controlla i valori di un’unica definizione condivisa. Usa Salva con nome per le prove."
     ]
+  },
+  "es": {
+    "title": "Primaveras: extremos rígidos y de movimiento",
+    "intro": "Cinco ejemplos editables con flexibilidad configurada. Demostran el movimiento de la Ensamblaje y apoyan la enseñanza; no calculan la fuerza, el estrés o la vida fatiga.",
+    "items": [
+      [
+        "Primavera de compresión — dos bordes planos",
+        "Diámetro de la bobina 20 mm, diámetro del alambre 2 mm, separación nominal de la planta 40 mm. Ambos bordes hacen referencia a los extremos del eje. Rango de cambio de longitud −15 a 0 mm."
+      ],
+      [
+        "Manantial de extensión - ojos de alambre centrados",
+        "Altura de la bobina diámetro 8 mm, diámetro del alambre 1 mm, altura de la bobina 36 mm. Las transiciones espaciales conectan las bobinas a los ojos cuyo ápice se encuentra sobre el eje de primavera. Rango de cambio de longitud 0 a +15 mm."
+      ],
+      [
+        "Manantiales de hoja - regiones del extremo rígido",
+        "Hoja flexible 100 × 20 × 2 mm con dos extremos rígidos. Ángulo inclinado −30° a +30° en relación con la posición nominal. Se dobla en el plano XZ, a través del espesor de la hoja. Arrastre el deslizador púrpura para desviar el extremo por hasta ±25.59 mm."
+      ],
+      [
+        "Espiral plana con extremos doblados",
+        "La tira de 0,6 × 5 mm tiene 41⁄4 giros en un tono radial de 3 mm. En la vista de flexibilidad, girar el extremo interior de −45° a +45°. El extremo exterior permanece fijo. Use Straighten para ver la tira recta."
+      ],
+      [
+        "Eje rígido con dos fuentes de hoja",
+        "Mantenga los tres archivos juntos. Abrir el montaje y elegir Mecanismos → Suspensión → Jugador → Iniciar. El eje viaja a +20, −12 y 0 mm a su vez. Los centros de primavera siguen el eje mientras que los cuatro extremos se deslizan a lo largo de una altura constante. Editar viaje y tiempo en el programa Motion."
+      ]
+    ],
+    "instructions": [
+      "Abrir un modelo y comenzar Vista previa desde el menú contextual de flexibilidad. Arrastre su punto final; Escape restaura la posición nominal. Inspeccione apegos, regiones y límites en propiedades de flexibilidad.",
+      "La región fija permanece en su lugar. La región rígida en movimiento sigue el final sin cambiar su propia forma. La región flexible entre ellos deforma. Un cambio de longitud negativo comprime y un cambio positivo se extiende; cero es la posición nominal autorizada, que puede ser precargada.",
+      "Al seleccionar los parámetros de la tabla familiar, haga clic en Flexibilidad y seleccione el límite inferior o superior mostrado en la vista. Una única definición de flexibilidad sigue siendo compartida; la tabla controla sus valores. Use Save As para sus propios experimentos."
+    ]
+  },
+  "pt": {
+    "title": "Molas: movimento e extremidades rígidas",
+    "intro": "Cinco exemplos editáveis com flexibilidade configurada. Eles demonstram moção de montagem e apoiam o ensino, não calculam força, estresse ou fadiga.",
+    "items": [
+      [
+        "Mola de compressão - dois cortes planos",
+        "Diâmetro central da bobina 20 mm, diâmetro do fio 2 mm, separação nominal dos assentos 40 mm. Ambas as guarnições referenciam os objetivos do eixo. Alcance de mudança de comprimento -15 a 0 mm."
+      ],
+      [
+        "Mola de extensão - olhos de arame centrados",
+        "Diâmetro central da bobina 8 mm, diâmetro do fio 1 mm, altura da bobina 36 mm. Transições espaciais conectam as bobinas aos olhos cujo ápice está sobre o eixo da mola. Alcance de mudança de comprimento 0 a +15 mm."
+      ],
+      [
+        "Primavera de folhas, regiões rígidas do final",
+        "Folha flexível 100 × 20 × 2 mm com duas extremidades rígidas. Ângulo de inclinação -30° a +30° em relação à posição nominal. Ele se dobra no plano XZ, através da espessura das folhas. Arraste a barra roxa para desviar a extremidade até ±25,59 mm."
+      ],
+      [
+        "Espirais planas com pontas dobradas",
+        "A faixa de 0,6 × 5 mm tem 41⁄4 voltas em um passo radial de 3 mm. Na pré-visualização da flexibilidade, gire a extremidade interna de −45° a +45°. A extremidade externa fica fixa. Use Straighten para ver a faixa reta."
+      ],
+      [
+        "Eixo rígido com duas molas de folhas",
+        "Mantenha todos os três arquivos juntos. Abra a montagem e escolha Mecanismos → Suspensão → Jogador → Iniciar. O eixo viaja para +20, -12 e 0 mm por sua vez. Os centros de mola seguem o eixo enquanto as quatro pontas deslizam longitudinalmente em uma altura constante. Editar viagem e cronometragem no programa Motion."
+      ]
+    ],
+    "instructions": [
+      "Abra um modelo e comece a visualização do menu de contexto Flexibilidade. Arraste seu ponto final, Escape restaura a posição nominal. Inspecione anexos, regiões e limites em propriedades de flexibilidade.",
+      "A região fixa fica no lugar. A região rígida em movimento segue o fim sem mudar sua própria forma. A região flexível entre eles se deforma. Uma mudança de comprimento negativa se comprime e uma mudança positiva se estende; zero é a posição nominal de autoria, que pode ser pré-carregada.",
+      "Ao selecionar os parâmetros da Tabela Família, clique em Flexibilidade e escolha o limite inferior ou superior exibido na Vista. Uma única definição de flexibilidade permanece compartilhada, a tabela controla seus valores. Use Save As para seus próprios experimentos."
+    ]
+  },
+  "ja": {
+    "title": "ばね: 動きおよび堅い端",
+    "intro": "構成された柔軟性の5つの編集可能な例. アセンブリの動きを実証し、教えをサポートする;彼らは力、ストレス、疲労の命を計算しません。",
+    "items": [
+      [
+        "圧縮ばね — 2 つの平らなトリム",
+        "コイルの中心線の直径 20のmmのワイヤー直径2のmmのわずかな座席平面の分離40のmm. どちらのトリムは、軸エンドポイントを参照します. 長さ変化範囲 − 15〜0 mm"
+      ],
+      [
+        "延長ばね — 中心線の目",
+        "コイルの中心線の直径 8のmm、ワイヤー直径1のmmのコイルの高さ36のmm. 空間トランジションは、コイルをスプリング軸上に抱える目に接続します。. 長さ変化範囲 0〜+15 mm。"
+      ],
+      [
+        "葉のばね — 硬いエンドリージョン",
+        "適用範囲が広い葉 2つの堅い端が付いている100の× 20の× 2つのmm. 曲げ角度 -30°〜+30°公称位置に相対. XZ面に曲げ、葉厚で曲げる. パープルスライダをドラッグして、最大±25.59 mmの端を抜く。"
+      ],
+      [
+        "曲がった端が付いている平らな螺線形",
+        "0.6×5mmのストリップは3つのmmの放射状ピッチで41⁄4回転を備えています. フレキシブルプレビューでは、内側の端を-45°から+45°に回転させます。. 外側の端は固定されています. ストレートストリップを見るためにStraightenを使用してください。"
+      ],
+      [
+        "2つの葉のばねが付いている堅い車軸",
+        "3つのファイルを一緒に保存する. アセンブリを開き、機構→サスペンション→プレーヤー→スタートを選択します. 軸線は+20、- 12および0mmに回転します. スプリングセンターは、すべての4つの端が一定の高さで縦方向にスライドしながら車軸に沿っています. モーションプログラムで旅行とタイミングを編集します。"
+      ]
+    ],
+    "instructions": [
+      "モデルを開き、柔軟性のコンテキストメニューからプレビューを開始します. エンドポイントをドラッグします。 Escape はわずかな位置を復元します. Flexibility プロパティの添付ファイル、領域、制限を点検します。",
+      "固定領域は所定の位置にとどまります. 動きの堅い区域は自身の形を変えないで端を従います. それら間の柔軟な領域が変形する. 否定的な長さの変更は圧縮し、肯定的な変更は伸びます;ゼロは許可されたわずかな位置です、そして荷を積むかもしれません。",
+      "ファミリーテーブルのパラメーターを選択するときは、Flexibility をクリックし、表示された下限または上限を View で選択します。. 単一の柔軟性の定義は共有されます;テーブルは値を制御します. 自分の実験のために保存してください。"
+    ]
+  },
+  "ar": {
+    "title": "الربيع: الحركة والغايات الجامدة",
+    "intro": "خمسة أمثلة قابلة للتجزئة مع المرونة. فهي تدل على اقتراح التجميع ودعمها للتعليم؛ وهي لا تحسب القوة أو الإجهاد أو الحياة البشعة.",
+    "items": [
+      [
+        "ربيع الضغط - تريمز مسطحة",
+        "مقطورة خط أساس الفحم 20 مم، قطر سلكي 2 ملم، انفصال خطة الجلوس الاسمية 40 ملم. الثلثان يشيران إلى نقطة النهاية. المدى المطوّل - 15 إلى 0 مم."
+      ],
+      [
+        "الربيع الممتد - العيون اللاسلكية المركزة",
+        "مقطورة خط الأساس المكشوف 8 مم، قطر سلكي 1 ملم، طول الفحم 36 مم. التحولات المكانية تربط بين المكعبات والعيون التي تقع على محور الربيع. يتراوح التبادل بين صفر و15 ملم."
+      ],
+      [
+        "ربيع ليف - المناطق النهائية المتشددة",
+        "ورقة مرنة × 100 × 20 / 2 ملم مع نهايتين صلبتين. زاوية الميل - 30 درجة إلى +30 درجة مقارنة بالموقع الاسمي. انها تنحني في طائرة XZ من خلال سميك الورقة. اسحبي المزلاج الأرجواني لتفضح النهاية حتى 25.59 ملم"
+      ],
+      [
+        "حلق دائري مع النحلة",
+        "0.6 × 5 ملم تدور 4.5 في ملعب نصف قطره 3 ملم. في استعراض المرونة، تناوب النهاية الداخلية من 45 درجة إلى +45 درجة. النهاية الخارجية تبقى ثابتة. إستخدم (ستراين) لرؤية الشريط المستقيم"
+      ],
+      [
+        "فأس ريجيد مع ربيعين لورقة",
+        "أبقوا جميع الملفات الثلاثة معاً. افتحوا التجمع و اختاروا الآليات. يسافر الأكسل إلى +20، 12 و 0 مم في المقابل. مراكز الربيع تتابع المحور بينما تنزلق الأربعة طولاً في إرتفاع مستمر. سفر (إديت) وتوقيت برنامج الحركة"
+      ]
+    ],
+    "instructions": [
+      "افتحي نموذجاً وابدأي العرض من قائمة السياقات. رسم نقطة النهاية؛ Escape يعيد الوضع الاسمي. التفتيش على الملحقات والمناطق والحدود في خصائص المرونة.",
+      "المنطقة الثابتة تبقى في مكانها. المنطقة المتحركة المتشددة تتبع النهاية دون تغيير شكلها الخاص. المنطقة المرنة بينهما تشوهات. ويمتد الإجهاد الناتج عن التغيير السلبي والتغير الإيجابي؛ صفر هو الموقف الاسمي الذي صدر به، والذي يمكن تحميله مسبقا.",
+      "عند اختيار بارامترات جدول الأسرة، نقر المرونة واختيار الحد الأدنى أو الأعلى المظهر في الفيو. ولا يزال هناك تعريف وحيد للتقلب؛ ويتحكم الجدول في قيمه. إستخدموا الإنقاذ من أجل تجاربكم الخاصة"
+    ]
+  },
+  "fa": {
+    "title": "اسپرینگز: حرکت و پایان سخت",
+    "intro": "پنج نمونه قابل ویرایش با انعطاف پذیری پیکربندی شده. آنها حرکت و آموزش مونتاژ را نشان می دهند؛ آنها قدرت، استرس یا خستگی زندگی را محاسبه نمی کنند.",
+    "items": [
+      [
+        "بهار فشرده سازی - دو برش مسطح",
+        "قطر مرکز کویل 20 میلی متر، قطر سیم 2 میلی متری، تقسیم صندلی اسمی 40 میلی متر. هر دو برش به نقاط انتهایی محور اشاره می کنند. محدوده تغییر طولانی – ۱۵ تا ۰ میلی متر"
+      ],
+      [
+        "فصل بهار - چشم های سیم مرکزی",
+        "قطر مرکز کویل 8 میلیمتر، قطر سیم 1 میلی متر، ارتفاع کویل 36 میلی متر. انتقال فضایی کویل ها را به چشم هایی متصل می کند که apex در محور بهار قرار دارد. محدوده تغییر طولانی 0 تا + 15 میلی متر"
+      ],
+      [
+        "بهار - مناطق سخت پایان",
+        "برگ انعطاف پذیر 100 × 20 × 2 میلی متر با دو انتهای سفت. زاویه خم - 30 درجه به +30 درجه نسبت به موقعیت اسمی. در هواپیمای XZ خم می شود، از طریق ضخامت برگ. نوار لغزنده بنفش را بکشید تا پایان را تا ± 25.59 میلی متر کاهش دهید."
+      ],
+      [
+        "مارپیچ تخت با انتهای خم",
+        "نوار 0.5 × 5 میلی متری دارای 41⁄4 چرخش در یک زمین شعاعی 3 میلیمتری است. در پیش نمایش انعطاف پذیری، انتهای داخلی را از 45 درجه به +45° چرخش دهید. پایان بیرونی ثابت باقی می ماند. استفاده از راست برای دیدن نوار مستقیم."
+      ],
+      [
+        "محور سفت و سخت با دو چشمه برگ",
+        "هر سه فایل را با هم نگه دارید. باز کردن مونتاژ و انتخاب مکانیسم ها - تعلیق بازیکن. محور به + 20، -12 و 0 میلی متر به نوبه خود سفر می کند. مراکز بهار محور را دنبال می کنند در حالی که هر چهار به طول اسلاید در ارتفاع ثابت پایان می دهند. سفر و زمان بندی در برنامه حرکت"
+      ]
+    ],
+    "instructions": [
+      "باز کردن یک مدل و شروع Preview از منوی متن انعطاف پذیر. نقطه پایانی آن را بکشید؛ Escape موقعیت اسمی را بازگرداند. بررسی وابستگی ها، مناطق و محدودیت ها در خواص انعطاف پذیر",
+      "منطقه ثابت در جای خود باقی می ماند. منطقه سخت متحرک بدون تغییر شکل خود پایان را دنبال می کند. منطقه انعطاف پذیر بین آنها. یک تغییر طول منفی و تغییرات مثبت گسترش می یابد؛ صفر موقعیت اسمی مجاز است که ممکن است از پیش بارگذاری شود.",
+      "هنگام انتخاب پارامترهای جدول خانواده، انعطاف پذیری را کلیک کنید و محدودیت پایین یا بالای نمایش در View را انتخاب کنید. یک تعریف انعطاف پذیری واحد به اشتراک گذاشته می شود؛ جدول ارزش های خود را کنترل می کند. از Save as برای آزمایش های خود استفاده کنید."
+    ]
+  },
+  "zh": {
+    "title": "泉水:运动和刚性端口",
+    "intro": "5 个可编辑且配置了灵活性的示例. 它们显示装配体运动和支持教学;它们不计算力量、压力或疲劳的生活。",
+    "items": [
+      [
+        "压缩弹簧——两个平面修剪",
+        "焦油中线直径20毫米,线直径2毫米,额定座机分离40毫米. 两条线都引用轴的终点. 长度变化范围为−15至0毫米。"
+      ],
+      [
+        "延伸弹簧——中线眼",
+        "焦油中线直径8毫米,线直径1毫米,线圈高度36毫米. 空间过渡将线圈与顶端位于弹簧轴上的眼圈连接起来. 长度变化范围为0至+15毫米。"
+      ],
+      [
+        "叶泉——僵硬的终点区域",
+        "软叶100×20×2毫米,两端刚性. 相对于标点位置的弯角−30°至+30°. 它在XZ平面上弯曲 穿过叶片厚度. 拖动紫色滑轮以偏转末端,最大可达±25.59毫米."
+      ],
+      [
+        "有弯曲端的平螺旋",
+        "0.6×5毫米的条形带有41⁄4转弯,在3毫米的射线投球处. 在灵活性预览中,将内端从−45°旋转至+45°. 外端不变. 使用直线来见直线条."
+      ],
+      [
+        "硬轴,两片叶子",
+        "三个文件都放在一起. 打开组装并选择机制 ^ 暂停 → 玩家 → 开始. 轴向为+20、−12和0毫米. 弹簧中心跟随轴向,而所有四个端点都以恒定高度滑动长度. 在 Motion 程序中编辑旅行和时间."
+      ]
+    ],
+    "instructions": [
+      "打开一个模型并从灵活上下文菜单开始预览. 拖动其端点; Escape 恢复名义位置. 检查附着物,区域以及灵活性属性的限制.",
+      "固定区域保持不变. 移动的僵硬区域跟随末端而不改变自己的形状. 它们之间的灵活区域变形了. 负长度变化压缩,正变化延伸;0是作者名义位置,可能预加载.",
+      "选择“家庭表格”参数时,单击灵活性并选择视图中显示的下限或上限. 单一的灵活性定义仍然共享;表格控制其价值. 使用“保存”来进行自己的实验。"
+    ]
+  },
+  "he": {
+    "title": "ספרינגסטין: תנועה ומטרות קשיחות",
+    "intro": "5 דוגמאות ניתנות לעריכה עם תצורה של גמישות. הם מפגינים תנועה ותמיכה בהוראה; הם אינם מחשבים כוח, מתח או חיי עייפות.",
+    "items": [
+      [
+        "האביב - שתי טרימות שטוחות",
+        "קויל מרכז קוטר 20 מ\"מ, קוטר חוט 2 מ\"מ, היפרדות מטוס ישיבה נומינאלית 40 מ\"מ. שני הטריממים מתייחסים לנקודות קצה הציר. טווח שינוי אורך −15 עד 0 מ\"מ."
+      ],
+      [
+        "הרחבת האביב - עיני חוט ממוקדות",
+        "Coil מרכז קוטר 8 מ\"מ, חוט קוטר 1 מ\"מ, גובה סליל 36 מ\"מ. מעברים Spatial מחברים את סלילי העיניים אשר apex שוכב על ציר האביב. טווח שינוי אורך 0 עד +15 מ\"מ."
+      ],
+      [
+        "תגית: Hard End Zone",
+        "עלה גמיש 100 × 20 × 2 מ\"מ עם שני קצוות קשיחים. זווית בנד - 30° עד +30° יחסית למצב נומינאל. הוא מתנדנד במטוס XZ, דרך עובי עלה. הזיזו את המפרק הסגול כדי לנתק את הסוף עד ±25.59 מ\"מ."
+      ],
+      [
+        "ספירלה שטוחה עם קצות",
+        "רצועת 0.6 × 5 מ\"מ יש 41 וחצי סיבובים על מגרש קורנל של 3 מ\"מ. בתצוגה מקדימה של הגמישות, לסובב את הסוף הפנימי מ -45° עד +45°. הסוף החיצוני נשאר קבוע. השתמש ישר כדי לראות את הרצועה הישרה."
+      ],
+      [
+        "ריגיד אקסקל עם שני עלונים",
+        "שמור את כל שלושת הקבצים ביחד. פתח את ההרכבה ובחר את Mechanisms. האקל נוסע ל- +20, −12 ו-0 מ\"מ בתורו. מרכזי האביב עוקבים אחרי האקסקל, בעוד כל ארבעת הקצוות משתפפים בגובה קבוע. לערוך נסיעות ותזמון בתוכנית Motion."
+      ]
+    ],
+    "instructions": [
+      "פתח מודל והתחל Preview מתפריט ההקשר של Flexibility. דרגו את נקודת הקצה שלו: Escape מחזירה את עמדת הדומיניאל. קבצים מצורפים, אזורים ומגבלות בתכונות גמישות.",
+      "האזור הקבוע נשאר במקום. האזור הנוקשה נע אחרי הסוף מבלי לשנות את צורתו. האזור הגמיש ביניהם Deforms. אורך שלילי שינוי דחוסים ושינוי חיובי משתרע; אפס הוא המיקום nominal המסופר, אשר עשוי להיות preloaded.",
+      "בעת בחירת הפרמטרים של שולחן המשפחה, לחץ על גמישות ובחירת הגבול התחתון או העליון המוצג בתצוגה. הגדרה אחת של גמישות נותרת משותפת; השולחן שולט בערכיו. השתמשו בהצלתם של הניסויים שלכם."
+    ]
+  },
+  "tr": {
+    "title": "Ağaçlar: hareket ve katı sonlar",
+    "intro": "Yapılandırılmış Flexability ile 5 düzenlenebilir örnek. Meclis hareketini gösteriyorlar ve öğretimi destekliyorlar; güç, stres veya yorgunluk hayatını hesaplamıyorlar.",
+    "items": [
+      [
+        "Kombinasyon ilkbaharı - iki düz kesim",
+        "Bant merkezi çapında 20 mm, tel çapı 2 mm, nominal oturma alanı 40 mm. Her ikisi de eksen uç noktalarına atıfta bulunur. Uzun değişim aralığı - 15 ila 0 mm."
+      ],
+      [
+        "Yeni ilkbahar - merkezli tel gözleri",
+        "Roll centerline 8 mm, tel çapında 1 mm, bant yüksekliği 36 mm. Spasal geçişler, apex'in ilkbahar ekseninde yalan söylediğini gözlere bağlanır. Uzunluk-change aralığı 0 to +15 mm."
+      ],
+      [
+        "Leaf ilkbahar - sert son bölgeler",
+        "Esnek yaprak 100 × 20 × 2 mm, iki katı uçarak. Bend açısı - 30°'ye +30° nominal pozisyona göre. XZ uçağında, yaprak kalınlığı aracılığıyla eğilir. Sonu ±25.59 mm'ye kadar görmezden gelmek için mor kaydırıcıyı sürükleyin."
+      ],
+      [
+        "Düz spiral bent ile biter",
+        "0.6 × 5 mm şeritin 41⁄4'ü 3 mm'nin radyal bir yerinde döndürür. Esnek önizlemede, iç sonundan -45°'ye +45°'ye döner. Dış son sabit kalır. Doğru çizgiyi görmek için Düzen'i kullanın."
+      ],
+      [
+        "İki yaprak baharı ile bir eksen",
+        "Birlikte üç dosyayı birlikte tutun. Assembly açın ve Mechanisms → Suspension → Oyuncuya başlayın. Axle +20'ye seyahat ediyor, -12 ve 0 mm sırayla. Bahar merkezleri axle'yi takip ederken, dört uç nokta sabit bir yüksekliğe doğru uzanır. Hareket programında seyahat ve zamanlama."
+      ]
+    ],
+    "instructions": [
+      "Bir model açın ve Flexability context menüsünden Preview başlayın. Sonunda uç noktasını sürükleyin; Escape nominal pozisyonu geri yükler. Inspect eks, bölgeler ve Flexability özellikleri ile sınırları.",
+      "Sabit bölge yerinde kalır. Akışkan bölge, kendi şeklini değiştirmeden sonunu takip eder. Aralarındaki esnek bölge deforms. Olumsuz bir değişim sıkıştırılır ve olumlu bir değişiklik genişletilebilir; sıfır, önceden yüklenebilir olan nominal pozisyondur.",
+      "Aile Masa parametrelerini seçerken, Flexability'e tıklayın ve View düşük veya üst limiti görüntüleyin. Tek bir Flexability tanımı paylaşılıyor; tablo değerlerini kontrol ediyor. Kendi deneyleriniz için Save As for your own experiment."
+    ]
+  },
+  "hi": {
+    "title": "स्प्रिंग्स: गति और कठोर समाप्त होता है",
+    "intro": "कॉन्फ़िगर किए गए लचीलेपन के साथ पांच संपादन योग्य उदाहरण. वे विधानसभा गति और समर्थन शिक्षण का प्रदर्शन करते हैं; वे बल, तनाव या थकान जीवन की गणना नहीं करते हैं।",
+    "items": [
+      [
+        "संपीड़न वसंत - दो फ्लैट trims",
+        "कुंडल centerline व्यास 20 मिमी, तार व्यास 2 मिमी, नाममात्र बैठने की विमान अलगाव 40 मिमी. दोनों trims धुरी समापन बिंदुओं का संदर्भ देते हैं. लंबाई-परिवर्तन रेंज -15 से 0 मिमी।"
+      ],
+      [
+        "एक्सटेंशन स्प्रिंग - केन्द्रित तार आंखें",
+        "कुंडल centerline व्यास 8 मिमी, तार व्यास 1 मिमी, कुंडल ऊंचाई 36 मिमी. स्थानिक संक्रमण कॉइल को आंखों से जोड़ते हैं, जिनकी एपेक्स वसंत अक्ष पर स्थित है. लंबाई-परिवर्तन रेंज 0 से +15 मिमी।"
+      ],
+      [
+        "पत्ता वसंत - कठोर अंत क्षेत्रों",
+        "दो कठोर छोरों के साथ लचीले पत्ते 100 × 20 × 2 मिमी. झुकना कोण -30° से + 30° नाममात्र स्थिति के सापेक्ष. यह XZ विमान में, पत्ती की मोटाई के माध्यम से झुकता है. बैंगनी स्लाइडर को 25.59 मिमी तक के अंत को नष्ट करने के लिए खींचें।"
+      ],
+      [
+        "मुड़े हुए सिरों के साथ फ्लैट सर्पिल",
+        "0.6 × 5 मिमी पट्टी में 41⁄4 है जो 3 मिमी की रेडियल पिच पर बदल जाता है. लचीलापन पूर्वावलोकन में, आंतरिक अंत को 45° से + 45° तक घुमाएं. बाहरी अंत स्थिर रहता है. सीधे पट्टी देखने के लिए उपयोग करें।"
+      ],
+      [
+        "दो पत्ती स्प्रिंग्स के साथ कठोर धुरी",
+        "सभी तीन फाइलों को एक साथ रखें. असेंबली खोलें और चुनें तंत्र → निलंबन → प्लेयर → प्रारंभ करें. धुरी बारी में +20, -12 और 0 मिमी तक यात्रा करती है. वसंत केंद्र धुरी का पालन करते हैं जबकि सभी चार सिरों को एक स्थिर ऊंचाई पर स्लाइड लम्बाई. मोशन प्रोग्राम में यात्रा और समय संपादित करें।"
+      ]
+    ],
+    "instructions": [
+      "एक मॉडल खोलें और फ्लेक्सिबिलिटी संदर्भ मेनू से पूर्वावलोकन शुरू करें. इसके समापन बिंदु को खींचें; Escape नाममात्र की स्थिति बहाल करता है. लचीलापन गुणों में लगाव, क्षेत्रों और सीमाओं का निरीक्षण करना।",
+      "निश्चित क्षेत्र जगह पर रहता है. चलती कठोर क्षेत्र अपने खुद के आकार को बदलने के बिना अंत का पालन करता है. उनके बीच लचीला क्षेत्र विकृत हो जाता है. एक नकारात्मक लंबाई परिवर्तन संपीड़न और सकारात्मक बदलाव का विस्तार; शून्य अधिकृत नाममात्र स्थिति है, जिसे प्रीलोड किया जा सकता है।",
+      "जब फैमिली टेबल मापदंडों का चयन किया जाता है, तो फ्लेक्सिबिलिटी पर क्लिक करें और व्यू में प्रदर्शित कम या ऊपरी सीमा चुनें. एक एकल लचीलापन परिभाषा साझा बनी हुई है; तालिका अपने मूल्यों को नियंत्रित करती है. अपने स्वयं के प्रयोगों के लिए सेव As का उपयोग करें।"
+    ]
   }
 }

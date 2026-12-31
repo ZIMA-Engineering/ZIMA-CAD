@@ -103,5 +103,140 @@
       "Guide": "Guida valvola",
       "Spring": "Molla di compressione"
     }
+  },
+  "es": {
+    "title": "Cam, válvula y resorte de retorno",
+    "intro": "La cámara naranja gira una vez cada 4 s. El rodillo eleva la válvula 5 mm y el resorte se abre de 40 a 35 mm. El modelo asume contacto continuo y no calcula fuerza de contacto o deslizamiento.",
+    "run": "Open Valve-Train .asmz. En la pestaña Mecanismos, elija Evaluar las restricciones y luego Player → Iniciar.",
+    "download": "Descargar el montaje completo (ZIP)",
+    "files": "Extraiga el montaje y las cinco partes en la misma carpeta.",
+    "name": "Nombre",
+    "parts": {
+      "ArcCam": "¡Cam",
+      "Roller": "Rodillo",
+      "Valve": "Valve y tenedor",
+      "Guide": "Guía de válvulas",
+      "Spring": "Primavera de compresión"
+    }
+  },
+  "pt": {
+    "title": "Cam, válvula e mola de retorno",
+    "intro": "A câmera laranja gira uma vez a cada 4 s. O rolo levanta a válvula 5 mm e a mola encurta de 40 a 35 mm. O modelo assume contato contínuo e não calcula força de contato ou deslizamento.",
+    "run": "Abra a válvula de trem .asmz. Na guia Mecanismos, escolha avaliar restrições e depois jogador → Iniciar.",
+    "download": "Baixe a montagem completa (ZIP)",
+    "files": "Extrair a montagem e todas as cinco partes na mesma pasta.",
+    "name": "Nome",
+    "parts": {
+      "ArcCam": "Cam",
+      "Roller": "Roller",
+      "Valve": "Válvula e garfo",
+      "Guide": "Guia da válvula",
+      "Spring": "Mola de compressão"
+    }
+  },
+  "ja": {
+    "title": "カム、弁およびリターンばね",
+    "intro": "オレンジカムは4秒ごとに回ります. ローラーは弁5のmmを持ち上げ、ばねは40から35のmmまで短くします. モデルは、継続的な接触を想定し、接触力やスリップを計算しません。",
+    "run": "バルブ・トレイン .asmz. メカニズムタブで、制約を評価し、プレイヤー → スタートを選択します。",
+    "download": "完全なアセンブリ(ZIP)をダウンロード",
+    "files": "アセンブリと5つのすべての部品を同じフォルダに抽出します。",
+    "name": "名前",
+    "parts": {
+      "ArcCam": "カムカム",
+      "Roller": "ローラー",
+      "Valve": "バルブとフォーク",
+      "Guide": "バルブガイド",
+      "Spring": "圧縮ばね"
+    }
+  },
+  "ar": {
+    "title": "ربيع كام والصمامات والعائد",
+    "intro": "الكام البرتقالي يتحول مرة كل 4. ويرفع الرافعة الصمام 5 مم وقصر الربيع من 40 إلى 35 ملم. ويفترض النموذج الاتصال المستمر ولا يحسب قوة الاتصال أو ينزلق.",
+    "run": "Open Valve-Train .asmz. على حساب الآليات، اختيار تقييم القيود وبعد ذلك اللاعب ابدأ.",
+    "download": "تحميل التجميع الكامل (ZIP)",
+    "files": "اسحبوا التجمع وجميع الأجزاء الخمسة إلى نفس الملف",
+    "name": "الاسم",
+    "parts": {
+      "ArcCam": "كام",
+      "Roller": "رولدر",
+      "Valve": "الصمام والشوكة",
+      "Guide": "دليل القيم",
+      "Spring": "ربيع الضغط"
+    }
+  },
+  "fa": {
+    "title": "کام، شیر و بهار بازگشت",
+    "intro": "دوربین نارنجی یک بار در هر ۴ سالگی ظاهر می شود. رول دریچه 5 میلی متری را بلند می کند و بهار از 40 تا 35 میلی متر کوتاه می شود. این مدل ارتباط مداوم را فرض می کند و نیروی تماس یا لغزش را محاسبه نمی کند.",
+    "run": "Open Valve-Train .asmz. در برگه مکانیسم ها، محدودیت های ارزیابی را انتخاب کنید و سپس بازیکن شروع می کند.",
+    "download": "دانلود مجموعه کامل (ZIP)",
+    "files": "جمع آوری و تمام پنج بخش را در همان پوشه استخراج کنید.",
+    "name": "نام",
+    "parts": {
+      "ArcCam": "کام کام",
+      "Roller": "رول",
+      "Valve": "Valve و Fork",
+      "Guide": "راهنمای راهنمایی Valve",
+      "Spring": "بهار فشرده سازی"
+    }
+  },
+  "zh": {
+    "title": "卡姆,阀门和回弹簧",
+    "intro": "橙色摄像头每四秒转一次. 滚筒抬起阀门5毫米,弹簧从40毫米缩短到35毫米. 该模型假定持续接触,不计算接触力或滑动.",
+    "run": "打开阀门-列车 .asmz. 在“机制”标签上,选择“评估”约束,然后“玩家 + 启动”。",
+    "download": "下载完整组装(ZIP)",
+    "files": "将组装和所有五个部分提取到同一个文件夹中。",
+    "name": "名称",
+    "parts": {
+      "ArcCam": "凸轮",
+      "Roller": "滚筒",
+      "Valve": "阀门和叉子",
+      "Guide": "阀门指南",
+      "Spring": "压缩弹簧"
+    }
+  },
+  "he": {
+    "title": "קאמי, שסתום וחזור האביב",
+    "intro": "התפוז הופך פעם לכל 4. רולר מרים את שסתום 5 מ\"מ ואת האביב מקצר בין 40 ל 35 מ\"מ. המודל מניח מגע מתמשך ואינו מחשב כוח מגע או חלקלק.",
+    "run": "פתח את Valve-Train .asmz. בכרטיסיה Mechanisms, בחר מגבלות הערכה ולאחר מכן שחקן.",
+    "download": "הורד את ההרכבה המלאה (ZIP)",
+    "files": "הוציאו את ההרכבה ואת כל חמשת החלקים לתוך אותה תיקיה.",
+    "name": "שם",
+    "parts": {
+      "ArcCam": "קאמי",
+      "Roller": "רולר רולר",
+      "Valve": "Valve ו-Fork",
+      "Guide": "מדריך Valve",
+      "Spring": "אביב קומפרס"
+    }
+  },
+  "tr": {
+    "title": "Cam, valf ve ilkbahar",
+    "intro": "Portakal camı her 4 s bir kez döndürür. Roller 5 mm'yi kaldırır ve 40 ila 35 mm'den ilkbahar kısar. Model sürekli temasa geçti ve iletişim gücünü veya kaymayı hesaplamaz.",
+    "run": "Open Valve-Tren .asmz. Mechanisms sekmesinde Evaluate kısıtlamaları seçin ve sonra Oyuncu → Başlayın.",
+    "download": "Tamamlanan montajı indirin (ZIP)",
+    "files": "Montajı ve tüm beş parça aynı klasöre yazın.",
+    "name": "Ad",
+    "parts": {
+      "ArcCam": "Cam Cam Cam",
+      "Roller": "Roller",
+      "Valve": "Valve ve Fork",
+      "Guide": "Valve kılavuzu",
+      "Spring": "Promosyon baharı"
+    }
+  },
+  "hi": {
+    "title": "कैम, वाल्व और वापसी वसंत",
+    "intro": "नारंगी कैम हर 4 सेकंड में एक बार बदल जाता है. रोलर वाल्व को 5 मिमी उठाता है और वसंत 40 से 35 मिमी तक छोटा हो जाता है. मॉडल निरंतर संपर्क मानता है और संपर्क बल या पर्ची की गणना नहीं करता है।",
+    "run": "ओपन वाल्व-ट्रेन .asmz. तंत्र टैब पर, बाधाओं को खाली करने और फिर प्लेयर → स्टार्ट का चयन करें।",
+    "download": "पूर्ण असेंबली (ZIP) डाउनलोड करें",
+    "files": "विधानसभा और सभी पांच भागों को एक ही फ़ोल्डर में निकालें।",
+    "name": "नाम",
+    "parts": {
+      "ArcCam": "कैम",
+      "Roller": "रोलर",
+      "Valve": "वाल्व और कांटा",
+      "Guide": "वाल्व गाइड",
+      "Spring": "संपीड़न वसंत"
+    }
   }
 }

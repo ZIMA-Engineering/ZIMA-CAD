@@ -1,0 +1,404 @@
+{
+  "sketch": {
+    "image": "sketch.png",
+    "alt": "ZIMA-CAD Sketcher exibindo um círculo com uma dimensão de raio de 9 mm, a árvore de geometria, controles de visão, e OK e ações de Cancelar.",
+    "markers": [
+      {
+        "x": 63.3,
+        "y": 49.9,
+        "title": "Círculo e centro",
+        "body": "O círculo branco é a curva do esboço. Seu centro branco está separado da origem marrom do desenho na parte inferior esquerda."
+      },
+      {
+        "x": 77.1,
+        "y": 48.7,
+        "title": "Edite o raio",
+        "body": "Clique duas vezes na dimensão de R9mm para abrir seu editor de valor. A mesma dimensão de raio está listada sob Dimensões na árvore."
+      },
+      {
+        "x": 92.9,
+        "y": 40.1,
+        "title": "Parece normal para o esboço",
+        "body": "A visão normal alinha a câmera com o plano Sketch. Os dois controles seguintes, ambos lidos Flip: o primeiro muda de frente/volta, o segundo gira a vista em 90° passos."
+      },
+      {
+        "x": 91.5,
+        "y": 27.8,
+        "title": "Termine a edição",
+        "body": "OK finaliza edição de esboços. Um Sketch incorporado devolve seu rascunho para as propriedades da operação, que também precisam de confirmação. Cancelar abaixo descarta as edições desta sessão."
+      }
+    ]
+  },
+  "feature": {
+    "image": "feature.png",
+    "alt": "ZIMA-CAD Propriedades de recurso para uma extrusão com referências de colocação vazias, XY avião, Sketch, Adicionar e Subtrair, e OK e Cancelar.",
+    "markers": [
+      {
+        "x": 26.62,
+        "y": 17.7,
+        "title": "Coloque o recurso",
+        "body": "Clique no campo de referência para armar a seleção de geometria. O olho na mesma fileira é um controle de inspeção separado. Esta captura não tem nenhuma referência de colocação inserida."
+      },
+      {
+        "x": 87.41,
+        "y": 49.85,
+        "title": "Defina o perfil",
+        "body": "Clique em Sketch para editar o perfil do recurso. XY está atualmente selecionado nos controles do avião à esquerda, o deslocamento do avião é de 0,000 mm."
+      },
+      {
+        "x": 41.01,
+        "y": 63.06,
+        "title": "Escolha a operação do material",
+        "body": "Adicionar adiciona material, subtrair remove. A adição está selecionada aqui, com o Body como o tipo de resultado."
+      },
+      {
+        "x": 75.9,
+        "y": 97.96,
+        "title": "Confirme a definição completa",
+        "body": "Depois de definir o perfil e limites, clique em OK para validar e calcular o recurso. Cancelar descarta as mudanças de diálogo pendentes. A captura mostra o diálogo inicial, não um sólido completo."
+      }
+    ]
+  },
+  "fillet-chamfer": {
+    "image": "fillet-chamfer.png",
+    "alt": "ZIMA-CAD propriedades sólidas de filé com um raio constante de 1 mm, três bordas selecionadas de entrada-corpo e seu feedback de fio ciano.",
+    "markers": [
+      {
+        "x": 80,
+        "y": 13.9,
+        "title": "Defina o raio",
+        "body": "Edite o Raio R para definir o raio do filé. A definição exibida usa o tipo Constante e um raio de 1.000 mm."
+      },
+      {
+        "x": 60.5,
+        "y": 33.1,
+        "title": "Adicione uma referência de borda",
+        "body": "Clique em Selecionar referência, e selecione uma borda de entrada na visualização. Três referências já estão listadas, cada cruz vermelha remove o item correspondente da lista."
+      },
+      {
+        "x": 48,
+        "y": 68,
+        "title": "Verifique as bordas selecionadas",
+        "body": "O feedback do fio ciano identifica as bordas selecionadas na parte de entrada real. O diálogo ainda está aberto, então essa visão não deve ser lida como o resultado final do filé comprometido."
+      },
+      {
+        "x": 90.5,
+        "y": 44.9,
+        "title": "Calcule e confirme",
+        "body": "Clique OK para calcular e confirmar o filé pendente. Cancelar fecha o diálogo sem cometer suas mudanças."
+      }
+    ]
+  },
+  "sheet-metal": {
+    "image": "sheet-metal.png",
+    "alt": "ZIMA-CAD Área de trabalho do Sheet Metal mostrando uma folha com uma abertura de ventilação formada, seu histórico corporal, e a barra de ferramentas de comando de chapa metálica.",
+    "markers": [
+      {
+        "x": 82,
+        "y": 11.7,
+        "title": "Abra as ferramentas de metal",
+        "body": "Clique em Sheet Metal para mostrar o conjunto de comando sheet metal. É selecionado nesta captura, a barra de ferramentas direita contém Folha, Dobrar, Perfil e Forma."
+      },
+      {
+        "x": 5.3,
+        "y": 22.1,
+        "title": "Leia a história do corpo",
+        "body": "A linha B01 verde identifica o corpo ativo. Sua história inclui a folha inicial F01, seu Sketch S01 e a operação de formação posterior que cria a abertura."
+      },
+      {
+        "x": 52.5,
+        "y": 57.6,
+        "title": "Inspecione a geometria formada",
+        "body": "A abertura estreita é o resultado de formação calculado. Os planos castanhos e machados coloridos ao seu redor pertencem à origem do corpo exibido."
+      },
+      {
+        "x": 92,
+        "y": 51.1,
+        "title": "Encontre os controles que se desdobram",
+        "body": "Unbend é o comando de desdobramento. Bend Back está bem abaixo, seguido de DXF exportação. Esta captura mostra o modelo dobrado, não um padrão plano exportado."
+      }
+    ]
+  },
+  "fem": {
+    "image": "fem.png",
+    "alt": "ZIMA-CAD FEM mostrando uma haste meshed, corpo ativo B2, controle C1, força C2 = 100 N e uma escala de tensão von Mises em MPa.",
+    "markers": [
+      {
+        "x": 5.2,
+        "y": 27.5,
+        "title": "Leia a definição de análise",
+        "body": "B2 é a análise ativa Corpo e B1 é sua fonte. A árvore sob B2 lista a restrição C1 e força C2."
+      },
+      {
+        "x": 53.6,
+        "y": 33.8,
+        "title": "Verifiquem as cargas e amarras",
+        "body": "Os marcadores amarelos mostram C2 = 100 N e retenção C1 com UX=0, UY=0, UZ=0. Estas são as cargas e restrições deste exemplo de estática linear."
+      },
+      {
+        "x": 81,
+        "y": 30.5,
+        "title": "Leia a escala de resultados",
+        "body": "A lenda do estresse de Von Mises mostra o estresse médio dos elementos. O azul marca a extremidade inferior e o vermelho a extremidade superior, o máximo exibido é de aproximadamente 0,93978 MPa."
+      },
+      {
+        "x": 94,
+        "y": 50.8,
+        "title": "Escolha uma exibição de resultados",
+        "body": "Escolha deslocamento [mm] ou estresse Von Mises [MPa] à direita. Mostrar deformação alterna visibilidade do resultado. O rótulo inferior esquerdo relata aumento ×1 e um resultado estático."
+      }
+    ]
+  },
+  "cam": {
+    "image": "cam.png",
+    "alt": "ZIMA-CAD Genéricos inspetores do programa NC com um movimento linear selecionado, controles de passos de movimento, alternância resultado de estoque, e a posição correspondente da ferramenta sobre uma peça de trabalho.",
+    "markers": [
+      {
+        "x": 75.8,
+        "y": 22.3,
+        "title": "Selecione um movimento",
+        "body": "Clique em uma linha de movimento para mostrar sua posição de ferramenta. Linha 8, LINHAR X0 Y-2 Z2, está selecionada aqui. O cabeçalho identifica isso como NC genérica que requer pós-processamento do controlador."
+      },
+      {
+        "x": 66.7,
+        "y": 41.8,
+        "title": "Passe pelo programa",
+        "body": "Próximo movimento e movimento anterior entre movimentos. O controle deslizante à direita interpola a posição da ferramenta dentro do movimento selecionado, não escaneia todo o programa."
+      },
+      {
+        "x": 57.7,
+        "y": 44.6,
+        "title": "Mostrar estoque restante calculado",
+        "body": "Comutar Show calculado estoque restante para inspecionar o estoque restante calculado. A caixa está desmarcada nesta imagem."
+      },
+      {
+        "x": 51.7,
+        "y": 45.6,
+        "title": "Relacione o programa com a vista",
+        "body": "A vista do modelo coloca a ferramenta exibida sobre a peça de trabalho no movimento selecionado do programa. Mantenha esta visão e a fileira NC selecionada juntos ao verificar o caminho."
+      }
+    ]
+  },
+  "getting-started": {
+    "image": "getting-started.png",
+    "alt": "ZIMA-CAD Novo diálogo Documento com a Parte selecionada, o modelo de nome, o ambiente de modelagem, e OK e Cancelar.",
+    "markers": [
+      {
+        "x": 60.3,
+        "y": 17.7,
+        "title": "Nomeie o documento",
+        "body": "Enter o nome do documento em nome do arquivo. Este exemplo usa modelo, um nome definido pelo usuário."
+      },
+      {
+        "x": 15.2,
+        "y": 29.7,
+        "title": "Escolha uma parte",
+        "body": "Selecione Parte para um documento Parte. Assembly cria uma montagem e desenho cria um desenho; seus botões de rádio estão abaixo."
+      },
+      {
+        "x": 73.3,
+        "y": 30.2,
+        "title": "Selecione o ambiente Parte",
+        "body": "Escolha o ambiente da parte ao lado da parte. A modelagem é selecionada aqui para a modelagem de peças comuns."
+      },
+      {
+        "x": 68.2,
+        "y": 94.7,
+        "title": "Crie o documento selecionado",
+        "body": "Clique em OK depois de verificar o nome, tipo de documento e ambiente. Esta imagem mostra o diálogo de criação antes de um documento ser criado."
+      }
+    ]
+  },
+  "sweep": {
+    "image": "sweep.png",
+    "alt": "ZIMA-CAD inicial 2D Varredura Propriedades diálogo com XY selecionado, o botão Path Sketch, duas estações de perfil e referências de posicionamento vazio.",
+    "markers": [
+      {
+        "x": 3.18,
+        "y": 51.6,
+        "title": "Escolha o plano do caminho",
+        "body": "Clique em XY, XZ ou YZ para escolher o plano de contêiner para o esboço do caminho. XY é selecionado nesta captura."
+      },
+      {
+        "x": 92.06,
+        "y": 51.66,
+        "title": "Defina o esboço do caminho",
+        "body": "Clique no esboço do caminho... para editar o caminho da varredura. A tabela de referência de colocação acima está vazia nesta definição inicial."
+      },
+      {
+        "x": 42.56,
+        "y": 65.01,
+        "title": "Defina os perfis da estação",
+        "body": "Clique em Sketch na linha da estação para editar seu perfil. A primeira linha é 1 - início e a segunda é 1 - fim. Ambos solicitam o primeiro perfil com Preencha o primeiro."
+      },
+      {
+        "x": 77.59,
+        "y": 97.79,
+        "title": "Confirme uma varredura completa",
+        "body": "Depois de definir o caminho e perfis necessários, clique em OK para validar e calcular a varredura. Cancele as devoluções até as mudanças. Esta captura mostra controles de configuração, não um resultado calculado."
+      }
+    ]
+  },
+  "assembly": {
+    "image": "assembly.png",
+    "alt": "ZIMA-CAD Propriedades de componentes em uma montagem, mostrando uma fonte Parte, três planos de origem pareados em zero deslocamento, olhos de inspeção independentes e zero graus restantes de liberdade.",
+    "markers": [
+      {
+        "x": 58.5,
+        "y": 8.0,
+        "title": "Verifique a parte de origem",
+        "body": "O campo Fonte identifica o componente .prtz como a fonte desta ocorrência. A árvore de montagem contém duas ocorrências dessa parte."
+      },
+      {
+        "x": 57.7,
+        "y": 23.8,
+        "title": "Leia os pares de colocação",
+        "body": "As colunas Esta parte e Alvo emparelham o componente e as referências do alvo. XY, YZ e XZ estão emparelhados aqui, cada um com o tipo Face e um deslocamento de 0,000 mm."
+      },
+      {
+        "x": 89.7,
+        "y": 23.8,
+        "title": "Inspecione cada referência independentemente",
+        "body": "Clique no olho em Show parte para inspecionar a referência do componente, ou o olho vizinho em Show alvo para inspecionar a referência do alvo."
+      },
+      {
+        "x": 47.5,
+        "y": 47.6,
+        "title": "Verifique a liberdade restante",
+        "body": "Os restantes graus de liberdade: 0 não reportam os restantes graus de liberdade para estes três pares de aviões. Clique em OK na direita inferior para confirmar a colocação pendente, e Cancele descarta suas mudanças."
+      }
+    ]
+  },
+  "drawings": {
+    "image": "drawings.png",
+    "alt": "ZIMA-CAD Propriedades de Vista de Desenho mostrando o modelo fonte, linhas de etiquetas de visualização, orientação personalizada, modo de borda visível, escala 0,500 e posição da folha.",
+    "markers": [
+      {
+        "x": 44.6,
+        "y": 12.1,
+        "title": "Escolha o modelo de origem",
+        "body": "Abra o Código-fonte para selecionar a fonte de visualização, ou clique em Arquivo para escolher um arquivo. A fonte atual é a Fonte de Desenho: Nativo (genérico)."
+      },
+      {
+        "x": 49.9,
+        "y": 44.6,
+        "title": "Defina a orientação da projeção",
+        "body": "Abrir vista padrão: para escolher uma vista base. A orientação personalizada é selecionada aqui, com ângulos horizontais de 17°, verticais de 23° e no avião de 31° nos campos abaixo."
+      },
+      {
+        "x": 35.8,
+        "y": 70.5,
+        "title": "Defina a escala de desenho",
+        "body": "A Escala: Seletor é Personalizado e Valor é 0,500, correspondente à etiqueta M1:2 acima. Os campos X e Y abaixo posicionam a vista na folha em milímetros."
+      },
+      {
+        "x": 83.3,
+        "y": 98.0,
+        "title": "Confirme as propriedades da vista",
+        "body": "Clique em OK para confirmar as configurações de visualização ou Cancelar para descartar as alterações pendentes. Esta captura mostra o diálogo de definição da visão; a geometria projetada da folha está fora da imagem."
+      }
+    ]
+  },
+  "render": {
+    "image": "render.png",
+    "alt": "ZIMA-CAD holofotes Propriedades em um Corpo Render, mostrando a luz selecionada na árvore, controles de colocação, cor branca, fluxo luminoso de 1000 lm e um cone de 45 graus com sua cena glifo.",
+    "markers": [
+      {
+        "x": 8.1,
+        "y": 29.3,
+        "title": "Identifique a luz da cena",
+        "body": "Spotlight 1 é selecionado em Render Body 1, ao lado da câmera 1 e do sol 1. As propriedades abertas editam os holofotes."
+      },
+      {
+        "x": 76.6,
+        "y": 48.2,
+        "title": "Coloque a cor e o fluxo luminoso",
+        "body": "Editar cor (#RRGGBBB) para a cor da luz e poder luminoso para fluxo luminoso. Este exemplo usa #ffffff e 1000 lm, com Luz ativada."
+      },
+      {
+        "x": 76.0,
+        "y": 53.6,
+        "title": "Coloque o cone dos holofotes",
+        "body": "Edite o ângulo de Cone para mudar o ângulo do cone, ele lê 45° aqui. O raio de luz é 5 mm e a suavidade da borda é 0,25 nos campos vizinhos."
+      },
+      {
+        "x": 51.6,
+        "y": 60.7,
+        "title": "Relacione a luz com a cena",
+        "body": "O cone ciano na vista modelo é o glifo holofote. Mostrar o marcador na Vista está assinalado no diálogo. Clique em OK na parte inferior direita para confirmar as configurações de luz pendentes."
+      }
+    ]
+  },
+  "file-manager": {
+    "image": "file-manager.png",
+    "alt": "Pasta com P-102 selecionada e catálogos abaixo da árvore.",
+    "markers": [
+      {
+        "x": 24,
+        "y": 5,
+        "title": "Diretório de trabalho",
+        "body": "A casa te devolve para casa. A pasta com uma seta define o diretório exibido como seu diretório de trabalho."
+      },
+      {
+        "x": 21,
+        "y": 33,
+        "title": "Selecione uma pasta",
+        "body": "Clique em P-102 para ver seu conteúdo. O último ícone do cabeçalho restaura a fonte completa e seleciona o diretório de trabalho."
+      },
+      {
+        "x": 21,
+        "y": 90,
+        "title": "Catálogos",
+        "body": "Clique no cabeçalho para entrar em colapso ou expandir a lista abaixo da árvore."
+      }
+    ]
+  },
+  "ai-console": {
+    "image": "ai-console.png",
+    "alt": "Console mostrando Codex, modo de confirmação, ditado e o campo de mensagem.",
+    "markers": [
+      {
+        "x": 18,
+        "y": 58,
+        "title": "Conexão e permissões",
+        "body": "Selecione Codex e um modo de permissão em AI configurações. Conecte-se e verifique o provedor. Por padrão, você confirma cada mudança."
+      },
+      {
+        "x": 72.5,
+        "y": 67,
+        "title": "Ditação",
+        "body": "Configure o sussurro local e um modelo, então comece e pare o ditado. Edite a transcrição antes de enviar. A gravação para depois de 90 segundos."
+      },
+      {
+        "x": 81,
+        "y": 67,
+        "title": "Referências de geometria",
+        "body": "Em uma parte ou montagem, escolha **Ponto em 3D**. Clique com o botão direito para os candidatos e clique esquerdo para escolher um. Repita para até 16 referências."
+      }
+    ]
+  },
+  "assembly-fem": {
+    "image": "assembly-fem.png",
+    "alt": "FEM propriedades com origem Corpo B-01, uma segunda parte inteira e um par unido.",
+    "markers": [
+      {
+        "x": 42,
+        "y": 15,
+        "title": "Âmbito de seleção",
+        "body": "Escolha uma ocorrência completa ou um único corpo resultante para a próxima escolha. Selecione a ocorrência pretendida na Árvore ou Vista."
+      },
+      {
+        "x": 42,
+        "y": 26,
+        "title": "Fontes e material",
+        "body": "Inspecione cada fileira com o olho. Uma parte inteira inclui corpos ocultos e não reprimidos. As entradas booleanas consumidas são contadas apenas através do resultado. A Parte fornece o material."
+      },
+      {
+        "x": 44,
+        "y": 64,
+        "title": "Transferência de carga",
+        "body": "Adicione uma conexão e escolha dois corpos dividindo uma superfície. Colocação ou contato de borda sozinho não pode transferir carga."
+      }
+    ]
+  }
+}

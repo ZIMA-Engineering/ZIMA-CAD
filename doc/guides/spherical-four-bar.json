@@ -124,5 +124,167 @@
       "Pin-C": "Perno C",
       "Pin-D": "Perno D"
     }
+  },
+  "es": {
+    "title": "Enlace esférico de cuatro barras",
+    "intro": "La manivela naranja gira una vez cada seis segundos. El acoplador turquesa conduce el rockero azul. Los cuatro ejes articulares se intersectan en un solo punto.",
+    "run": "Open Spherical-4R .asmz. En la pestaña Mecanismos, elija Evaluar las restricciones y luego Player → Iniciar.",
+    "download": "Descargar el montaje completo (ZIP)",
+    "files": "Si descargas el ejemplo, extrae el montaje y las ocho partes en la misma carpeta.",
+    "name": "Nombre",
+    "parts": {
+      "Base": "¡Base",
+      "Crank": "Idiota",
+      "Coupler": "Parejar",
+      "Rocker": "¡Rocker",
+      "Pin-A": "Un pin a",
+      "Pin-B": "¡Pin B",
+      "Pin-C": "¡Pin C",
+      "Pin-D": "¡Pin D"
+    }
+  },
+  "pt": {
+    "title": "Ligação esférica de quatro barras",
+    "intro": "A manivela laranja gira uma vez a cada seis segundos. O acoplador turquesa dirige o roqueiro azul. Todos os quatro eixos se cruzam em um único ponto.",
+    "run": "Abra o Esférico 4R .asmz. Na guia Mecanismos, escolha avaliar restrições e depois jogador → Iniciar.",
+    "download": "Baixe a montagem completa (ZIP)",
+    "files": "Se você baixar o exemplo, extraia a montagem e todas as oito partes na mesma pasta.",
+    "name": "Nome",
+    "parts": {
+      "Base": "Base",
+      "Crank": "Crank",
+      "Coupler": "Casal",
+      "Rocker": "Rocker",
+      "Pin-A": "Pin a a",
+      "Pin-B": "Pino b",
+      "Pin-C": "Pino C",
+      "Pin-D": "Pin D"
+    }
+  },
+  "ja": {
+    "title": "球面4バーの連結",
+    "intro": "オレンジ色のクランクは6秒ごとに回ります. ターコイズカプラーは青いロッカーを運転します. 4つのジョイント軸は、単一の点で交差します。",
+    "run": "開いた球面4R .asmz. メカニズムタブで、制約を評価し、プレイヤー → スタートを選択します。",
+    "download": "完全なアセンブリ(ZIP)をダウンロード",
+    "files": "たとえば、アセンブリと8つの部分を同じフォルダに抽出します。",
+    "name": "名前",
+    "parts": {
+      "Base": "ベース",
+      "Crank": "クランク",
+      "Coupler": "カプラー",
+      "Rocker": "ロッカー",
+      "Pin-A": "ピン A",
+      "Pin-B": "ピン B",
+      "Pin-C": "ピンC",
+      "Pin-D": "ピンD"
+    }
+  },
+  "ar": {
+    "title": "الربط بين أربعة مباريات",
+    "intro": "الرافعة البرتقالية تتحول مرة كل ستة ثواني. \"الزوجان الـ(توركويز) يقودان الصخرة الزرقاء\". كل الفأس الأربعة المشتركة تتداخل في نقطة واحدة.",
+    "run": "Open Spherical-4R .asmz. على حساب الآليات، اختيار تقييم القيود وبعد ذلك اللاعب ابدأ.",
+    "download": "تحميل التجميع الكامل (ZIP)",
+    "files": "إذا قمت بتحميل المثال، إخرجوا التجمع وجميع الأجزاء الثمانية إلى نفس الملف.",
+    "name": "الاسم",
+    "parts": {
+      "Base": "القاعدة",
+      "Crank": "مجنون",
+      "Coupler": "زوج",
+      "Rocker": "صخرة",
+      "Pin-A": "دبوس a",
+      "Pin-B": "(ب)",
+      "Pin-C": "دبوس ج",
+      "Pin-D": "د"
+    }
+  },
+  "fa": {
+    "title": "پیوند چهار نواری Spherical Four-bar linkage",
+    "intro": "گرمای نارنجی هر شش ثانیه یک بار می شود. زوج turquoise، سنگ آبی را هدایت می کند. تمام چهار محور مشترک در یک نقطه واحد قرار می گیرند.",
+    "run": "دانلود بازی Spherical-4R .asmz. در برگه مکانیسم ها، محدودیت های ارزیابی را انتخاب کنید و سپس بازیکن شروع می کند.",
+    "download": "دانلود مجموعه کامل (ZIP)",
+    "files": "اگر مثال را دانلود می کنید، مونتاژ و تمام هشت قسمت را در یک پوشه استخراج کنید.",
+    "name": "نام",
+    "parts": {
+      "Base": "پایگاه Base",
+      "Crank": "#Crank",
+      "Coupler": "زن و شوهر",
+      "Rocker": "راکر",
+      "Pin-A": "پین a",
+      "Pin-B": "ب",
+      "Pin-C": "پین c",
+      "Pin-D": "پین d"
+    }
+  },
+  "zh": {
+    "title": "球形四条链接",
+    "intro": "橙色曲柄每六秒钟转一次. 绿宝石的配方驱动着蓝摇滚乐. 所有四个联轴器在一个点上交汇.",
+    "run": "开放球面-4R .asmz. 在“机制”标签上,选择“评估”约束,然后“玩家 + 启动”。",
+    "download": "下载完整组装(ZIP)",
+    "files": "如果您下载了示例, 请将集合和全部八个部分提取到同一个文件夹中。",
+    "name": "名称",
+    "parts": {
+      "Base": "基础",
+      "Crank": "缩放",
+      "Coupler": "夫妇",
+      "Rocker": "摇滚乐",
+      "Pin-A": "键 A",
+      "Pin-B": "键 B",
+      "Pin-C": "键 C",
+      "Pin-D": "键 D"
+    }
+  },
+  "he": {
+    "title": "קישור של 4-bar",
+    "intro": "הכתום הופך פעם לשישה שניות. זוג טורקיז מניע את הסלע הכחול. כל ארבעת הצירים המשותפים מתנגשים בנקודה אחת.",
+    "run": "Open Spherical-4R .asmz. בכרטיסיה Mechanisms, בחר מגבלות הערכה ולאחר מכן שחקן.",
+    "download": "הורד את ההרכבה המלאה (ZIP)",
+    "files": "אם אתה מוריד את הדוגמה, לחלץ את ההרכבה ואת כל שמונה החלקים לתוך אותה תיקיה.",
+    "name": "שם",
+    "parts": {
+      "Base": "בסיס",
+      "Crank": "Crank",
+      "Coupler": "זוגות",
+      "Rocker": "רוקר",
+      "Pin-A": "פין",
+      "Pin-B": "המונחים B",
+      "Pin-C": "המונחים C",
+      "Pin-D": "ה-D"
+    }
+  },
+  "tr": {
+    "title": "S global dört bar bağlantı",
+    "intro": "Portakal crank her altı saniyede bir kez döner. Turquoise coupler mavi rocker'ı kullanıyor. Tüm dört ortak eksen tek bir noktada kesişir.",
+    "run": "Open S global-4R .asmz. Mechanisms sekmesinde Evaluate kısıtlamaları seçin ve sonra Oyuncu → Başlayın.",
+    "download": "Tamamlanan montajı indirin (ZIP)",
+    "files": "Örneğin, montajı ve tüm sekiz parçayı aynı klasöre indirseniz.",
+    "name": "Ad",
+    "parts": {
+      "Base": "Base Base Base",
+      "Crank": "Crank",
+      "Coupler": "Çift",
+      "Rocker": "Rocker",
+      "Pin-A": "Pin A Pin A",
+      "Pin-B": "Pin B",
+      "Pin-C": "Pin C",
+      "Pin-D": "Pin D"
+    }
+  },
+  "hi": {
+    "title": "गोलाकार चार बार लिंकेज",
+    "intro": "नारंगी क्रैंक हर छह सेकंड में एक बार बदल जाता है. फ़िरोज़ा कपलर ब्लू रॉकर ड्राइव करता है. सभी चार संयुक्त अक्ष एक ही बिंदु पर भिन्न होते हैं।",
+    "run": "ओपन गोलाकार-4R .asmz. तंत्र टैब पर, बाधाओं को खाली करने और फिर प्लेयर → स्टार्ट का चयन करें।",
+    "download": "पूर्ण असेंबली (ZIP) डाउनलोड करें",
+    "files": "यदि आप उदाहरण डाउनलोड करते हैं, तो असेंबली और सभी आठ भागों को एक ही फ़ोल्डर में निकालें।",
+    "name": "नाम",
+    "parts": {
+      "Base": "बेस",
+      "Crank": "क्रैंक",
+      "Coupler": "युग्मक",
+      "Rocker": "रॉकर",
+      "Pin-A": "पिन A",
+      "Pin-B": "पिन बी",
+      "Pin-C": "पिन सी",
+      "Pin-D": "पिन डी"
+    }
   }
 }

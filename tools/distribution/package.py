@@ -25,21 +25,53 @@ MAX_FILES = 50000
 MAX_BYTES = 8 * 1024**3
 
 
-def copy_public_site(source, runtime):
+def guide_pages(repo, commit, names):
+    """Read generated pages omitted by git archive from the same immutable tree."""
+    if not names:
+        return
+    if not re.fullmatch('[a-f0-9]{40}', commit) or any(
+            not re.fullmatch(r'0300-documentation/[A-Za-z0-9_./-]+/index_[a-z]{2}\.html', n)
+            or '..' in Path(n).parts for n in names):
+        raise ValueError('Invalid committed guide request')
+    with subprocess.Popen(['git', '-C', str(repo), 'cat-file', '--batch'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as batch:
+        for name in names:
+            batch.stdin.write(f'{commit}:www/{name}\n'.encode('ascii'))
+            batch.stdin.flush()
+            header = batch.stdout.readline().split()
+            if len(header) != 3 or header[1] != b'blob':
+                raise ValueError('Missing committed guide: ' + name)
+            data = batch.stdout.read(int(header[2]))
+            if batch.stdout.read(1) != b'\n':
+                raise ValueError('Truncated committed guide: ' + name)
+            yield name, data
+        batch.stdin.close()
+        if batch.wait():
+            raise ValueError('Reading committed guides failed')
+
+
+def copy_public_site(source, runtime, *, repo=None, commit=None):
     """Ship local guides and examples. Stream the public video catalogue on demand."""
     web = source / 'www'
     manifest = json.loads((web / '_source/outputs.json').read_text(encoding='utf-8'))
     recordings = {name for name in manifest if re.fullmatch(r'0250-videos/media/[a-zA-Z0-9._-]+\.mp4', name)}
+    pages = []
     for relative, expected in manifest.items():
         path = Path(relative)
         if path.is_absolute() or '..' in path.parts or path.parts[0] in ('config', '_source'):
             raise ValueError('Invalid public website manifest path')
         original = web / path
         if relative in recordings:
-            # Only these presentation recordings are excluded by git archive.
+            # Presentation recordings are streamed on demand.
             # The poster, pages, all CAD resources and source files stay local.
             if original.exists() and sha(original) != expected:
                 raise ValueError('Stale video recording: ' + relative)
+            continue
+        if not original.exists() and relative.startswith('0300-documentation/images/'):
+            original = source / 'doc/guides/images' / Path(*path.parts[2:])
+        if (repo is not None and relative.startswith('0300-documentation/')
+                and relative.endswith('.html') and not original.exists()):
+            pages.append(relative)
             continue
         if hashlib.sha256(original.read_bytes()).hexdigest() != expected:
             raise ValueError('Stale generated website output: ' + relative)
@@ -55,6 +87,12 @@ def copy_public_site(source, runtime):
             target.write_bytes(page)
         else:
             shutil.copy2(original, target)
+    for relative, data in guide_pages(repo, commit, pages):
+        if hashlib.sha256(data).hexdigest() != manifest[relative]:
+            raise ValueError('Stale committed guide: ' + relative)
+        target = runtime / 'www' / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
 
 
 def run(args, **kwargs):
@@ -733,7 +771,7 @@ def package(args):
         for name in ('Spot-lap', 'Mitred-frame', 'Hollow-tee', 'HEA-table'):
             folder = Path('examples/fem') / name
             shutil.copytree(committed_source / folder, runtime / folder)
-        copy_public_site(committed_source, runtime)
+        copy_public_site(committed_source, runtime, repo=ROOT, commit=commit)
         prepare_factory_config(runtime)
         shutil.copytree(args.installed / 'share/opencascade/resources', runtime / 'resources/occt')
         licenses = runtime / 'licenses'; licenses.mkdir()

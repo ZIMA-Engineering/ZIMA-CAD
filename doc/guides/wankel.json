@@ -89,5 +89,122 @@
       "Eccentric": "Wał mimośrodowy",
       "Rotor": "Wirnik"
     }
+  },
+  "es": {
+    "title": "Motor Wankel",
+    "intro": "Siga las tres puntas del rotor. Tres revoluciones de eje giran el rotor una vez. El boceto en la Vivienda .prtz define un epitrocoides con un radio de 105 mm y una excentricidad de 15 mm. Editar la vivienda deja sin cambios las otras partes.",
+    "run": "Abierto Wankel .asmz. En la pestaña Mecanismos, elija Evaluar las restricciones y luego Player → Iniciar.",
+    "download": "Descargar el montaje completo (ZIP)",
+    "files": "Extraiga los cuatro archivos en una carpeta separada.",
+    "name": "Nombre",
+    "parts": {
+      "Housing": "Vivienda",
+      "Eccentric": "Eccentric eje",
+      "Rotor": "¡Rotor"
+    }
+  },
+  "pt": {
+    "title": "Motor Wankel",
+    "intro": "Siga as três pontas do rotor. Três rotações de eixo giram o rotor uma vez. O esboço na Habitação .prtz define um epitrocoide com um raio de 105 mm e uma excentricidade de 15 mm. Editar o alojamento deixa as outras partes inalteradas.",
+    "run": "Abra Wankel .asmz. Na guia Mecanismos, escolha avaliar restrições e depois jogador → Iniciar.",
+    "download": "Baixe a montagem completa (ZIP)",
+    "files": "Extraia todos os quatro arquivos em uma pasta separada.",
+    "name": "Nome",
+    "parts": {
+      "Housing": "Habitação",
+      "Eccentric": "Eixo excêntrico",
+      "Rotor": "Rotor"
+    }
+  },
+  "ja": {
+    "title": "ワンケルエンジン",
+    "intro": "3つのロータのヒントに従ってください. 3軸の回転は回転子を一度回します. ハウジング.prtzのスケッチは105のmmの半径および15のmmの偏心とエピトロコイドを定義します. ハウジングの編集は変更されていない他の部品を残します。",
+    "run": "オープンワンケル .asmz. メカニズムタブで、制約を評価し、プレイヤー → スタートを選択します。",
+    "download": "完全なアセンブリ(ZIP)をダウンロード",
+    "files": "4つのファイルを別々のフォルダに抽出します。",
+    "name": "名前",
+    "parts": {
+      "Housing": "ハウジング",
+      "Eccentric": "同心シャフト",
+      "Rotor": "ロトル"
+    }
+  },
+  "ar": {
+    "title": "محرك وانيكل",
+    "intro": "إتبعوا النصائح الثلاث للدوار. ثلاث ثورات متحركة تحول الدوار مرة واحدة. The sketch in Housing .prtz defines an epitrochoid with a 105 mm radius and a 15 mm eccentricity. تحرير الإسكان يترك الأجزاء الأخرى دون تغيير.",
+    "run": "Open Wankel .asmz. على حساب الآليات، اختيار تقييم القيود وبعد ذلك اللاعب ابدأ.",
+    "download": "تحميل التجميع الكامل (ZIP)",
+    "files": "اسحبوا جميع الملفات الأربعة إلى ملف منفصل",
+    "name": "الاسم",
+    "parts": {
+      "Housing": "الإسكان",
+      "Eccentric": "خط العرض المركزي",
+      "Rotor": "روتور"
+    }
+  },
+  "fa": {
+    "title": "موتور وانکل",
+    "intro": "سه راهنمایی روتور را دنبال کنید. سه انقلاب شفت، روتور را یک بار تبدیل می کند. طرح مسکن .prtz یک اپیروچودی را با شعاع 105 میلی متری و یک ناهنجاری 15 میلیمتری تعریف می کند. ویرایش مسکن دیگر را بدون تغییر رها می کند.",
+    "run": "Open Wankel .asmz. در برگه مکانیسم ها، محدودیت های ارزیابی را انتخاب کنید و سپس بازیکن شروع می کند.",
+    "download": "دانلود مجموعه کامل (ZIP)",
+    "files": "هر چهار فایل را به یک پوشه جداگانه استخراج کنید.",
+    "name": "نام",
+    "parts": {
+      "Housing": "مسکن مسکن",
+      "Eccentric": "۱-cal شفت",
+      "Rotor": "روتاتور"
+    }
+  },
+  "zh": {
+    "title": "万克尔引擎",
+    "intro": "跟着三个旋转器提示. 三轴革命让转子翻转一次. House .prtz中的草图定义了半径105毫米和偏心度15毫米的地表图. 编辑住房时,其他部分保持不变。",
+    "run": "打开万克尔.asmz. 在“机制”标签上,选择“评估”约束,然后“玩家 + 启动”。",
+    "download": "下载完整组装(ZIP)",
+    "files": "提取全部四个文件到单独的文件夹中。",
+    "name": "名称",
+    "parts": {
+      "Housing": "住房",
+      "Eccentric": "偏心轴",
+      "Rotor": "旋转器"
+    }
+  },
+  "he": {
+    "title": "מנוע  Wankel",
+    "intro": "עקבו אחרי שלושת הטיפים הרוטור. שלוש מהפכות פיר הופכות את הרוטור פעם. הציור בשיכון .prtz מגדיר אפיטרוכואיד עם רדיוס 105 מ\"מ ו אקסצנטריות של 15 מ\"מ. עיבוד הדיור משאיר את החלקים האחרים ללא שינוי.",
+    "run": "פתח  Wankel .asmz. בכרטיסיה Mechanisms, בחר מגבלות הערכה ולאחר מכן שחקן.",
+    "download": "הורד את ההרכבה המלאה (ZIP)",
+    "files": "הוציאו את כל ארבעת הקבצים לתיקיה נפרדת.",
+    "name": "שם",
+    "parts": {
+      "Housing": "דיור",
+      "Eccentric": "פיר ממוקד",
+      "Rotor": "רוטר"
+    }
+  },
+  "tr": {
+    "title": "Wankel motor",
+    "intro": "Üç rotor ipucunu takip edin. Üç mil devrimi bir kez daha rotoru döndürür. Konut .prtz'deki çizim, 105 mm yarı ve 15 mm eksantriklik ile bir epitrokoid tanımlar. Konutu analiz etmek diğer kısımları değişmeden bırakır.",
+    "run": "Open Wankel .asmz. Mechanisms sekmesinde Evaluate kısıtlamaları seçin ve sonra Oyuncu → Başlayın.",
+    "download": "Tamamlanan montajı indirin (ZIP)",
+    "files": "Tüm dört dosyayı ayrı bir klasöre yazın.",
+    "name": "Ad",
+    "parts": {
+      "Housing": "Konut Konut Konutu",
+      "Eccentric": "Ecsan mil",
+      "Rotor": "Rotor"
+    }
+  },
+  "hi": {
+    "title": "Wankel इंजन",
+    "intro": "तीन रोटर युक्तियों का पालन करें. तीन शाफ्ट क्रांतियों एक बार रोटर बारी. आवास .prtz में स्केच एक 105 मिमी त्रिज्या और 15 मिमी सनकीता के साथ एक एपिट्रोचॉइड को परिभाषित करता है. आवास को संपादित करने से अन्य भागों को अपरिवर्तित छोड़ दिया जाता है।",
+    "run": "ओपन Wankel .asmz. तंत्र टैब पर, बाधाओं को खाली करने और फिर प्लेयर → स्टार्ट का चयन करें।",
+    "download": "पूर्ण असेंबली (ZIP) डाउनलोड करें",
+    "files": "सभी चार फाइलों को एक अलग फ़ोल्डर में निकालें।",
+    "name": "नाम",
+    "parts": {
+      "Housing": "आवास",
+      "Eccentric": "सनकी शाफ्ट",
+      "Rotor": "रोटर"
+    }
   }
 }

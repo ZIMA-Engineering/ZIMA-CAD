@@ -131,5 +131,176 @@
     "note": "Forma didattica originale ispirata alle pale a corda larga. Il modello non riproduce un motore specifico e non è stato validato per la produzione con analisi aerodinamiche o strutturali.",
     "sources": "Ispirazione e contesto",
     "next": "Ogni nuovo esempio avrà una cartella dedicata con modelli e cronologia. Il prossimo tema previsto è un’ala di aeroplano."
+  },
+  "es": {
+    "root": "Ejemplos de trabajo",
+    "title": "Motor de aeronaves: ventilador delantero",
+    "intro": "Explore el modelo y su historia de la construcción. Estos ejemplos son nativos ordinarios ZIMA-CAD Partes; guardar sus modificaciones como una copia en su propio proyecto.",
+    "blade": "01 · Hoja de abanico barrido",
+    "fan": "02 · Fan con spinner",
+    "overview": "Este ejemplo modela el ventilador delantero del motor, en lugar de su turbina caliente. Nueve secciones varían el acorde de la hoja, el camber, el espesor y el giro. Su desplazamiento lateral produce la punta barrida.",
+    "steps": [
+      "Abrir 01-negro .prtz en la pestaña Archivos. Ampliar su Cuerpo y la operación Blend que contiene nueve secciones.",
+      "Open Blend Properties e inspeccione el pedido de perfil. Cada sección contiene dos líneas B y un segmento corto de trazado.",
+      "Compare las secciones de raíz, media y punta. Una posición de compensación datum XY cada sección; su esquema define la forma y el giro.",
+      "Abierto 02-fan .prtz. El corte R1500 da a la hoja una punta cilíndrica, y el Patrón circular coloca 20 cuchillas alrededor de Y. Una revolución completa crea el spinner. La espiral blanca es un Sketch proyectado desde el frente: Proyección / Dividir particiones la cara de spinner para un color independiente.",
+      "Usar Guardar Como para tus experimentos. Cambiar una sección o la ocurrencia cuenta y regenera el modelo. Mantenga el ejemplo original para la comparación."
+    ],
+    "geometry": "El ventilador acabado tiene un diámetro exterior de 3000 mm. Nueve secciones de construcción corren desde R310 hasta R1560 mm; la última sección se extiende más allá del sobre terminado, y un corte cilíndrico establece el radio de punta a exactamente 1500 mm. La longitud del corcho es de 240–565 mm y su ángulo a la X local disminuye de 68° a 28°. Detrás del spinner, un centro cilíndrico Ø710 mm cubre las raíces de la hoja. Un eje escalonado separado tiene un hombro Ø420 mm, diámetro principal Ø290 mm y revista final de Ø250 mm, autorizado con otro Sketch Revolution. Un Fillet R120 mm separado redondea la transición cone-to-hub después de la proyección espiral.",
+    "note": "Una forma de enseñanza original inspirada en cuchillas de abanico de gran calidad. No es una réplica exacta de un motor en particular o un diseño de fabricación aerodinámica o estructuralmente validado.",
+    "sources": "Inspiración y contexto",
+    "next": "Cada otro ejemplo tendrá su propio subdirectorio y modelos con historia. Un ala de avión es el siguiente tema planeado."
+  },
+  "pt": {
+    "root": "Exemplos de trabalho",
+    "title": "Motor de aeronave: ventilador dianteiro",
+    "intro": "Explore o modelo e sua história de construção. Estes exemplos são comuns nativo ZIMA-CAD Parts, salve suas modificações como uma cópia em seu próprio projeto.",
+    "blade": "Lâmina de ventoinha varrida",
+    "fan": "02 · Fã com spinner",
+    "overview": "Este exemplo modela o ventilador dianteiro do motor, em vez de sua turbina quente. Nove seções variam o acorde da lâmina, cambero, espessura e torção. Seu deslocamento lateral produz a ponta varrida.",
+    "steps": [
+      "Abra a lâmina 01 .prtz na aba Arquivos. Expanda seu corpo e a operação de mistura contendo nove seções.",
+      "Abra as propriedades da mistura e inspecione a ordem do perfil. Cada seção contém dois B-splines e um segmento curto.",
+      "Compare as seções raiz, meio e ponta. Uma posição de offset XY em cada seção, seu Sketch define a forma e a torção.",
+      "Abra 02-fan .prtz. O corte R1500 dá à lâmina uma ponta cilíndrica, e o padrão circular coloca 20 lâminas em torno de Y. Uma revolução completa cria o spinner. A espiral branca é um Sketch projetado da frente: Projeção / Dividir partições do spinner face para uma cor independente.",
+      "Use Save As para seus experimentos. Mude uma seção ou a contagem de ocorrência e regenere o modelo. Mantenha o exemplo original para comparação."
+    ],
+    "geometry": "O ventilador acabado tem um diâmetro exterior de 3000 mm. Nove seções de construção correm de R310 a R1560 mm, a última se estende além do envelope acabado, e um corte cilíndrico define o raio da ponta para exatamente 1500 mm. O comprimento do acorde é de 240-565 mm e seu ângulo para X local diminui de 68° para 28°. Atrás do spinner, um cubo cilíndrico de Ø710 mm cobre as raízes da lâmina. Um eixo separado tem um ombro Ø420 mm, diâmetro principal de Ø290 mm e um diário final de Ø250 mm, de autoria de outro Sketch Revolution. Um filé separado R120 mm roda a transição cone-para-hub após a projeção espiral.",
+    "note": "Uma forma original de ensino inspirada em lâminas de leques largas. Não é uma réplica exata de um determinado motor ou um projeto de fabricação aerodinamicamente ou estruturalmente validado.",
+    "sources": "Inspiração e contexto",
+    "next": "Cada exemplo adicional terá seu próprio subdiretório e modelos com história. Uma asa de avião é o próximo assunto planejado."
+  },
+  "ja": {
+    "root": "作例",
+    "title": "航空機エンジン: フロントファン",
+    "intro": "モデルとその構造の歴史を探索する. これらの例は、通常のネイティブZIMA-CAD部品です。変更を自分のプロジェクトのコピーとして保存します。",
+    "blade": "01・スウェットファンブレード",
+    "fan": "02・スピンナー付きファン",
+    "overview": "この例では、エンジンのフロントファンを熱タービンではなくモデル化します。. ナインセクションは刃のコード、カムバー、厚さおよびねじれを変えます. 横方向の変位は掃引した先端を生成します。",
+    "steps": [
+      "ファイルタブで01ブレード.prtzを開きます. ボディとブレンドの操作を9つのセクションで拡大します。",
+      "Blend プロパティを開き、プロファイルの注文を調べる. 各セクションには、B-splines と短い末尾のセグメントが2つあります。",
+      "ルート、ミドル、チップのセクションを比較する. XY の datum のオフセットは各セクションを置きます; Sketch は形およびねじれを定義します。",
+      "オープン 02-fan .prtz. R1500カットは、ブレードを円筒状チップにし、丸型パターンはY周りの20ブレードを配置します。 完全な革命はスピナーを生み出します. 白い螺線形は前部から写るSketchです:投影/割れ目は独立した色のための紡錘の表面を仕切ります。",
+      "実験用にSave Asを使う. セクションまたは発生回数を変更し、モデルを再生成する. 元の例を比較しておきましょう。"
+    ],
+    "geometry": "終了するファンに3000のmmの外の直径があります. R310からR1560 mmまでの9つの構造セクション。最後のセクションは終了する封筒を越えて伸び、円筒形のカットは正確に1500のmmに先端半径を置きます. 弦長は240〜565mmで、その角度は68°から28°に減少します。. 背後にあるØ710 mmの円筒形のハブは、ブレードの根をカバーしています. 別のステップされたシャフトにØ420 mmの肩、Ø290 mmの主要な直径およびØ250 mmの端のジャーナルが、別のSketchの回転とauthoredあります. スパイラル投影後、別々のR120mmフィレが円滑にハブ遷移する。",
+    "note": "幅広いファンブレードに触発されたオリジナルの教え方形状. 特定のエンジンや空力または構造的に検証された製造設計の正確なレプリカではありません。",
+    "sources": "インスピレーションとコンテキスト",
+    "next": "それぞれの例では、独自のサブディレクトリとモデルを歴史に持つことになります。. 航空機の翼は、次の計画された主題です。"
+  },
+  "ar": {
+    "root": "أمثلة تطبيقية",
+    "title": "محرك الطائرات: المروحة الأمامية",
+    "intro": "استكشاف النموذج وتاريخ البناء. هذه الأمثلة هي أجزاء من السكان الأصليين العاديين ZIMA-CAD؛ ووفر تعديلاتك كنسخة في مشروعك الخاص.",
+    "blade": "01: Swept fan blade",
+    "fan": "02: Fan مع العمود الفقري",
+    "overview": "هذا المثال يعارض المروحة الأمامية للمحرك بدلاً من توربينه الساخن. وتختلف تسعة أقسام باختلاف الشفرات، والكمبر، والسماكة، والتلوي. إن تشردهم الأفقي ينتج النصائح المستعارة.",
+    "steps": [
+      "الـ .prtz في دفتر الأفلام. توسيع نطاق جسمه وعملية العشب التي تحتوي على تسعة فروع.",
+      "Blend Properties and inspect the profile order. ويحتوي كل قسم على خطين من نوع &quot; باء &quot; وجزء قصير من المراحل.",
+      "قارن الجذور و المنتصف والبقشيش. ويقابل كل قسم ما مجموعه XY وظيفة من فئة &quot; داتوم &quot; ؛ ويحدد هيكلها الشكل والالتفاف.",
+      "Open 02-fan .prtz. قطع R1500 يعطي النصل بقشيش إسطواني، والتعميم باترن يضع 20 نصلا حول Y. ثورة كاملة تخلق العمود الفقري. الحلق الأبيض عبارة عن رسم مُتوقع من الجبهة: الإسقاط / يقسم الوجه العازل لون مستقل",
+      "انقذوا تجاربكم. تغيير قسم أو حساب الحدث وتجديد النموذج. حافظ على المثال الأصلي للمقارنة."
+    ],
+    "geometry": "المروحة النهائية لديها قطر خارجي 3000 ملم. وتمتد تسعة أقسام للتشييد من طراز R310 إلى R1560 ملم؛ أما القسم الأخير فيتجاوز المظروف النهائي، ويضع قطع إسطوانية نصف قطر البقشيش إلى 1500 ملليمتر بالضبط. ويبلغ طول الشوارع ٢٤٠-٥٦٥ ملم وزاوية الى X المحلية من ٦٨ درجة الى ٢٨ درجة. خلف العمود الفقري، يغطّى محور إسطوانات عيار 710 ملم جذر الصدر. A separate stepped shaft has a Ü420 mm shoulder, O290 mm main diameter and Ø250 mm end journal, authored with another Sketch Revolution. ويدور سائل مستقل من عيار 120 مم حول عملية الانتقال بين المخروط والهوب بعد الإسقاط الروحي.",
+    "note": "شكل تعليمي أصلي مستوحى من شفرات المروحة الواسعة النطاق. وهو ليس تكرارا دقيقا لمحرك معين أو تصميم صناعي معتمد من الناحية الهوائية أو الهيكلية.",
+    "sources": "الإلهام والسياق",
+    "next": "وسيكون لكل مثال آخر توجيهه الفرعي الخاص ونماذجه مع التاريخ. جناح الطائرات هو الموضوع التالي المخطط له."
+  },
+  "fa": {
+    "root": "نمونه‌کارها",
+    "title": "موتور هواپیما: جلو فن",
+    "intro": "کاوش مدل و تاریخ ساخت آن. این نمونه ها ZIMA-CAD قطعه عادی هستند؛ تغییرات خود را به عنوان یک کپی در پروژه خود ذخیره کنید.",
+    "blade": "دانلود زیرنویس فارسی فیلم Swept Fan Blade",
+    "fan": "۲- فن با اسپینر",
+    "overview": "این مثال، فن جلویی موتور را به جای توربین داغ آن مدل می کند. 9 بخش مختلف تروی تیغه، کامبر، ضخامت و پیچ و خم. جابجایی بعدی آن ها، نوک پرت را تولید می کند.",
+    "steps": [
+      "Open 01-blade .prtz در برگه فایل ها. گسترش بدن و عملیات ترکیبی حاوی 9 بخش است.",
+      "Open Blend Properties و سفارش پروفایل را بررسی کنید. هر بخش شامل دو B-splines و یک بخش کوتاه است.",
+      "بخش های ریشه، وسط و نوک را مقایسه کنید. XY datum هر بخش را جبران می کند؛ طرح آن شکل و پیچ را تعریف می کند.",
+      "دانلود بازی Open 02-fan .prtz. برش R 1500 تیغه را به یک نوک استوانه ای می دهد و الگوی دایره ای 20 تیغه در اطراف Y قرار می دهد.یک انقلاب کامل، اسپینر را ایجاد می کند. مارپیچ سفید یک Sketch است که از جلو پیش بینی می شود: Projection / Split، صورت اسپینر را برای یک رنگ مستقل تقسیم می کند.",
+      "استفاده از Save as برای آزمایش های شما. تغییر یک بخش یا تعداد رویداد و بازسازی مدل. مثال اصلی را برای مقایسه نگه دارید."
+    ],
+    "geometry": "فن به پایان رسید دارای یک قطر خارجی از 3000 میلی متر. 9 بخش ساخت و ساز از R310 به R1560 میلی متر اجرا می شود؛ قسمت آخر فراتر از پاکت نهایی گسترش می یابد، و برش استوانه ای شعاع نوک را تا دقیقا 1500 میلی متر تنظیم می کند. طول Chord 240-565 میلی متر است و زاویه آن به X محلی از 68 تا 28 درجه کاهش می یابد. در پشت اسپینر، یک cylindrical Ø710 میلی متری، ریشه های تیغه را پوشش می دهد. یک شفت جداگانه دارای شانه Ø420 میلی متر، قطر اصلی Ø۹۰ میلی متری و Ø250mm End Magazine است که با دیگر انقلاب Sketch نوشته شده است. یک R120 میلی متر پر از انتقال مخروط به داخل پس از پیش بینی مارپیچ است.",
+    "note": "شکل آموزش اصلی الهام گرفته از تیغه های فن گسترده. این یک شبیه سازی دقیق از یک موتور خاص و یا یک طراحی تولیدی معتبر است.",
+    "sources": "الهام و زمینه",
+    "next": "هر مثال بعدی، زیرمجموعه و مدل های خود را با تاریخ خواهد داشت. یک بال هواپیما موضوع برنامه ریزی بعدی است."
+  },
+  "zh": {
+    "root": "应用示例",
+    "title": "飞机发动机:前扇",
+    "intro": "探索模型及其建造历史. 这些实例是普通的本地 ZIMA-CAD 部件; 请将您的修改作为副本保存在您自己的工程中。",
+    "blade": "0. 擦拭风扇叶片",
+    "fan": "02- 带旋转器的扇形",
+    "overview": "这个例子模拟了发动机的前置风扇,而不是它的热涡轮. 九节不同 叶弦,凸轮,厚度和扭矩. 它们的横向迁移造成了一团糟的倾斜。",
+    "steps": [
+      "在文件标签中打开 01- blade .prtz. 扩展其机身和包含九节的混合操作.",
+      "打开组合属性并检查配置文件顺序. 每节包含两个B-spline和一个短的后端-后端部分.",
+      "比较根、中和尖节. 一个XY个基准抵消每个区块的位置;它的Sketch定义了形状和扭矩.",
+      "开放 02-fan .prtz. R1500切割使刀片得到圆柱形的尖端,圆形图案将20片刀片放置在Y周围。 一场彻底的革命创造了旋转器。. 白色螺旋是一个从正面投射的Sketch:投影/分割分区为旋转面,用于独立的颜色.",
+      "使用另存为您的实验. 更改一个区域或发生数并重生模型. 保留原例作比较."
+    ],
+    "geometry": "成品风扇的外径为3000毫米. 9个构件段从R310到R1560毫米;最后一段延伸至完成的信封之外,一个圆柱形的切口将尖端半径完全设为1500毫米. 弦长为240-565毫米,对局部X的角从68°降至28°. 在旋转器后面,一个Ø710毫米圆柱形的中枢 覆盖了叶片根. 一个独立的阶下轴有一个Ø420毫米肩,Ø290毫米主直径和Ø250毫米端日记,作者是另一个Sketch革命. 在螺旋投影后,一个单独的R120毫米的Fillet弹出圆锥形至圆锥形的过渡.",
+    "note": "由宽弦风扇叶片启发的原始教学形状. 它不是特定发动机的精确复制品,也不是经过空气动力学或结构验证的制造设计.",
+    "sources": "灵感和背景",
+    "next": "每个进一步的例子都有自己的分目录和具有历史的模型. 飞机机翼是下一个计划主题."
+  },
+  "he": {
+    "root": "דוגמאות עבודה",
+    "title": "מנוע מטוסים: אוהדים",
+    "intro": "לחקור את המודל ואת ההיסטוריה של הבנייה. דוגמאות אלה הן ZIMA-CAD חלקים מקומיים רגילים; שמור את השינויים שלך כעתק בפרויקט משלך.",
+    "blade": "שם הסרטון: swamp fan",
+    "fan": "תגית: Fan with Spinner",
+    "overview": "דוגמה זו מעצבת את המעריצים הקדמיים של המנוע, ולא את טורבינותו החמה. תשעה חלקים משנים את הלהב צ'ורד, סומבר, עובי וסיבוב. העקירה המאוחרת שלהם מייצרת את קצה הסחף.",
+    "steps": [
+      "פתח 01- להב .prtz בכרטיסיה Files. הרחיבו את הגוף ואת פעולת הבלידה המכילה תשעה חלקים.",
+      "פתח את Oracle Properties ובדוק את סדר הפרופיל. כל סעיף מכיל שני B-splines וקטע קצר של שבילים.",
+      "השוואת שורש, אמצע וקטעי טיפ. XY נקודות התחלה כל חלק; ה- Sketch שלה מגדיר את הצורה ואת המעוות.",
+      "פתוח 02-fan .prtz. חיתוך R1500 נותן להב טיפ צילינדי, ואת התבנית המעגלית מציב 20 להבים סביב Y. מהפכה מלאה יוצרת את הספיןנר. הספירלה הלבנה היא ציור שוקרן מהחזית: Projection / פיצול מחלק את הפנים של ספיןנר לצבע עצמאי.",
+      "השתמש ב- Save As בניסויים שלך. שינוי סעיף או ספירת המופע והתחדשות המודל. שמור את הדוגמה המקורית להשוואה."
+    ],
+    "geometry": "למעריצים הסופיים יש קוטר חיצוני של 3000 מ\"מ. תשעה חלקי בנייה לרוץ R310 עד R1560 מ\"מ; החלק האחרון משתרע מעבר ל המעטפה הסופית, וקיצוץ ציילינדרי קובע את רדיוס טיפ בדיוק 1500 מ\"מ. אורך ריבוע הוא 240-565 מ\"מ וזוויתו ל- X המקומי יורדת מ-68° עד 28 מעלות. מאחורי הספיןנר, מרכז cylindrical מכסה את שורש להב. פיר נפרד יש כתף 420 מ\"מ, קוטר הראשי של 290 מ\"מ ו- איר 250 מ\"מ סוף כתב עת, שכותרתו עם עוד מהפכה סקיצה. R120 מ\"מ נפרד ממלא את המעבר cone-to-Hub לאחר ההקרנה הספירלית.",
+    "note": "צורת הוראה מקורית בהשראת להבי מעריצים רחבים. זה לא העתק מדויק של מנוע מסוים או עיצוב ייצור מותאמים מבחינה דינמית או מבנית.",
+    "sources": "השראה והקשר",
+    "next": "לכל דוגמה נוספת תהיה תת-דרכות ומודלים משלה עם היסטוריה. כנף מטוסים היא הנושא המתוכנן הבא."
+  },
+  "tr": {
+    "root": "Çalışma örnekleri",
+    "title": "Uçak motoru: ön fan",
+    "intro": "Modeli ve inşaat tarihini keşfedin. Bu örnekler sıradan yerel ZIMA-CAD parçalarıdır; kendi projesinizde bir kopya olarak değişikliklerinizi kurtarın.",
+    "blade": "01 · Swept fan bıçağı",
+    "fan": "02 · Spinner ile Fan",
+    "overview": "Bu örnek, motorun ön hayranını modeller, sıcak Türbinden ziyade. Dokuz bölüm bıçak avı, camber, kalınlık ve bükülme değişir. Onların daha sonraki yerinden edilmeleri süpürülen bir ipucu yaratır.",
+    "steps": [
+      "Dosya sekmesindeki Open 01-blade .prtz. Vücudunu ve dokuz bölüm içeren gizli operasyonunu genişletin.",
+      "Açık plastikler ve profil siparişini inceler. Her bölüm iki B-splines ve kısa bir izdüşük segment içerir.",
+      "Kökle, orta ve uç bölümlerle karşılaştırın. Bir XY datum her bölümdeki pozisyonları dengelemek; onun Sketch şekli ve bükülmeyi tanımlar.",
+      "Open 02-fan .prtz. R1500 kesme, bir silindirik ipucu verir ve dairesel Desen Y. A full Revolution etrafında 20 bıçak koyar. Beyaz spiral, cepheden yapılan bir Sketch projesidir: Projeksiyon / Bölünme bağımsız bir renk için spinner yüzü.",
+      "Deneyleriniz için Kaydet. Bir bölüm veya olay sayını değiştirin ve modeli yeniden canlandırın. Karşılaştırma için orijinal örneği tut."
+    ],
+    "geometry": "Bitmiş fan 3000 mm'nin dış çapına sahiptir. R310'den R1560 mm'ye kadar dokuz inşaat bölümü çalışır; son bölüm bitmiş zarfın ötesine geçer ve bir silindirik kesim tam olarak 1500 mm'ye doğru uzanır. Chord uzunluğu 240-565 mm ve yerel X açı 68°'den 28°'ye kadar azalır. Spinner'in arkasında, Ø710 mm silindirik bir merkez bıçak köklerini kapsar. Ayrı bir adımlı mil Ø420 mm omuzuna sahiptir, 290 Ø mm ana çapında ve Ø250 mm son dergiye yazar, başka bir Sketch Revolution ile birlikte yazar. Ayrı bir R120 mm, spiral projeksiyondan sonra kone-to-hub geçişini doldurur.",
+    "note": "Geniş kapsamlı fan bıçaklarından ilham alan orijinal bir öğretim şekli. Belirli bir motor veya aerodinamik veya yapısal olarak doğrulanmış üretim tasarımının tam bir kopyası değildir.",
+    "sources": "İlham ve bağlam",
+    "next": "Her başka örnek, tarihle kendi alt yönlendirme ve modellerine sahip olacak. Bir uçak kanatları bir sonraki planlanan konu."
+  },
+  "hi": {
+    "root": "कार्य के उदाहरण",
+    "title": "विमान इंजन: सामने प्रशंसक",
+    "intro": "मॉडल और इसके निर्माण इतिहास का अन्वेषण करें. ये उदाहरण साधारण मूल ZIMA-CAD पार्ट्स हैं; अपने संशोधनों को अपनी परियोजना में एक प्रति के रूप में सहेजते हैं।",
+    "blade": "01 · स्वेप प्रशंसक ब्लेड",
+    "fan": "02 · स्पिनर के साथ फैन",
+    "overview": "यह उदाहरण इंजन के सामने प्रशंसक को मॉडल करता है, बल्कि इसकी हॉट टरबाइन की तुलना में. नौ खंड ब्लेड कॉर्ड, कैमबर, मोटाई और मोड़ भिन्न होते हैं. उनके पार्श्व विस्थापन स्वेप्ट टिप का उत्पादन करते हैं।",
+    "steps": [
+      "फ़ाइल टैब में 01-blade .prtz खोलें. अपने शरीर और ब्लेंड ऑपरेशन का विस्तार करें जिसमें नौ खंड होते हैं।",
+      "ओपन ब्लेंड प्रॉपर्टीज़ और प्रोफाइल ऑर्डर का निरीक्षण करें. प्रत्येक खंड में दो B-splines और एक लघु ट्रेलिंग-edge खंड होता है।",
+      "जड़, मध्य और टिप अनुभागों की तुलना करें. प्रत्येक अनुभाग में XY डैटम ऑफ़सेट स्थिति; इसका स्केच आकार और मोड़ को परिभाषित करता है।",
+      "ओपन 02-फैन .prtz. R1500 कट ब्लेड को एक बेलनाकार टिप देता है, और परिपत्र पैटर्न Y के आसपास 20 ब्लेड रखता है। एक पूर्ण क्रांति स्पिनर बनाता है. सफेद सर्पिल एक स्केच है जिसे सामने से पेश किया गया है: प्रोजेक्शन / स्प्लिट विभाजन स्पिनर चेहरे को एक स्वतंत्र रंग के लिए।",
+      "अपने प्रयोगों के लिए बचाओ. किसी अनुभाग या घटना की गिनती को बदलें और मॉडल को फिर से उत्पन्न करें. तुलना के लिए मूल उदाहरण रखें।"
+    ],
+    "geometry": "समाप्त प्रशंसक 3000 मिमी का एक बाहरी व्यास है. नौ निर्माण अनुभाग R310 से R1560 मिमी तक चलते हैं; अंतिम खंड समाप्त लिफाफे से परे फैलता है, और एक बेलनाकार कट टिप त्रिज्या को वास्तव में 1500 मिमी सेट करता है।. कॉर्ड लंबाई 240-565 मिमी है और स्थानीय X के लिए इसका कोण 68° से 28° तक कम हो जाता है।. स्पिनर के पीछे, एक Ø710 मिमी बेलनाकार हब ब्लेड की जड़ों को कवर करता है. एक अलग कदम वाले शाफ्ट में एक Ø420 मिमी कंधे, Ø290 मिमी मुख्य व्यास और Ø250 मिमी अंत पत्रिका है, जो किसी अन्य स्केच क्रांति के साथ अधिकृत है।. एक अलग R120 मिमी फिलेट सर्पिल प्रक्षेपण के बाद शंकु-टू-हब संक्रमण को राउंड करता है।",
+    "note": "एक मूल शिक्षण आकार चौड़े चर्ड प्रशंसक ब्लेड से प्रेरित. यह किसी विशेष इंजन या वायुगतिकीय या संरचनात्मक रूप से मान्य विनिर्माण डिजाइन की एक सटीक प्रतिकृति नहीं है।",
+    "sources": "प्रेरणा और संदर्भ",
+    "next": "प्रत्येक अन्य उदाहरण में इतिहास के साथ अपने स्वयं के उपनिर्देशिका और मॉडल होंगे. एक विमान विंग अगले योजनाबद्ध विषय है।"
   }
 }

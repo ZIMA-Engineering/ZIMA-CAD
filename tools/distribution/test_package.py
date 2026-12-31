@@ -13,6 +13,39 @@ import package
 
 
 class FactoryStagingTests(unittest.TestCase):
+    def test_portable_guides_use_committed_pages_and_original_screenshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / 'repo'
+            subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+            page = '0300-documentation/feature/0000-index/index_he.html'
+            image = '0300-documentation/images/he/feature.png'
+            original = repo / 'www' / page
+            original.parent.mkdir(parents=True)
+            original.write_bytes(b'published guide')
+            subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+            subprocess.run(['git', '-c', 'user.email=test@example.invalid', '-c', 'user.name=Test',
+                            'commit', '-qm', 'guide fixture'], cwd=repo, check=True)
+            commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo).decode().strip()
+            original.write_bytes(b'uncommitted edit')
+            source = root / 'source'
+            shot = source / 'doc/guides/images/he/feature.png'
+            shot.parent.mkdir(parents=True)
+            shot.write_bytes(b'capture')
+            manifest = source / 'www/_source/outputs.json'
+            manifest.parent.mkdir(parents=True)
+            hashes = {page: hashlib.sha256(b'published guide').hexdigest(),
+                      image: hashlib.sha256(shot.read_bytes()).hexdigest()}
+            manifest.write_text(json.dumps(hashes), encoding='utf-8')
+            runtime = root / 'runtime'
+            package.copy_public_site(source, runtime, repo=repo, commit=commit)
+            self.assertEqual((runtime / 'www' / page).read_bytes(), b'published guide')
+            self.assertEqual((runtime / 'www' / image).read_bytes(), shot.read_bytes())
+            hashes[page] = '0' * 64
+            manifest.write_text(json.dumps(hashes), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'Stale committed guide'):
+                package.copy_public_site(source, runtime, repo=repo, commit=commit)
+
     def test_temporary_part_links_and_private_settings(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

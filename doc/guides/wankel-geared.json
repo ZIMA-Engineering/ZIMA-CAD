@@ -96,5 +96,131 @@
       "Rotor": "Wirnik",
       "Pinion": "Nieruchome koło"
     }
+  },
+  "es": {
+    "title": "Motor Wankel con engranaje interno",
+    "intro": "Las mallas estacionarias de 40 pies de pinión con el anillo de 60 toneladas en el rotor. El módulo es de 1,5 mm y la distancia central es de 15 mm. Al preparar el movimiento, ZC obtiene la relación de ambos recuentos de dientes y la disposición de las articulaciones revoluta. Este modelo no calcula las fuerzas dentales.",
+    "run": "Open Wankel-Geared .asmz. En la pestaña Mecanismos, elija Evaluar las restricciones y luego Player → Inicio. Mira los pequeños agujeros en las caras del extremo. El eje naranja gira 360° mientras el rotor gira 120° y el pinión azul permanece quieto.",
+    "download": "Descargar el montaje completo (ZIP)",
+    "files": "Extraiga los cinco archivos en una carpeta separada.",
+    "name": "Nombre",
+    "parts": {
+      "Housing": "Vivienda",
+      "Eccentric": "Eccentric eje",
+      "Rotor": "¡Rotor",
+      "Pinion": "Pinión estacionaria"
+    }
+  },
+  "pt": {
+    "title": "Motor Wankel com engrenagem interna",
+    "intro": "O pinhão de 40 dentes estacionário se mistura com o anel de 60 dentes no rotor. O módulo é 1,5 mm e a distância central é 15 mm. Ao preparar o movimento, ZC deriva da proporção de ambas as contagens dentárias e do arranjo das articulações revolute. Este modelo não calcula as forças dos dentes.",
+    "run": "Abra Wankel-Geared .asmz. Na guia Mecanismos, escolha avaliar restrições e então jogador → Iniciar. Cuidado com os pequenos buracos nas faces finais. O eixo laranja gira 360° quando o rotor gira 120° e o pinhão azul fica parado.",
+    "download": "Baixe a montagem completa (ZIP)",
+    "files": "Extraia todos os cinco arquivos em uma pasta separada.",
+    "name": "Nome",
+    "parts": {
+      "Housing": "Habitação",
+      "Eccentric": "Eixo excêntrico",
+      "Rotor": "Rotor",
+      "Pinion": "Pinhão estacionário"
+    }
+  },
+  "ja": {
+    "title": "内部ギアリング付きWankelエンジン",
+    "intro": "回転子の60歯リングで固定40歯のピニオンメッシュ. モジュールは1.5 mmであり、中心の間隔は15のmmです. ZCは運動を準備するとき、歯のカウントと回転ジョイントの配置から比率を導きます. このモデルは歯の力を計算しません。",
+    "run": "開いた Wankel-Geared .asmz. メカニズムタブで、制約を評価するとプレーヤー → スタートを選択します。. 端面の小さな穴を見る. オレンジシャフトは回転子が120°を回すと360°回転し、青色ピニオンは依然としてとどまります。",
+    "download": "完全なアセンブリ(ZIP)をダウンロード",
+    "files": "5つのファイルを別のフォルダにすべて抽出します。",
+    "name": "名前",
+    "parts": {
+      "Housing": "ハウジング",
+      "Eccentric": "同心シャフト",
+      "Rotor": "ロトル",
+      "Pinion": "固定ピニオン"
+    }
+  },
+  "ar": {
+    "title": "محرك وانيكل مع معدات داخلية",
+    "intro": "حشوة من 40 سنتاً مع خاتم 60 سناً على الدوار. ويبلغ حجم الوحدة 1.5 مم، وتبلغ المسافة الوسطية 15 ملم. عند إعداد الطلب، يستمد زي سي النسبة من كل من عد الأسنان وترتيبات المفاصل الدائرية. هذا النموذج لا يحسب قوى الأسنان.",
+    "run": "Open Wankel-Geared .asmz. على حساب الآليات، اختيار تقييم القيود وبعد ذلك اللاعب ابدأ. مشاهدة الثقوب الصغيرة على الوجوه النهائية. تتحول الشظية البرتقالية إلى 360 درجة بينما يتحول الدوار إلى 120 درجة ولا يزال البقعة الزرقاء.",
+    "download": "تحميل التجميع الكامل (ZIP)",
+    "files": "اسحبوا جميع الملفات الخمسة إلى ملف منفصل",
+    "name": "الاسم",
+    "parts": {
+      "Housing": "الإسكان",
+      "Eccentric": "خط العرض المركزي",
+      "Rotor": "روتور",
+      "Pinion": "الصنوبر القرطاسية"
+    }
+  },
+  "fa": {
+    "title": "موتور وانکل با دنده داخلی",
+    "intro": "پینیون ثابت 40-tooth با حلقه 60 دندان در روتور. این ماژول 1.5 میلی متر است و فاصله مرکزی 15 میلیمتر است. هنگام آماده سازی حرکت، ZC نسبت را از هر دو عدد دندان و آرایش مفاصل مجدد به دست می آورد. این مدل نیروهای دندان را محاسبه نمی کند.",
+    "run": "Open Wankel-Geared .asmz. در برگه مکانیسم ها، محدودیت های ارزیابی را انتخاب کنید و سپس بازیکن شروع می کند. نگاه کردن به سوراخ های کوچک روی صورت نهایی. شفت نارنجی 360 درجه تبدیل می شود، زیرا روتور 120° و پین آبی هنوز باقی مانده است.",
+    "download": "دانلود مجموعه کامل (ZIP)",
+    "files": "همه پنج فایل را به یک پوشه جداگانه استخراج کنید.",
+    "name": "نام",
+    "parts": {
+      "Housing": "مسکن مسکن",
+      "Eccentric": "۱-cal شفت",
+      "Rotor": "روتاتور",
+      "Pinion": "Pinion"
+    }
+  },
+  "zh": {
+    "title": "Wankel发动机,内置齿轮",
+    "intro": "固定的40齿针头 旋翼上有60齿环. 模块为1.5毫米,中心距离为15毫米. 在准备运动时,ZC从牙齿计数和转动关节的安排中得出比值. 这个模型不计算牙力.",
+    "run": "打开万克尔- Geared .asmz. 在机制标签上,选择评价约束,然后玩家 – 开始. 看着末端面部的小洞. 橙色轴转360° 随着转子转120° 蓝色针状物静止不动",
+    "download": "下载完整组装(ZIP)",
+    "files": "将所有5个文件提取到单独的文件夹中。",
+    "name": "名称",
+    "parts": {
+      "Housing": "住房",
+      "Eccentric": "偏心轴",
+      "Rotor": "旋转器",
+      "Pinion": "固定针头"
+    }
+  },
+  "he": {
+    "title": "מנוע Wankel עם ציוד פנימי",
+    "intro": "כריית 40-tooth pinion meshes עם טבעת 60-tooth על הרוטור. המודול הוא 1.5 מ\"מ ומרחק המרכז הוא 15 מ\"מ. בעת הכנת תנועה, ZC שואב את היחס משני ספירות השיניים ואת הסדר של המפרקים מחדש. מודל זה אינו מחשב את כוחות השיניים.",
+    "run": "פתוח Wankel-Geared .asmz. בכרטיסיה Mechanisms, בחר מגבלות הערכה ולאחר מכן שחקן. צפו בחורים הקטנים בקצה הפנים. פיר הכתום הופך 360 מעלות כמו הרוטור מסתובב 120° והשיטה הכחולה נשארת עדיין.",
+    "download": "הורד את ההרכבה המלאה (ZIP)",
+    "files": "הוציאו את כל חמשת הקבצים לתיקיה נפרדת.",
+    "name": "שם",
+    "parts": {
+      "Housing": "דיור",
+      "Eccentric": "פיר ממוקד",
+      "Rotor": "רוטר",
+      "Pinion": "המונחים: sound"
+    }
+  },
+  "tr": {
+    "title": "Wankel motoru iç dişli ile",
+    "intro": "İstasyonsal 40-tooth pinion, rotor üzerinde 60-çoklu ring ile bağlanır. Modül 1.5 mm ve merkez mesafe 15 mm. Harekete hazırlanırken, ZC hem diş sayılarından hem de geri dönüş eklemlerinin düzenlenmesinden kaynaklanmaktadır. Bu model diş kuvvetlerini hesaplamaz.",
+    "run": "Open Wankel-Geared .asmz. Mechanisms sekmesinde Evaluate kısıtlamaları seçin ve sonra Oyuncu → Başlangıç. Son yüzlerdeki küçük delikler izleyin. Portakal mili, rotor 120°'yi döndürür ve mavi pinion hala kalır.",
+    "download": "Tamamlanan montajı indirin (ZIP)",
+    "files": "Tüm beş dosyayı ayrı bir klasöre yazın.",
+    "name": "Ad",
+    "parts": {
+      "Housing": "Konut Konut Konutu",
+      "Eccentric": "Ecsan mil",
+      "Rotor": "Rotor",
+      "Pinion": "İstasyon"
+    }
+  },
+  "hi": {
+    "title": "आंतरिक गियरिंग के साथ Wankel इंजन",
+    "intro": "रोटर पर 60-टूथ रिंग के साथ स्थिर 40-टूथ पिनियन मेष. मॉड्यूल 1.5 मिमी है और केंद्र दूरी 15 मिमी है।. प्रस्ताव तैयार करते समय, ZC दांत की गिनती और विद्रोह जोड़ों की व्यवस्था दोनों से अनुपात प्राप्त करता है. यह मॉडल दांत ताकतों की गणना नहीं करता है।",
+    "run": "ओपन Wankel-Geared .asmz. तंत्र टैब पर, बाधाओं को खाली करने और फिर प्लेयर → स्टार्ट का चयन करें. अंतिम चेहरे पर छोटे छेद देखें. नारंगी शाफ्ट 360° बदल जाता है क्योंकि रोटर 120 डिग्री मुड़ता है और नीले रंग की पिनियन अभी भी रहता है।",
+    "download": "पूर्ण असेंबली (ZIP) डाउनलोड करें",
+    "files": "सभी पांच फ़ाइलों को एक अलग फ़ोल्डर में निकालें।",
+    "name": "नाम",
+    "parts": {
+      "Housing": "आवास",
+      "Eccentric": "सनकी शाफ्ट",
+      "Rotor": "रोटर",
+      "Pinion": "स्टेशनरी पिनियन"
+    }
   }
 }

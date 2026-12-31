@@ -57,7 +57,7 @@ def main():
                           f"{folder}/0000-index/thumbnails/{stem}.png", f"{folder}/{stem}.png")
             assert any(outputs.get(key, b"").startswith(b"\x89PNG") for key in candidates), path
     parsed = {}
-    languages = {"cs", "en", "de", "fr", "ru", "pl", "it"}
+    languages = {"cs", "en", "de", "fr", "ru", "pl", "it", "es", "pt", "zh", "ja", "ar", "fa", "he", "tr", "hi"}
     docs = ini(WEB / "0300-documentation/0000-index/metadata.ini")
     commands = load_command_catalogs(docs, languages)
     sections, nodes, guide_owners, group_owners = load_navigation(docs, languages)

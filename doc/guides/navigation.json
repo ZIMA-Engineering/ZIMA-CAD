@@ -31,6 +31,42 @@
         "it": {
           "title": "Programma",
           "intro": "Primi passi, barre degli strumenti, schede, impostazioni e comandi condivisi."
+        },
+        "es": {
+          "title": "Programa",
+          "intro": "Comenzar, controles de programas, ajustes y comandos compartidos. Esta sección también introducirá barras de herramientas, pestañas, el árbol modelo, la vista y la información del estado."
+        },
+        "pt": {
+          "title": "Programa",
+          "intro": "Começando, controles de programas, configurações e comandos compartilhados. Esta seção também introduzirá barras de ferramentas, tabulações, o modelo Árvore, Visualização e informações de status."
+        },
+        "ja": {
+          "title": "プログラム",
+          "intro": "開始、プログラム制御、設定、共有コマンドの取得. このセクションでは、ツールバー、タブ、モデルツリー、ビュー、ステータス情報も紹介します。"
+        },
+        "ar": {
+          "title": "برنامج",
+          "intro": "البدء، مراقبة البرامج، وضع الأوامر المشتركة. وسيدخل هذا الفرع أيضاً معلومات عن الأدوات، والرسومات، ونموذج تري، والفيو، والوضع."
+        },
+        "fa": {
+          "title": "برنامه برنامه",
+          "intro": "شروع، کنترل برنامه، تنظیمات و دستورات مشترک. این بخش همچنین نوار ابزار، زبانه ها، درخت مدل، View و اطلاعات وضعیت را معرفی می کند."
+        },
+        "zh": {
+          "title": "程序",
+          "intro": "启动、程序控制、设置和共享命令. 本节还将引入工具栏,标签,模型树,视图和状态信息."
+        },
+        "he": {
+          "title": "תכנית Program",
+          "intro": "החל, בקרות תכנית, הגדרות ופקודות משותפות. סעיף זה יציג גם ספריות, כרטיסיות, עץ המודל, תצוגה ומידע סטטוס."
+        },
+        "tr": {
+          "title": "Program Programı",
+          "intro": "Başlamak, program kontrolleri, ayarlar ve paylaşılan komutlar. Bu bölüm aynı zamanda araç çubuğunu, sekmeleri, model ağacı, manzara ve durum bilgilerini tanıtacaktır."
+        },
+        "hi": {
+          "title": "कार्यक्रम",
+          "intro": "शुरू हो रहा है, कार्यक्रम नियंत्रण, सेटिंग्स और साझा आदेश. यह अनुभाग टूलबार, टैब, मॉडल ट्री, व्यू और स्टेटस की जानकारी भी पेश करेगा।"
         }
       },
       "guides": [
@@ -73,6 +109,42 @@
         "it": {
           "title": "Gestione file",
           "intro": "File e cartelle, anteprime dei modelli, metadati e modelli di cartella."
+        },
+        "es": {
+          "title": "Gestor de archivos",
+          "intro": "Archivos y carpetas, previsualizaciones modelo y metadatos. Esta sección abarca prototipos de carpeta, plantillas de metadatos y acceso a bibliotecas, guías y ejemplos. Los prototipos de carpeta y metadatos se configuran por separado en la configuración del Administrador de archivos."
+        },
+        "pt": {
+          "title": "Gerenciador de arquivos",
+          "intro": "Arquivos e pastas, pré-visualizações de modelos e metadados. Esta seção cobre protótipos de pastas, modelos de metadados e acesso a bibliotecas, guias e exemplos. Pastas e metadados os caminhos do protótipo são configurados separadamente nas configurações do Gerenciador de Arquivos."
+        },
+        "ja": {
+          "title": "ファイルマネージャー",
+          "intro": "ファイルとフォルダ、モデルプレビューとメタデータ. このセクションでは、フォルダのプロトタイプ、メタデータテンプレートをカバーし、ライブラリ、ガイド、例へのアクセス. フォルダとメタデータのプロトタイプパスは、ファイルマネージャの設定で別々に構成されます。"
+        },
+        "ar": {
+          "title": "مدير الملفات",
+          "intro": "ملفات وملفات، استعراضات نموذجية وبيانات مائية. ويغطي هذا الفرع نماذج الملفات ونماذج البيانات الوصفية والوصول إلى المكتبات والأدلة والأمثلة. ويتم تشكيل مسارات نموذجية من طراز Folder and metadata بشكل منفصل في مواقع مدير الملفات."
+        },
+        "fa": {
+          "title": "مدیر فایل",
+          "intro": "فایل ها و پوشه ها، پیش نمایش های مدل وdata. این بخش نمونه های پوشه، قالب های متاداده و دسترسی به کتابخانه ها، راهنماها و مثال ها را پوشش می دهد. مسیرهای نمونه اولیه Folder وdata به طور جداگانه در تنظیمات File Manager پیکربندی می شوند."
+        },
+        "zh": {
+          "title": "文件管理器",
+          "intro": "文件和文件夹、模型预览和元数据. 本节涵盖文件夹原型、元数据模板以及访问库、指南和实例. 文件夹和元数据原型路径在文件管理器设置中分别配置."
+        },
+        "he": {
+          "title": "מנהל הקבצים",
+          "intro": "קבצים ותיקיות, מודלים תצוגה מקדימה ו metadata. סעיף זה מכסה תיקיות אבטיפוס, תבניות metadata וגישה לספריות, מדריכים ודוגמאות. נתיבי אבטיפוס Folder ו- metadata מוגדרים בנפרד בהגדרות מנהל הקבצים."
+        },
+        "tr": {
+          "title": "Dosya yöneticisi",
+          "intro": "Dosyalar ve klasörler, model önizlemeleri ve metadata. Bu bölüm klasör prototiplerini, metadata şablonlarını kapsar ve kütüphanelere, rehberlere ve örneklere erişim. Folder ve metadata prototip yolları File Manager ayarlarında ayrı olarak yapılandırılır."
+        },
+        "hi": {
+          "title": "फ़ाइल प्रबंधक",
+          "intro": "फ़ाइलें और फ़ोल्डर्स, मॉडल पूर्वावलोकन और मेटाडाटा. इस खंड में फ़ोल्डर प्रोटोटाइप, मेटाडाटा टेम्प्लेट और पुस्तकालयों, गाइडों और उदाहरणों तक पहुंच शामिल है।. फ़ोल्डर और मेटाडाटा प्रोटोटाइप पथ को अलग से फ़ाइल प्रबंधक सेटिंग्स में कॉन्फ़िगर किया गया है।"
         }
       },
       "guides": [
@@ -112,6 +184,42 @@
         "it": {
           "title": "Parte",
           "intro": "Schizzi, solidi, superfici, lamiera e meccanica. Le sezioni includono anche analisi FEM, rendering e CAM."
+        },
+        "es": {
+          "title": "Pieza",
+          "intro": "Sketcher, modelado sólido, superficies, chapa de metal y engranaje. Los comandos están organizados por área de tareas, con análisis, renderización y CAM junto a ellos."
+        },
+        "pt": {
+          "title": "Peça",
+          "intro": "Sketcher, modelagem sólida, superfícies, chapa de metal e engrenagens. Os comandos são organizados por área de trabalho, com análise, renderização e CAM ao lado deles."
+        },
+        "ja": {
+          "title": "部品",
+          "intro": "Sketcher、固体模倣、表面、薄板金およびギヤ. コマンドは、タスク領域で編成され、解析、レンダリング、CAM が連携しています。"
+        },
+        "ar": {
+          "title": "قطعة",
+          "intro": "عظمة، نمذجة صلبة، أسطح، معدنية وأجهزة ترس. وتنظم القيادات حسب منطقة العمل، مع إجراء تحليلات لها وإصدارها و CAM إلى جانبها."
+        },
+        "fa": {
+          "title": "قطعه",
+          "intro": "Sketcher، مدل سازی جامد، سطوح، فلز ورق و دنده. دستورات توسط منطقه کار، با تجزیه و تحلیل، ارائه و CAM در کنار آنها سازماندهی شده است."
+        },
+        "zh": {
+          "title": "零件",
+          "intro": "Sketcher, 固态建模、表面、床单金属和齿轮. 命令按任务区域排列,并附有分析、渲染和CAM。"
+        },
+        "he": {
+          "title": "חלק",
+          "intro": "Sketcher, מודלים מוצקים, פני השטח, מתכת גיליון והילוך. המפקדים מאורגנים על ידי אזור המשימה, עם ניתוח, ביצוע ו-CAM לצדם."
+        },
+        "tr": {
+          "title": "Parça",
+          "intro": "Sketcher, sağlam modelleme, yüzeyler, kağıt metal ve dişli. Komutlar görev alanı, analiz ile ve CAM'in yanı sıra düzenlenir."
+        },
+        "hi": {
+          "title": "पार्ट",
+          "intro": "स्केचर, ठोस मॉडलिंग, सतहों, शीट धातु और गियरिंग. उनके साथ विश्लेषण, प्रतिपादन और CAM के साथ कमांड कार्य क्षेत्र द्वारा आयोजित किए जाते हैं।"
         }
       },
       "guides": [],
@@ -245,6 +353,42 @@
         "it": {
           "title": "Assieme",
           "intro": "Inserimento, posizionamento e vincoli dei componenti. Attivazione delle parti e dei sottoassiemi."
+        },
+        "es": {
+          "title": "Ensamblaje",
+          "intro": "Componentes, inserción, colocación, compañeros y activación de Partes o subassemblies. Los comandos compartidos como Mirror y Pattern también se enumeran en el Programa."
+        },
+        "pt": {
+          "title": "Montagem",
+          "intro": "Componentes, inserção, colocação, parceiros e ativação de peças ou subconjuntos. Comandos compartilhados como Espelho e Padrão também estão listados no Programa."
+        },
+        "ja": {
+          "title": "アセンブリ",
+          "intro": "部品、インサート、配置、メイトおよび部品またはサブアセンブリの活性化. ミラーやパターンなどの共有コマンドもプログラムの下にリストされています。"
+        },
+        "ar": {
+          "title": "تجميع",
+          "intro": "المكوّنات، والإدراج، والتنسيب، والزملاء، وتفعيل الجزأين أو الهيئات الفرعية. وتدرج أيضاً في إطار البرنامج أوامر مشتركة مثل المرآة والباتر."
+        },
+        "fa": {
+          "title": "مونتاژ",
+          "intro": "اجزای، قرار دادن، قرار دادن، جفت و فعال سازی قطعات یا زیرمجموعه ها. دستورات مشترک مانند آینه و الگو نیز در برنامه ذکر شده است."
+        },
+        "zh": {
+          "title": "装配体",
+          "intro": "部件或子组装的插入、放置、配体和激活. 镜像和图案等共享命令也在程序下列出."
+        },
+        "he": {
+          "title": "מכלול",
+          "intro": "Components, הכנס, מיקום, חברויות והפעלה של Parts או subassemblies. פקודות משותפות כגון Mirror and Pattern מפורטות גם במסגרת התוכנית."
+        },
+        "tr": {
+          "title": "Montaj",
+          "intro": "Bileşenler, ekleme, yerleştirme, eşler ve parçaların aktivasyonu veya subassemblies. Ayna ve Desen gibi paylaşılan komutlar da Program altında listelenmiştir."
+        },
+        "hi": {
+          "title": "असेंबली",
+          "intro": "घटकों, सम्मिलन, प्लेसमेंट, मैट और भागों या subassemblies की सक्रियण. इस तरह के दर्पण और पैटर्न के रूप में साझा आदेश भी कार्यक्रम के तहत सूचीबद्ध हैं।"
         }
       },
       "guides": [
@@ -287,6 +431,42 @@
         "it": {
           "title": "Disegni",
           "intro": "Fogli, viste, sezioni, quote, distinte base ed esportazione dei disegni."
+        },
+        "es": {
+          "title": "Planos",
+          "intro": "Hojas, vistas, secciones, dimensiones, facturas de materiales y salida del dibujo. Comience con la vista general del dibujo o elija un comando individual."
+        },
+        "pt": {
+          "title": "Desenhos",
+          "intro": "Folhas, vistas, seções, dimensões, notas de materiais e saída de desenho. Comece com o desenho geral ou escolha um comando individual."
+        },
+        "ja": {
+          "title": "図面",
+          "intro": "シート、ビュー、セクション、寸法、材料の法案および図面出力. 描画の概要から始めるか、個々のコマンドを選択します。"
+        },
+        "ar": {
+          "title": "رسومات هندسية",
+          "intro": "صحائف وآراء وأقسام وأبعاد وفواتير مواد ونواتج رسم. ابدأي بالرسم العام أو اختاري قيادة فردية"
+        },
+        "fa": {
+          "title": "نقشه‌ها",
+          "intro": "Sheets، بازدید، بخش ها، ابعاد، صورتحساب مواد و ترسیم خروجی. با نمای کلی نقاشی شروع کنید یا یک دستور فردی را انتخاب کنید."
+        },
+        "zh": {
+          "title": "工程图",
+          "intro": "工作表、视图、章节、尺寸、材料账单和绘图产出. 从绘图概览开始,或选择单个命令。"
+        },
+        "he": {
+          "title": "שרטוטים",
+          "intro": "Sheets, תצוגות, חלקים, ממדים, חשבונות של חומרים ופלט. התחל עם סקירה של ציור או לבחור פקודה אישית."
+        },
+        "tr": {
+          "title": "Teknik resimler",
+          "intro": "Dokümanlar, görüşler, bölümler, boyutlar, malzeme faturaları ve çizim çıktı. Çizime genel bakışla başlayın veya bireysel bir komut seçin."
+        },
+        "hi": {
+          "title": "ड्रॉइंग",
+          "intro": "शीट, दृष्टिकोण, अनुभाग, आयाम, सामग्री के बिल और ड्राइंग आउटपुट. ड्राइंग ओवरव्यू के साथ शुरू करें या एक व्यक्तिगत कमांड चुनें।"
         }
       },
       "guides": [
@@ -328,6 +508,42 @@
         "it": {
           "title": "Esempi pratici",
           "intro": "Modelli con cronologia modificabile, dalla ventola di un motore aeronautico agli esempi di modellazione."
+        },
+        "es": {
+          "title": "Ejemplos de trabajo",
+          "intro": "Modelos abiertos con historia: un abanico de aeronaves y ejemplos de comandos de modelado."
+        },
+        "pt": {
+          "title": "Exemplos de trabalho",
+          "intro": "Modelos abertos com história: um ventilador de aeronaves e exemplos de comando de modelagem."
+        },
+        "ja": {
+          "title": "作例",
+          "intro": "航空機ファンとモデル化コマンド例: 歴史を持つモデルをオープン可能。"
+        },
+        "ar": {
+          "title": "أمثلة تطبيقية",
+          "intro": "نماذج مفتوحة مع التاريخ: مروحة للطائرات وأمثلة نموذجية للقيادة."
+        },
+        "fa": {
+          "title": "نمونه‌کارها",
+          "intro": "مدل های قابل باز با تاریخ: یک فن هواپیما و نمونه های فرماندهی مدل سازی."
+        },
+        "zh": {
+          "title": "应用示例",
+          "intro": "具有历史的可开放模型:飞机风扇和建模指令实例."
+        },
+        "he": {
+          "title": "דוגמאות עבודה",
+          "intro": "מודלים פתוחים עם היסטוריה: מעריץ מטוסים ודוגמת דוגמאות פיקוד."
+        },
+        "tr": {
+          "title": "Çalışma örnekleri",
+          "intro": "Tarihle açıklanabilir modeller: Bir uçak fanı ve komut örnekleri."
+        },
+        "hi": {
+          "title": "कार्य के उदाहरण",
+          "intro": "इतिहास के साथ खुलने योग्य मॉडल: एक विमान प्रशंसक और मॉडलिंग कमांड उदाहरण।"
         }
       },
       "guides": [],
