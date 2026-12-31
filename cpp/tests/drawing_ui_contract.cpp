@@ -954,7 +954,7 @@ int verify_drawing_ui() {
                 const auto catalogs=std::filesystem::absolute("config/localization");
                 QTemporaryDir language_directory;
                 require(language_directory.isValid(),"Drawing guide settings directory unavailable");
-                for(const QString language:{"cs","en","de","fr","ru"}) {
+                for(const QString language:{"cs","en","de","fr","ru","it","pl","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                     QSettings config(language_directory.filePath("config.ini"),QSettings::IniFormat);
                     config.setValue("Application/Language",language);
                     config.setValue("Paths/Localization",QString::fromStdString(catalogs.generic_string()));config.sync();

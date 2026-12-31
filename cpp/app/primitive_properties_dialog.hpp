@@ -426,6 +426,8 @@ private:
     std::function<void(std::size_t, std::optional<std::size_t>)> remove_edge_;
     std::function<void(std::size_t)> restore_route_;
     QDoubleSpinBox* shell_thickness_{};
+    QComboBox* infill_pattern_{};
+    QDoubleSpinBox *infill_wall_{}, *infill_rib_{}, *infill_pitch_{};
     QTableWidget* shell_face_list_{};
     QTableWidget* shell_source_table_{};
     QToolButton* shell_source_eye_{};

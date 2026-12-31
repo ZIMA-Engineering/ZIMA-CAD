@@ -32,6 +32,9 @@ inline std::string default_drawing(const std::filesystem::path& directory,const 
         const auto requested=directory/std::filesystem::u8path(start_drawing(language,true));
         if(std::filesystem::is_regular_file(requested)||inch_variant(requested))return start_drawing(language,true);
     }
+    if(!std::filesystem::is_regular_file(directory/start_drawing(language,false))&&
+        (language=="es"||language=="pt"||language=="zh"||language=="ja"||language=="ar"||language=="fa"||language=="he"||language=="tr"||language=="hi"))
+        return start_drawing("en",inches);
     return start_drawing(language,false);
 }
 

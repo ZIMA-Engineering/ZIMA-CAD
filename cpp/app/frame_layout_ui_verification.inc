@@ -68,7 +68,7 @@
                 if(!toggle)return;
                 tree->scrollToItem(item);flush();
                 const auto r=tree->visualItemRect(item);
-                const auto p=QPoint(r.left()+8,r.center().y());
+                const auto p=QPoint(tree->isRightToLeft()?r.right()-8:r.left()+8,r.center().y());
                 for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
                     QMouseEvent event(type,p,tree->viewport()->mapToGlobal(p),Qt::LeftButton,
                         type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
@@ -704,7 +704,7 @@
                     auto* pipe=window.findChild<QDialog*>("pipeNetworkDialog");
                     check(pipe&&pipe->isVisible(),"Pipe editor missing");return pipe;
                 };
-                for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
+                for(const auto* language:{"en","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","it","pl","cs"}){
                     QTemporaryDir dir;
                     QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
                     ini.setValue("Application/Language",QString::fromLatin1(language));
@@ -1041,7 +1041,7 @@
             }
             const auto revision=owner->session.revision();
             const auto calls=kernel::body_calculation_count.load();
-            for(const auto* language:{"en","de","fr","ru","it","pl","cs"}){
+            for(const auto* language:{"en","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","it","pl","cs"}){
                 QTemporaryDir dir;check(dir.isValid(),"Missing isolated language settings");
                 QSettings ini(dir.filePath("config.ini"),QSettings::IniFormat);
                 ini.setValue("Application/Language",QString::fromLatin1(language));

@@ -168,7 +168,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                     default_button->mapTo(dialog,QPoint{}).y()==origin_button->mapTo(dialog,QPoint{}).y(),
                     "Groove Origin actions are not below the reference table");
                 check(numeric&&numeric->mapTo(dialog,QPoint{}).y()==default_button->mapTo(dialog,QPoint{}).y()&&
-                    numeric->mapTo(dialog,QPoint{}).x()<default_button->mapTo(dialog,QPoint{}).x(),
+                    (numeric->mapTo(dialog,QPoint{}).x()<default_button->mapTo(dialog,QPoint{}).x())!=dialog->isRightToLeft(),
                     "Groove numeric placement is not immediately before Default Origin");
                 check_catalogues(panel);
                 panel->findChild<QComboBox*>("mechGrooveProfile")->setCurrentIndex(circular?1:0);flush();
@@ -235,7 +235,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);flush();});
                     QTemporaryDir temporary;check(temporary.isValid(),"Groove language fixture is unavailable");
                     const auto definition=dialog->pending_value();
-                    for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                    for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                         QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);
                         ini.setValue("Application/Language",QString::fromLatin1(language));
                         ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
@@ -412,7 +412,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
                     const auto original=ApplicationSettings::load(QDir::currentPath());
                     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);flush();});
                     QTemporaryDir temporary;check(temporary.isValid(),"Groove catalogue language fixture is unavailable");
-                    for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                    for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                         QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);
                         ini.setValue("Application/Language",QString::fromLatin1(language));
                         ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
@@ -471,7 +471,7 @@ int verify_mech_groove_workspace_ui(QApplication& application,AssemblyWorkspaceW
         auto guide_part=document::PartDocument::load(guide_source,&cached);
         for(auto& feature:guide_part.history)if(feature.feature_kind==document::FeatureKind::MechGroove)feature.name="G-01";
         const auto guide_file=directory/"groove-guide.prtz";guide_part.save(guide_file,cached);
-        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Groove guide settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
             ini.setValue("Application/Language",QString::fromLatin1(language));

@@ -18,6 +18,17 @@
   follows the outer shape across the full sheet thickness and after edits
   to the Skeleton, while the reference solid stays intact.
 
+## Localization review and internal infill, 2026-12-31
+
+- [x] Add editable ribs, square grid and honeycomb in Body history.
+  See [example timings and format notes](doc/development/20261231-associative-3d-printing.md#implementation-and-windows-checks).
+- [ ] Review machine-assisted Spanish, Brazilian Portuguese, Simplified
+  Chinese, Japanese, Arabic, Persian, Hebrew, Turkish and Hindi with
+  native-speaking CAD users. Check mixed-direction file names, dimensions
+  and units in Arabic, Persian and Hebrew, including guide screenshots.
+- [ ] Author localized drawing templates for these languages where English
+  factory templates are currently used as a fallback.
+
 ## Prototype 1000 and operation feedback, 2026-12-30
 
 - [x] Accept a single-bend Sheet Profile return attached to a converted

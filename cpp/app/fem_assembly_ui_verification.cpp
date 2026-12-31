@@ -309,7 +309,7 @@ int verify_assembly_fem(QApplication& application,AssemblyWorkspaceWindow& windo
         std::cout<<"Assembly GUI: unsaved material invalidation, single-Body measurement, nested result placement/passive context, probe domain and GPU mesh reuse passed\n";
 #endif
         const QDir config(QFileInfo(window.application_settings_.base_config_path).absolutePath());
-        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
             std::cout<<"Assembly FEM language "<<language<<"\n";
             QTemporaryDir temporary(qpath(directory/"assembly-fem-language-XXXXXX"));check(temporary.isValid(),"Missing localization directory");
             QSettings ini(temporary.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",QString::fromLatin1(language));ini.setValue("Paths/Localization",config.filePath("localization"));ini.sync();

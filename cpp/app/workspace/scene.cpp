@@ -1790,7 +1790,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                              sweep_3d_action_, helical_curve_action_, helical_sweep_action_, sweep2d_action_, loft_action_,
                              construction_axis_action_, construction_plane_action_,
                              sketch_action_, extrusion_action_, revolution_action_,
-                             fillet_action_, chamfer_action_, shell_action_,
+                             fillet_action_, chamfer_action_, shell_action_, infill_action_,
                              regenerate_part_action_,
                              sketch_normal_view_action_,
                              sketch_flip_view_action_, sketch_rotate_view_action_,
@@ -2717,6 +2717,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         fillet_action_->setEnabled(!document.history.empty());
         chamfer_action_->setEnabled(!document.history.empty());
         shell_action_->setEnabled(!document.history.empty());
+        infill_action_->setEnabled(shell_action_->isEnabled());
         construction_point_action_->setEnabled(true);
         curve_3d_action_->setEnabled(true);
         sweep_3d_action_->setEnabled(true);
@@ -3905,6 +3906,7 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
         !active_part->session.document().history.empty());
     shell_action_->setEnabled(active_part != nullptr &&
         !active_part->session.document().history.empty());
+    infill_action_->setEnabled(shell_action_->isEnabled());
     const bool supports_constructions = active_part != nullptr ||
         workspace_.open_assembly(workspace_.active_document_id()) != nullptr;
     construction_point_action_->setEnabled(supports_constructions);

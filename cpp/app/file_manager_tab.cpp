@@ -476,7 +476,7 @@ QString translated_value(QSettings& metadata, const QString& base,
     const QString selected = metadata_string(metadata,base + QLatin1Char('/') + language).trimmed();
     if (!selected.isEmpty()) return selected;
     for (const auto& fallback : {QStringLiteral("cs"), QStringLiteral("en"),
-                                QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")}) {
+                                QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it"),QStringLiteral("es"),QStringLiteral("pt"),QStringLiteral("zh"),QStringLiteral("ja"),QStringLiteral("ar"),QStringLiteral("fa"),QStringLiteral("he"),QStringLiteral("tr"),QStringLiteral("hi")}) {
         const QString value = metadata_string(metadata,base + QLatin1Char('/') + fallback).trimmed();
         if (!value.isEmpty()) return value;
     }
@@ -3458,7 +3458,7 @@ void FileManagerTab::edit_overview_html() {
     const bool exists = !path.isEmpty();
     if (!exists) {
         const auto language =
-            QStringList{"cs", "en", "de", "fr", "ru", "it", "pl"}.contains(settings_.language)
+            QStringList{"cs", "en", "de", "fr", "ru", "it", "pl","es","pt","zh","ja","ar","fa","he","tr","hi"}.contains(settings_.language)
                 ? settings_.language
                 : QStringLiteral("en");
         path = QDir(directory).filePath("0000-index/index_" + language + ".html");
@@ -4096,7 +4096,7 @@ void FileManagerTab::refresh_files(){
     for(int p=0;p<parameters.size();++p)files_->headerItem()->setData(file_parameter_first_column+p,Qt::UserRole,parameters[p]);
     files_->header()->setSectionResizeMode(QHeaderView::Interactive);
     const bool editable=purpose_==Purpose::Browse&&file_manager_can_write(settings_,working_directory_,current_directory_,true);
-    QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
+    QSet<QString> existing_labels;for(const auto& parameter:parameters)for(const auto& language:{QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it"),QStringLiteral("es"),QStringLiteral("pt"),QStringLiteral("zh"),QStringLiteral("ja"),QStringLiteral("ar"),QStringLiteral("fa"),QStringLiteral("he"),QStringLiteral("tr"),QStringLiteral("hi")}){const QString key=QStringLiteral("Parameters/%1/Label").arg(parameter)+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(metadata.contains(key))existing_labels.insert(key);}
     const bool saved_native=std::ranges::any_of(native_parameters,[](const auto& data){return !data.unsaved;});
     const auto directory_order=directory_sort_keys(file_filter_policy_);
     // A read-only visit must not silently convert legacy project metadata.
@@ -4141,19 +4141,19 @@ void FileManagerTab::refresh_files(){
                 const auto variants=native->localized_values.value(native_parameter);localized=std::ranges::any_of(variants.keys(),[](const QString& language){return !language.isEmpty();});
                 value=variants.value(settings_.language,variants.value(QString{},native->values.value(native_parameter)));
             }else {
-                for(const auto& language:{"cs","en","de","fr","ru","pl","it"})localized=localized||metadata.contains(key+QLatin1Char('/')+language);
+                for(const auto& language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"})localized=localized||metadata.contains(key+QLatin1Char('/')+language);
                 value=metadata_string(metadata,key+QLatin1Char('/')+settings_.language);
                 if(value.isEmpty())value=metadata_string(metadata,key);
-                if(value.isEmpty())for(const auto& language:{"cs","en","de","fr","ru","pl","it"}){value=metadata_string(metadata,key+QLatin1Char('/')+language);if(!value.isEmpty())break;}
+                if(value.isEmpty())for(const auto& language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}){value=metadata_string(metadata,key+QLatin1Char('/')+language);if(!value.isEmpty())break;}
             }
             if(native==native_parameters.cend()){
-                bool local=metadata.contains(key);for(const auto& language:{"cs","en","de","fr","ru","pl","it"})local=local||metadata.contains(key+QLatin1Char('/')+language);
+                bool local=metadata.contains(key);for(const auto& language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"})local=local||metadata.contains(key+QLatin1Char('/')+language);
                 if(local){if(metadata.contains(key+QLatin1Char('/')+settings_.language))value=metadata_string(metadata,key+QLatin1Char('/')+settings_.language);else if(metadata.contains(key))value=metadata_string(metadata,key);}
                 else {
                     for(const auto& source_id:{id,info.completeBaseName()}){
                         const auto base="Parts/"+source_id+QLatin1Char('/')+parameter;
-                        for(const auto& language:{"cs","en","de","fr","ru","pl","it"})localized=localized||inherited_metadata.contains(base+QLatin1Char('/')+language);
-                        for(const auto& language:{settings_.language,QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it")}){const auto inherited_key=base+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(inherited_metadata.contains(inherited_key)){value=inherited_value(inherited_key);break;}}
+                        for(const auto& language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"})localized=localized||inherited_metadata.contains(base+QLatin1Char('/')+language);
+                        for(const auto& language:{settings_.language,QString{},QStringLiteral("cs"),QStringLiteral("en"),QStringLiteral("de"),QStringLiteral("fr"),QStringLiteral("ru"),QStringLiteral("pl"),QStringLiteral("it"),QStringLiteral("es"),QStringLiteral("pt"),QStringLiteral("zh"),QStringLiteral("ja"),QStringLiteral("ar"),QStringLiteral("fa"),QStringLiteral("he"),QStringLiteral("tr"),QStringLiteral("hi")}){const auto inherited_key=base+(language.isEmpty()?QString{}:QLatin1Char('/')+language);if(inherited_metadata.contains(inherited_key)){value=inherited_value(inherited_key);break;}}
                         if(inherited_metadata.contains(base)||inherited_metadata.contains(base+QLatin1Char('/')+settings_.language))break;
                     }
                 }

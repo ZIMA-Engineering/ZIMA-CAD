@@ -1117,11 +1117,23 @@ struct ChamferRequest {
     std::vector<EdgeTreatmentRouteEndFaces> route_end_faces;
 };
 
+enum class InfillPattern { Ribs, Grid, Honeycomb };
+struct InfillParameters {
+    InfillPattern pattern{InfillPattern::Grid};
+    double wall{2.}, rib{1.}, pitch{12.};
+    bool operator==(const InfillParameters&) const = default;
+};
+struct InfillGrid {
+    InfillParameters parameters;
+    Vec3 origin{}, x{1,0,0}, y{0,1,0};
+};
+
 struct ShellRequest {
     std::vector<FaceReference> selected_faces;
     double thickness{1.0};
     // Zero-thickness extraction may read a preceding Body without consuming it.
     std::string source_body;
+    std::optional<InfillGrid> infill;
 };
 
 enum class BooleanOperation { Add, Subtract };

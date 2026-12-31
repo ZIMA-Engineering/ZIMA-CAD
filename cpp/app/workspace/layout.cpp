@@ -2930,7 +2930,7 @@ void AssemblyWorkspaceWindow::create_layout() {
                workspace_.active_document_id()==workspace_.displayed_document_id()) {
                 if(const auto* part=workspace_.open_part(workspace_.active_document_id()))
                     if(const auto* body=part->session.document().body_history.find(owner);
-                       body&&!body->suppressed&&body->kind()!=document::BodyKind::Material) {
+                       body&&!body->suppressed&&!body->derived_copy&&!body->scale&&!body->link) {
                         activate_body(owner);return;
                     }
             }

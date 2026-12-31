@@ -759,7 +759,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         };
         tools_toolbar_->setProperty("cfdScope",cfd);
         for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,construction_axis_action_,construction_plane_action_,
-            curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,
+            curve_3d_action_,sweep2d_action_,sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,chamfer_action_,shell_action_,infill_action_,
             thread_action_,holes_action_,shaft_thread_action_,drill_point_action_,mirror_action_,pattern_action_,body_copy_action_,body_scale_action_,symbol_action_,create_body_action_,create_fem_action_,create_render_action_,create_cam_action_,body_boolean_action_})set_scope(action);
         for(const auto* name:{"featurePrototypeAction","surfaceFeatureAction","insertStockAction","insertPartBlockAction","modelTwistAction","straightenAction","restoreShapeAction","generalSurfaceAction", "boundarySurfaceAction","surfaceSewingAction","surfaceIntersectionAction","sheetFromBodyAction","sheetFromSurfaceAction","panelBlankAction","sheetHemAction","flatAction","bendAction","lineBendAction","sheetProfileAction"})
             if(auto* action=findChild<QAction*>(name))set_scope(action);
@@ -1034,7 +1034,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                     for(auto* action:{sketch_action_,extrusion_action_,revolution_action_,construction_point_action_,
                         construction_axis_action_,construction_plane_action_,curve_3d_action_,sweep2d_action_,
                         sweep_3d_action_,helical_curve_action_,helical_sweep_action_,loft_action_,fillet_action_,
-                        chamfer_action_,shell_action_,thread_action_,holes_action_,shaft_thread_action_,drill_point_action_})
+                        chamfer_action_,shell_action_,infill_action_,thread_action_,holes_action_,shaft_thread_action_,drill_point_action_})
                         if(action)action->setEnabled(false);
                     if(auto* action=findChild<QAction*>("featurePrototypeAction"))action->setEnabled(false);
                     for(int i=0;i<6;++i)if(auto* action=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))
@@ -1164,6 +1164,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_command(fillet_action_);
         add_command(chamfer_action_);
         add_command(shell_action_);
+        add_command(infill_action_);
         add_group_separator();
         add_command(thread_action_);
         add_command(holes_action_);

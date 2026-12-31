@@ -1026,7 +1026,7 @@ void verify_proe_tools(QApplication& application){
         std::cout<<"Explicit PS2PDF overwrite passed\n";
     }
     const auto captures=qEnvironmentVariable("ZIMA_PS2PDF_GUIDE");
-    if(!captures.isEmpty())for(const auto* language:{"en","cs","de","fr","ru","it","pl"}){
+    if(!captures.isEmpty())for(const auto* language:{"en","cs","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","it","pl"}){
         {QSettings config(root+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
          config.setValue("Paths/Localization",QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/localization"));config.sync();}
         const auto localized=ApplicationSettings::load(root);
@@ -1723,7 +1723,7 @@ void verify_file_controls(QApplication& application,bool navigation_only=false){
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",true);metadata.sync();}manager.navigate(child);check(!create->isEnabled(),"Content protection did not block folder creation");
     {QSettings metadata(child+"/0000-index/metadata.ini",QSettings::IniFormat);metadata.setValue("Directory/PreventRemoval",false);metadata.sync();}
     settings.file_manager.sources.push_back({"protected","Protected",child,child,true,true,false});manager.reload_settings(settings);check(!create->isEnabled(),"Read-only source permits folder creation");
-    for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","pl","it"}) {
         auto translations=zima::app::ApplicationSettings::load(root);
         translations.language=language;
         // Reload the actual catalogue for each language through the normal loader.

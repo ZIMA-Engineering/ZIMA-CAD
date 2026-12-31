@@ -1001,7 +1001,12 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             return 0;
         }
 #include "mechanism_motor_ui_verification.inc"
-        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","es","pt","zh","ja","ar","fa","he","tr","hi","it"}) {
+            const auto capture_languages=qEnvironmentVariable("ZIMA_GUIDE_LANGUAGES");
+            if(qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS")&&!capture_languages.isEmpty()&&
+               !capture_languages.split(',').contains(QString::fromLatin1(language)))continue;
+            if(QStringList{"es","pt","zh","ja","ar","fa","he","tr","hi"}.contains(QString::fromLatin1(language)) &&
+               !qEnvironmentVariableIsSet("ZIMA_CAPTURE_GUIDE_DIALOGS"))continue;
             nested.save(nested_path);top.save(top_path);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Assembly mode settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
@@ -1207,7 +1212,8 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
                         check(!button->isVisible(),"File tool leaked into Assembly mode");
                         continue;
                     }
-                    check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Assembly mode buttons are unavailable or out of order");
+                    check(button->isVisible()&&button->isEnabled()&&
+                          (previous<0||(window.isRightToLeft()?button->x()<previous:button->x()>previous)),"Assembly mode buttons are unavailable or out of order");
                     previous=button->x();
                 }
             };
@@ -1270,7 +1276,7 @@ int verify_assembly_modes_ui(QApplication& application,AssemblyWorkspaceWindow& 
             check_authoring();
             window.cfd_mode_button_->click();flush();check_modes();
             const QList<QAction*> flow_commands{window.findChild<QAction*>("airfoilFlowAction"),
-                window.findChild<QAction*>("externalFlowAction")};
+                window.findChild<QAction*>("externalFlowAction"),window.findChild<QAction*>("pipeNetworkAction")};
             check(window.cfd_mode_button_->isChecked()&&!prototype->isEnabled()&&
                 window.command_insert_menu_->actions()==flow_commands,"CFD command scope is incorrect");
             for(auto* action:flow_commands)check(action&&action->isEnabled()&&toolbar->actions().contains(action),

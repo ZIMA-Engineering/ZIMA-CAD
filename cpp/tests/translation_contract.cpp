@@ -143,11 +143,13 @@ int verify_translations(QApplication& application, QWidget& parent) {
     for (char16_t letter = u'А'; letter <= u'я'; ++letter)
         check(iso.supportsCharacter(QChar(letter)), "ISO font is missing a Russian letter");
     check(iso.supportsCharacter(QChar(u'Ё')) && iso.supportsCharacter(QChar(u'ё')), "ISO font is missing Yo");
-    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl", "it"};
-    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение", "Odblokuj wartość", "Sblocca valore"};
-    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение", "Zablokuj wartość", "Blocca valore"};
-    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена", "Anuluj", "Annulla"};
+    const QStringList languages{"cs", "en", "de", "fr", "ru", "pl", "it","es","pt","zh","ja","ar","fa","he","tr","hi"};
+    const QStringList locked{"Odemknout hodnotu", "Unlock value", "Wert entsperren", "Déverrouiller la valeur", "Разблокировать значение", "Odblokuj wartość", "Sblocca valore","Desbloquear valor","Desbloquear valor","解锁数值","値のロックを解除","إلغاء قفل القيمة","باز کردن قفل مقدار","ביטול נעילת ערך","Değer kilidini aç","मान का लॉक खोलें"};
+    const QStringList unlocked{"Zamknout hodnotu", "Lock value", "Wert sperren", "Verrouiller la valeur", "Заблокировать значение", "Zablokuj wartość", "Blocca valore","Bloquear valor","Bloquear valor","锁定数值","値をロック","قفل القيمة","قفل کردن مقدار","נעילת ערך","Değeri kilitle","मान लॉक करें"};
+    const QStringList cancel{"Zrušit", "Cancel", "Abbrechen", "Annuler", "Отмена", "Anuluj", "Annulla","Cancelar","Cancelar","取消","キャンセル","إلغاء","لغو","ביטול","İptal","रद्द करें"};
     for (qsizetype language = 0; language < languages.size(); ++language) {
+        const auto filter=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_LANGUAGE");
+        if(!filter.isEmpty()&&filter!=languages[language])continue;
         const auto settings = load(languages[language]);
         check(settings.language == languages[language], "Configured language was ignored");
         check(settings.qt_translations.keys() == sources.keys(), "Language has missing or extra messages");

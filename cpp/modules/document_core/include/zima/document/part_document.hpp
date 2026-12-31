@@ -61,7 +61,7 @@ enum class NativeCalculatedCacheReuse {
 };
 
 enum class CombineMode { Add, Subtract };
-enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley, Block, SheetTab };
+enum class FeatureKind { Sketch, Extrusion, Revolution, Sweep3D, ImportedStep, Fillet, Chamfer, Shell, Hole, Thread, DrillPoint, ShaftThread, HelicalSweep, Sweep2D, Holes, Bend, LineBend, Flat, SheetFromBody, SheetProfile, TwistedSheet, Unbend, BendBack, DerivedCopy, SheetTransition, Feature, BoundarySurface, Straighten, RestoreShape, SurfaceSewing, GeneralSurface, SurfaceIntersection, SurfaceTrim, SurfaceThicken, SheetForm, Loft, MechKeyway, MechGroove, MechSpline, MechGear, MechVPulley, Block, SheetTab, Infill };
 inline bool is_mechanics_compound(FeatureKind kind) {
     return kind==FeatureKind::MechKeyway||kind==FeatureKind::MechSpline||kind==FeatureKind::MechGear;
 }
@@ -1053,6 +1053,7 @@ struct HistoryContainer {
     ImportedStepParameters imported_step;
     EdgeTreatmentParameters edge_treatment;
     ShellParameters shell;
+    kernel::InfillParameters infill;
     HoleParameters hole;
     HolesParameters holes;
     BendParameters bend;

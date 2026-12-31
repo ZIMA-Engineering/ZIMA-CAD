@@ -764,7 +764,7 @@ public:
         form->addRow(QObject::tr("Promítání"), projection_);
         form->addRow(QObject::tr("Výchozí měřítko"), scale_);
         language_=new QComboBox(content);language_->setObjectName("drawingSheetLanguage");
-        language_->addItems({"cs","en","de","fr","ru","pl","it"});language_->setEditable(true);
+        language_->addItems({"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"});language_->setEditable(true);
         language_->setCurrentText(QString::fromStdString(value_.title_block_locale));
         form->addRow(QObject::tr("Jazyk razítka"),language_);
         thick_=new ui::DecimalDoubleSpinBox(content);thin_=new ui::DecimalDoubleSpinBox(content);red_=new ui::DecimalDoubleSpinBox(content);

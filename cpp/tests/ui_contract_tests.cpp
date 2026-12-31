@@ -7021,8 +7021,16 @@ int main(int argc, char* argv[]) {
         point_reference.semantic_key = "origin:point";
         axis_dialog->set_placement_reference(0, true, point_reference, "Bod");
         require(axis_dialog->placement_references()[0].mate_type == zima::assembly::MateKind::PointCoincident &&
+            axis_dialog->placement_references()[0].target_reference==target_axis &&
+            axis_dialog->placement_references()[0].offset_locked && axis_dialog->placement_references()[0].offset==0.,
+            "Replacing Axis by Point lost its compatible support axis");
+        auto face_reference=axis_reference;
+        face_reference.kind=zima::assembly::MateReferenceKind::Face;
+        face_reference.semantic_key="origin:xy";
+        axis_dialog->set_placement_reference(0,true,face_reference,"XY");
+        require(axis_dialog->placement_references()[0].mate_type==zima::assembly::MateKind::PlaneCoincident &&
             axis_dialog->placement_references()[0].target_reference.owner_id.empty(),
-            "Replacing Axis by Point retained an incompatible target or mate type");
+            "Replacing Point by Plane retained an incompatible axis or mate type");
         delete axis_dialog;
         auto malformed = component;
         malformed.placement_references.push_back({zima::assembly::MateKind::PlaneCoincident, axis_reference, target_axis});

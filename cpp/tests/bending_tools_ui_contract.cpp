@@ -84,7 +84,7 @@ int verify_bending_tools_ui(QApplication& application,QWidget& parent) {
         saved=original;
     }
     QDir().mkpath("build/bending-tools-ui");
-    for(const auto* language:{"cs","en","de","fr","ru","pl","it"})for(const auto* theme:{"light","dark"}) {
+    for(const auto* language:{"cs","en","de","fr","ru","pl","es","pt","zh","ja","ar","fa","he","tr","hi","it"})for(const auto* theme:{"light","dark"}) {
         app::ApplicationSettings settings;settings.language=language;settings.theme=theme;
         QFile file(QString("config/localization/%1.qt.json").arg(language));check(file.open(QIODevice::ReadOnly),"Translation catalogue missing");
         const auto messages=QJsonDocument::fromJson(file.readAll()).object();

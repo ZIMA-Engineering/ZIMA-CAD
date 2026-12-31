@@ -18,7 +18,10 @@ int verify_new_document_options(QApplication& application) {
             "ZIMA_CAPTURE_GUIDE_DIALOGS requires an absolute output directory");
         const auto length=qEnvironmentVariable("ZIMA_VERIFY_NEW_DOCUMENT_LENGTH","in");
         check(length=="mm"||length=="in","Unsupported start-template units");
-        for(const QString language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const QString language:{"cs","en","de","fr","ru","pl","es","pt","zh","ja","ar","fa","he","tr","hi","it"}) {
+            const bool fallback=QStringList{"es","pt","zh","ja","ar","fa","he","tr","hi"}.contains(language);
+            const auto drawing_language=fallback?QStringLiteral("en"):language;
+            if(fallback && guide_directory.isEmpty())continue;
             QTemporaryDir directory(QDir::current().filePath(
                 QStringLiteral("build/new-document-test-XXXXXX")));
             check(directory.isValid(),"Cannot create New Document test directory");
@@ -32,7 +35,7 @@ int verify_new_document_options(QApplication& application) {
             config.setValue("Templates/Skeleton","START_SKELETON_"+length+".prtz");
             config.setValue("Templates/Assembly","START_ASSEMBLY_"+length+".asmz");
             // Override any personal installation-level drawing choice for each language.
-            config.setValue("Templates/Drawing",QString(length=="in"?"START_DRAWING_in_":"START_DRAWING_")+language+".drwz");
+            config.setValue("Templates/Drawing",QString(length=="in"?"START_DRAWING_in_":"START_DRAWING_")+drawing_language+".drwz");
             config.setValue("Drawing/ViewOrientation","isometric");config.setValue("Drawing/TangentEdges","hidden");
             config.setValue("Drawing/PropertiesAfterPlacement",true);
             if(language=="cs") {
@@ -254,13 +257,13 @@ int verify_new_document_options(QApplication& application) {
                     check(std::ranges::any_of(sheet.title_block_fields,[](const auto& f){return f.expression.find("&document.length_unit")!=std::string::npos;}),
                           "Inch start drawing lost its model units field");
                 }
-                check(sheet.title_block_locale==language.toStdString(),"New Drawing has the wrong title-block language");
+                check(sheet.title_block_locale==drawing_language.toStdString(),"New Drawing has the wrong title-block language");
                 check(!sheet.frame_definition.empty()&&!sheet.title_block_definition.empty(),"New Drawing did not use native library Families");
                 check(!sheet.title_block_images.empty(),"New Drawing did not embed the company logo");
                 check(!view->document_for_test().source_document_id.empty()&&sheet.views.empty(),"Drawing source or initial view state is wrong");
                 window.findChild<QAction*>("saveDocumentAction")->trigger();flush();
                 const auto saved=drawing::DrawingDocument::load(std::filesystem::u8path(directory.filePath(name+".drwz").toStdString()));
-                check(saved.sheets.front().format==expected&&saved.sheets.front().title_block_locale==language.toStdString()&&
+                check(saved.sheets.front().format==expected&&saved.sheets.front().title_block_locale==drawing_language.toStdString()&&
                       !saved.sheets.front().frame_lines.empty()&&!saved.sheets.front().title_block_images.empty(),"Drawing defaults did not survive native save/reopen");
             };
             create("part","model");

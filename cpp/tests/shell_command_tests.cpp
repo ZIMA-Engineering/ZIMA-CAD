@@ -4,8 +4,13 @@
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/shell_operations.hpp>
 #include <zima/workspace/operation_input.hpp>
+#include <zima/workspace/model_calculation.hpp>
+#include <zima/workspace/save_properties.hpp>
 #include <zima/kernel/surface_shell_identity.hpp>
+#include <zima/kernel/calculation_diagnostics.hpp>
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -20,6 +25,7 @@ commands::Result run(command_host::Host& host,const char* name,Json args=Json::o
     auto result=host.execute({{"command",name},{"arguments",std::move(args)}});
     if(!result.ok)throw std::runtime_error(std::string(name)+": "+result.code+": "+result.message);return result;
 }
+#include "infill_examples.inc"
 void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     workspace::Workspace live;command_host::Options options;
     options.settings=[] {command_host::Settings settings;settings.templates={fs::absolute("config/templates"),"START_PART_mm.prtz","START_ASSEMBLY_mm.asmz","Body"};return settings;};
@@ -30,6 +36,67 @@ void verify(const kernel::OcctKernel& kernel,fs::path directory) {
     const auto body=state->session.document().body_history.active_body_id();
     require(host.execute_text("shell.create").code=="missing_input","Shell accepted an empty input");
     const auto box=zima::test::rectangular_commands([&](const char* n,commands::Json a){return run(host,n,std::move(a));},{{"length_mm","10"},{"width_mm","10"},{"height_mm","10"},{"one_sided",true}}).data.at("container").get<std::string>();
+    {
+        auto& session=state->session;
+        const auto& mesh=session.calculated_boundaries().back().mesh;
+        const auto center=[&](auto field){
+            const auto [low,high]=std::ranges::minmax_element(mesh.vertices,{},field);
+            return (field(*low)+field(*high))*.5;
+        };
+        auto c=document::PartDocument::create_shell_container();
+        c.feature_kind=document::FeatureKind::Infill;c.name="Infill";
+        c.placement.x=center([](auto p){return p.x;});
+        c.placement.y=center([](auto p){return p.y;});
+        c.placement.z=center([](auto p){return p.z;});
+        const auto apply=[&](double expected){
+            const bool edit=session.document().find_container(c.id)!=nullptr;
+            require(workspace::commit_shell(live,kernel,document_id,c,
+                edit?workspace::ShellEditMode::Replace:workspace::ShellEditMode::Create),"Infill not committed");
+            near(test::measured_volume(kernel,session.calculated_boundaries().back()),expected);
+        };
+        using P=kernel::InfillPattern;
+        c.infill={P::Grid,1.,1.,4.};apply(1000.-6.*6.*8.);
+        const auto untouched=session.revision();
+        const auto calls=kernel::body_calculation_count.load();
+        require(!workspace::commit_shell(live,kernel,document_id,c,workspace::ShellEditMode::Replace)&&
+            session.revision()==untouched&&kernel::body_calculation_count.load()==calls,"Infill no-op changed history");
+        c.infill.pattern=P::Ribs;apply(1000.-6.*8.*8.);
+        c.infill={P::Honeycomb,1.,6.,12.};apply(1000.-144.*std::sqrt(3.));
+        c.infill={P::Grid,5.,1.,4.};apply(1000.);
+        c.infill.wall=5.01;apply(1000.);
+        c.infill.wall=4.99;apply(1000.-.02*.02*.02);
+        c.infill.wall=1.;c.placement.absolute_rotation_x=18.;c.placement.absolute_rotation_y=-12.;c.placement.absolute_rotation_z=42.;
+        require(workspace::commit_shell(live,kernel,document_id,c,workspace::ShellEditMode::Replace),"Infill rotation failed");
+        const auto volume=test::measured_volume(kernel,session.calculated_boundaries().back());
+        require(volume>488.&&volume<1000.,"Invalid tilted pockets");
+        session.document().save(directory/"infill.prtz",session.calculated_boundaries());
+        const auto reopened=document::PartDocument::load(directory/"infill.prtz");
+        require(reopened.find_container(c.id)&&*reopened.find_container(c.id)==*session.document().find_container(c.id)&&
+            reopened.find_container(c.id)->infill==c.infill&&reopened.find_container(c.id)->placement.absolute_rotation_x==18.,
+            "Infill definition changed on reload");
+        near(test::measured_volume(kernel,kernel.evaluate_history(reopened.kernel_operations()).back()),volume);
+        require(session.undo(),"Infill edit Undo failed");
+        near(test::measured_volume(kernel,session.calculated_boundaries().back()),1000.-.02*.02*.02);
+        require(session.redo(),"Infill edit Redo failed");
+        near(test::measured_volume(kernel,session.calculated_boundaries().back()),volume);
+        while(session.document().find_container(c.id))require(session.undo(),"Infill creation Undo failed");
+        if(std::getenv("ZIMA_BENCH_INFILL")){
+            for(double angle:{0.,17.}){
+                for(int trial=0;trial<3;++trial){
+                    c.placement.absolute_rotation_x=c.placement.absolute_rotation_y=0.;
+                    c.placement.absolute_rotation_z=angle;
+                    c.infill={P::Grid,1.,.2,1.};
+                    const auto start=std::chrono::steady_clock::now();
+                    require(workspace::commit_shell(live,kernel,document_id,c,workspace::ShellEditMode::Create),"Infill benchmark failed");
+                    const auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+                    const auto v=test::measured_volume(kernel,session.calculated_boundaries().back());
+                    std::cout<<"Grid angle="<<angle<<" commit_ms="<<ms<<" volume="<<v<<std::endl;
+                    if(angle==0.)near(v,1000.-6.4*6.4*8.);
+                    require(session.undo(),"Benchmark Undo failed");
+                }
+            }
+        }
+    }
     const auto face=[&](const char* key,const std::string& owner=std::string{}){const auto id=owner.empty()?box:owner;
         const auto& doc=live.open_part(live.active_document_id())->session.document();const auto* source=doc.find_container(id);
         const auto identity=source&&(source->feature_kind==document::FeatureKind::Extrusion||source->feature_kind==document::FeatureKind::Feature)&&std::string_view(key)!="missing"?test::profile_key(doc,id,key):std::string(key);
@@ -468,6 +535,23 @@ void verify_supplied(const kernel::OcctKernel& kernel,const fs::path& directory)
 }
 int main(){try {
     kernel::OcctKernel kernel;const auto root=fs::canonical(fs::temp_directory_path());const auto directory=root/("zima-shell-commands-"+document::PartDocument::create_default().document_id);
+    if(const auto* assets=std::getenv("ZIMA_INFILL_CHECK_FACTORY")){
+        std::size_t count{};
+        for(const auto& item:fs::recursive_directory_iterator(fs::u8path(assets))){
+            const auto suffix=item.path().extension();
+            if(suffix!=".prtz"&&suffix!=".frmz"&&suffix!=".tblz"&&suffix!=".symz")continue;
+            try{
+                const auto part=document::PartDocument::load(item.path());
+                require(std::ranges::none_of(part.history,[](const auto& c){
+                    return c.feature_kind==document::FeatureKind::Infill;
+                }),"Unexpected infill in existing factory asset");
+                ++count;
+            }catch(...){std::cerr<<item.path()<<std::endl;throw;}
+        }
+        require(count>0,"No factory Parts found");
+        std::cout<<"Loaded "<<count<<" factory Parts without infill\n";return 0;
+    }
+    if(const auto* out=std::getenv("ZIMA_INFILL_EXAMPLES")){infill_examples(kernel,fs::u8path(out));return 0;}
     require(fs::create_directory(directory),"Cannot create test directory");verify(kernel,directory);
     verify_disconnected(kernel,directory);verify_supplied(kernel,directory);
     require(directory.parent_path()==root,"Unexpected cleanup path");fs::remove_all(directory);

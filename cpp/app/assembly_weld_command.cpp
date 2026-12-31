@@ -1484,7 +1484,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     workspace::regenerate_welds(reread);
     check(reread.welds.front().calculated()&&reread.welds.front().definition==seam.definition,"Lost seam after reopen");
     const auto seam_revision=lap.revision();
-    for(const auto* language:{"en","de","fr","ru","it","pl","cs"}) {
+    for(const auto* language:{"en","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","it","pl","cs"}) {
         QSettings cfg(languages.filePath("config.ini"),QSettings::IniFormat);
         cfg.setValue("Application/Language",language);cfg.sync();
         const auto settings=ApplicationSettings::load(languages.path());
@@ -1569,7 +1569,7 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
         }
         throw std::runtime_error("Missing native vertex or edge on the limiting Part");
     };
-    for(const auto* language:{"en","de","fr","ru","it","pl","cs"}) {
+    for(const auto* language:{"en","de","fr","ru","es","pt","zh","ja","ar","fa","he","tr","hi","it","pl","cs"}) {
         QSettings cfg(languages.filePath("config.ini"),QSettings::IniFormat);
         cfg.setValue("Application/Language",language);cfg.sync();
         const auto settings=ApplicationSettings::load(languages.path());apply_application_translations(app,settings);

@@ -3,6 +3,7 @@
 #include "../common/datum_display.hpp"
 #include "assembly_workspace_window.hpp"
 #include "render_body_dialog.hpp"
+#include "primitive_properties_dialog.hpp"
 #include "render_object_dialog.hpp"
 #include "../tests/profile_solid_fixture.hpp"
 #include <zima/workspace/render_operations.hpp>
@@ -181,7 +182,8 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
                     check(!button->isVisible()&&!window.applications_menu_->actions().contains(button->defaultAction()),"Part still offers file tools");
                     continue;
                 }
-                check(button->isVisible()&&button->isEnabled()&&button->x()>previous,"Part mode buttons unavailable or out of order");
+                check(button->isVisible()&&button->isEnabled()&&
+                      (previous<0||(window.isRightToLeft()?button->x()<previous:button->x()>previous)),"Part mode buttons unavailable or out of order");
                 previous=button->x();
             }
             check(!window.sheet_metal_mode_button_->isVisible()&&!window.surface_mode_button_->isVisible()&&
@@ -234,6 +236,25 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         };
         check_body_commands();
         const auto calls_before_modes=kernel::body_calculation_count.load();
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_INFILL")){
+            const auto active=[&]{return window.workspace_.open_part(part.document_id)->session.document().body_history.active_body_id();};
+            for(const auto& id:{sources[0],sources[1]}){
+                const auto before=active();
+                tree_click(id);
+                check(active()==before,"Single click changed active Body");
+                click(tree->viewport(),tree->visualItemRect(row(id)).center(),Qt::LeftButton,true);
+                check(active()==id&&!window.properties_dialog_,"Double click did not activate material Body");
+            }
+            auto* root=model_tree_root(tree);
+            tree->scrollToItem(root);flush();
+            const auto at=tree->visualItemRect(root).center();
+            click(tree->viewport(),at);click(tree->viewport(),at,Qt::LeftButton,true);
+            check(active().empty()&&!window.properties_dialog_,"Double click did not return to Part");
+            check_body_commands();
+            check(kernel::body_calculation_count.load()==calls_before_modes,"Body activation recalculated material");
+            #include "infill_ui_verification.inc"
+            return 0;
+        }
         tree->itemDoubleClicked(model_tree_groups(tree),0);flush();check_body_modes(true);
         check(model_tree_groups(tree)->background(0).color()==QColor("#4DD811")&&
             model_tree_root(tree)->background(0).color()!=QColor("#4DD811"),"File and Part share activation");
@@ -471,7 +492,11 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         check(window.active_render_page_&&window.render_stack_->isVisible()&&!window.document_splitter_->isVisible(),"Render did not open a separate tab");
         auto* page=window.active_render_page_.data();auto* canvas=page->findChild<QWidget*>("renderImageCanvas");check(canvas,"Render image canvas missing");
         auto* image_tools=page->findChild<QToolBar*>("renderImageTools");
-        check(image_tools&&image_tools->orientation()==Qt::Vertical&&image_tools->mapTo(page,QPoint{}).x()>=canvas->mapTo(page,QPoint(canvas->width(),0)).x(),"Image commands are not in the right column");
+        check(image_tools&&image_tools->orientation()==Qt::Vertical&&
+              (page->isRightToLeft()
+                ? image_tools->mapTo(page,QPoint(image_tools->width(),0)).x()<=canvas->mapTo(page,QPoint{}).x()
+                : image_tools->mapTo(page,QPoint{}).x()>=canvas->mapTo(page,QPoint(canvas->width(),0)).x()),
+              "Image commands are not in the trailing column");
         check(!page->findChild<QWidget*>("renderFit")&&!page->findChild<QWidget*>("renderActualSize")&&
             !image_tools->actions().contains(page->findChild<QAction*>("renderRenameImage"))&&!image_tools->actions().contains(page->findChild<QAction*>("renderDeleteImage")),"Gallery still exposes removed toolbar commands");
         const auto before_navigation=canvas->grab().toImage();const QPointF pointer(canvas->width()*.45,canvas->height()*.45);
@@ -576,7 +601,7 @@ int verify_render_body(QApplication& application,AssemblyWorkspaceWindow& window
         render_revision=session.revision();
         session.document().save(path,session.calculated_boundaries());const auto reopened=document::PartDocument::load(path);check(*reopened.body_history.find(render_id)->render==definition(),"Render native save/reopen changed its definition");
         window.tabs_->setCurrentIndex(model_tab());flush();
-        std::vector<const char*> languages{"cs","en","de","fr","ru","pl","it"};
+        std::vector<const char*> languages{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"};
         if(!guide_directory.isEmpty()) {
             const auto initial=std::ranges::find_if(languages,[&](const auto* language){return guide_language==QString::fromUtf8(language);});
             check(initial!=languages.end(),"Unsupported Render guide language");

@@ -2974,6 +2974,10 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_cpp_shell_identity_tests PRIVATE zima_document_core zima_kernel_occt)
     add_test(NAME zima_cpp_shell_identity_tests COMMAND zima_cpp_shell_identity_tests)
     target_link_libraries(zima_cpp_shell_command_tests PRIVATE zima_command_host)
+    if(MSVC)
+        # Native infill round trips keep source and reloaded Body histories live.
+        target_link_options(zima_cpp_shell_command_tests PRIVATE /STACK:8388608)
+    endif()
     add_test(NAME zima_cpp_shell_command_tests COMMAND zima_cpp_shell_command_tests)
     set_tests_properties(zima_cpp_shell_command_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
 
@@ -3555,6 +3559,10 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_FEM_BODY_ONLY=1;ZIMA_VERIFY_FEM_SHAFT=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_render_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    add_test(NAME zima_cpp_infill_ui_contract COMMAND zima-cad-cpp --verify-startup)
+    set_tests_properties(zima_cpp_infill_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_RENDER_ONLY=1;ZIMA_VERIFY_INFILL=1"
+        TIMEOUT 180 RUN_SERIAL TRUE WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
     add_test(NAME zima_cpp_render_compact_ui_contract COMMAND zima-cad-cpp --verify-startup)
     set_tests_properties(zima_cpp_render_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CONSOLE_ONLY=1;ZIMA_VERIFY_RENDER_ONLY=1"

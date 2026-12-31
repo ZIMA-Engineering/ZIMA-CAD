@@ -12325,6 +12325,34 @@ int verify_startup_contract(
         window.resize(1600,1000);window.show();
         const auto capture=[&](const QString& name) {
             QEventLoop settled;QTimer::singleShot(180,&settled,&QEventLoop::quit);settled.exec();
+            // Capture contextual and menu-only commands from the real QAction,
+            // as in the mechanism guide. Prefer an enabled toolbar capture.
+            const auto language=application.property("zimaLanguage").toString();
+            const QDir actions(QDir(qEnvironmentVariable("ZIMA_CAPTURE_GUIDE_DIALOGS")).filePath("commands/"+language));
+            if(!QDir().mkpath(actions.path()))return false;
+            for(const auto* id:{"featurePrototypeAction","createSectionAction","controllerSettingsAction",
+                    "defineMechanismAction","returnToAssemblyAction","createRenderAction","renderCameraAction",
+                    "renderPointLightAction","renderSunAction","renderSpotLightAction","renderBodyPropertiesAction",
+                    "renderImageAction","renderShowResultAction","finishSketchAction","cancelSketchAction"}) {
+                auto* action=window.findChild<QAction*>(id);
+                if(!action||action->text().isEmpty())continue;
+                const auto base=actions.filePath(id);
+                QFile previous(base+".json");
+                if(previous.open(QIODevice::ReadOnly)){
+                    const auto old=zima::commands::Json::parse(previous.readAll().toStdString(),nullptr,false);
+                    if(old.is_object()&&old.value("text","")==action->text().toStdString()&&
+                       (old.value("enabled",false)||!action->isEnabled())&&QFile::exists(base+".png"))continue;
+                    previous.close();
+                }
+                QToolButton example(&window);example.setDefaultAction(action);
+                example.setToolButtonStyle(Qt::ToolButtonTextBesideIcon);example.adjustSize();
+                if(!example.grab().save(base+".png"))return false;
+                const auto data=zima::commands::Json{{"language",language.toStdString()},{"action",id},
+                    {"text",action->text().toStdString()},{"enabled",action->isEnabled()},
+                    {"source","native QAction in a QToolButton, QWidget::grab"}}.dump();
+                QFile metadata(base+".json");
+                if(!metadata.open(QIODevice::WriteOnly)||metadata.write(data.c_str())!=qint64(data.size()))return false;
+            }
             return window.grab().save(output.filePath("workspace-"+name+".png"));
         };
         if(!capture("file-manager"))return 1;

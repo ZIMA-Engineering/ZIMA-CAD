@@ -1,9 +1,9 @@
 # Associative 3D printing in ZIMA-CAD
 
-Design proposal, 2026-12-31. The first demonstration targets a single-nozzle
-filament printer. No new native file data or printer control is implemented
-by this proposal. The [filament library](#filament-library) is available
-independently of the proposed print module.
+Status on 2026-12-31. The [filament library](#filament-library) and
+[Internal infill](#internal-infill-as-a-body-feature) are available in the
+Part workspace. The print job, slicing, G-code and printer control sections
+describe future work. The initial target is a single-nozzle filament printer.
 
 ## Filament library
 
@@ -41,8 +41,8 @@ density. Check the spool supplier's data before using these values.
 
 ## Internal infill as a Body feature
 
-Place **Internal infill** after **Shell** in the **Modeling** workspace.
-The proposed command belongs in the Body history. It takes
+Choose **Modeling → Internal infill** after **Shell** in the toolbar.
+The command belongs in the Body history. It takes
 the solid at its insertion point and creates a shell and internal structure
 in one editable operation. Use one wall thickness for the entire shell
 and one thickness for the internal ribs. For local reinforcement, add
@@ -52,8 +52,8 @@ Keep per-face thickness overrides out of the first version.
 * Locate the pattern origin and choose a reference direction. Two angular
   corrections tilt that direction in the local frame. A third angle turns
   the pattern about the corrected axis without changing its direction.
-  Bind the zero angle to a stable transverse reference. Define rotation
-  order and verify handedness before implementing the command.
+  Bind the zero angle to a stable transverse reference. The local corrections
+  run in X, Y, Z order.
 * Specify the pattern, outer wall thickness, internal rib thickness and
   cell pitch. Keep these dimensions independent of the printer and nozzle.
   Verify that changing the pitch or rotating the pattern preserves the
@@ -93,8 +93,39 @@ illustrates cell orientation and spatial structures such as gyroid and
 Schwarz P. A layer toolpath and a solid rib with a physical thickness
 require separate calculations.
 
-This is a design proposal. Agree the native Part definition and its
-compatibility checks before adding the feature to the file format.
+### Implementation and Windows checks
+
+Parts with this feature use envelope version 78 and history version 101.
+Older readers cannot open them. Parts without it retain their existing
+format. The feature stores its placement, pattern, pitch, wall thickness and
+rib thickness in the Part. The Assembly file format is unchanged.
+
+Straight prisms use clipped cells. For supported curved or drilled parts,
+the column calculation conservatively shortens or omits cavities near
+boundaries. It can leave extra material around curved faces, narrow webs
+and openings. The outside stays on the authored surfaces. Other cases
+use the OCCT offset and intersection path. The limit is 10,000 candidate
+cells. Mass properties reflect the resulting solid. Machine settings and
+slicer-generated infill can change the physical print.
+
+The Windows Release example run used a 12 mm pitch, 1.2 mm ribs and a
+2 mm shell. These are individual geometry timings on the development
+machine, excluding UI, save and export. Reopen and regeneration were
+checked separately.
+
+| Honeycomb example | Calculation (ms) | Original volume (mm³) | Result (mm³) |
+| --- | ---: | ---: | ---: |
+| 100 × 70 × 20 mm panel | 262 | 140000 | 57381 |
+| Round flange with five bores | 618 | 115611 | 55707 |
+| Rounded housing, blind pocket, three bores and a thin web | 477 | 173718 | 95900 |
+| Spherical dome with two bores and inclined cells | 406 | 174584 | 134555 |
+
+The earlier offset run took 659 ms for the panel at the same volume.
+It left 53447 mm³ in the flange and failed on the housing and dome.
+Only the panel offers a like-for-like comparison. To reproduce the four
+cases, set `ZIMA_INFILL_EXAMPLES` to an empty temporary directory and
+run `zima_cpp_shell_command_tests`. Each sample also has a cutaway
+with a downstream subtractive feature for inspection.
 
 ## Material and colour assignments
 

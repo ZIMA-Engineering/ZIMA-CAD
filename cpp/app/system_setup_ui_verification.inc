@@ -11,7 +11,7 @@ int verify_drawing_precision_settings_ui(QApplication& application,const std::fi
     desktop::Context context;context.launcher=temporary.path()+"/zima-cad.exe";context.id=desktop::installation_id(temporary.path());
     context.data=temporary.path()+"/data";context.programs=temporary.path()+"/programs";
     context.registry=temporary.path()+"/registry.ini";context.registry_format=QSettings::IniFormat;
-    for(const QString language:{"cs","en","de","fr","ru","pl","it"}) {
+    for(const QString language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
         const auto folder=temporary.path()+"/"+language;QDir().mkpath(folder);
         QSettings config(folder+"/config.ini",QSettings::IniFormat);
         config.setValue("Application/Language",language);
@@ -154,12 +154,13 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
         {GlobalSettingsDialog dialog(settings,&owner,true,true,&context);dialog.show();flush();dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();}
         check(!GlobalSettingsDialog::needs_initial_setup(settings),"Explicit skipping was not persisted");
         check(!desktop::registered(context),"Setup registered without an explicit registration request");
-        for(const QString language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const QString language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
             const auto folder=root+"/locale-"+language;QDir().mkpath(folder);
             QSettings config(folder+"/config.ini",QSettings::IniFormat);config.setValue("Application/Language",language);
             config.setValue("Paths/Localization",settings.resolved_paths.value("Localization"));
             config.setValue("Paths/Templates",settings.resolved_paths.value("Templates"));
-            config.setValue("Templates/Drawing","START_DRAWING_"+language+".drwz");config.sync();
+            const auto starter_language=QStringList{"cs","en","de","fr","ru","it","pl"}.contains(language)?language:QStringLiteral("en");
+            config.setValue("Templates/Drawing","START_DRAWING_"+starter_language+".drwz");config.sync();
             auto localized=ApplicationSettings::load(folder);apply_application_translations(application,localized);
             GlobalSettingsDialog dialog(localized,&owner,true,false,&context);dialog.show();flush();
             check(dialog.windowTitle()==localized.qt_translations.value("System Setup"),"Setup title not translated");
@@ -172,10 +173,10 @@ int verify_system_setup_ui(QApplication& application,const std::filesystem::path
             }),"Start Drawing label not translated");
             auto* drawing=dialog.findChild<QComboBox*>("setupDrawingTemplate");
             auto* tabs=dialog.findChild<QTabWidget*>("globalSettingsSections");tabs->setCurrentIndex(1);flush();
-            check(drawing&&drawing->isVisible()&&drawing->currentText()=="START_DRAWING_"+language+".drwz","Localized Start Drawing is missing");
+            check(drawing&&drawing->isVisible()&&drawing->currentText()=="START_DRAWING_"+starter_language+".drwz","Localized Start Drawing is missing");
             auto* units=dialog.findChild<QComboBox*>("setupUnitPreset");
             units->setCurrentIndex(units->findData("in"));flush();
-            check(drawing->currentText()=="START_DRAWING_in_"+language+".drwz","Missing localized inch drawing");
+            check(drawing->currentText()=="START_DRAWING_in_"+starter_language+".drwz","Missing localized inch drawing");
             units->setCurrentIndex(units->findData("mm"));flush();
             check(drawing->currentText()==localized.drawing_template,"Metric drawing was not restored");
             for(const auto* theme:{"light","dark","light"}) {

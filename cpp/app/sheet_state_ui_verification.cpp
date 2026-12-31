@@ -60,7 +60,7 @@ int verify_sheet_state_ui(QApplication& application,const std::filesystem::path&
             const auto source=trial.filePath("Flight.prtz");
             check(QFile::copy(file,source),"Flight trial copy");
             const auto capture=qEnvironmentVariable("ZIMA_VERIFY_FLIGHT_GUIDES");
-            if(!capture.isEmpty())for(const auto* lang:{"cs","en","de","fr","ru","it","pl"}) {
+            if(!capture.isEmpty())for(const auto* lang:{"cs","en","de","fr","ru","it","pl","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                 QTemporaryDir settings;check(settings.isValid(),"No guide settings folder");
                 QSettings ini(settings.filePath("config.ini"),QSettings::IniFormat);
                 ini.setValue("Application/Language",lang);

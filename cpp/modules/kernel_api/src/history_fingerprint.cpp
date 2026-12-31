@@ -1157,6 +1157,13 @@ std::string encode_history_fingerprint(
                     u64(2);u64(primitive.source_body.size());
                     for(unsigned char value:primitive.source_body)byte(value);
                 }
+                if(primitive.infill){
+                    const auto& g=*primitive.infill;
+                    u64(3);u64(static_cast<std::uint64_t>(g.parameters.pattern));
+                    for(double value:{g.parameters.wall,g.parameters.rib,g.parameters.pitch,
+                        g.origin.x,g.origin.y,g.origin.z,g.x.x,g.x.y,g.x.z,g.y.x,g.y.y,g.y.z})
+                        u64(std::bit_cast<std::uint64_t>(value));
+                }
             } else {
                 u64(primitive.edges.size());
                 for (const auto& edge : primitive.edges) {

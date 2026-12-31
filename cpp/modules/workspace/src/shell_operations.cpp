@@ -38,7 +38,8 @@ bool commit_shell(Workspace& live,const kernel::OcctKernel& kernel,const std::st
     document::HistoryContainer feature,ShellEditMode mode) {
     auto* state=live.open_part(id);
     if(!state)throw ShellOperationError("unsupported_document","Shell operations require an open Part.");
-    if(feature.feature_kind!=document::FeatureKind::Shell||feature.combine_mode!=document::CombineMode::Add)
+    const bool infill=feature.feature_kind==document::FeatureKind::Infill;
+    if((feature.feature_kind!=document::FeatureKind::Shell&&!infill)||feature.combine_mode!=document::CombineMode::Add)
         throw ShellOperationError("wrong_feature","This container is not a Shell.");
     const auto& before=state->session.document();const auto* stored=before.find_container(feature.id);
     if(mode==ShellEditMode::Replace) {
@@ -54,6 +55,14 @@ bool commit_shell(Workspace& live,const kernel::OcctKernel& kernel,const std::st
         throw ShellOperationError("identity_changed","A new container must have a new nonempty identity.");
     const auto* body=stored?before.body_owner_for_object(feature.id):before.body_history.find(before.body_history.active_body_id());
     if(body&&body->derived_copy)throw ShellOperationError("read_only_body","A derived Body cannot be edited directly.");
+    if(infill){
+        if(!body||body->suppressed||body->scale||body->link||body->kind()!=document::BodyKind::Material)
+            throw ShellOperationError("missing_input","Shell requires a calculated input body.");
+        for(double value:{feature.infill.wall,feature.infill.rib,feature.infill.pitch})
+            if(!std::isfinite(value)||value<.001||value>1.e6)
+                throw ShellOperationError("invalid_arguments","Invalid internal infill parameters");
+        if(stored&&*stored==feature)return false;
+    }
     if(!std::isfinite(feature.shell.thickness)||(feature.shell.thickness!=0.&&feature.shell.thickness<.001)||feature.shell.thickness>1e6)
         throw ShellOperationError("invalid_arguments","Shell thickness must be between 0.001 and 1000000 mm.");
     if(!feature.shell.source_body.empty()&&feature.shell.thickness!=0.)throw ShellOperationError("invalid_arguments","Invalid Shell parameters");
@@ -62,15 +71,20 @@ bool commit_shell(Workspace& live,const kernel::OcctKernel& kernel,const std::st
     if(stored)static_cast<void>(materialize_part_history_input_boundary(
         live,kernel,id,feature.id));
     state=live.open_part(id);
-    const auto available=shell_input_faces(*state,stored?feature.id:std::string{},feature.shell.source_body);
-    std::set<std::pair<std::string,std::string>> unique;
-    for(const auto& face:feature.shell.selected_faces) {
-        if(!face.valid()||!face.instance_path.empty()||std::ranges::find(available,face)==available.end())
-            throw ShellOperationError("invalid_reference","Select an available face of this Shell input body.");
-        if(!unique.emplace(face.owner_id,face.semantic_key).second)
-            throw ShellOperationError("invalid_reference","A Shell opening face may be selected only once.");
+    if(infill){
+        const auto* input=calculated_operation_input(state->session,stored?feature.id:std::string{});
+        if(!input||!input->has_solid())throw ShellOperationError("missing_input","Shell requires a calculated input body.");
+    }else{
+        const auto available=shell_input_faces(*state,stored?feature.id:std::string{},feature.shell.source_body);
+        std::set<std::pair<std::string,std::string>> unique;
+        for(const auto& face:feature.shell.selected_faces) {
+            if(!face.valid()||!face.instance_path.empty()||std::ranges::find(available,face)==available.end())
+                throw ShellOperationError("invalid_reference","Select an available face of this Shell input body.");
+            if(!unique.emplace(face.owner_id,face.semantic_key).second)
+                throw ShellOperationError("invalid_reference","A Shell opening face may be selected only once.");
+        }
+        if(stored&&*stored==feature)return false;
     }
-    if(stored&&*stored==feature)return false;
     const auto feature_id=feature.id;auto next=before;
     if(stored)*next.find_container(feature.id)=std::move(feature);
     else {next.insert_history_entry(document::PartHistoryKind::Feature,feature.id);next.history.push_back(std::move(feature));}

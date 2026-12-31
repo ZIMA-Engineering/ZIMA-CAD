@@ -1,4 +1,5 @@
 #include <zima/kernel/panel_hem.hpp>
+#include <zima/kernel/infill_cells.hpp>
 #include <zima/document/viewer_mesh_bounds.hpp>
 #include <zima/document/weldment_source.hpp>
 namespace zima::document {
@@ -1298,7 +1299,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", "77"},
+        {"format_version", root.at("format_version")==101?"78":"77"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -8920,6 +8921,20 @@ std::vector<zima::kernel::ViewerEdge> PartDocument::primitive_preview_edges(
         for (auto point : points) edge.points.push_back(world(point));
         result.push_back(std::move(edge));
     };
+    if(container.feature_kind==FeatureKind::Infill){
+        const auto& p=container.infill;
+        if(p.pitch-p.rib<.001)return {};
+        const auto extent=p.pitch*1.25;
+        kernel::infill_cells(p,-extent,-extent,extent,extent,
+            [&](long long i,long long j,std::vector<kernel::Vec3> points){
+                points.push_back(points.front());
+                const auto key="infill:"+std::to_string(i)+":"+std::to_string(j);
+                append(points,key);
+                for(auto& q:points)q.z=p.wall;
+                append(points,key+":wall");
+            });
+        return result;
+    }
     const auto circle = [&](double radius, double z, const std::string& role,
                             int plane = 0) {
         constexpr int samples = 64;
@@ -9774,6 +9789,13 @@ HistoryContainer PartDocument::create_shell_container(
 }
 
 namespace {
+void validate_infill(const HistoryContainer& c){
+    const auto& p=c.infill;
+    if(c.combine_mode!=CombineMode::Add||p.pattern<kernel::InfillPattern::Ribs||
+       p.pattern>kernel::InfillPattern::Honeycomb||!std::isfinite(p.wall)||p.wall<=0.||
+       !std::isfinite(p.rib)||p.rib<=0.||!std::isfinite(p.pitch)||p.pitch<=0.)
+        throw std::runtime_error("Invalid internal infill parameters");
+}
 struct PlanarSweepPath {
     using V=zima::kernel::Vec3;
     zima::sketcher::Sketch sketch;
@@ -12933,6 +12955,10 @@ std::vector<zima::kernel::HistoryOperation> PartDocument::kernel_operations(
             if(container.combine_mode!=CombineMode::Add)throw std::invalid_argument("Sheet state is a body history operation.");
             primitive=kernel::SheetStateRequest{container.feature_kind==FeatureKind::Unbend,
                 container.sheet_state.all,container.sheet_state.owners,sheet_cut_tolerance(document_precision)};
+        } else if (container.feature_kind == FeatureKind::Infill) {
+            primitive=kernel::ShellRequest{{},container.infill.wall,{},
+                kernel::InfillGrid{container.infill,translation,rotated_vector({1,0,0},rotation),
+                    rotated_vector({0,1,0},rotation)}};
         } else if (container.feature_kind == FeatureKind::Shell) {
             require_default_sketch_feature_placement(container.placement);
             primitive = zima::kernel::ShellRequest{
@@ -13807,7 +13833,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             type != "revolution" && type != "sweep3d" && type != "helical_sweep" && type != "sweep2d" &&
             type != "imported_step" &&
             type != "fillet" && type != "chamfer" &&
-            type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
+            type != "infill" && type != "derived_copy" && type != "shell" && type != "twisted_sheet" && type != "sheet_transition" && type != "boundary_surface" && type != "surface_sewing" && type != "surface_thicken" && type != "surface_intersection" && type != "surface_trim" && type != "general_surface" && type != "unbend" && type != "bend_back" && type != "straighten" && type != "restore_shape" &&
             type != "flat" && type != "sheet_from_body" && type != "sheet_profile" && type != "bend" && type != "line_bend" && type != "holes" && type != "hole" && type != "thread" && type != "shaft_thread" &&
             type != "drill_point" && type != "sheet_form" && type != "loft" && type != "mech_keyway" && type != "mech_groove" && type != "mech_spline" && type != "mech_gear" && type != "block" && type != "sheet_tab" && type != "mech_v_pulley") {
             throw std::runtime_error("Unsupported history feature type");
@@ -13824,6 +13850,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             : type == "fillet" ? FeatureKind::Fillet
             : type == "chamfer" ? FeatureKind::Chamfer
             : type == "shell" ? FeatureKind::Shell
+            : type == "infill" ? FeatureKind::Infill
             : type == "twisted_sheet" ? FeatureKind::TwistedSheet
             : type == "sheet_transition" ? FeatureKind::SheetTransition
             : type == "boundary_surface" ? FeatureKind::BoundarySurface
@@ -14672,6 +14699,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                     })) {
                 throw std::runtime_error("Invalid imported STEP parameters");
             }
+        } else if (container.feature_kind == FeatureKind::Infill) {
+            const auto& p=source.at("infill");
+            if(!p.at("pattern").is_number_integer()||p.at("pattern")<0||p.at("pattern")>2)
+                throw std::runtime_error("Invalid internal infill parameters");
+            container.infill={static_cast<kernel::InfillPattern>(p.at("pattern").get<int>()),
+                p.at("wall").get<double>(),p.at("rib").get<double>(),p.at("pitch").get<double>()};
+            validate_infill(container);
         } else if (container.feature_kind == FeatureKind::Shell) {
             container.shell.thickness = source.at("thickness").get<double>();
             container.shell.source_body = source.value("source_body",std::string{});
@@ -15386,6 +15420,8 @@ nlohmann::json PartDocument::serialized(
                 container.imported_step.frozen_brep->empty()) {
                 throw std::runtime_error("Invalid imported STEP parameters");
             }
+        } else if (container.feature_kind == FeatureKind::Infill) {
+            validate_infill(container);
         } else if (container.feature_kind == FeatureKind::Shell) {
             std::set<std::pair<std::string, std::string>> unique_faces;
             if (!std::isfinite(container.shell.thickness) ||
@@ -15525,6 +15561,7 @@ nlohmann::json PartDocument::serialized(
                     ? "fillet"
                 : container.feature_kind == FeatureKind::Chamfer
                     ? "chamfer"
+                : container.feature_kind == FeatureKind::Infill ? "infill"
                 : container.feature_kind == FeatureKind::Shell
                     ? "shell"
                 : container.feature_kind == FeatureKind::ShaftThread
@@ -16083,6 +16120,9 @@ nlohmann::json PartDocument::serialized(
                     {"semantic_key", identity.semantic_key},
                     {"shape_locator", identity.shape_locator}});
             }
+        } else if (container.feature_kind == FeatureKind::Infill) {
+            const auto& p=container.infill;
+            serialized["infill"]={{"pattern",static_cast<int>(p.pattern)},{"wall",p.wall},{"rib",p.rib},{"pitch",p.pitch}};
         } else if (container.feature_kind == FeatureKind::Shell) {
             serialized["thickness"] = container.shell.thickness;
             if(!container.shell.source_body.empty())serialized["source_body"] = container.shell.source_body;
@@ -16267,7 +16307,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", 100},
+        {"format_version", std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

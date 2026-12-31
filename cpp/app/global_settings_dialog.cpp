@@ -159,7 +159,7 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     }
     language_ = new QComboBox(this);
     language_->setObjectName("globalSettingsLanguage");
-    language_->addItems({"cs", "de", "en", "fr", "ru", "pl", "it"});
+    language_->addItems({"cs", "de", "en", "fr", "ru", "pl", "it","es","pt","zh","ja","ar","fa","he","tr","hi"});
     language_->setIconSize(QSize(24,24));
     for(int i=0;i<language_->count();++i)
         language_->setItemIcon(i,resource_icon("language-"+language_->itemText(i)));
@@ -413,16 +413,22 @@ GlobalSettingsDialog::GlobalSettingsDialog(
     auto* drawing_form=new QFormLayout(drawing_page);
     if(!system_setup_)
         drawing_form->addRow(tr("Startovací výkres"),template_row(drawing_template_,"Drawing",settings_.drawing_template,drawing_page));
-    connect(language_,&QComboBox::currentTextChanged,this,[this,previous=settings_.language](const QString& language) mutable {
+    const auto starter=[this](const QString& language,bool inches) {
+        const auto directory=std::filesystem::path(settings_.resolved_paths.value("Templates").toStdU16String());
+        return QString::fromStdString(distribution::default_drawing(directory,language.toStdString(),inches));
+    };
+    connect(language_,&QComboBox::currentTextChanged,this,[this,starter,previous=settings_.language](const QString& language) mutable {
         for(const bool inches:{false,true})
-            if(drawing_template_->currentText()==QString::fromStdString(distribution::start_drawing(previous.toStdString(),inches)))
-                drawing_template_->setCurrentText(QString::fromStdString(distribution::start_drawing(language.toStdString(),inches)));
+            if(drawing_template_->currentText()==starter(previous,inches)) {
+                drawing_template_->setCurrentText(starter(language,inches));
+                break;
+            }
         previous=language;
     });
-    connect(unit_fields_["Length"],&QComboBox::currentTextChanged,this,[this](const QString& unit) {
-        const auto language=language_->currentText().toStdString();
-        const auto old=QString::fromStdString(distribution::start_drawing(language,unit!="in"));
-        const auto next=QString::fromStdString(distribution::start_drawing(language,unit=="in"));
+    connect(unit_fields_["Length"],&QComboBox::currentTextChanged,this,[this,starter](const QString& unit) {
+        const auto language=language_->currentText();
+        const auto old=starter(language,unit!="in");
+        const auto next=starter(language,unit=="in");
         if(drawing_template_->currentText()==old && drawing_template_->findText(next)>=0)
             drawing_template_->setCurrentText(next);
     });

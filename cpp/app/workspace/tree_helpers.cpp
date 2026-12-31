@@ -67,6 +67,7 @@ QString feature_icon_name(zima::document::FeatureKind kind) {
         case FeatureKind::Fillet: return QStringLiteral("fillet");
         case FeatureKind::Chamfer: return QStringLiteral("chamfer");
         case FeatureKind::Shell: return QStringLiteral("shell");
+        case FeatureKind::Infill: return QStringLiteral("shell");
         case FeatureKind::Hole: return QStringLiteral("hole");
         case FeatureKind::Bend: return QStringLiteral("bend");
         case FeatureKind::LineBend: return QStringLiteral("bend");

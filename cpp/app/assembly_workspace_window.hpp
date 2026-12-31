@@ -424,6 +424,7 @@ private:
     QAction* fillet_action_{};
     QAction* chamfer_action_{};
     QAction* shell_action_{};
+    QAction* infill_action_{};
     QAction* sketch_action_{};
     QAction* sketch_normal_view_action_{};
     QAction* sketch_flip_view_action_{};

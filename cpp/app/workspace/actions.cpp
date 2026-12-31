@@ -972,6 +972,8 @@ void AssemblyWorkspaceWindow::create_actions() {
     chamfer_action_->setObjectName("chamferAction");
     shell_action_ = make_action(tr("Shell"), "shell");
     shell_action_->setObjectName("shellAction");
+    infill_action_=make_action(tr("Internal infill"),"shell");
+    infill_action_->setObjectName("infillAction");
     sketch_action_ = make_action(tr("Skica"), "sketch");
     sketch_action_->setObjectName("sketchAction");
     sketch_normal_view_action_ = make_action(tr("Pohled kolmo"), "view-normal");
@@ -1234,6 +1236,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     connect(chamfer_action_, &QAction::triggered, this, [this] {
         start_edge_treatment(zima::document::FeatureKind::Chamfer); });
     connect(shell_action_, &QAction::triggered, this, [this] { start_shell(); });
+    connect(infill_action_,&QAction::triggered,this,[this]{show_primitive_properties(document::FeatureKind::Infill);});
     connect(sketch_action_, &QAction::triggered, this, [this] { show_sketch_properties(); });
     connect(sketch_normal_view_action_, &QAction::triggered, this,
         [this] { align_active_sketch_view(); });

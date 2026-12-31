@@ -159,7 +159,7 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
     QTemporaryDir temporary;
     const auto flush=[&]{for(int i=0;i<12;++i)application.processEvents();};
     int failures=0, count=0;
-    for(const QString language:{"cs","en","de","fr","ru","pl","it"}) {
+    for(const QString language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
         const auto language_filter=qEnvironmentVariable("ZIMA_VERIFY_DIALOG_LANGUAGE");
         if(!language_filter.isEmpty()&&language!=language_filter)continue;
         QSettings config(temporary.filePath("config.ini"),QSettings::IniFormat);
@@ -210,8 +210,9 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                             beside->mapTo(dialog.get(),beside->rect().center()).y())>1)
                         errors<<"numeric disclosure occupies a separate action row";
                     if(beside&&beside->objectName()=="containerOrientationRotateButton"&&
-                            toggle->mapTo(dialog.get(),QPoint{}).x()<=
-                            beside->mapTo(dialog.get(),QPoint(beside->width(),0)).x())
+                            (dialog->isRightToLeft()
+                                ? toggle->mapTo(dialog.get(),QPoint(toggle->width(),0)).x()>=beside->mapTo(dialog.get(),QPoint{}).x()
+                                : toggle->mapTo(dialog.get(),QPoint{}).x()<=beside->mapTo(dialog.get(),QPoint(beside->width(),0)).x()))
                         errors<<"numeric disclosure is not after quarter-turn rotation";
                     if(auto* table=dialog->findChild<QTableWidget*>("componentPlacementTable");table&&
                             toggle->mapTo(dialog.get(),QPoint{}).y()<=
@@ -303,8 +304,8 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                     if(!active||!visible||active->parentWidget()!=visible->parentWidget()||
                             std::abs(active->mapTo(dialog.get(),active->rect().center()).y()-
                                 visible->mapTo(dialog.get(),visible->rect().center()).y())>1||
-                            active->mapTo(dialog.get(),active->rect().center()).x()>=
-                                visible->mapTo(dialog.get(),visible->rect().center()).x())
+                            (dialog->isRightToLeft()?-1:1)*active->mapTo(dialog.get(),active->rect().center()).x()>=
+                                (dialog->isRightToLeft()?-1:1)*visible->mapTo(dialog.get(),visible->rect().center()).x())
                         errors<<"Active Body and Visible are not beside each other";
                 }
                 if(name=="holes") {
@@ -320,7 +321,8 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                             sketch->parentWidget()!=sketch_group||
                             mapped(plane).top()!=mapped(sketch_group).top()||
                             mapped(plane).height()!=mapped(sketch_group).height()||
-                            mapped(plane).right()>=mapped(sketch_group).left()||
+                            (dialog->isRightToLeft()?mapped(sketch_group).right()>=mapped(plane).left():
+                                mapped(plane).right()>=mapped(sketch_group).left())||
                             sketch->height()<mapped(offset).bottom()-mapped(selector).top()||
                             sketch->icon().isNull())
                         errors<<"Holes Plane/Sketch groups do not match the two-row Feature layout";
@@ -341,7 +343,7 @@ int verify_part_dialog_layout(QApplication& application, QWidget& parent) {
                     };
                     if(!sketch||!plane||!view||
                             sketch->parentWidget()!=plane||
-                            mapped(view).right()>=mapped(sketch).left()||
+                            (dialog->isRightToLeft()?mapped(view).left()<=mapped(sketch).right():mapped(view).right()>=mapped(sketch).left())||
                             mapped(view).intersects(mapped(sketch)))
                         errors<<name+
                             ": Sketch is not placed after the View work-plane field";

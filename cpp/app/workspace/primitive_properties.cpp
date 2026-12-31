@@ -221,7 +221,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         ? assembly->session.document().effective_history_cursor()==assembly->session.document().complete_history_order().size()
         : part->session.document().effective_history_cursor()==part->session.document().history_order.size()&&
             std::ranges::all_of(part->session.document().body_history.bodies(),[](const auto& body){return body.visible&&!body.suppressed;});
-    const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||
+    const bool retainable_profile_creation=feature_kind==document::FeatureKind::Feature||feature_kind==document::FeatureKind::Infill||
         feature_kind==document::FeatureKind::ImportedStep||feature_kind==document::FeatureKind::Block||feature_kind==document::FeatureKind::SheetForm||feature_kind==document::FeatureKind::TwistedSheet||
         (feature_kind==document::FeatureKind::Extrusion||feature_kind==document::FeatureKind::Revolution||
             feature_kind==document::FeatureKind::Thread||feature_kind==document::FeatureKind::DrillPoint||
@@ -410,6 +410,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         ? *pending_profile_feature_
         : edit_mode ? *edited
         : stock ? document::PartDocument::create_imported_step_container(stock->file,{},document::path_to_utf8(stock->file.stem()))
+        : feature_kind == document::FeatureKind::Infill
+            ? document::PartDocument::create_shell_container()
         : feature_kind == zima::document::FeatureKind::MechKeyway
             ? zima::workspace::create_mech_keyway()
         : feature_kind == zima::document::FeatureKind::MechVPulley
@@ -438,6 +440,10 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         : feature_kind == zima::document::FeatureKind::Extrusion
             ? zima::document::PartDocument::create_extrusion_container(source_sketch_id)
         : zima::document::PartDocument::create_revolution_container(source_sketch_id);
+    if(feature_kind==document::FeatureKind::Infill&&!edit_mode){
+        initial.feature_kind=feature_kind;
+        initial.name=tr("Internal infill").toStdString();
+    }
     if(feature_kind==document::FeatureKind::MechGroove&&!edit_mode&&straight_relief_preset) {
         const auto type=document::GrooveProfile::ReliefE;
         initial.mech_groove.set_relief(type,document::relief_sizes(type).front());
@@ -920,7 +926,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                 } catch (const std::exception& error) { throw std::runtime_error(tr(error.what()).toStdString()); }
                 return;
             }
-            if (committed.feature_kind == zima::document::FeatureKind::Shell) {
+            if (committed.feature_kind == zima::document::FeatureKind::Shell||committed.feature_kind==document::FeatureKind::Infill) {
                 try {
                     static_cast<void>(zima::workspace::commit_shell(workspace_,kernel_,owner_id,std::move(committed),
                         edit_mode?zima::workspace::ShellEditMode::Replace:zima::workspace::ShellEditMode::Create));
@@ -1818,6 +1824,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         profile_phase("reference setup");
         // Opening edits (including View dimensions) keep the user's camera.
         const bool fit_new_basic_preview = !edit_mode &&
+            feature_kind != document::FeatureKind::Infill &&
             feature_kind != zima::document::FeatureKind::MechKeyway &&
             feature_kind != zima::document::FeatureKind::MechVPulley &&
             feature_kind != zima::document::FeatureKind::MechGroove &&
@@ -2131,6 +2138,7 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             origin_preview.entity_id = resolved_preview.feature_id;
             origin_preview.container_origin = resolved_preview.container_origin;
             origin_preview.kind = (defer_profile_scene_refresh ||
+                resolved_preview.feature_kind == document::FeatureKind::Infill ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechVPulley ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechGroove ||
                 resolved_preview.feature_kind == zima::document::FeatureKind::MechSpline ||

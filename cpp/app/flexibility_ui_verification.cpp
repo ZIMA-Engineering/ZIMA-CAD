@@ -50,7 +50,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
     const auto restore=qScopeGuard([&]{apply_application_translations(application,original);apply_application_appearance(application,original);});
     try {
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_HOSE_ONLY")) {
-            for(const auto* lang:{"cs","en","de","fr","ru","it","pl"}) {
+            for(const auto* lang:{"cs","en","de","fr","ru","it","pl","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                 QTemporaryDir base;
                 QSettings ini(base.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",lang);
                 ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
@@ -217,7 +217,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             if(session.document().flexibility.front().kind==mechanisms::FlexibilityKind::SpiralSpring) {
                 const auto revision=session.revision();
                 const auto feature=session.document().history.front().id,definition=session.document().flexibility.front().id;
-                for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                     QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);
                     ini.setValue("Application/Language",language);
                     ini.setValue("Paths/Localization",QDir::current().absoluteFilePath("config/localization"));ini.sync();
@@ -372,7 +372,7 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
         const auto rigid_id=part.body_history.create_body("Rigid context");auto rigid=test::rectangular_feature(part,{10,10,10});rigid.placement.x=140;
         part.history.push_back(rigid);part.insert_history_entry(document::PartHistoryKind::Feature,rigid.id);part.body_history.activate(body);
         part.resolve_constructions();const auto calculated=engine.evaluate_history(part.kernel_operations());
-        for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+        for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
             const auto file=directory/(std::string("flexibility-author-")+language+".prtz");part.save(file,calculated);
             QTemporaryDir settings_dir;check(settings_dir.isValid(),"Flexibility settings directory failed");
             QSettings ini(settings_dir.filePath("config.ini"),QSettings::IniFormat);ini.setValue("Application/Language",language);
@@ -406,10 +406,10 @@ int verify_flexibility_ui(QApplication& application,AssemblyWorkspaceWindow&,con
             check(renders&&fem&&cam&&!row("part-flexibility-group")&&!row("part-flexibility-definition"),"Unexpected empty Flexibility row");
             auto* root=tree->topLevelItem(0);check(root&&root->data(0,Qt::UserRole+3)=="model-file","Missing displayed file");const int start=root->indexOfChild(renders);
             auto* simulations=row("document-simulations");
-            check(start==0&&simulations&&root->indexOfChild(simulations)==1&&simulations->childCount()==2&&
+            check(start==0&&simulations&&root->indexOfChild(simulations)==1&&simulations->childCount()==3&&simulations->child(2)==row("simulation-analysis")&&
                 simulations->child(0)==fem&&simulations->child(1)==row("document-cfd")&&
                 root->indexOfChild(cam)==2&&root->indexOfChild(row("part-result-body"))==3,
-                "Expected Renders, Simulations (FEM, CFD), CAM and Part");
+                "Expected Renders, Simulations (FEM, CFD, Analysis), CAM and Part");
             const auto click=[&](QWidget* widget,QPointF p) {
                 for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}) {
                     QMouseEvent event(type,p,widget->mapToGlobal(p.toPoint()),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);

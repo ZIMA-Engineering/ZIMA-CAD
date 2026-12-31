@@ -242,7 +242,7 @@ static FileManagerNativeParameters disk_parameters(const QString& path,const QSt
                 const auto descriptions=material.descriptions.find(property);
                 const auto unit=material.units.find(property);
                 if(unit!=material.units.end())result.units.insert(key,QString::fromStdString(unit->second));
-                for(const auto* language:{"cs","en","de","fr","ru","pl","it"}) {
+                for(const auto* language:{"cs","en","de","fr","ru","pl","it","es","pt","zh","ja","ar","fa","he","tr","hi"}) {
                     std::string label=property;
                     if(descriptions!=material.descriptions.end()) {
                         auto found=descriptions->second.find(language);

@@ -85,7 +85,7 @@ bool uses_container_placement(zima::document::FeatureKind kind) {
         kind == FeatureKind::TwistedSheet || kind == FeatureKind::DerivedCopy ||
         kind == FeatureKind::ImportedStep || kind == FeatureKind::Hole ||
         kind == FeatureKind::Thread || kind == FeatureKind::SheetTransition || kind == FeatureKind::GeneralSurface ||
-        kind == FeatureKind::SheetForm || kind == FeatureKind::Loft || kind == FeatureKind::MechKeyway ||
+        kind == FeatureKind::Infill || kind == FeatureKind::SheetForm || kind == FeatureKind::Loft || kind == FeatureKind::MechKeyway ||
         kind == FeatureKind::MechVPulley || kind == FeatureKind::MechGroove || kind == FeatureKind::MechSpline || kind == FeatureKind::MechGear;
 }
 
@@ -143,6 +143,7 @@ QString primitive_properties_title(zima::document::FeatureKind kind) {
         case FeatureKind::Fillet: return QObject::tr("Vlastnosti zaoblení");
         case FeatureKind::Chamfer: return QObject::tr("Vlastnosti sražení");
         case FeatureKind::Shell: return QObject::tr("Vlastnosti Shellu");
+        case FeatureKind::Infill: return QObject::tr("Internal infill");
         case FeatureKind::Hole: return QObject::tr("Vlastnosti otvoru");
         case FeatureKind::Thread: return QObject::tr("Vlastnosti otvoru");
         case FeatureKind::DrillPoint:
@@ -208,6 +209,7 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
     if (!visual_figure && !treatment && initial.feature_kind !=
             zima::document::FeatureKind::Thread &&
         initial.feature_kind != zima::document::FeatureKind::DrillPoint &&
+        initial.feature_kind != zima::document::FeatureKind::Infill &&
         initial.feature_kind != zima::document::FeatureKind::MechKeyway &&
         initial.feature_kind != zima::document::FeatureKind::MechGroove &&
         initial.feature_kind != zima::document::FeatureKind::MechSpline &&
@@ -961,7 +963,8 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             feature_scroll->setMaximumHeight(visible?(feature_panel_->active_limit_tables()?QWIDGETSIZE_MAX:natural+4):0);
             if(layout())layout()->activate();
             if(isVisible()) {
-                const int available=parentWidget()?parentWidget()->height()-20:1000;
+                // Match the full height cap used by PropertiesSubWindow on disclosure.
+                const int available=parentWidget()?parentWidget()->height():1000;
                 // The shared outer scroll area's minimum hint excludes most
                 // form content. Measure the complete natural form instead;
                 // subtracting this inner viewport from minimumSizeHint() used
@@ -1640,6 +1643,24 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
             for(auto* field:{second_type,extrusion_direction_,forward_end_condition_,reverse_end_condition_})
                 field->setToolTip(hint);
         }
+    } else if (initial.feature_kind == zima::document::FeatureKind::Infill) {
+        const auto& p=initial.infill;
+        infill_pattern_=new QComboBox(this);
+        infill_pattern_->setObjectName("infillPattern");
+        infill_pattern_->addItems({tr("Parallel ribs"),tr("Square grid"),tr("Honeycomb")});
+        infill_pattern_->setCurrentIndex(int(p.pattern));
+        form->addRow(tr("Infill pattern"),infill_pattern_);
+        infill_wall_=dimension(p.wall,"infillWall");
+        infill_rib_=dimension(p.rib,"infillRib");
+        infill_pitch_=dimension(p.pitch,"infillPitch");
+        form->addRow(tr("Outer wall thickness"),infill_wall_);
+        form->addRow(tr("Rib thickness"),infill_rib_);
+        form->addRow(tr("Infill pitch"),infill_pitch_);
+        connect(infill_pattern_,&QComboBox::currentIndexChanged,this,[this]{notify_preview();});
+        for(auto* field:{infill_wall_,infill_rib_,infill_pitch_}){
+            field->setMinimum(.001);
+            connect(field,&QDoubleSpinBox::valueChanged,this,[this]{notify_preview();});
+        }
     } else if (initial.feature_kind == zima::document::FeatureKind::Shell) {
         if(initial.shell.thickness!=0.) {
             shell_thickness_ = dimension(initial.shell.thickness, "shellThickness");
@@ -2260,6 +2281,9 @@ zima::document::HistoryContainer PrimitivePropertiesDialog::values() const {
             : zima::document::ExtrusionDirection::Forward;
         result.revolution.angle_degrees = primitive_value(forward_length_);
         result.revolution.angle_reverse = primitive_value(reverse_length_);
+    } else if (result.feature_kind == zima::document::FeatureKind::Infill) {
+        result.infill={static_cast<zima::kernel::InfillPattern>(infill_pattern_->currentIndex()),
+            infill_wall_->value(),infill_rib_->value(),infill_pitch_->value()};
     } else if (result.feature_kind == zima::document::FeatureKind::Shell) {
         result.shell.selected_faces = shell_faces_;
         result.shell.thickness = shell_thickness_?shell_thickness_->value():0.;

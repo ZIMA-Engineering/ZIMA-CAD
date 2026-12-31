@@ -98,6 +98,7 @@
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepAlgoAPI_Common.hxx>
+#include <zima/kernel/infill_cells.hpp>
 #include <BRepAlgoAPI_Section.hxx>
 #include <zima/kernel/face_plane_intersection.hpp>
 #include <BRepAdaptor_Curve.hxx>
@@ -6642,6 +6643,9 @@ std::vector<OwnedVertex> complete_edge_treatment_vertices(
     }
     return result;
 }
+
+#include "infill.inc"
+#include "infill_columns.inc"
 
 // Preserve any already persisted source references, but do not invent a
 // Shell-owned entity for an unowned seam/pole. Complete real topology using
@@ -18549,6 +18553,39 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         return properties.Mass();
                     };
                     const double input_volume = volume_of(solid);
+                    if(shell->infill){
+                        const auto& p=shell->infill->parameters;
+                        if(p.wall!=shell->thickness||p.pitch-p.rib<.001||p.rib<.001||
+                           !shell->source_body.empty()||!shell->selected_faces.empty())
+                            throw std::invalid_argument("Invalid internal infill parameters");
+                        if(infill_core_too_thin(solid,p.wall,shell_tolerance))return {solid,owned_topology};
+                        std::vector<OwnedFace> pockets;
+                        std::vector<OwnedEdge> edges;
+                        std::vector<OwnedVertex> vertices;
+                        TopoDS_Compound voids;
+                        std::string region;
+                        if(solids.Extent()>1){
+                            for(const auto& face:owned_topology->faces){
+                                const auto id=encoded_topology_reference(face.reference);
+                                if(region.empty()||id<region)region=id;
+                            }
+                            region+=":";
+                        }
+                        if(const auto filled=infill_columns(solid,*shell->infill,owned_topology->faces,
+                                pockets,edges,vertices,operation.owner_id,shell_tolerance,voids,input_volume,region)){
+                            if(pockets.empty())return {solid,owned_topology};
+                            // Disjoint pockets cannot split or replace an input face,
+                            // edge or vertex. Retain even existing seam identities.
+                            require_complete_unique_shell_topology(voids,TopAbs_FACE,pockets,"faces");
+                            require_complete_unique_shell_topology(voids,TopAbs_EDGE,edges,"edges");
+                            require_complete_unique_shell_topology(voids,TopAbs_VERTEX,vertices,"vertices");
+                            auto topology=std::make_shared<LiveCache::Topology>(*owned_topology);
+                            topology->faces.insert(topology->faces.end(),pockets.begin(),pockets.end());
+                            topology->edges.insert(topology->edges.end(),edges.begin(),edges.end());
+                            topology->vertices.insert(topology->vertices.end(),vertices.begin(),vertices.end());
+                            return {*filled,std::move(topology)};
+                        }
+                    }
                     const double volume_tolerance = std::max(
                         1.0e-12, std::abs(input_volume) * 1.0e-10);
                     const std::vector<std::pair<TopoDS_Edge, EdgeReference>>
@@ -18679,7 +18716,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                     TopExp::MapShapes(
                         inner_offset.Shape(), TopAbs_SOLID, inner_solids);
                     const double inner_volume = volume_of(inner_offset.Shape());
-                    if (inner_solids.Extent() != 1 ||
+                    if (inner_solids.IsEmpty() || (!shell->infill&&inner_solids.Extent()!=1) ||
                         inner_volume <= volume_tolerance ||
                         inner_volume >= input_volume - volume_tolerance) {
                         throw std::runtime_error(
@@ -18690,13 +18727,18 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         inner_offset.Shape(), owned_topology->faces,
                         owned_topology->edges, owned_topology->vertices,
                         operation.owner_id, "shell:inner-face");
-                    auto inner_edges = complete_shell_edges(
+                    TopoDS_Shape cavity=inner_offset.Shape();
+                    if(shell->infill){
+                        cavity=infill_cavities(cavity,*shell->infill,inner_faces,operation.owner_id,shell_tolerance);
+                        if(inner_faces.empty())return {solid,owned_topology};
+                    }
+                    auto inner_edges = shell->infill?std::vector<OwnedEdge>{}:complete_shell_edges(
                         inner_offset.Shape(), inner_faces,
                         keep_unambiguous_topology_references(propagate_topology(
                             inner_offset, owned_topology->edges,
                             std::vector<OwnedEdge>{})),
                         operation.owner_id, "shell:inner");
-                    auto inner_vertices = complete_shell_vertices(
+                    auto inner_vertices = shell->infill?std::vector<OwnedVertex>{}:complete_shell_vertices(
                         inner_offset.Shape(), inner_edges,
                         keep_unambiguous_topology_references(propagate_topology(
                             inner_offset, owned_topology->vertices,
@@ -18705,7 +18747,7 @@ std::vector<BodyResult> OcctKernel::evaluate_flat_history(
                         "shell:inner-vertex");
 
                     BRepAlgoAPI_Cut closed_wall;
-                    set_boolean_inputs(closed_wall, solid, inner_offset.Shape());
+                    set_boolean_inputs(closed_wall, solid, cavity);
                     closed_wall.SetToFillHistory(true);
                     closed_wall.SetFuzzyValue(shell_tolerance);
                     closed_wall.Build();

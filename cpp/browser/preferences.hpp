@@ -26,7 +26,8 @@ inline QUrl home_url(const Preferences& preferences) {
     if(preferences.home.isEmpty())return QUrl(QStringLiteral("about:blank"));
     if(preferences.home!=default_home())return QUrl(preferences.home);
     const auto& language=preferences.language;
-    const bool supported=language=="cs"||language=="en"||language=="de"||language=="fr"||language=="ru"||language=="pl"||language=="it";
+    const bool supported=language=="cs"||language=="en"||language=="de"||language=="fr"||language=="ru"||language=="pl"||language=="it"
+        ||language=="es"||language=="pt"||language=="zh"||language=="ja"||language=="ar"||language=="fa"||language=="he"||language=="tr"||language=="hi";
     return QUrl(default_home()+"0000-index/index_"+(supported?language:QStringLiteral("en"))+".html");
 }
 }
