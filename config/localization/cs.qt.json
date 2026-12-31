@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Sestavuji strom sestavy",
   "Preparing documents": "Připravuji dokumenty",
   "Writing files · %1/%2": "Zapisuji soubory · %1/%2",
-  "Finishing STEP import": "Dokončuji import STEP"
+  "Finishing STEP import": "Dokončuji import STEP",
+  "Clipping plane": "Ořezová rovina",
+  "Select a planar face": "Vyberte rovinnou plochu",
+  "Drag vertically to move the plane": "Posuňte rovinu tažením nahoru nebo dolů",
+  "Close preview": "Zavřít náhled"
 }

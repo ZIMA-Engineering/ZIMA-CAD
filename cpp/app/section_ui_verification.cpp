@@ -7,6 +7,9 @@
 #include "drawing_window.hpp"
 #include <zima/drawing/view_orientation.hpp>
 #include <zima/viewer/mesh_view.hpp>
+#include <zima/viewer/picking.hpp>
+#include <QVector4D>
+#include <QElapsedTimer>
 #include <QApplication>
 #include <QAction>
 #include <QDialogButtonBox>
@@ -74,6 +77,83 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         };
         section_command_location();
         check(view&&tree&&create&&create->isEnabled(),"Missing Section action");view->set_standard_view(viewer::StandardView::Top);{QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}flush();
+        const auto quick_clip=[&](bool in_assembly) {
+            auto* action=window.findChild<QAction*>("quickClipAction");
+            auto* menu=window.findChild<QMenu*>("viewMenu");
+            check(action&&menu&&menu->actions().contains(action),"Clipping plane is missing from View");
+            menu->aboutToShow();
+            check(action->isEnabled(),"Clipping plane is unavailable on a displayed model");
+            const auto before=view->grabFramebuffer();
+            const auto revision=view->base_mesh_revision();
+            const auto camera=view->camera_state();
+            const auto title=window.windowTitle();
+            auto* undo=window.findChild<QAction*>("undoAction");
+            const bool can_undo=undo->isEnabled();
+            const auto plane=[&]{return view->property("quickClipPlane");};
+            const auto bar=[&]{return view->findChild<QFrame*>("quickClipPreview");};
+            action->trigger();flush();
+            check(bar()&&!plane().isValid(),"New preview inherited a previous clipping plane");
+            const auto mouse=[&](QEvent::Type type,QPointF p,Qt::MouseButton button,Qt::MouseButtons buttons){
+                QMouseEvent event(type,p,QPointF(view->mapToGlobal(p.toPoint())),button,buttons,Qt::NoModifier);
+                QApplication::sendEvent(view,&event);
+            };
+            const QPointF miss(1,1);
+            mouse(QEvent::MouseButtonPress,miss,Qt::LeftButton,Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease,miss,Qt::LeftButton,Qt::NoButton);
+            check(!plane().isValid(),"Background click created a clipping plane");
+            QPointF p(view->width()/2.,view->height()/2.);
+            if(in_assembly) {
+                for(int x=view->width()-1;x>=0;--x) {
+                    const auto ray=view->ray_at(QPointF(x,p.y()));
+                    if(!ray)continue;
+                    const auto hits=viewer::ordered_ray_candidates(view->mesh(),ray->first,ray->second,true);
+                    if(!hits.empty()&&!hits.front().reference.instance_path.empty()) {
+                        p.setX(x-8);break;
+                    }
+                }
+            }
+            const auto ray=view->ray_at(p);
+            const auto hits=viewer::ordered_ray_candidates(view->mesh(),ray->first,ray->second,true);
+            check(!hits.empty()&&hits.front().reference.surface&&
+                (!in_assembly||!hits.front().reference.instance_path.empty()),"No analytic test face for clipping");
+            const auto& face=*hits.front().reference.surface;
+            mouse(QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);
+            check(plane().isValid(),"Clipping plane did not accept a material face");
+            const auto first_plane=plane().value<QVector4D>();
+            check(std::abs(first_plane.lengthSquared()-first_plane.w()*first_plane.w()-1.)<1.e-4&&
+                std::abs(first_plane.x()*face.origin.x+first_plane.y()*face.origin.y+
+                    first_plane.z()*face.origin.z+first_plane.w())<1.e-4,"Wrong clipping origin or normal");
+            const QPointF delta(0,15./view->world_length_for_pixels_at(face.origin,1.));
+            QElapsedTimer elapsed;elapsed.start();
+            for(int step=1;step<=12;++step) {
+                mouse(QEvent::MouseMove,p+delta*(step/12.),Qt::NoButton,Qt::LeftButton);
+                view->repaint();
+            }
+            std::cerr<<"Clip preview "<<(in_assembly?"Assembly":"Part")
+                     <<" 12 drag repaints (ms): "<<elapsed.nsecsElapsed()/1.e6<<'\n';
+            mouse(QEvent::MouseButtonRelease,p+delta,Qt::LeftButton,Qt::NoButton);
+            const auto moved=plane().value<QVector4D>();
+            check(std::abs(moved.w()-first_plane.w()+15.)<1.e-4,"Clipping depth does not match mouse travel");
+            const auto sliced=view->grabFramebuffer();
+            check(!sliced.isNull()&&sliced!=before,"Clipping plane did not affect GPU output");
+            mouse(QEvent::MouseButtonPress,p,Qt::RightButton,Qt::RightButton);
+            mouse(QEvent::MouseButtonRelease,p,Qt::RightButton,Qt::NoButton);
+            check(plane().value<QVector4D>()==-moved&&sliced!=view->grabFramebuffer(),
+                "Clipping reversal moved the plane or did not change the retained side");
+            QKeyEvent esc(QEvent::KeyPress,Qt::Key_Escape,Qt::NoModifier);
+            QApplication::sendEvent(view,&esc);flush();
+            check(!bar()&&!plane().isValid()&&view->grabFramebuffer()==before,"Escape did not restore the full view");
+            action->trigger();flush();
+            check(bar()&&!plane().isValid(),"Plane survived reopening");
+            mouse(QEvent::MouseButtonPress,p,Qt::LeftButton,Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease,p,Qt::LeftButton,Qt::NoButton);
+            check(plane().value<QVector4D>()==first_plane,"Depth or direction survived reopening");
+            bar()->findChild<QToolButton*>("quickClipClose")->click();flush();
+            check(!bar()&&!plane().isValid()&&view->grabFramebuffer()==before,"Close did not restore the full view");
+            check(view->base_mesh_revision()==revision&&view->camera_state()==camera&&
+                window.windowTitle()==title&&undo->isEnabled()==can_undo,"Preview changed model, camera or history");
+        };
+        quick_clip(false);
         const auto dialog=[&]{return dynamic_cast<SectionPropertiesDialog*>(window.findChild<QDialog*>("sectionProperties"));};
         const auto work_plane=[&] {
             const auto section=dialog()->values();
@@ -554,12 +634,30 @@ int verify_sections(QApplication& application,AssemblyWorkspaceWindow& window,co
         check(window.open_document_path(QString::fromStdString(path.string())),"Cannot return to Part for section removal");flush();auto* section_row=source_section_row();group=section_row->parent();
         bool removed=false;QTimer::singleShot(0,[&]{for(auto* menu:window.findChildren<QMenu*>())if(menu->isVisible())for(auto* action:menu->actions())if(action->text()==QObject::tr("Odstranit")){removed=true;menu->setActiveAction(action);QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);QApplication::sendEvent(menu,&enter);return;}});
         group->setExpanded(true);tree->customContextMenuRequested(tree->visualItemRect(section_row).center());flush();check(removed,"Cannot remove section from tree");
+        auto* transient=window.findChild<QAction*>("quickClipAction");
+        view->fit_all();flush();
+        transient->trigger();flush();
+        check(view->findChild<QFrame*>("quickClipPreview"),"Preview missing before tab change");
+        for(int y=1;y<view->height()&&!view->property("quickClipPlane").isValid();y+=12) {
+            const QPointF pos(view->width()/2.,y),global(view->mapToGlobal(pos.toPoint()));
+            QMouseEvent press(QEvent::MouseButtonPress,pos,global,Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
+            QMouseEvent release(QEvent::MouseButtonRelease,pos,global,Qt::LeftButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(view,&press);QApplication::sendEvent(view,&release);
+        }
+        check(view->property("quickClipPlane").isValid(),"Preview was not clipping before document switch");
         check(window.open_document_path(QString::fromStdString(drawing_path.string())),"Cannot reopen linked drawing");flush();const auto prior_edges=dw->document_for_test().find_view(cut.id)->projected_edges.size();window.findChild<QAction*>("regenerateDrawingViewAction")->trigger();flush();
+        window.findChild<QMenu*>("viewMenu")->aboutToShow();
+        check(!view->findChild<QFrame*>("quickClipPreview"),"Preview strip survived a switch to Drawing");
+        check(!view->property("quickClipPlane").isValid(),"GPU plane survived a switch to Drawing");
+        check(!transient->isEnabled(),"Clipping action enabled on Drawing");
         check(!modal_error.isEmpty()&&dw->document_for_test().find_view(cut.id)->projected_edges.size()==prior_edges,"Missing source section silently replaced drawing");modal_error.clear();
         // Read-only source resolution and repeated occurrence rows in Assembly.
         workspace::Workspace fixture;fixture.add_part(stored,cache,path);auto assembly=assembly::AssemblyDocument::create_default();const auto aid=assembly.document_id;const auto assembly_path=dir/"section.asmz";fixture.add_assembly(assembly,assembly_path);
         const auto first=fixture.insert_open_part(aid,part.document_id,"Tube 1"),second=fixture.insert_open_part(aid,part.document_id,"Tube 2");assembly=fixture.open_assembly(aid)->session.document();assembly.find_occurrence(second)->placement.x=65;assembly.save(assembly_path);
-        check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open section Assembly");flush();section_command_location();view->set_standard_view(viewer::StandardView::Top);create->trigger();flush();line();check(dialog()!=nullptr,"Assembly Section dialog missing");auto* rows=dialog()->findChild<QTableWidget*>("sectionComponents");check(rows&&rows->rowCount()==2&&rows->item(0,0)->data(Qt::UserRole)!=rows->item(1,0)->data(Qt::UserRole),"Repeated components were merged in Section settings");
+        check(window.open_document_path(QString::fromStdString(assembly_path.string())),"Cannot open section Assembly");flush();section_command_location();view->set_standard_view(viewer::StandardView::Top);
+        {QEventLoop animation;QTimer::singleShot(1000,&animation,&QEventLoop::quit);animation.exec();}flush();
+        quick_clip(true);
+        create->trigger();flush();line();check(dialog()!=nullptr,"Assembly Section dialog missing");auto* rows=dialog()->findChild<QTableWidget*>("sectionComponents");check(rows&&rows->rowCount()==2&&rows->item(0,0)->data(Qt::UserRole)!=rows->item(1,0)->data(Qt::UserRole),"Repeated components were merged in Section settings");
         const auto first_key=rows->item(0,0)->data(Qt::UserRole).toString().toStdString(),second_key=rows->item(1,0)->data(Qt::UserRole).toString().toStdString();
         {
             auto* input=dialog()->findChild<QTableWidget*>("pickSectionComponent");

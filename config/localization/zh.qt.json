@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "建筑组装等级",
   "Preparing documents": "准备文档",
   "Writing files · %1/%2": "撰写文件 %1/%2",
-  "Finishing STEP import": "完成STEP进口"
+  "Finishing STEP import": "完成STEP进口",
+  "Clipping plane": "裁剪平面",
+  "Select a planar face": "请选择一个平面",
+  "Drag vertically to move the plane": "上下拖动以移动平面",
+  "Close preview": "关闭预览"
 }

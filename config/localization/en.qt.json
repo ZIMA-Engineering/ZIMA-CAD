@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Building assembly hierarchy",
   "Preparing documents": "Preparing documents",
   "Writing files · %1/%2": "Writing files · %1/%2",
-  "Finishing STEP import": "Finishing STEP import"
+  "Finishing STEP import": "Finishing STEP import",
+  "Clipping plane": "Clipping plane",
+  "Select a planar face": "Select a planar face",
+  "Drag vertically to move the plane": "Drag vertically to move the plane",
+  "Close preview": "Close preview"
 }

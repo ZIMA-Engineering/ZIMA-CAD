@@ -165,6 +165,10 @@ int verify_translations(QApplication& application, QWidget& parent) {
         check(settings.translations.contains("global.language") &&
             !settings.translations.contains("Zamknout hodnotu"), "INI sections were mixed");
         app::apply_application_translations(application, settings);
+        for(const auto* key:{"Clipping plane","Select a planar face","Drag vertically to move the plane",
+                             "Reverse direction","Close preview"})
+            check(QObject::tr(key)==settings.qt_translations.value(key),
+                  "Clipping preview did not follow the selected language");
         {
             using Phase=kernel::StepImportProgress::Phase;
             const auto phase=app::workspace_detail::step_import_status({Phase::Geometry,42,170});

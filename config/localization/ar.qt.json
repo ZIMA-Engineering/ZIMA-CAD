@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "الهيكل الهرمي لتجمعات المباني",
   "Preparing documents": "وثائق إعداد الوثائق",
   "Writing files · %1/%2": "ملفات الكتابة %1/%2",
-  "Finishing STEP import": "إنهاء STEP استيراد"
+  "Finishing STEP import": "إنهاء STEP استيراد",
+  "Clipping plane": "مستوى القص",
+  "Select a planar face": "اختر وجهًا مستويًا",
+  "Drag vertically to move the plane": "اسحب لأعلى أو لأسفل لتحريك المستوى",
+  "Close preview": "إغلاق المعاينة"
 }

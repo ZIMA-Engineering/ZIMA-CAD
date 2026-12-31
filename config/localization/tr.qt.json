@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Yapı montaj hiyerarşisi",
   "Preparing documents": "Hazırlanan belgeleri hazırlamak",
   "Writing files · %1/%2": "Yazı dosyaları · %1 / %2",
-  "Finishing STEP import": "STEP ithalat"
+  "Finishing STEP import": "STEP ithalat",
+  "Clipping plane": "Kırpma düzlemi",
+  "Select a planar face": "Düzlemsel bir yüz seçin",
+  "Drag vertically to move the plane": "Düzlemi taşımak için yukarı veya aşağı sürükleyin",
+  "Close preview": "Önizlemeyi kapat"
 }

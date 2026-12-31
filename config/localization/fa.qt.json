@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "ساخت و ساز سلسله مراتب",
   "Preparing documents": "آماده سازی اسناد",
   "Writing files · %1/%2": "فایل های نوشتن %1 / %2",
-  "Finishing STEP import": "STEP واردات"
+  "Finishing STEP import": "STEP واردات",
+  "Clipping plane": "صفحهٔ برش",
+  "Select a planar face": "یک وجه مسطح را انتخاب کنید",
+  "Drag vertically to move the plane": "برای جابه‌جایی صفحه به بالا یا پایین بکشید",
+  "Close preview": "بستن پیش‌نمایش"
 }

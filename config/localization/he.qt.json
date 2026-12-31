@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "בניית היררכיה",
   "Preparing documents": "הכנת מסמכים",
   "Writing files · %1/%2": "%1/%2",
-  "Finishing STEP import": "ייבוא STEP"
+  "Finishing STEP import": "ייבוא STEP",
+  "Clipping plane": "מישור חיתוך",
+  "Select a planar face": "יש לבחור פאה מישורית",
+  "Drag vertically to move the plane": "גרירה למעלה או למטה מזיזה את המישור",
+  "Close preview": "סגירת התצוגה המקדימה"
 }

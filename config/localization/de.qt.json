@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Baugruppenstruktur wird erstellt",
   "Preparing documents": "Dokumente werden vorbereitet",
   "Writing files · %1/%2": "Dateien werden geschrieben · %1/%2",
-  "Finishing STEP import": "STEP-Import wird abgeschlossen"
+  "Finishing STEP import": "STEP-Import wird abgeschlossen",
+  "Clipping plane": "Schnittebene",
+  "Select a planar face": "Ebene Fläche auswählen",
+  "Drag vertically to move the plane": "Ebene durch vertikales Ziehen verschieben",
+  "Close preview": "Vorschau schließen"
 }

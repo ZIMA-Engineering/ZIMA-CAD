@@ -1,5 +1,6 @@
 #include "assembly_workspace_window.hpp"
 #include "render_body_dialog.hpp"
+#include "quick_clip_preview.hpp"
 #include "render_object_dialog.hpp"
 #include "workspace/workspace_internal.hpp"
 #include "assembly_annotation_scene.hpp"
@@ -54,6 +55,8 @@ void AssemblyWorkspaceWindow::remove_assembly_render(const std::string& id) {
     }catch(const std::exception& e){state_->setText(tr(e.what()));}
 }
 void AssemblyWorkspaceWindow::remember_document_camera(bool retain_scene) {
+    // Never capture a quick cut in the outgoing tab's retained image.
+    if(viewer_)if(auto* preview=QuickClipPreview::active(*viewer_))preview->finish();
     // Retire read-only inspection before switching documents or retaining a
     // tab's scene. This also covers standalone Parts, where its dimensions
     // belong to the ordinary publication rather than a transient layer.

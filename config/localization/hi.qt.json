@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "भवन विधानसभा पदानुक्रम",
   "Preparing documents": "दस्तावेज़ तैयार करना",
   "Writing files · %1/%2": "लेखन फाइलें · %1/%2",
-  "Finishing STEP import": "फिनिशिंग STEP आयात"
+  "Finishing STEP import": "फिनिशिंग STEP आयात",
+  "Clipping plane": "क्लिपिंग समतल",
+  "Select a planar face": "एक समतल फलक चुनें",
+  "Drag vertically to move the plane": "समतल खिसकाने के लिए ऊपर या नीचे खींचें",
+  "Close preview": "पूर्वावलोकन बंद करें"
 }

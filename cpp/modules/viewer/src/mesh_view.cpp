@@ -5563,7 +5563,7 @@ void MeshView::initializeGL() {
         "layout(location=3) in vec3 resultDisplacement;\n"
         "layout(location=4) in float motionSlot;\n"
         "uniform int motionEnabled;uniform sampler2D motionMatrices;\n"
-        "uniform float deformationOffset;\n"
+        "uniform float deformationOffset;uniform vec4 quickClipPlane;\n"
         "out vec3 resultColor;\n"
         "uniform mat4 mvp;\n"
         "uniform mat3 normalMatrix;\n"
@@ -5578,7 +5578,8 @@ void MeshView::initializeGL() {
         " resultColor=fieldColor; viewNormal = normalize(normalMatrix * mat3(motion) * normal);"
         " materialUV=vec2(0);if(textureEnabled!=0 && unlit==0 && scalarField==0)"
         " materialUV=vec2(dot(textureU,vec4(position,1)),dot(textureV,vec4(position,1)));"
-        " gl_Position = mvp * motion * vec4(position + deformationOffset * resultDisplacement, 1.0); }\n");
+        " vec4 p=vec4(position + deformationOffset * resultDisplacement, 1.0);"
+        " gl_ClipDistance[0]=dot(quickClipPlane,motion*p);gl_Position=mvp*motion*p; }\n");
     impl_->program.addShaderFromSourceCode(QOpenGLShader::Fragment, R"GLSL(
 #version 330 core
 uniform vec4 color;
@@ -5639,7 +5640,8 @@ void main(){
     impl_->program.link();
     impl_->decal_program.addShaderFromSourceCode(QOpenGLShader::Vertex,
         "#version 330 core\nlayout(location=0) in vec3 position;layout(location=1) in vec2 texcoord;"
-        "uniform mat4 mvp;out vec2 uv;void main(){uv=texcoord;gl_Position=mvp*vec4(position,1.0);}");
+        "uniform mat4 mvp;uniform vec4 quickClipPlane;out vec2 uv;void main(){uv=texcoord;"
+        "gl_ClipDistance[0]=dot(quickClipPlane,vec4(position,1.0));gl_Position=mvp*vec4(position,1.0);}");
     impl_->decal_program.addShaderFromSourceCode(QOpenGLShader::Fragment,
         "#version 330 core\nin vec2 uv;uniform sampler2D artwork;uniform float opacity;out vec4 fragmentColor;"
         "void main(){fragmentColor=texture(artwork,uv);fragmentColor.a*=opacity;if(fragmentColor.a<0.001)discard;}");
@@ -6465,6 +6467,13 @@ void MeshView::paintGL() {
         impl_->projection(width(), height()) * view);
     impl_->program.setUniformValue("normalMatrix", view.normalMatrix());
     const bool zebra=property("zebraStripes").toBool();
+    // Clip the existing material, depth and wire passes in the same world frame.
+    // No change to the mesh, picking index or retained document scenes.
+    const auto quick_plane=property("quickClipPlane");
+    if(quick_plane.isValid()) {
+        impl_->program.setUniformValue("quickClipPlane",quick_plane.value<QVector4D>());
+        glEnable(GL_CLIP_DISTANCE0);
+    }
     impl_->program.setUniformValue("zebra",zebra?(impl_->projection_mode==ProjectionMode::Perspective?2:1):0);
     if(zebra)impl_->program.setUniformValue("zebraView",view);
     upload_rigid_motion();
@@ -7443,6 +7452,11 @@ void MeshView::paintGL() {
     impl_->program.release();
     paint_phase("main GL scene");
     impl_->vertex_array.release();
+    if(quick_plane.isValid()) {
+        glDisable(GL_CLIP_DISTANCE0);
+        // Screen-space inspection graphics have no per-fragment world depth.
+        return;
+    }
 
     // The purple grip moves the solid packet on the GPU. Keep passive
     // Sketch strokes in that same frame without mutating native references.

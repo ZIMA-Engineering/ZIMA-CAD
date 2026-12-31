@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Построение дерева сборки",
   "Preparing documents": "Подготовка документов",
   "Writing files · %1/%2": "Запись файлов · %1/%2",
-  "Finishing STEP import": "Завершение импорта STEP"
+  "Finishing STEP import": "Завершение импорта STEP",
+  "Clipping plane": "Секущая плоскость",
+  "Select a planar face": "Выберите плоскую грань",
+  "Drag vertically to move the plane": "Перетаскивайте вверх или вниз для смещения плоскости",
+  "Close preview": "Закрыть предпросмотр"
 }

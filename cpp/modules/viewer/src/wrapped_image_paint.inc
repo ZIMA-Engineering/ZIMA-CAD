@@ -45,6 +45,8 @@
                     r[6],r[7],r[8],p.translation.z,0,0,0,1);
             }
             impl_->decal_program.setUniformValue("mvp",impl_->projection(width(),height())*view*motion);
+            if(quick_plane.isValid())impl_->decal_program.setUniformValue(
+                "quickClipPlane",motion.transposed()*quick_plane.value<QVector4D>());
             decal->vertices.bind();decal->texture->bind(0);
             impl_->decal_program.enableAttributeArray(0);impl_->decal_program.setAttributeBuffer(0,GL_FLOAT,0,3,5*sizeof(float));
             impl_->decal_program.enableAttributeArray(1);impl_->decal_program.setAttributeBuffer(1,GL_FLOAT,3*sizeof(float),2,5*sizeof(float));

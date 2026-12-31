@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Création de la hiérarchie de l’assemblage",
   "Preparing documents": "Préparation des documents",
   "Writing files · %1/%2": "Écriture des fichiers · %1/%2",
-  "Finishing STEP import": "Finalisation de l’import STEP"
+  "Finishing STEP import": "Finalisation de l’import STEP",
+  "Clipping plane": "Plan de coupe",
+  "Select a planar face": "Sélectionnez une face plane",
+  "Drag vertically to move the plane": "Faites glisser verticalement pour déplacer le plan",
+  "Close preview": "Fermer l’aperçu"
 }

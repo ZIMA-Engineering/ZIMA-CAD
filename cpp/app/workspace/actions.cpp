@@ -1,5 +1,6 @@
 #include "trail.hpp"
 #include "../seam_inspection_dialog.hpp"
+#include "../quick_clip_preview.hpp"
 #include <zima/workspace/operation_input.hpp>
 #include "cfd_studies.inc"
 #include "../finite_wing_dialog.hpp"
@@ -330,6 +331,21 @@ void AssemblyWorkspaceWindow::create_actions() {
     view->setObjectName("viewMenu");
     view->addAction(fit_view_action_);
     view->addAction(cursor_orbit_action);
+    auto* clip=make_action(tr("Clipping plane"),"sections");
+    clip->setObjectName("quickClipAction");
+    view->addAction(clip);
+    const auto can_clip=[this] {
+        const auto& id=workspace_.displayed_document_id();
+        return viewer_&&workspace_stack_->currentWidget()==viewer_&&viewer_->isVisible()
+            &&!editor_busy()&&!viewer_->rigid_motion_active()
+            &&!viewer_->mesh().triangles.empty()&&(workspace_.open_part(id)||workspace_.open_assembly(id));
+    };
+    connect(view,&QMenu::aboutToShow,this,[clip,can_clip]{clip->setEnabled(can_clip());});
+    connect(clip,&QAction::triggered,this,[this,can_clip] {
+        if(!can_clip())return;
+        if(auto* running=QuickClipPreview::active(*viewer_))running->finish();
+        else new QuickClipPreview(*viewer_);
+    });
     auto* zebra=view->addAction(tr("Zebra stripes"));
     zebra->setCheckable(true);zebra->setObjectName("zebraAction");
     zebra->setStatusTip(tr("Inspect reflections on shaded faces. Rotate the model to check the transition."));

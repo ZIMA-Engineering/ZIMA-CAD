@@ -4854,7 +4854,7 @@
   "Select a Bend or Sheet Revolution in the active Body.": "Wybierz Bend lub Arkusz obrotu w aktywnym bryle.",
   "Detach or explode this sheet element before transforming it.": "Odłączyć lub wysadzić ten element arkusza przed jego przekształceniem.",
   "Sheet transformation could not preserve the dependent references.": "Przekształcenie arkusza nie mogło utrzymać zależnych odniesień.",
-  "Reverse direction": "Kierunek wsteczny",
+  "Reverse direction": "Odwróć kierunek",
   "Length": "Długość",
   "Light series": "Seria świetlna",
   "Medium series": "Seria średnia",
@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "Tworzenie drzewa złożenia",
   "Preparing documents": "Przygotowywanie dokumentów",
   "Writing files · %1/%2": "Zapisywanie plików · %1/%2",
-  "Finishing STEP import": "Kończenie importu STEP"
+  "Finishing STEP import": "Kończenie importu STEP",
+  "Clipping plane": "Płaszczyzna przycinania",
+  "Select a planar face": "Wybierz płaską ścianę",
+  "Drag vertically to move the plane": "Przeciągnij w pionie, aby przesunąć płaszczyznę",
+  "Close preview": "Zamknij podgląd"
 }

@@ -6407,5 +6407,9 @@
   "Building assembly hierarchy": "建物アセンブリ階層",
   "Preparing documents": "文書の準備",
   "Writing files · %1/%2": "ファイルを書く · %1/%2",
-  "Finishing STEP import": "終わり STEPの輸入"
+  "Finishing STEP import": "終わり STEPの輸入",
+  "Clipping plane": "クリッピング平面",
+  "Select a planar face": "平面のフェイスを選択",
+  "Drag vertically to move the plane": "上下にドラッグして平面を移動",
+  "Close preview": "プレビューを閉じる"
 }
