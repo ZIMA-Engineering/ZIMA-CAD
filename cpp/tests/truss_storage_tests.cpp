@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <set>
 
 using namespace zima;
 using namespace workspace::truss;
@@ -519,12 +520,14 @@ void check_example() {
 }
 void check_material_sources(){
     const auto folder=fs::path(QFileInfo(__FILE__).absolutePath().toStdWString())/"../../config/materials";
-    // These seal compounds supply mass and hardness only. Keep the positive
-    // member check for every other file, including future catalogue additions.
+    // Seal compounds supply mass and hardness. Printed coupon data alone
+    // cannot define an elastic member. Keep the positive check for other files.
     std::map<fs::path,double> mass_only{
         {"08_elastomers/EPDM-70.matz",1.30e-6},{"08_elastomers/FKM-75.matz",1.99e-6},
         {"08_elastomers/NBR-70.matz",1.23e-6},{"08_elastomers/TPU-93.matz",1.20e-6}};
     const auto compounds=mass_only.size();
+    std::set<fs::path> filaments{"09_filament/PLA-FFF.matz","09_filament/PETG-FFF.matz","09_filament/ABS-FFF.matz",
+        "09_filament/ASA-FFF.matz","09_filament/PC-FFF.matz","09_filament/CoPA-FFF.matz","09_filament/TPU-95A-FFF.matz"};
     int count=0;
     for(const auto& item:fs::recursive_directory_iterator(folder))if(item.path().extension()==".matz"){
         const auto data=document::load_material_library(item.path());
@@ -536,12 +539,15 @@ void check_material_sources(){
                 throw std::runtime_error("Invalid seal compound properties: "+item.path().string());
             if(material)throw std::runtime_error("Accepted seal compound without elastic data: "+item.path().string());
             mass_only.erase(compound);
+        }else if(filaments.erase(item.path().lexically_relative(folder))){
+            if(material)throw std::runtime_error("Accepted a printed specimen as a structural member: "+item.path().string());
         }else{
             if(!material)throw std::runtime_error("Incomplete default member material: "+item.path().string());
             ++count;
         }
     }
     check(mass_only.empty(),"Missing factory seal compound");
+    check(filaments.empty(),"Missing factory filament");
     check(count>=64,"Missing factory material families");
     auto spruce=document::load_material_library(folder/"07_wood/solid_timber/Spruce-MC12.matz");
     auto p=bridge();

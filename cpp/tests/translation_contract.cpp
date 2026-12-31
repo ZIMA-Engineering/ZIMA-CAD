@@ -173,6 +173,29 @@ int verify_translations(QApplication& application, QWidget& parent) {
                   "STEP transfer label did not follow language change");
         }
         {
+            const auto path=directory.filePath("PETG-"+settings.language+".matz");
+            const auto source=factory/"materials/09_filament/PETG-FFF.matz";
+            check(QFile::copy(QString::fromStdWString(source.wstring()),path),"Filament fixture");
+            const auto expected=document::load_material_library(source);
+            app::MaterialDialog dialog(path,[](const QString&,bool){return true;},[]{},settings,&parent);
+            dialog.setAttribute(Qt::WA_DeleteOnClose,false);
+            dialog.show();application.processEvents();
+            auto* table=dialog.findChild<QTableWidget*>("materialTable");
+            check(table,"Filament property table missing");
+            auto remaining=expected.properties;
+            for(int i=0;i<table->rowCount();++i){
+                const auto key=table->item(i,1)->text().toStdString();
+                if(key.empty())continue; // The material editor keeps an empty entry row.
+                check(remaining.erase(key)==1,"Unexpected or repeated filament property");
+                const auto& text=expected.descriptions.at(key).at(settings.language.toStdString());
+                check(!text.empty()&&table->item(i,4)->text()==QString::fromStdString(text),"Filament description language");
+            }
+            check(remaining.empty(),"Filament properties missing");
+            if(auto prefix=qEnvironmentVariable("ZIMA_FILAMENT_CAPTURE");!prefix.isEmpty())
+                check(dialog.grab().save(prefix+settings.language+".png"),"Filament material screenshot");
+            dialog.reject();
+        }
+        {
             const auto path=directory.filePath("Spruce-"+settings.language+".matz");
             const auto source=factory/"materials/07_wood/solid_timber/Spruce-MC12.matz";
             check(QFile::copy(QString::fromStdWString(source.wstring()),path),"Material fixture");

@@ -1,0 +1,92 @@
+[Material]
+Name = TPU-95A (FFF)
+
+[Properties]
+MASS_DENSITY = 1.22
+MASS_DENSITY_MIN = 1.20
+MASS_DENSITY_MAX = 1.24
+HARDNESS = 95 Shore A
+PRINT_STRESS_100_PCT_XY = 11.1
+PRINT_YOUNG_MODULUS_XY = 33.6
+PRINT_BREAK_STRAIN_XY_PCT = 551.2
+REFERENCE_GRADE = Polymaker PolyFlex TPU95
+SOURCE_URL = https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyFlex_TPU95_TDS_EN_V5.4.pdf?v=1731956391
+
+[PropertyUnits]
+MASS_DENSITY = g/cm^3
+MASS_DENSITY_MIN = g/cm^3
+MASS_DENSITY_MAX = g/cm^3
+PRINT_STRESS_100_PCT_XY = MPa
+PRINT_YOUNG_MODULUS_XY = MPa
+
+[ParameterDescriptions]
+MATERIAL_NAME\cs = Název materiálu
+MATERIAL_NAME\en = Material name
+MATERIAL_NAME\de = Werkstoffname
+MATERIAL_NAME\fr = Nom du matériau
+MATERIAL_NAME\ru = Название материала
+MATERIAL_NAME\pl = Nazwa materiału
+MATERIAL_NAME\it = Nome del materiale
+MASS_DENSITY\cs = Hustota
+MASS_DENSITY\en = Mass density
+MASS_DENSITY\de = Massendichte
+MASS_DENSITY\fr = Masse volumique
+MASS_DENSITY\ru = Плотность
+MASS_DENSITY\pl = Gęstość
+MASS_DENSITY\it = Densità
+MASS_DENSITY_MIN\cs = Dolní mez hustoty
+MASS_DENSITY_MIN\en = Lower density limit
+MASS_DENSITY_MIN\de = Untere Dichtegrenze
+MASS_DENSITY_MIN\fr = Masse volumique minimale
+MASS_DENSITY_MIN\ru = Нижний предел плотности
+MASS_DENSITY_MIN\pl = Dolna granica gęstości
+MASS_DENSITY_MIN\it = Densità minima
+MASS_DENSITY_MAX\cs = Horní mez hustoty
+MASS_DENSITY_MAX\en = Upper density limit
+MASS_DENSITY_MAX\de = Obere Dichtegrenze
+MASS_DENSITY_MAX\fr = Masse volumique maximale
+MASS_DENSITY_MAX\ru = Верхний предел плотности
+MASS_DENSITY_MAX\pl = Górna granica gęstości
+MASS_DENSITY_MAX\it = Densità massima
+HARDNESS\cs = Tvrdost
+HARDNESS\en = Hardness
+HARDNESS\de = Härte
+HARDNESS\fr = Dureté
+HARDNESS\ru = Твёрдость
+HARDNESS\pl = Twardość
+HARDNESS\it = Durezza
+PRINT_STRESS_100_PCT_XY\cs = XY · Napětí při protažení 100 %
+PRINT_STRESS_100_PCT_XY\en = XY · Stress at 100% strain
+PRINT_STRESS_100_PCT_XY\de = XY · Spannung bei 100 % Dehnung
+PRINT_STRESS_100_PCT_XY\fr = XY · Contrainte à 100 %
+PRINT_STRESS_100_PCT_XY\ru = XY · Напряжение при 100 %
+PRINT_STRESS_100_PCT_XY\pl = XY · Naprężenie przy 100%
+PRINT_STRESS_100_PCT_XY\it = XY · Tensione al 100%
+PRINT_YOUNG_MODULUS_XY\cs = XY · Modul pružnosti výtisku
+PRINT_YOUNG_MODULUS_XY\en = XY · Young’s modulus of print
+PRINT_YOUNG_MODULUS_XY\de = XY · Zugmodul der Druckprobe
+PRINT_YOUNG_MODULUS_XY\fr = XY · Module de Young de l’essai
+PRINT_YOUNG_MODULUS_XY\ru = XY · Модуль Юнга образца
+PRINT_YOUNG_MODULUS_XY\pl = XY · Moduł Younga wydruku
+PRINT_YOUNG_MODULUS_XY\it = XY · Modulo di Young del provino
+PRINT_BREAK_STRAIN_XY_PCT\cs = XY (%) · Tažnost výtisku
+PRINT_BREAK_STRAIN_XY_PCT\en = XY (%) · Elongation at break
+PRINT_BREAK_STRAIN_XY_PCT\de = XY (%) · Bruchdehnung der Druckprobe
+PRINT_BREAK_STRAIN_XY_PCT\fr = XY (%) · Allongement à la rupture
+PRINT_BREAK_STRAIN_XY_PCT\ru = XY (%) · Удлинение при разрыве
+PRINT_BREAK_STRAIN_XY_PCT\pl = XY (%) · Wydłużenie przy zerwaniu
+PRINT_BREAK_STRAIN_XY_PCT\it = XY (%) · Allungamento a rottura
+REFERENCE_GRADE\cs = Referenční filament
+REFERENCE_GRADE\en = Reference filament
+REFERENCE_GRADE\de = Referenzfilament
+REFERENCE_GRADE\fr = Filament de référence
+REFERENCE_GRADE\ru = Эталонный филамент
+REFERENCE_GRADE\pl = Filament odniesienia
+REFERENCE_GRADE\it = Filamento di riferimento
+SOURCE_URL\cs = Technický list výrobce
+SOURCE_URL\en = Manufacturer's data sheet
+SOURCE_URL\de = Herstellerdatenblatt
+SOURCE_URL\fr = Fiche technique du fabricant
+SOURCE_URL\ru = Технический паспорт производителя
+SOURCE_URL\pl = Karta techniczna producenta
+SOURCE_URL\it = Scheda tecnica del produttore

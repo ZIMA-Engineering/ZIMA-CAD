@@ -2,7 +2,66 @@
 
 Design proposal, 2026-12-31. The first demonstration targets a single-nozzle
 filament printer. No new native file data or printer control is implemented
-by this proposal.
+by this proposal. The [filament library](#filament-library) is available
+independently of the proposed print module.
+
+## Filament library
+
+The [Filament folder](../../config/materials/09_filament) contains ordinary
+MATZ materials. The suffix `(FFF)` distinguishes them from materials of the
+same polymer family in other folders. Each entry uses a specific reference
+grade for its typical values. A different formulation can have a different
+density. Check the spool supplier's data before using these values.
+
+| Material | Density at 23 °C (g/cm³) | Reference grade and manufacturer data sheet, v5.4 |
+| --- | ---: | --- |
+| PLA | 1.17 | [PolyLite PLA](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf?v=1731949179) |
+| PETG | 1.25 | [PolyLite PETG](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PETG_TDS_EN_V5.4.pdf?v=1731954068) |
+| ABS | 1.04 | [PolyLite ABS](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ABS_TDS_EN_V5.4.pdf?v=1731955200) |
+| ASA | 1.13 | [PolyLite ASA](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ASA_TDS_EN_V5.4.pdf?v=1731955208) |
+| PC | 1.19 | [PolyLite PC](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PC_TDS_EN_V5.4.pdf?v=1731958076) |
+| CoPA | 1.12 | [PolyMide CoPA](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyMide_CoPA_TDS_V5.4.pdf?v=1731960892) |
+| TPU-95A | 1.22 | [PolyFlex TPU95](https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyFlex_TPU95_TDS_EN_V5.4.pdf?v=1731956391) |
+
+* The ordinary mass calculation uses the solid CAD volume. A print estimate
+  will need the extruded volume, including infill and supports. The TPU
+  entry uses the midpoint of the reported 1.20 to 1.24 g/cm³ range and
+  records both limits. ABS uses the density in the linked PDF.
+* `PRINT_*` values describe printed test specimens. XY lies in the layer
+  plane and Z runs across layers. The values are the reported central
+  estimates. See the linked sheets for scatter and test conditions. CoPA
+  uses the dry results after annealing at 80 °C for six hours and drying for
+  48 hours. TPU has no published Z values in this sheet.
+* The thermal fields describe glass transition, Vicat softening and heat
+  deflection at two test stresses. Keep nozzle and filament diameters,
+  machine settings and spool details separate from the material record.
+* Coupon measurements do not supply a complete elastic law or allowable
+  stresses. They remain descriptive properties. The structural member
+  selector requires independent elastic data.
+
+## Material and colour assignments
+
+The [Body material](20261224-welds-and-body-materials.md) already overrides
+the Part default where supported. The Part also records face colours by
+owner and semantic key. These presentation colours can suggest a palette
+when authoring a job. Applying them to a print requires an explicit choice.
+
+Select a swatch in the print palette, then pick the target Body or face.
+Show the material name alongside each colour. Two black swatches for PLA
+and TPU must remain distinct even if their RGB values match. Each palette
+entry has an identity independent of its colour and feeder. A black PLA
+cover and a white PLA logo use two palette entries. A flexible gasket can use a separate
+TPU Body. Bind a bulk material to a closed volume. A surface mark needs a
+specified inward depth or a separately modelled inlay. An exterior face
+alone has no printable thickness. Flag unresolvable faces, conflicting
+overlaps and regions too thin for the selected process before export.
+
+Assign each printable volume once. Show the resulting boundaries in sliced
+layers and account for deposited material, supports and purge separately.
+Map the palette to available tools or spool changes in the machine setup.
+Changing feeders can invalidate machine code while leaving CAD references
+intact. Require a supported change strategy for each transition. Keep the
+first single-material demonstration independent of this extension.
 
 ## What belongs where
 
@@ -22,6 +81,14 @@ by this proposal.
   installed machine Assembly.
 
 ## Calculation and playback
+
+The primary CAM preview is a model of the planned deposit. The design Body
+supplies the target shape. The print model represents the roads laid down
+up to the current time, with their widths, heights, roles and palette entries.
+Pausing partway through a layer exposes internal walls, infill and support.
+Generate display geometry on demand from the same ordered motions that drive
+the machine preview and postprocessor. Label this a prediction. It cannot
+measure actual bead dimensions, fusion or warping.
 
 1. Reuse the published Body and author the job in CAM. An explicit calculation
    intersects the Body with layer planes at a declared tolerance, builds closed

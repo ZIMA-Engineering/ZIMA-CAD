@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 namespace fs=std::filesystem;using namespace zima;
 namespace {
@@ -24,7 +25,36 @@ void verify(const fs::path& directory) {
             require(document::load_material_exchange(path)==data,"Exchange changed material properties, units or descriptions");
         }
     }
-    require(count==68,"Bundled material coverage incomplete");
+    require(count==75,"Bundled material coverage incomplete");
+    for(const auto& [name,density]:std::map<std::string,double>{{"PLA",1.17},{"PETG",1.25},{"ABS",1.04},
+            {"ASA",1.13},{"PC",1.19},{"CoPA",1.12},{"TPU-95A",1.22}}) {
+        const auto data=document::load_material_library(fs::path("config/materials/09_filament")/(name+"-FFF.matz"));
+        require(data.properties.at("MATERIAL_NAME")==name+" (FFF)"&&!data.properties.at("REFERENCE_GRADE").empty()&&
+                data.properties.at("SOURCE_URL").starts_with("https://"),"Filament reference grade or source missing");
+        for(const auto& [key,value]:data.properties)for(const auto* lang:{"cs","en","de","fr","ru","it","pl"})
+            require(!data.descriptions.at(key).at(lang).empty(),"Filament property translation missing");
+        require(!data.properties.contains("YOUNG_MODULUS")&&!data.properties.contains("STRESS_LIMIT_FOR_TENSION")&&
+                data.units.at("PRINT_YOUNG_MODULUS_XY")=="MPa","Invalid printed specimen properties");
+        if(name=="TPU-95A"){
+            require(data.properties.at("HARDNESS")=="95 Shore A"&&!data.properties.contains("PRINT_YOUNG_MODULUS_Z")&&
+                    std::abs(std::stod(data.properties.at("MASS_DENSITY_MIN"))+
+                             std::stod(data.properties.at("MASS_DENSITY_MAX"))-2*density)<1e-10,"Incorrect TPU range");
+        }else{
+            require(data.units.at("PRINT_YOUNG_MODULUS_Z")=="MPa"&&data.units.at("PRINT_TENSILE_STRENGTH_Z")=="MPa"&&
+                    data.units.at("PRINT_TENSILE_STRENGTH_XY")=="MPa"&&data.units.at("GLASS_TRANSITION_TEMPERATURE")=="C",
+                    "Directional or thermal specimen data missing");
+        }
+        auto part=document::PartDocument::create_default();
+        part.physical_parameters=data.properties;part.physical_parameter_units=data.units;
+        part.material_parameter_descriptions=data.descriptions;
+        const auto file=directory/"filament.prtz";
+        part.save(file);
+        const auto stored=document::PartDocument::load(file);
+        const auto converted=document::material_density_kg_mm3(stored);
+        require(converted&&std::abs(*converted*1e6-density)<1e-10&&stored.physical_parameters==data.properties&&
+                stored.physical_parameter_units==data.units&&stored.material_parameter_descriptions==data.descriptions,
+                "Filament data or density changed in a native Part");
+    }
     const auto csv=directory/"sample.csv",json=directory/"sample.json";
     write(csv,"property;value;unit;description.cs\r\nMATERIAL_NAME;\"A;\"\"B\"\"\";;Jméno\r\nYIELD_STRENGTH;235;MPa;Mez kluzu");
     require(document::load_material_exchange(csv).properties.at("MATERIAL_NAME")=="A;\"B\"","Quoted text was not restored");
