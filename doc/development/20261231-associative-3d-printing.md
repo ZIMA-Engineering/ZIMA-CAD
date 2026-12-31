@@ -39,6 +39,63 @@ density. Check the spool supplier's data before using these values.
   stresses. They remain descriptive properties. The structural member
   selector requires independent elastic data.
 
+## Internal infill as a Body feature
+
+Place **Internal infill** after **Shell** in the **Modeling** workspace.
+The proposed command belongs in the Body history. It takes
+the solid at its insertion point and creates a shell and internal structure
+in one editable operation. Use one wall thickness for the entire shell
+and one thickness for the internal ribs. For local reinforcement, add
+material with an ordinary additive extrusion later in the Body history.
+Keep per-face thickness overrides out of the first version.
+
+* Locate the pattern origin and choose a reference direction. Two angular
+  corrections tilt that direction in the local frame. A third angle turns
+  the pattern about the corrected axis without changing its direction.
+  Bind the zero angle to a stable transverse reference. Define rotation
+  order and verify handedness before implementing the command.
+* Specify the pattern, outer wall thickness, internal rib thickness and
+  cell pitch. Keep these dimensions independent of the printer and nozzle.
+  Verify that changing the pitch or rotating the pattern preserves the
+  exterior and leaves later reinforcing features intact.
+* Preserve a continuous shell around existing openings, including the
+  floor of a blind hole. Use the actual boundary so that a pocket made
+  with a Sketch and a subtractive extrusion has the same protection.
+  Keep **Holes** unchanged. The designer can model insert seats to the
+  manufacturer's specifications and draw nut pockets with the polygon tool.
+* Restrict the pattern to the interior remaining after an inward offset of
+  all material boundaries by the wall thickness. Where opposing shells
+  meet or overlap, keep the original material solid. Preserve every
+  opening and continue filling other regions independently. Never create
+  a zero-thickness cavity or bridge an existing void. Treat a failed offset
+  calculation separately from a verified empty interior.
+  For a 2 mm shell, test parallel walls just below, at and just above
+  4 mm total thickness, a tapered web and a narrow ligament between holes.
+  If the whole Body has no interior left, report that it remains solid.
+* Use the resulting material volumes for mass and centre of gravity.
+  Count shell, ribs and solid regions once at their intersections. A
+  reduced average density for the whole Body cannot describe an asymmetric
+  cavity. Verify an off-centre cavity against an independent mass balance.
+  Keep estimates in a preview separate from calculated physical properties.
+* Print CAM consumes the calculated geometry. Bed orientation rotates the
+  complete Part, including the authored pattern. Preserve designed voids
+  during slicing and keep any process infill inside the remaining material
+  distinct from the designed structure. Compare model mass with predicted
+  deposition separately from supports and purge.
+
+Start with parallel ribs, a square grid and hexagonal honeycomb. Test the
+cell dimensions, intersections and boundary clipping on simple solids
+before adding a three-dimensional pattern such as a gyroid. The
+[PrusaSlicer infill catalogue](https://help.prusa3d.com/article/infill-patterns_177130)
+illustrates layer patterns and adaptive spacing. The
+[Fusion volumetric lattice guide](https://help.autodesk.com/cloudhelp/ENU/Fusion-Model/files/SLD-CREATE-VOLUMETRIC-LATTICE.htm)
+illustrates cell orientation and spatial structures such as gyroid and
+Schwarz P. A layer toolpath and a solid rib with a physical thickness
+require separate calculations.
+
+This is a design proposal. Agree the native Part definition and its
+compatibility checks before adding the feature to the file format.
+
 ## Material and colour assignments
 
 The [Body material](20261224-welds-and-body-materials.md) already overrides
