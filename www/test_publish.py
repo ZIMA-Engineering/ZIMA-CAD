@@ -86,7 +86,8 @@ class PublisherTest(unittest.TestCase):
 
     def test_native_example_downloads(self):
         for folder, name in (("05-SPHERICAL-4R", "Spherical-4R"), ("06-VALVE-TRAIN", "Valve-Train"),
-                             ("08-WANKEL", "Wankel"), ("09-WANKEL-GEARED", "Wankel-Geared")):
+                             ("08-WANKEL", "Wankel"), ("09-WANKEL-GEARED", "Wankel-Geared"),
+                             ("10-CFD", "NACA-0012-8m")):
             with self.subTest(folder=folder):
                 self.check_example_archive(f"0300-documentation/work-examples/{folder}/0000-index/{name}.zip")
 
