@@ -45,6 +45,50 @@ void divided_frames(const std::filesystem::path& directory){
     previous.id=kernel::make_stable_id();
     std::string first,second,arch;
     const auto before=std::chrono::steady_clock::now();
+    {
+        // A Tree edit changes no Sketch coordinates. The next explicit
+        // regeneration still needs to replace the adjoining end cut.
+        auto doc=next;
+        const Line axes[]={{{"","","s","rail"},{-100,0,0},{100,0,0},"a","b"},
+                           {{"","","s","post"},{0,0,0},{0,300,0},"c","d"}};
+        const SourceLines sources{{Draft::key(axes[0]),&axes[0]},{Draft::key(axes[1]),&axes[1]}};
+        auto g=prepare(axes);
+        Draft draft(previous);
+        draft.defaults={{"RHS",20.,10.}};draft.selected={"s"};
+        draft.restore(g);draft.remember(g);
+        const auto members=draft.solve_members(g);
+        int errors=0;
+        const auto input=draft.definition(g,members,errors);
+        const auto rail=input.positions.front().occurrence,post=input.positions.back().occurrence;
+        Output created;
+        check(!errors&&prepare_frame(live,file,engine,doc,input,paths,members,created),"Tee creation failed");
+        created.committed=true;
+        const auto rail_path=doc.find_occurrence(rail)->source_path;
+        const auto initial=assembly::physical_values(doc).at("model.mass");
+        for(bool off:{true,false}){
+            doc.find_occurrence(rail)->suppressed=off;
+            Output update;
+            check(refresh_frame(live,file,engine,doc,doc.frames.front(),sources,[&]()->const StockPaths&{return paths;},update),
+                "Tree change ignored during frame regeneration");
+            check(update.created.size()==1&&doc.find_occurrence(rail)->source_path==rail_path&&
+                doc.find_occurrence(rail)->suppressed==off,"Suppression regenerated the wrong stock");
+            update.committed=true;
+            const auto part=document::PartDocument::load(doc.find_occurrence(post)->source_path);
+            near(std::stod(part.user_parameters.at("L")),off?300.:290.);
+            near(assembly::physical_values(doc).at("model.mass"),initial*(off?300./490.:1.));
+            doc.save(file);
+            doc=assembly::AssemblyDocument::load(file);
+            const auto rows=workspace::build_bom_rows_for_source(doc.document_id,file,nullptr);
+            double length=0.;
+            for(const auto& row:rows)length+=row.quantity*std::stod(row.parameters.at("L"));
+            near(length,off?300.:490.);
+            const auto count=kernel::body_calculation_count.load();
+            Output idle;
+            check(!refresh_frame(live,file,engine,doc,doc.frames.front(),sources,[&]()->const StockPaths&{return paths;},idle)&&
+                idle.created.empty()&&kernel::body_calculation_count.load()==count,"Unchanged tee calculated material");
+        }
+        next.save(file);
+    }
     for(const double length:{13200.,13200.,6750.5,6000.,12000.}){
         const double sweep=-2.5;
         Line lines[]={{{"","","s","bar"},{0,0,0},{length,0,0},"a","b"},

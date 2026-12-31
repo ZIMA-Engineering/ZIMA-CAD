@@ -316,6 +316,7 @@
   "Butt joint": "Spoj na tupo",
   "Choose a section from Engineering Tables": "Vybrat profil ze Strojnických tabulek",
   "Profile rotation": "Pootočení",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Potlačí nebo obnoví prut ve stromu sestavy. U děleného prutu se změna týká všech kusů.",
   "Profile end": "Konec",
   "End cut": "Řešení konce",
   "Height offset": "Výšková korekce",

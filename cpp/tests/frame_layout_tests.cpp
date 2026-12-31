@@ -216,7 +216,54 @@ void routing(){
     catch(const std::runtime_error& e){check(std::string_view(e.what())=="Unmatched fitting ports.");}
 
 }
+void suppression(){
+    const std::array lines{segment(0,{0,0,0},{400,0,0}),segment(1,{0,0,0},{0,300,0})};
+    for(int extended:{-1,0,1})for(int off:{0,1}){
+        auto g=prepare(lines);
+        Draft draft({});
+        draft.defaults=shs;draft.restore(g);
+        auto& joint=node(g,Joint::Mitre);
+        joint.gap_mm=1.5;
+        if(extended>=0)joint.extended=extended;
+        draft.remember(g);
+        int errors=0;
+        const auto initial=draft.definition(g,draft.solve_members(g),errors);
+        const auto id=initial.positions[off].occurrence;
+        Draft suppressed(initial);
+        g=prepare(lines);
+        suppressed.restore(g,{{id,Activity::Suppressed}});
+        check(g.independent&&g.inactive.contains(off));
+        const auto m=suppressed.solve_members(g);
+        near(m[1-off].blank_mm(),off?400.:300.);
+        near(m[1-off].slope[0],0.);
+        suppressed.remember(g);
+        const auto saved=suppressed.definition(g,m,errors);
+        if(saved.positions[off]!=initial.positions[off]||saved.gaps!=initial.gaps){
+            std::cerr<<"Corner "<<extended<<"/"<<off<<", gaps "<<saved.gaps.size()<<"/"<<initial.gaps.size()
+                     <<", reach "<<saved.positions[off].reach[0]<<"/"<<initial.positions[off].reach[0]
+                     <<", slope "<<saved.positions[off].slope[0]<<"/"<<initial.positions[off].slope[0]<<std::endl;
+            check(false);
+        }
+        Draft restored(saved);
+        g=prepare(lines);restored.restore(g);
+        restored.remember(g);
+        check(restored.definition(g,restored.solve_members(g),errors)==initial&&!errors);
+    }
+    // At a tee the branch must extend to the old rail axis, including its
+    // authored end correction. Hiding a member does not participate here.
+    const std::array tee{segment(0,{-200,0,0},{200,0,0}),segment(1,{0,0,0},{0,300,0})};
+    auto g=prepare(tee);
+    Draft d({});d.defaults=shs;d.restore(g);
+    auto m=d.solve_members(g);
+    near(m[1].blank_mm(),280.);
+    d.edits[m[1].position]=shs;
+    d.edits.at(m[1].position).correction_mm[0]=2.;
+    d.remember(g);
+    d.restore(g,{{d.cached.at(Draft::key(tee[0])).occurrence,Activity::Suppressed}});
+    near(d.solve_members(g)[1].blank_mm(),302.);
+}
 void corners(){
+    suppression();
     for(double angle:{.53,1.5707963267948966,2.4,-1.2,std::numbers::pi/12,std::numbers::pi/6,
                       5.*std::numbers::pi/12,std::numbers::pi/3})for(double w:{40.,65.})for(bool flip:{false,true}){
         const Point start{},a{600,0,0},b{600*std::cos(angle),600*std::sin(angle),0};

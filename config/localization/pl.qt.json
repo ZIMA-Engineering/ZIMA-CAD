@@ -316,6 +316,7 @@
   "Butt joint": "Połączenie doczołowe",
   "Choose a section from Engineering Tables": "Wybierz profil z tablic inżynierskich",
   "Profile rotation": "Obrót",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Wygaś lub przywróć pręt w drzewie zespołu. W przypadku podzielonego pręta zmiana dotyczy wszystkich odcinków.",
   "Profile end": "Koniec",
   "End cut": "Cięcie końca",
   "Height offset": "Przesunięcie wysokości",

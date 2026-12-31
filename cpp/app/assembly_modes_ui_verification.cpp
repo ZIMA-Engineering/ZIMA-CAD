@@ -22,6 +22,7 @@
 #include <zima/ui/reference_cell.hpp>
 #include <zima/ui/unit_spin_box.hpp>
 #include <QTableWidget>
+#include <QHeaderView>
 #include <QDoubleSpinBox>
 #include <QPlainTextEdit>
 #include <QTabWidget>

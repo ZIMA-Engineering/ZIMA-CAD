@@ -316,6 +316,7 @@
   "Butt joint": "Stumpfstoß",
   "Choose a section from Engineering Tables": "Profil aus den technischen Tabellen wählen",
   "Profile rotation": "Drehung",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Stab im Baugruppenbaum unterdrücken oder wiederherstellen. Bei einem geteilten Stab gilt dies für alle Teilstücke.",
   "Profile end": "Profilende",
   "End cut": "Endschnitt",
   "Height offset": "Höhenversatz",

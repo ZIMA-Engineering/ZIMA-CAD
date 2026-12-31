@@ -316,6 +316,7 @@
   "Butt joint": "Butt joint",
   "Choose a section from Engineering Tables": "Choose a section from Engineering Tables",
   "Profile rotation": "Profile rotation",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.",
   "Profile end": "Profile end",
   "End cut": "End cut",
   "Height offset": "Height offset",

@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/workspace/sketch_truss.hpp>
 #include <optional>
+#include <set>
 #include <array>
 #include <string_view>
 
@@ -86,6 +87,7 @@ struct Layout {
     Point normal;
     bool spatial{}; // Non-coplanar independent members or a connected tube route.
     bool independent{};
+    std::set<std::size_t> inactive;
 };
 struct Member {
     Position position;
@@ -142,6 +144,9 @@ struct Member {
 double path_length(const Line&);
 Point path_tangent(const Line&,double fraction);
 Layout prepare(std::span<const Line>,bool routing=false);
+// Keep authored line, station and working-plane identities while changing
+// which members contribute to each joint.
+void classify_joints(Layout&,bool routing=false);
 bool can_extend(const Layout&,const Node&);
 std::vector<Member> solve(const Layout&, const Settings& defaults,
                           const std::map<Position,Settings>& overrides={});

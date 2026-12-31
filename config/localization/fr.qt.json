@@ -316,6 +316,7 @@
   "Butt joint": "Joint bout à bout",
   "Choose a section from Engineering Tables": "Choisir un profilé dans les tables techniques",
   "Profile rotation": "Rotation",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Inhiber ou réactiver cette barre dans l’arbre de l’assemblage. Si la barre est divisée, tous les tronçons sont concernés.",
   "Profile end": "Extrémité",
   "End cut": "Coupe d’extrémité",
   "Height offset": "Décalage en hauteur",

@@ -316,6 +316,7 @@
   "Butt joint": "Стыковое соединение",
   "Choose a section from Engineering Tables": "Выбрать профиль из инженерных таблиц",
   "Profile rotation": "Поворот",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Подавить или восстановить стержень в дереве сборки. Для разделённого стержня изменение затрагивает все части.",
   "Profile end": "Торец",
   "End cut": "Обработка торца",
   "Height offset": "Смещение по высоте",

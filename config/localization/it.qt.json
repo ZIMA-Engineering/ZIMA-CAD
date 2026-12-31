@@ -316,6 +316,7 @@
   "Butt joint": "Giunto di testa",
   "Choose a section from Engineering Tables": "Scegli un profilo dalle tabelle tecniche",
   "Profile rotation": "Rotazione",
+  "Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.": "Sospende o riattiva l’asta nell’albero dell’assieme. Per un’asta divisa, la modifica interessa tutti i pezzi.",
   "Profile end": "Estremità",
   "End cut": "Taglio di estremità",
   "Height offset": "Offset in altezza",

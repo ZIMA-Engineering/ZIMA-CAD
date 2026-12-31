@@ -7,6 +7,10 @@
 #include <cmath>
 
 namespace zima::workspace::frame {
+// A row addresses the first occurrence of an authored run, even after division.
+enum class Activity { Active, Partial, Suppressed };
+using Activities=std::map<std::string,Activity>;
+
 // Restore edits by source and end identity, both in Properties and on
 // explicit regeneration. Display row numbers are never used as bindings.
 struct Draft {
@@ -21,6 +25,7 @@ struct Draft {
     std::map<Position,Position> pairs;
     std::map<Position,int> orientations;
     Settings defaults;
+    std::optional<Layout> complete;
 
     explicit Draft(assembly::FrameDefinition saved):original(std::move(saved)),selected(original.sketches){
         for(const auto& p:original.positions)cached.emplace(SourceKey{p.sketch,p.segment},p);
@@ -101,6 +106,7 @@ struct Draft {
             return;
         }
         std::array<double,2> offsets{},half{};
+        std::array<bool,2> square{};
         std::array<Point,2> ends{};
         for(int j:{0,1}){
             const auto it=saved.find(key(g.lines[node.sources[j]]));
@@ -112,15 +118,24 @@ struct Draft {
             const auto v=kernel::dimension_sub(p.last,p.first);
             const auto h=.5*std::hypot(v.x,v.y,v.z);
             offsets[j]=(p.reach[end]-p.corrections[end]-h)/std::hypot(1.,p.slope[end]);
+            square[j]=p.slope[end]==0.;
             half[j]=.5*Settings{{p.section,p.width,p.height},{},p.quarter_turn,0.,p.roll_degrees}.width();
         }
         const auto d=kernel::dimension_sub(ends[0],ends[1]);
         constexpr double tol=workspace::truss::tolerance_mm;
         if(std::hypot(d.x,d.y,d.z)>tol)return;
-        for(int j:{0,1})if(std::abs(offsets[j]-half[1-j])<=tol&&
-                std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol)node.extended=node.sources[j];
+        // A dormant corner retains the cut of its suppressed member. The
+        // other member may now have a square, free end at the same station.
+        for(int j:{0,1}){
+            const bool long_end=std::abs(offsets[j]-half[1-j])<=tol;
+            const bool short_end=std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol;
+            if((long_end&&short_end)||(!original.route&&
+                ((long_end&&square[1-j]&&std::abs(offsets[1-j])<=tol)||
+                 (short_end&&square[j]&&std::abs(offsets[j])<=tol))))node.extended=node.sources[j];
+        }
     }
-    void restore(Layout& g){
+    void restore(Layout& g,const Activities& activity={}){
+        complete.reset();
         orientations.clear();
         std::map<std::string,Position> ids;
         for(std::size_t i=0;i<g.lines.size();++i){
@@ -140,6 +155,21 @@ struct Draft {
             if(!p.master.empty()&&ids.contains(p.master))pairs[pos]=ids.at(p.master);
             ids.emplace(p.occurrence,pos);
         }
+        restore_nodes(g);
+        if(original.route||activity.empty())return;
+        for(const auto& [id,state]:activity)if(state==Activity::Suppressed&&ids.contains(id))
+            g.inactive.insert(ids.at(id).source);
+        if(g.inactive.empty())return;
+        // Retain the full joint solution for the Parts that stay on disk.
+        // Only active neighbours get new end cuts. No second path split.
+        if(!g.independent){
+            complete=g;
+            complete->inactive.clear();
+        }
+        classify_joints(g);
+        restore_nodes(g);
+    }
+    void restore_nodes(Layout& g){
         std::map<SourceKey,const assembly::FramePosition*> saved;
         for(const auto& p:original.positions)saved[{p.sketch,p.segment}]=&p;
         for(std::size_t i=0;i<g.nodes.size();++i)if(g.nodes[i].kind!=Joint::Free){
@@ -152,6 +182,14 @@ struct Draft {
             }
             restore_corner(g,g.nodes[i],support,saved);
         }
+    }
+    std::vector<Member> solve_members(const Layout& g)const{
+        auto result=solve(g,defaults,edits);
+        if(complete){
+            auto all=solve(*complete,defaults,edits);
+            for(auto i:g.inactive)if(!all[i].manual)result[i]=std::move(all[i]);
+        }
+        return result;
     }
     assembly::FrameDefinition definition(const Layout& g,std::span<const Member> members,int& errors)const{
         assembly::FrameDefinition frame;
@@ -168,10 +206,18 @@ struct Draft {
             p.reach=m.reach_mm;p.slope=m.slope;
             frame.positions.push_back(std::move(p));
         }
+        std::set<std::vector<std::string>> used;
         for(std::size_t i=0;i<g.nodes.size();++i){
             const auto& n=g.nodes[i];
-            if(n.gap_mm>0)frame.gaps.push_back({supports(g,i),n.gap_mm});
-            if(n.brace&&n.brace_gap_mm>0)frame.gaps.push_back({supports(g,i,true),n.brace_gap_mm});
+            auto add=[&](const Layout& graph,const Node& node){
+                if(node.kind==Joint::Free)return;
+                if(!complete||used.insert(supports(graph,i)).second)
+                    if(node.gap_mm>0)frame.gaps.push_back({supports(graph,i),node.gap_mm});
+                if(node.brace&&(!complete||used.insert(supports(graph,i,true)).second))
+                    if(node.brace_gap_mm>0)frame.gaps.push_back({supports(graph,i,true),node.brace_gap_mm});
+            };
+            add(g,n);
+            if(complete)add(*complete,complete->nodes[i]);
         }
         return frame;
     }

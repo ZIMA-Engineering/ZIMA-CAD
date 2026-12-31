@@ -36,6 +36,49 @@
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open frame example");flush();
             auto* owner=window.workspace_.open_assembly(window.workspace_.active_document_id());
             check(owner,"Assembly unavailable");
+            const auto tree_suppression=[&](const std::string& id,bool suppress){
+                bool chosen=false;
+                QString failure;
+                QTimer drive;drive.setInterval(10);
+                QObject::connect(&drive,&QTimer::timeout,[&]{
+                    if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget())){
+                        failure=box->text();box->accept();
+                    }else if(auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());menu&&!chosen){
+                        for(auto* action:menu->actions())if(action->objectName()=="componentSuppressionAction"&&
+                                action->text()==window.tr(suppress?"Potlačit":"Obnovit")){
+                            chosen=true;menu->setActiveAction(action);
+                            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                            QApplication::sendEvent(menu,&enter);return;
+                        }
+                        menu->close();
+                    }
+                });
+                drive.start();
+                window.show_component_context_menu(assembly::InstancePath{{id}}.encoded(),window.mapToGlobal(QPoint(90,200)));
+                flush();drive.stop();
+                if(!failure.isEmpty())throw std::runtime_error(failure.toStdString());
+                const auto* part=owner->session.document().find_occurrence(id);
+                check(chosen&&part&&part->suppressed==suppress,"Tree suppression failed");
+            };
+            const auto member_check=[&](QDialog* dialog,int row,Qt::CheckState expected,bool toggle){
+                auto* table=dialog->findChild<QTableWidget*>("framePositions");
+                check(table&&table->columnCount()==11&&table->horizontalHeader()->visualIndex(10)==1&&
+                    table->horizontalHeaderItem(10)->text()==window.tr("Aktivní"),"Missing active column");
+                auto* cell=table->cellWidget(row,10);
+                auto* box=cell?cell->findChild<QCheckBox*>():nullptr;
+                check(box&&box->isVisible()&&box->checkState()==expected&&
+                    box->toolTip()==window.tr("Suppress or restore this member in the assembly tree. For a divided member this affects all pieces."),
+                    "Wrong frame activity");
+                if(!toggle)return;
+                const auto p=box->rect().center();
+                for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                    QMouseEvent event(type,p,box->mapToGlobal(p),Qt::LeftButton,
+                        type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                    QApplication::sendEvent(box,&event);
+                }
+                flush();
+                check(table->isVisible()&&box->isChecked()==(expected!=Qt::Checked),"Activity click opened editor or failed");
+            };
             auto* view=window.viewer_;
             const auto click=[&](QPointF p,Qt::MouseButton b){
                 for(auto type:{QEvent::MouseMove,QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
@@ -146,9 +189,27 @@
                         check(d,"Cannot edit divided frame");
                     };
                     const auto generation=session.data_generation();
-                    open();choose(1,2);d->reject();flush();
-                    open();choose(1,1);accept();
+                    open();choose(1,2);member_check(d,0,Qt::Checked,true);d->reject();flush();
+                    open();choose(1,1);member_check(d,0,Qt::Checked,true);member_check(d,0,Qt::Unchecked,true);accept();
                     check(generation==session.data_generation(),"Cancel or unchanged OK committed a divided frame");
+                    open();member_check(d,0,Qt::Checked,true);accept();
+                    const auto activity=[&](const auto& doc,bool suppressed){
+                        for(int i=0;i<5;++i){
+                            const auto& id=equal.positions[i].occurrence;
+                            const auto* c=doc.find_occurrence(id);
+                            check(c&&c->visible&&c->suppressed==(suppressed&&i<3)&&
+                                c->source_path==session.document().find_occurrence(id)->source_path,"Wrong divided member suppression");
+                        }
+                    };
+                    check(session.document().frames.at(0)==equal,"Suppressing a free run rewrote its stock");
+                    activity(session.document(),true);
+                    session.document().save(file);
+                    activity(assembly::AssemblyDocument::load(file),true);
+                    check(session.undo(),"Activity Undo failed");activity(session.document(),false);
+                    check(session.redo(),"Activity Redo failed");activity(session.document(),true);
+                    open();member_check(d,0,Qt::Unchecked,true);accept();activity(session.document(),false);
+                    tree_suppression(equal.positions[1].occurrence,true);
+                    open();member_check(d,0,Qt::PartiallyChecked,true);accept();activity(session.document(),false);
                     open();choose(1,2);accept();
                     const auto full=session.document().frames.at(0);
                     check(full.division&&!full.division->equal&&full.positions.size()==5,"Wrong full length count");
@@ -897,6 +958,7 @@
                     check(!value.isEmpty()&&window.tr(label)==value,"Untranslated frame removal");
                 }
                 for(const char* label:{"Arc %1","Tangent joint",
+                        "Aktivní","Suppressed","Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.",
                         "Up to nearest face",
                         "Ends with a matching face: %1",
                         "Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames.",
@@ -923,6 +985,15 @@
                     "Missing line preview before section selection");
                 choose40(dialog);
                 check(tree->topLevelItem(0)->childCount()==4&&tree->topLevelItem(1)->childCount()==4&&rows->rowCount()==4,"Network mismatch");
+                const auto full_preview=view->transient_edges().size();
+                member_check(dialog,0,Qt::Checked,true);
+                check(rows->item(0,7)->text()==settings.qt_translations.value("Suppressed")&&
+                    view->transient_edges().size()<full_preview,"Suppressed wire remained in overview");
+                check(rows->item(0,0)->foreground().color()==QColor(125,125,125),"Suppressed member lost its tree colour");
+                if(std::string_view(language)=="cs")
+                    check(dialog->grab().save(QString::fromStdWString((directory/"cs-suppressed.png").wstring())),"Suppressed frame capture failed");
+                member_check(dialog,0,Qt::Unchecked,true);
+                check(view->transient_edges().size()==full_preview,"Restored wire missing");
                 auto* plan=dialog->findChild<QWidget*>("framePlan");
                 auto* section=dialog->findChild<QComboBox*>("frameSection");
                 auto* fields=dialog->findChild<QTableWidget*>("frameEditorRows");
@@ -1164,6 +1235,23 @@
                 "Repair of empty frame failed");
             const auto previous=trial.document().frames.front();
             const auto first_file=trial.document().components.front().source_path;
+            {
+                const auto& id=previous.positions.front().occurrence;
+                tree_suppression(id,true);
+                const auto cut=trial.document().frames.front();
+                check(cut.positions.front()==previous.positions.front()&&cut.positions[1]==previous.positions[1]&&
+                    cut.positions[2].slope!=previous.positions[2].slope&&cut.positions[3].slope!=previous.positions[3].slope&&
+                    trial.document().find_occurrence(id)->source_path==first_file,"Tree suppression left stale corner cuts");
+                auto* editor=open_frame(previous.id);
+                member_check(editor,0,Qt::Unchecked,false);editor->reject();flush();
+                tree_suppression(id,false);
+                check(trial.document().frames.front().positions[2].slope==previous.positions[2].slope&&
+                    trial.document().frames.front().positions[3].slope==previous.positions[3].slope,"Restore missed adjacent mitres");
+                check(trial.undo()&&trial.document().frames.front()==cut&&trial.document().find_occurrence(id)->suppressed&&
+                      trial.undo()&&trial.document().frames.front()==previous&&!trial.document().find_occurrence(id)->suppressed,
+                      "Suppression and joints must undo together");
+                window.refresh_tabs();window.refresh_scene();flush();
+            }
             staged=open_frame(unresolved.id);offset_first(staged,-900.);first_failure(staged);save_frame(staged);
             check(red_frame()&&trial.document().components.front().source_path==first_file&&trial.document().components.size()==4,
                 "Failed edit lost previous material");

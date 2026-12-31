@@ -192,8 +192,17 @@ Layout prepare(std::span<const Line> lines,bool routing){
         require(stops.back()==edge.a);
         stops.push_back(edge.b);
     }
+    classify_joints(g,routing);
+    return g;
+}
+
+void classify_joints(Layout& g,bool routing){
+    const auto& lines=g.lines;
+    const auto axis=direction(lines.front());
+    for(auto& n:g.nodes)n=Node{n.location};
     std::vector<int> continuous(g.nodes.size());
     for(std::size_t i=0;i<lines.size();++i){
+        if(g.inactive.contains(i))continue;
         const auto& stops=g.stations[i];
         require(stops.size()>=2);
         for(auto n:stops){
@@ -204,12 +213,12 @@ Layout prepare(std::span<const Line> lines,bool routing){
             }
         }
     }
-    g.independent=std::ranges::all_of(g.nodes,[](const auto& n){return n.sources.size()==1;});
+    g.independent=std::ranges::all_of(g.nodes,[](const auto& n){return n.sources.size()<=1;});
     require(!g.spatial||g.independent||routing);
     for(std::size_t i=0;i<g.nodes.size();++i){
         auto& n=g.nodes[i];
         n.station=i;
-        if(n.sources.size()==1)continue;
+        if(n.sources.size()<=1)continue;
         if(std::ranges::any_of(n.sources,[&](auto j){return lines[j].arc.sweep!=0.;})){
             // Square, radial end faces meet exactly at a tangent transition.
             // Never silently cut an oblique intersection on a chord.
@@ -293,7 +302,6 @@ Layout prepare(std::span<const Line> lines,bool routing){
         for(const auto& n:g.nodes)require(n.kind==Joint::Free||
             (n.kind==Joint::Mitre&&n.sources.size()==2&&!n.brace&&!n.corner_arc));
     }
-    return g;
 }
 
 bool can_extend(const Layout& g,const Node& n){
@@ -405,7 +413,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             const auto inward=dimension_scale(m.tangent,end?-1.:1.);
             require(std::isfinite(node.gap_mm)&&node.gap_mm>=0.);
             m.reach_mm[end]+=m.settings.correction_mm[end];
-            if(node.kind==Joint::Free)continue;
+            if(node.kind==Joint::Free||g.inactive.contains(key.source))continue;
             if(node.kind==Joint::Manual){m.manual=true;continue;}
             if(node.corner_arc&&node.kind==Joint::Mitre)continue;
             const auto clip_end=[&](Member::EndPlane a,Member::EndPlane b){

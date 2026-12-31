@@ -597,14 +597,43 @@ struct Output {
         return file;
     }
 };
+// FrameDivision orders stock under the run's first occurrence. Read the
+// Assembly's manual suppression only, never visibility or a dependency mask.
+inline void visit_stock(const assembly::FrameDefinition& frame,auto visit){
+    std::size_t next=0;
+    const auto& runs=frame.design_positions();
+    for(const auto& p:frame.positions){
+        if(next<runs.size()&&runs[next].occurrence==p.occurrence)++next;
+        if(next)visit(runs[next-1].occurrence,p.occurrence);
+    }
+}
+inline Activities frame_activity(const assembly::AssemblyDocument& doc,const assembly::FrameDefinition& frame){
+    Activities result;
+    if(frame.route||frame.positions.empty())return result;
+    std::set<std::string> suppressed;
+    for(const auto& c:doc.components)if(c.suppressed)suppressed.insert(c.occurrence_id);
+    if(suppressed.empty())return result;
+    visit_stock(frame,[&](const auto& run,const auto& id){
+        const auto value=suppressed.contains(id)?Activity::Suppressed:Activity::Active;
+        if(run==id)result[run]=value;
+        else if(result[run]!=value)result[run]=Activity::Partial;
+    });
+    std::erase_if(result,[](const auto& row){return row.second==Activity::Active;});
+    return result;
+}
+
+inline std::vector<Line> published_lines(std::span<const assembly::FramePosition> positions){
+    std::vector<Line> lines;
+    for(const auto& p:positions)
+        lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point,
+            {p.arc.center,p.arc.normal,p.arc.sweep}});
+    return lines;
+}
 // Compare cuts derived from neighbouring members as well as the primary
 // reach and slope. Reconstruct the old layout from its authored inputs.
 using DerivedCuts=std::tuple<decltype(Member::second_cut),decltype(Member::circular_cut),decltype(Member::saddles),decltype(Member::copes)>;
-inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly::FrameDefinition& frame){
-    std::vector<Line> lines;
-    for(const auto& p:frame.positions)
-        lines.push_back({{{},{},p.sketch,p.segment},p.first,p.last,p.first_point,p.last_point,
-            {p.arc.center,p.arc.normal,p.arc.sweep}});
+inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly::FrameDefinition& frame,const Activities& activity={}){
+    const auto lines=published_lines(frame.positions);
     auto layout=prepare(lines);
     std::map<std::string,DerivedCuts> result;
     if(std::ranges::none_of(frame.positions,[](const auto& p){return Section{p.section}.tube()||p.profile_gap_mm[0]||p.profile_gap_mm[1];})&&
@@ -612,7 +641,7 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
         return n.brace||n.kind==Joint::Vee||n.kind==Joint::Radial||(n.through&&lines[*n.through].arc.sweep);
     }))return result;
     Draft previous(frame);
-    previous.restore(layout);
+    previous.restore(layout,activity);
     // Height translates ordinary planar cuts, but changes the relative
     // depth of a profile cutter. Without the old Sketch normal a previous
     // offset cope cannot be certified for reuse.
@@ -621,7 +650,7 @@ inline std::map<std::string,DerivedCuts> previous_secondary_cuts(const assembly:
         offset|=setting.height_offset_mm!=0.;
         setting.height_offset_mm=0.;
     }
-    for(const auto& m:solve(layout,previous.defaults,previous.edits)){
+    for(const auto& m:previous.solve_members(layout)){
         if(offset&&(m.copes[0]||m.copes[1]))continue;
         result.emplace(frame.positions[m.position.source].occurrence,DerivedCuts{m.second_cut,m.circular_cut,m.saddles,m.copes});
     }
@@ -654,7 +683,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     }
     if(saved!=next.frames.end()){
         for(const auto& p:saved->positions)previous.emplace(p.occurrence,p);
-        if(!repairing&&!copies_only&&!saved->route&&!saved->division)secondary=previous_secondary_cuts(*saved);
+        if(!repairing&&!copies_only&&!saved->route&&!saved->division)secondary=previous_secondary_cuts(*saved,frame_activity(next,*saved));
     }
     if(frame.positions.size()!=members.size()||members.empty())throw std::invalid_argument("Invalid planar frame layout");
     std::map<std::string,std::size_t> masters;
@@ -801,13 +830,49 @@ inline void remove_replaced_stock(Workspace& live,assembly::AssemblyDocument& ne
 
 inline bool prepare_frame(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
         assembly::AssemblyDocument& next,assembly::FrameDefinition frame,const StockPaths& paths,
-        std::span<const Member> members,Output& output){
+        std::span<const Member> members,Output& output,const Activities& changes={}){
     const auto row=std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
     const auto* previous=row==next.frames.end()?nullptr:&*row;
+    const auto before=previous?frame_activity(next,*previous):Activities{};
+    auto states=before;
+    for(const auto& [id,state]:changes)states[id]=state;
+    // A perpendicular saddle or section cope may change without any
+    // difference in centre-line reach or slope.
+    const auto same_cuts=[&]{
+        if(changes.empty())return true;
+        const auto old=previous_secondary_cuts(route_input(*previous),before);
+        for(const auto& m:members){
+            const auto& run=previous->design_positions().at(m.position.source);
+            const auto it=old.find(run.occurrence);
+            if((it==old.end()?DerivedCuts{}:it->second)!=DerivedCuts{m.second_cut,m.circular_cut,m.saddles,m.copes})return false;
+        }
+        return true;
+    };
+    const auto id=frame.id;
+    const auto finish=[&](bool generated){
+        if(states.empty())return generated;
+        const auto& result=*std::ranges::find(next.frames,id,&assembly::FrameDefinition::id);
+        std::map<std::string,bool> updates;
+        visit_stock(result,[&](const auto& run,const auto& piece){
+            const auto it=states.find(run);
+            if(it!=states.end()&&it->second!=Activity::Partial)
+                updates.emplace(piece,it->second==Activity::Suppressed);
+        });
+        bool changed=false;
+        for(auto& c:next.components){
+            const auto it=updates.find(c.occurrence_id);
+            if(it==updates.end()||c.suppressed==it->second)continue;
+            c.suppressed=it->second;
+            changed=true;
+        }
+        if(changed)next.calculate_placement_references();
+        return generated||changed;
+    };
     if(!frame.division){
+        if(previous&&*previous==frame&&!changes.empty()&&same_cuts())return finish(false);
         if(previous&&previous->division)remove_replaced_stock(live,next,previous,frame);
         prepare_members(live,assembly_path,engine,next,std::move(frame),paths,members,output);
-        return true;
+        return finish(true);
     }
     std::map<std::string,StockLimits> limits;
     auto plan=divide_frame(std::move(frame),members,previous,[&](const Section& section){
@@ -818,10 +883,10 @@ inline bool prepare_frame(Workspace& live,const fs::path& assembly_path,const ke
         }
         return it->second;
     });
-    if(previous&&plan.frame==*previous)return false;
+    if(previous&&plan.frame==*previous&&same_cuts())return finish(false);
     remove_replaced_stock(live,next,previous,plan.frame);
     prepare_members(live,assembly_path,engine,next,std::move(plan.frame),paths,plan.pieces,output);
-    return true;
+    return finish(true);
 }
 
 // A route is solved once on its full sources. Resolve the catalogue once
@@ -911,7 +976,7 @@ inline bool prepare_route(Workspace& live,const fs::path& assembly_path,const ke
 using SourceLines=std::map<Draft::SourceKey,const Line*>;
 inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const kernel::OcctKernel& engine,
         assembly::AssemblyDocument& next,const assembly::FrameDefinition& saved,const SourceLines& sources,
-        const std::function<const StockPaths&()>& catalogue,Output& output){
+        const std::function<const StockPaths&()>& catalogue,Output& output,const Activities& changes={}){
     std::vector<Line> lines;
     bool changed=saved.unresolved||saved.route.has_value()||saved.division.has_value();
     for(const auto& p:saved.design_positions()){
@@ -924,11 +989,15 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
                 p.height_offset_mm!=0.)changed=true;
         lines.push_back(l);
     }
-    if(!changed)return false;
+    // A Tree suppression or restore can change a cut without moving a
+    // single Sketch point. Compare the inexpensive joint solution as well.
+    if(!changed&&changes.empty()&&lines.size()<2)return false;
     Draft draft(route_input(saved));
     auto layout=prepare(lines,saved.route.has_value());
-    draft.restore(layout);
-    auto members=solve(layout,draft.defaults,draft.edits);
+    auto activity=frame_activity(next,saved);
+    for(const auto& [id,state]:changes)activity[id]=state;
+    draft.restore(layout,activity);
+    auto members=draft.solve_members(layout);
     draft.remember(layout);
     int errors=0;
     auto frame=draft.definition(layout,members,errors);
@@ -937,7 +1006,7 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
         if(assembly_path.empty()||!fs::is_regular_file(assembly_path))throw std::runtime_error("Save the assembly first.");
         return prepare_route(live,assembly_path,engine,next,frame,catalogue(),members,output);
     }
-    if(frame==saved){
+    if(frame==saved&&changes.empty()){
         bool moved=false;
         for(const auto& m:members)if(m.settings.height_offset_mm!=0.){
             const auto& p=frame.positions[m.position.source];
@@ -949,7 +1018,7 @@ inline bool refresh_frame(Workspace& live,const fs::path& assembly_path,const ke
         if(!moved)return false;
     }
     if(assembly_path.empty()||!fs::is_regular_file(assembly_path))throw std::runtime_error("Save the assembly first.");
-    return prepare_frame(live,assembly_path,engine,next,std::move(frame),catalogue(),members,output);
+    return prepare_frame(live,assembly_path,engine,next,std::move(frame),catalogue(),members,output,changes);
 }
 
 inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKernel& engine,

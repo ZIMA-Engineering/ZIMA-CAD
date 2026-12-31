@@ -41,6 +41,7 @@ namespace zima::app {
 namespace {
 namespace fr=workspace::frame;
 using fr::Joint;
+const QColor suppressed_member_color(125,125,125); // Same as suppressed occurrences in the Tree.
 QString position_number(int i){return QString::number(i+1).rightJustified(2,'0');}
 QString elbow_message(const std::exception& e){
     if(std::string_view(e.what())=="Unmatched fitting ports.")
@@ -258,7 +259,10 @@ public:
             const auto& m=displayed(i);
             const bool lit=node?std::ranges::find(node->sources,std::size_t(i))!=node->sources.end():i==selected;
             const bool clash=shortages.contains(i);
-            p.setPen(QPen(clash?QColor("#e87447"):lit?color:m.manual?QColor("#e87447"):palette().text().color(),lit?2.:1.));
+            const bool inactive=graph.inactive.contains(i);
+            const auto ink=clash?QColor("#e87447"):lit?color:inactive?suppressed_member_color:
+                m.manual?QColor("#e87447"):palette().text().color();
+            p.setPen(QPen(ink,lit?2.:1.));
             const auto shape=plan_outline(m,map,project);
             QPainterPath path;path.addPolygon(shape);path.closeSubpath();
             if(!clash){
@@ -269,7 +273,7 @@ public:
             }
             auto centre=label_point(i,map(m.midpoint));
             if(auto it=stock_joints.find(i);it!=stock_joints.end()){
-                p.save();p.setBrush(color);p.setPen(palette().base().color());
+                p.save();p.setBrush(inactive?ink:color);p.setPen(palette().base().color());
                 for(const auto& joint:it->second){
                     const auto at=map(joint);
                     p.drawEllipse(at,4.,4.);
@@ -289,7 +293,7 @@ public:
         }
         if(graph.independent)return;
         for(int i=0;i<int(graph.nodes.size());++i){
-            if(graph.nodes[i].kind==Joint::Free&&graph.nodes[i].sources.size()>1)continue;
+            if(graph.nodes[i].kind==Joint::Free&&graph.nodes[i].sources.size()!=1)continue;
             const auto where=map(graph.nodes[i].location);
             marks[i]=where;
             p.setBrush(node_mode&&i==active?color:palette().base().color());
@@ -573,7 +577,9 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     QPushButton* accept_pairs=new QPushButton(tr("Use matches"));
     HeightDrag* drag=new HeightDrag(this);
     bool busy{};
-    using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&,int,workspace::ModelingConfirmation&)>;
+    using Commit=std::function<void(assembly::FrameDefinition,std::span<const fr::Member>,const fr::StockPaths&,int,const fr::Activities&,workspace::ModelingConfirmation&)>;
+    static constexpr int active_column=10;
+    fr::Activities initial_activity,activity;
     workspace::ModelingConfirmation confirmation;
     Commit commit;
     fr::StockPaths paths;
@@ -775,7 +781,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(view->graph.lines.empty()||stock.empty()){show_submission_error(status->text());return false;}
         if(defaults.section.stock.empty()){show_submission_error(tr("Choose a section from Engineering Tables"));return false;}
         remember(view->graph);
-        if(view->members.empty())view->members=fr::solve(view->graph,defaults,edits);
+        if(view->members.empty())view->members=solve_members(view->graph);
         const auto& members=view->members;
         int errors=0;
         auto frame=definition(view->graph,members,errors);
@@ -800,8 +806,14 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             frame.division.reset();
             if(division->currentIndex())frame.division.emplace().equal=division->currentIndex()==1;
         }
-        if(frame==original&&!errors)return true;
-        try{commit(std::move(frame),members,paths,errors,confirmation);return true;}
+        fr::Activities changes;
+        for(const auto& p:frame.positions){
+            const auto state=activity.contains(p.occurrence)?activity.at(p.occurrence):fr::Activity::Active;
+            const auto was=initial_activity.contains(p.occurrence)?initial_activity.at(p.occurrence):fr::Activity::Active;
+            if(state!=was)changes.emplace(p.occurrence,state);
+        }
+        if(frame==original&&!errors&&changes.empty())return true;
+        try{commit(std::move(frame),members,paths,errors,changes,confirmation);return true;}
         catch(const std::exception& e){
             qWarning()<<"Frame structure:"<<e.what();
             const std::string_view error(e.what());
@@ -984,20 +996,10 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             item->setData(0,Qt::UserRole,item->text(0));
             item->setToolTip(0,QString::fromStdString(inputs.at(line.source.sketch).name));
         }
-        restore(view->graph);
+        restore(view->graph,activity);
         if(remove_orphan_sets)remove_orphan_sets->setVisible(std::ranges::any_of(flange_sets,[&](const auto& s){return missing_set(s);}));
         if(remove_orphans)remove_orphans->setVisible(std::ranges::any_of(bends,[&](const auto& e){return missing_elbow(e);}));
-        int number=0;
-        nodes->setHidden(view->graph.independent);
-        if(!view->graph.independent)for(int i=0;i<int(view->graph.nodes.size());++i){
-            const auto& n=view->graph.nodes[i];
-            if(n.kind==Joint::Free&&n.sources.size()>1)continue;
-            const auto title=node_title(number++,n);
-            auto* item=new QTreeWidgetItem(nodes,{title});
-            item->setData(0,Qt::UserRole,i);
-            const auto& v=n.location;
-            item->setToolTip(0,QString("(%1, %2, %3) mm").arg(v.x).arg(v.y).arg(v.z));
-        }
+        populate_nodes();
         const bool ok=!view->graph.lines.empty();
         const bool ready=ok&&!stock.empty()&&!defaults.section.stock.empty();
         all->setEnabled(ready);
@@ -1017,6 +1019,37 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             view->update();
         }
         if(missing)status->setText(tr("Missing sketch geometry. Restore the sketch or deselect it to keep its parts independent."));
+    }
+    void populate_nodes(){
+        int number=0;
+        nodes->setHidden(view->graph.independent);
+        if(!view->graph.independent)for(int i=0;i<int(view->graph.nodes.size());++i){
+            const auto& n=view->graph.nodes[i];
+            if(n.kind==Joint::Free&&n.sources.size()!=1)continue;
+            auto* item=new QTreeWidgetItem(nodes,{node_title(number++,n)});
+            item->setData(0,Qt::UserRole,i);
+            const auto& v=n.location;
+            item->setToolTip(0,QString("(%1, %2, %3) mm").arg(v.x).arg(v.y).arg(v.z));
+        }
+    }
+    void toggle_run(int row,bool enabled){
+        if(busy)return;
+        QScopedValueRollback guard(busy,true);
+        const QSignalBlocker block(tree);
+        auto& g=view->graph;
+        remember(g);
+        const auto& id=cached.at(key(g.lines.at(row))).occurrence;
+        if(enabled)activity.erase(id);
+        else activity[id]=fr::Activity::Suppressed;
+        // Reuse the exact split paths and the existing table and scroll position.
+        g.inactive.clear();
+        fr::classify_joints(g);
+        restore(g,activity);
+        qDeleteAll(nodes->takeChildren());
+        populate_nodes();
+        view->marks.clear();view->picks.clear();
+        calculate();
+        network();
     }
     bool tangent_joint(const fr::Node& n)const{
         return n.kind==Joint::Mitre&&!n.corner_arc&&std::ranges::any_of(n.sources,[&](auto i){return view->graph.lines[i].arc.sweep!=0.;});
@@ -1114,7 +1147,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     void calculate(){
         confirmation.clear();show_submission_error({});
         suggestions.clear();accept_pairs->setEnabled(false);
-        view->members=fr::solve(view->graph,defaults,edits);
+        view->members=solve_members(view->graph);
         preview_elbows();
         preview_division();
         for(int i=0;i<nodes->childCount();++i){
@@ -1154,7 +1187,8 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             const bool clash=view->shortages.contains(i);
             if(clash)caption+="  ·  "+view->shortage(i);
             branch->setText(0,caption);
-            if(original.route)branch->setForeground(0,clash?QBrush(QColor("#e87447")):QBrush{});
+            const bool inactive=view->graph.inactive.contains(i);
+            branch->setForeground(0,clash?QBrush(QColor("#e87447")):inactive?QBrush(suppressed_member_color):QBrush{});
             const bool bad=clash||mismatch||m.manual||!paths.contains(m.settings.section.stock);
             if(pair==pairs.end())unique+=1+joints;
             if(bad)++errors;
@@ -1165,12 +1199,29 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 !suggestions.empty()&&suggestions[i]!=std::size_t(i)?key(int(suggestions[i])):
                 target!=i?tr("Copy of profile %1").arg(position_number(target)):QString("—");
             const auto& shown=view->displayed(i);
+            if(!original.route){
+                auto* cell=rows->cellWidget(i,active_column);
+                auto* check=cell?cell->findChild<QCheckBox*>():nullptr;
+                if(!check){
+                    check=new QCheckBox;
+                    check->setAccessibleName(tr("Aktivní")+" · "+key(i));
+                    check->setToolTip(tr("Suppress or restore this member in the assembly tree. For a divided member this affects all pieces."));
+                    rows->setCellWidget(i,active_column,ui::centered_cell_widget(check));
+                    connect(check,&QCheckBox::clicked,this,[this,i](bool on){toggle_run(i,on);});
+                }
+                const auto& id=cached.at(fr::Draft::key(view->graph.lines[i])).occurrence;
+                const bool partial=activity.contains(id)&&activity.at(id)==fr::Activity::Partial;
+                check->setTristate(partial);
+                check->setCheckState(partial?Qt::PartiallyChecked:inactive?Qt::Unchecked:Qt::Checked);
+                if(inactive)state=tr("Suppressed");
+            }
             const QStringList cells{position_number(i),stock_name(m.settings),QLocale().toString(m.settings.angle(),'g',8)+"°",
                 fmt(view->pipe_length(i)),fmt(shown.reach_mm[0]),fmt(view->tails.contains(i)?view->tails.at(i).back().reach_mm[1]:shown.reach_mm[1]),key(target),state,
                 view->graph.lines[i].sketch_normal==fr::Point{}?QString("—"):QLocale().toString(m.settings.height_offset_mm,'f',4)+" mm"};
             for(int j=0;j<cells.size();++j){
                 auto* item=new QTableWidgetItem(cells[j]);
-                if(bad)item->setForeground(QColor("#e87447"));
+                if(inactive)item->setForeground(suppressed_member_color);
+                else if(bad)item->setForeground(QColor("#e87447"));
                 rows->setItem(i,j,item);
             }
             if(!rows->cellWidget(i,9)){
@@ -1939,7 +1990,7 @@ public:
             append_wire(edges,std::size_t(view->selected));
         else if(modes->currentIndex()==0){
             edges.reserve(12*view->members.size());
-            for(std::size_t i=0;i<view->members.size();++i)append_wire(edges,i);
+            for(std::size_t i=0;i<view->members.size();++i)if(!view->graph.inactive.contains(i))append_wire(edges,i);
         }
         for(const auto& [id,m]:view->elbows){
             if(const auto* node=view->selected_node()){
@@ -1987,6 +2038,10 @@ public:
             std::function<fr::StationPorts(const std::string&)> resolve_station={})
         :PropertiesSubWindow(saved.route?tr("Route"):tr("Frame structure"),parent),Draft(fr::route_input(std::move(saved))),settings(config),parameters(std::move(metadata)),commit(std::move(callback)){
         read_ports=std::move(resolve_station);
+        if(!original.route){
+            const auto saved_frame=std::ranges::find(doc.frames,original.id,&assembly::FrameDefinition::id);
+            if(saved_frame!=doc.frames.end())activity=initial_activity=fr::frame_activity(doc,*saved_frame);
+        }
         for(auto& sk:sources){
             sk.occurrence=prefix+sk.occurrence;
             pick_ids.emplace(SourceKey{sk.occurrence,sk.sketch},sk.id);
@@ -2218,7 +2273,7 @@ public:
         modes->addTab(solver,tr("Properties"));
         body->addWidget(modes);
         rows->setObjectName("framePositions");
-        rows->setColumnCount(10);
+        rows->setColumnCount(original.route?10:11);
         rows->setHorizontalHeaderLabels({tr("Position"),tr("Section"),tr("Profile rotation"),tr("Blank [mm]"),
             tr("Side 1 [mm]"),tr("Side 2 [mm]"),tr("Assigned part"),tr("Match"),tr("Height offset"),{}});
         editor_rows->setObjectName("frameEditorRows");
@@ -2235,13 +2290,18 @@ public:
         }
         auto* header=rows->horizontalHeader();
         header->setMinimumSectionSize(34);
+        if(!original.route){
+            rows->setHorizontalHeaderItem(active_column,new QTableWidgetItem(tr("Aktivní")));
+            header->moveSection(active_column,1);
+            header->setSectionResizeMode(active_column,QHeaderView::ResizeToContents);
+        }
         header->setSectionResizeMode(9,QHeaderView::Fixed);header->resizeSection(9,34);
         for(int col:{0,2,3,4,5,6,8})header->setSectionResizeMode(col,QHeaderView::ResizeToContents);
         status->setObjectName("frameStatus");status->setWordWrap(true);
         body->addWidget(status);
         connect(tree,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){inspect(item);});
-        connect(rows,&QTableWidget::cellClicked,this,[this](int row,int){inspect(segments->child(row));});
-        connect(rows,&QTableWidget::cellActivated,this,[this](int row,int){if(!modes->currentIndex())inspect(segments->child(row));});
+        connect(rows,&QTableWidget::cellClicked,this,[this](int row,int column){if(column!=active_column)inspect(segments->child(row));});
+        connect(rows,&QTableWidget::cellActivated,this,[this](int row,int column){if(column!=active_column&&!modes->currentIndex())inspect(segments->child(row));});
         connect(editor_rows,&QTableWidget::currentCellChanged,this,[this](int row){
             if(busy||row<0||!view->node_mode)return;
             view->selected=int(source_at(row));view->update();detail->update();
@@ -2296,6 +2356,77 @@ public:
         rebuild();
     }
 };
+}
+
+static void refresh_frame_copies(assembly::AssemblyDocument& next,const kernel::OcctKernel& engine,const std::string& id){
+    const auto& calculated=*std::ranges::find(next.frames,id,&assembly::FrameDefinition::id);
+    if(std::ranges::any_of(next.components,[&](const auto& c) {
+        return c.derived_copy&&std::ranges::any_of(calculated.positions,[&](const auto& p) {
+            const auto& ids=c.derived_copy->source_ids;
+            return std::ranges::find(ids,p.occurrence)!=ids.end();
+        });
+    }))next.calculate_derived_copies(engine);
+}
+
+bool change_frame_suppression(workspace::Workspace& live,const kernel::OcctKernel& engine,const FileManagerPreferences& preferences,
+                              const std::string& document,const std::string& occurrence,bool suppressed){
+    auto* owner=live.open_assembly(document);
+    if(!owner)return false;
+    const auto& doc=owner->session.document();
+    for(const auto& frame:doc.frames){
+        if(frame.route||frame.unresolved)continue;
+        std::string run;
+        fr::visit_stock(frame,[&](const auto& id,const auto& piece){if(piece==occurrence)run=id;});
+        if(run.empty())continue;
+        const auto* part=doc.find_occurrence(occurrence);
+        if(!part||part->suppressed==suppressed)return false;
+        auto next=doc;
+        auto state=suppressed?fr::Activity::Suppressed:fr::Activity::Active;
+        if(frame.division){
+            // The Tree still addresses a single manufactured piece. Re-cut
+            // neighbours only when the last piece leaves or the first returns.
+            std::set<std::string> siblings;
+            fr::visit_stock(frame,[&](const auto& id,const auto& piece){
+                if(id==run&&piece!=occurrence)siblings.insert(piece);
+            });
+            if(std::ranges::any_of(doc.components,[&](const auto& c){
+                return !c.suppressed&&siblings.contains(c.occurrence_id);
+            }))return false;
+            if(!suppressed&&!siblings.empty())state=fr::Activity::Partial;
+        }
+        // A Tree action edits only this published frame. Do not silently
+        // import pending changes to unrelated Sketches, cuts or welds.
+        auto lines=fr::published_lines(frame.design_positions());
+        if(std::ranges::any_of(frame.design_positions(),[](const auto& p){return p.height_offset_mm!=0.;})){
+            std::map<fr::Draft::SourceKey,fr::Point> normals;
+            for(const auto& sk:fr::sketch_sources(live,document))for(const auto& line:sk.lines)
+                normals.emplace(fr::Draft::key(line),line.sketch_normal);
+            for(auto& line:lines)if(auto n=normals.find(fr::Draft::key(line));n!=normals.end())line.sketch_normal=n->second;
+        }
+        fr::SourceLines sources;
+        for(const auto& line:lines)sources.emplace(fr::Draft::key(line),&line);
+        fr::StockPaths paths;
+        fr::Output output;
+        try{
+            fr::refresh_frame(live,owner->path,engine,next,frame,sources,[&]() -> const fr::StockPaths& {
+                load_sections(preferences,paths);return paths;
+            },output,{{run,state}});
+            if(state==fr::Activity::Partial){
+                auto* piece=next.find_occurrence(occurrence);
+                if(!piece)throw std::runtime_error("Frame source changed.");
+                piece->suppressed=suppressed;
+                next.calculate_placement_references();
+            }
+            refresh_frame_copies(next,engine,frame.id);
+        }catch(const std::exception& e){
+            qWarning()<<"Frame suppression:"<<e.what();
+            throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
+        }
+        owner->session.commit(std::move(next));
+        output.committed=true;
+        return true;
+    }
+    return false;
 }
 
 QString frame_regeneration_message(const std::exception& error){
@@ -2364,7 +2495,7 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
     }
     auto publish=[this,id,identity=state->runtime_identity,generation=state->session.data_generation()]
             (assembly::FrameDefinition frame,std::span<const fr::Member> members,const fr::StockPaths& paths,
-             int errors,workspace::ModelingConfirmation& confirmation){
+             int errors,const fr::Activities& changes,workspace::ModelingConfirmation& confirmation){
         auto* current=workspace_.open_assembly(id);
         if(!current||current->runtime_identity!=identity||current->session.data_generation()!=generation||
            id!=workspace_.active_document_id())throw std::runtime_error("Frame source changed.");
@@ -2377,15 +2508,9 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
             if(errors)throw std::runtime_error("Invalid planar frame layout");
             try {
                 if(frame.route)fr::prepare_route(workspace_,current->path,kernel_,next,frame,paths,members,output);
-                else fr::prepare_frame(workspace_,current->path,kernel_,next,frame,paths,members,output);
-                const auto& calculated=*std::ranges::find(next.frames,frame.id,&assembly::FrameDefinition::id);
+                else fr::prepare_frame(workspace_,current->path,kernel_,next,frame,paths,members,output,changes);
                 // A direct edit publishes its dependent copies in the same transaction.
-                if(std::ranges::any_of(next.components,[&](const auto& c) {
-                    return c.derived_copy&&std::ranges::any_of(calculated.positions,[&](const auto& p) {
-                        const auto& ids=c.derived_copy->source_ids;
-                        return std::ranges::find(ids,p.occurrence)!=ids.end();
-                    });
-                }))next.calculate_derived_copies(kernel_);
+                refresh_frame_copies(next,kernel_,frame.id);
             }
             catch(const std::invalid_argument& error){throw std::runtime_error(error.what());}
         });

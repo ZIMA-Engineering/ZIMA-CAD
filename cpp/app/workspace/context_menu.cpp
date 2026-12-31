@@ -1,5 +1,6 @@
 #include <zima/workspace/component_properties.hpp>
 #include "workspace_internal.hpp"
+#include "../frame_regeneration.hpp"
 #include <zima/workspace/component_source_operations.hpp>
 #include <zima/workspace/local_component_copy.hpp>
 #include <zima/workspace/component_operations.hpp>
@@ -829,6 +830,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     auto* visibility = menu.addAction(resource_icon(occurrence->visible ? "hide" : "show"), occurrence->visible ? tr("Skrýt") : tr("Zobrazit"));
     add_show_all(menu);
     auto* suppression = menu.addAction(resource_icon(occurrence->suppressed ? "restore" : "suppress"), occurrence->suppressed ? tr("Obnovit") : tr("Potlačit"));
+    suppression->setObjectName("componentSuppressionAction");
     auto* grounding = menu.addAction(
         resource_icon(occurrence->grounded ? "release" : "ground"),
         occurrence->grounded ? tr("Uvolnit") : tr("Uzemnit"));
@@ -913,7 +915,9 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
         if(selected==visibility)value.visible=!value.visible;
         if(selected==suppression)value.suppressed=!value.suppressed;
         if(selected==grounding)value.grounded=!value.grounded;
-        static_cast<void>(zima::workspace::commit_component_properties(workspace_,edit,value));
+        if(selected!=suppression||!change_frame_suppression(workspace_,kernel_,application_settings_.file_manager,
+                edit.document_id,edit.occurrence_id,value.suppressed))
+            static_cast<void>(zima::workspace::commit_component_properties(workspace_,edit,value));
     }catch(const std::exception& error){QMessageBox::warning(this,tr("Vlastnosti komponenty"),tr(error.what()));return;}
     // Visibility/suppression/grounding update the existing Assembly view;
     // none requests a new camera fit (including hiding its last component).
