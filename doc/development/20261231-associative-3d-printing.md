@@ -127,6 +127,49 @@ cases, set `ZIMA_INFILL_EXAMPLES` to an empty temporary directory and
 run `zima_cpp_shell_command_tests`. Each sample also has a cutaway
 with a downstream subtractive feature for inspection.
 
+## Body printing workflow
+
+Design proposal, 2026-12-31. Start from one calculated solid Body in an
+open Part. Use the existing CAM branch for a print setup with three editable
+steps. **Build plate** establishes the coordinate system. **Assign filaments**
+resolves the palette and process. **Supports** proposes a removable structure.
+Calculation, playback and export consume the same setup. None of these steps
+changes the source Body or adds supports to its physical properties.
+
+### Build plate
+
+* Create an ordinary placed container under CAM. Suggest the selected Body,
+  otherwise the active solid Body. Show the choice explicitly and bind by
+  document and Body identity. Renaming, reordering and activating a different
+  Body must preserve that choice. Include the Body's own resolved placement
+  exactly once. Other Bodies remain context and contribute no contours.
+* Use the shared [Placement](../../cpp/modules/document_core/include/zima/document/placement_types.hpp)
+  contract unchanged, including whole Origin, position, FRONT and TOP,
+  inspection and local corrections. The local XY plane at Z = 0 represents
+  the print surface. Layers grow along local +Z. Position the plate in the
+  model. In the print view, keep the plate level and apply the inverse of
+  its resolved rigid transform to the published Body in Part coordinates.
+  Keep the mapping from plate origin to machine zero in the machine profile.
+* Show the common cyan frame and a switchable fine grid. Before a printer is
+  chosen, show orientation only. A selected profile supplies the printable
+  boundary, excluded areas and build height. An optional printer Assembly
+  controls the machine view only. Keep the plate out of the BOM and STL.
+* Measure minimum signed Z on the exact solid, with the job tolerance.
+  Display contact, a gap or penetration with the signed distance. Check
+  the contact footprint separately so that a point or edge touch is visible
+  to the user. Never silently translate the Body to close a gap. Highlight
+  any out-of-bounds region and check the eventual support, adhesion and
+  deposition footprints too. A raised island needs a verified support path.
+* If a Body or placement reference disappears, retain the last valid frame
+  and mark the job unresolved. Require explicit replacement. Never switch
+  targets by list position, display name or matching colour.
+
+The existing [CAM definition](../../cpp/modules/document_core/include/zima/document/cam_definition.hpp)
+already identifies a target, a work frame and calculated input revisions.
+Reuse that separation. Stock, clamps and a remaining-stock solid belong to
+subtractive operations. They should never be fabricated to enter printing.
+Agree any additional native fields and their migration before implementation.
+
 ## Material and colour assignments
 
 The [Body material](20261224-welds-and-body-materials.md) already overrides
@@ -150,6 +193,100 @@ Map the palette to available tools or spool changes in the machine setup.
 Changing feeders can invalidate machine code while leaving CAD references
 intact. Require a supported change strategy for each transition. Keep the
 first single-material demonstration independent of this extension.
+
+For **Assign filaments**, start with an inherited Body material and a
+visible default row for uncoloured regions. Group existing colour assignments
+as suggestions and allow splitting a row by face identity. Resolve each row
+to a material, spool and compatible tool. Keep support base and contact
+material choices separate. The first demonstration uses the same spool for
+all three. A later soluble interface requires a compatible material pair and
+tool-change capability. Replacing a spool must leave the design colours intact.
+
+## Automatic supports
+
+### Evidence from filament slicers
+
+* [PrusaSlicer support material](https://help.prusa3d.com/article/support-material_1698)
+  distinguishes a stable grid from a closer contour fit, build-plate-only
+  roots from roots on the model, and local enforcers from blockers. Dense
+  interface layers and the sparse base have different jobs. The lateral
+  clearance and top and bottom gaps are independent settings.
+* [OrcaSlicer support styles](https://github.com/OrcaSlicer/OrcaSlicer/wiki/support_settings_support)
+  include normal, organic, slim, strong and hybrid variants. Normal supports
+  can use overlap with the preceding layer. Its
+  [bridge and interface controls](https://github.com/OrcaSlicer/OrcaSlicer/wiki/support_settings_advanced)
+  distinguish anchored spans from general overhangs and account for layer
+  scheduling when setting the gap.
+* [CuraEngine tree construction](https://github.com/Ultimaker/CuraEngine/blob/main/src/TreeSupport.cpp)
+  starts at support tips and propagates possible branch locations down the
+  layers before selecting paths. [PrusaSlicer organic supports](https://help.prusa3d.com/article/organic-supports_480131)
+  distinguish preferred and maximum branch inclination and allow a thicker
+  base. These are design references for an independent implementation.
+
+### Proposed ZC calculation
+
+1. **Find contacts.** Slice in plate coordinates. Retain the identity of
+   the source faces on contour intervals. Compare the projected extrusion
+   footprints with material actually deposited below, including wall widths
+   and holes. Use a profile-specific minimum overlap. For an angle-based
+   prefilter measured from XY, a planar slope of angle `a` advances laterally
+   by `layer_height / tan(a)`. Treat horizontal undersides and vertical walls
+   explicitly. An angle alone cannot identify floating islands or bridges.
+2. **Test bridges.** Search feasible extrusion directions across the open
+   region. For every span check both landing lengths on existing material,
+   uninterrupted clear span and the calibrated limit for this filament,
+   cooling, width, height and speed. Keep qualified spans unsupported. A
+   cantilever with one free end fails this test even if it is short.
+   Missing bridge data must never imply unlimited bridging.
+3. **Apply exceptions.** Default to automatic detection. Allow force or
+   block on native faces, with a manual-only mode. Resolve selections through
+   face ancestry after regeneration. Flag ambiguous replacements, conflicting
+   rules and any unsupported islands left by a block. Keep exceptions tied
+   to contacts so that editing one removes any now-unused base underneath.
+4. **Route to a base.** Start with straight, contour-fitting supports from
+   the plate. Offer a regular grid for broad roofs. Propagate required
+   footprints downward, subtracting occupied regions with XY clearance at
+   each layer. Check reachability from the plate upwards as well. If the
+   route ends on the part, report the affected contact unless the user
+   enables roots on the model. In that case include a bottom interface.
+   Keep enclosed cavities free of breakaway support. Flag unprintable roofs
+   for review. A connected air path alone cannot prove removability.
+5. **Generate paths.** Use a sparse supporting base, denser contact layers
+   and independently controlled upper and lower gaps. Quantize gaps to the
+   actual layer schedule and show the effective values. Check base footprint,
+   minimum printable width and each new support layer's own support. Report
+   unresolved contacts before export. Show supports separately from the
+   object's paths in the layer preview, mass estimate and material totals.
+6. **Extend later.** The same contact map can seed organic branches. Carry
+   feasible regions downwards with limits on lateral displacement, branch
+   radius and obstacle clearance. Merge only where the combined branch fits
+   and reaches an allowed root. A hybrid can use a flat interface for a broad
+   roof with branching trunks below it.
+
+Internal infill already creates real cavities in the Body. Preserve all
+inner loops and keep process fill inside the sliced material. For a Body
+with designed ribs, propose solid deposition of those ribs and the shell.
+Check for narrow walls and unsupported cell roofs. Report them instead of
+filling the void or hiding a missing wall. A bridge check across a cell uses
+the same profile limits as a bridge over an exterior opening.
+
+### Acceptance examples
+
+| Input or edit | Expected observation |
+|---|---|
+| Two Bodies, switch active Body and rename the source | The same selected Body prints. Deleting it leaves the setup unresolved. |
+| Reorient a bracket from standing to flat | Its CAD position stays fixed. The plate coordinates and support requirements change. |
+| An anchored bridge beside a cantilever of equal length | Only the anchored span is eligible for the bridge exception. |
+| A roof above an obstructing ledge | Plate-only mode shows any unreachable area. Model roots require an explicit choice. |
+| Closed honeycomb, through hole and a user-added boss | Cavities remain empty, the bore stays open and the boss contributes to the layers. |
+| Change pitch, layer height, cooling or material | Invalidate dependent paths and estimates. Recheck affected contacts on explicit calculation. |
+| Toggle the machine, scrub playback, accept unchanged settings | Zero slices and no new Undo entry. |
+
+Measure opening, first preview, changed and unchanged confirmation, slicing,
+support generation, seek and export separately. Compare the deposited
+volume and path classification after save/reopen, Undo/Redo and recalculation.
+Use private draft overlays while editing. A stale calculation remains
+inspectable and cannot be exported as current.
 
 ## What belongs where
 
@@ -197,6 +334,117 @@ measure actual bead dimensions, fusion or warping.
    against the path. If an axis binding is lost, keep layer playback available
    and report the unsupported machine preview. Never bake printer solids into
    the Part. A machine drawing or mesh alone cannot define control parameters.
+
+## Printer catalogue and first machine
+
+Proposed library location: `config/lib/01-ZIMA-CAD/03-CAM/Machines/3D Printer/`,
+beside Milling and Turning. Reuse the manufacturer's catalogue interaction
+for browsing, preview, explicit download, local availability and update.
+The [current package reader](../../cpp/app/manufacturer_package.cpp) accepts
+native Parts and selected presentation files. Keep this policy for suppliers.
+Give printer packages a dedicated content policy and validate the expected
+size, digest, member paths, file types and dependency closure before making a
+download available. Reuse the signed catalogue and verified offline cache.
+Keep local variants separate from replaceable catalogue content.
+
+* **Printer profile.** Identify model, hardware revision, usable area, excluded
+  regions, axis limits, tools, nozzle choices, filament diameter, firmware
+  dialect and supported output commands. A job must still slice and export
+  with its agreed profile snapshot if no machine model is installed.
+* **Optional machine.** Use an ordinary library Assembly with referenced
+  Parts, motion axes and stable identities for bed, tip and drives.
+  The first proposed test rig, **ZC Print 01**, has one X carriage, a bed
+  moving along Y and a gantry moving along Z. Test that positive relative Y
+  motion moves the bed in the opposite direction when the nozzle is fixed
+  in Y. Put the deposited material in the moving bed frame.
+* **Firmware reference.** Offer the manufacturer's download page for the
+  matching device and controller. Keep firmware installation separate from
+  importing a printer or running a job. A binary firmware image plays no role
+  in slicing. Check the [vendor's model-specific instructions](https://help.prusa3d.com/article/how-to-update-firmware-core-one-l-core-one-core-one-indx-mk4-s-mk3-9-s-mk3-5-s-xl_453086).
+
+### Prusa mechanism study
+
+The initial OCCT 8.0.2 STEP transfer check covered 22 files from the
+[MK3S](https://github.com/prusa3d/Original-Prusa-i3/tree/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STEP)
+and 35 from the [MINI](https://github.com/prusa3d/Original-Prusa-MINI/tree/853bc30c4b10190f1d669ed6d0a567e333c28f21/STEP).
+These are component sets with model-specific alternatives. Keep the MINI
+pinion and filament spur together for a separate transmission test.
+
+For a first assembly study use the community Bear MK3S
+[frame and bed](https://github.com/gregsaun/prusa_i3_bear_upgrade/tree/a47d56e1a1f6a1ac3e18a9e3f1fd6f9d32cd222a/cad_files)
+and [X axis with extruder](https://github.com/gregsaun/bear_extruder_and_x_axis/tree/30c0817a865884998e329bfa0c34908bda9a7cea/source).
+The two transfers yielded 105 and 53 solid occurrences respectively.
+They have separate coordinate systems. These counts establish readable
+geometry only. The assembly and motion work remains planned.
+
+1. Work on copies. Identify the fixed frame, Y bed, Z gantry, X carriage
+   and tool. Verify units and align the guide axes before adding mates.
+   Keep each mate in the assembly that owns the moving component.
+2. Verify each sliding degree of freedom separately. Record the nozzle
+   position relative to the bed at the datum and at both travel limits.
+3. Before replacing drive parts with native components, check the mating
+   dimensions, tooth counts, belt pitch, screw lead and sense of motion
+   for that revision. Verify the resulting linear travel per revolution
+   and compare the nozzle positions again. Keep the originals for comparison.
+4. Drive a short coordinated path offline. Check that the part follows
+   the moving bed and that restarting playback restores the same pose.
+
+### OpenSCAD exchange from a Part
+
+Start with an export of a selected Body. Preserve supported dimensions,
+transforms, extrusions and Boolean operations as readable OpenSCAD code.
+Offer an explicitly identified triangulated `polyhedron` for unsupported
+solids only with the user's agreement. Check closure, winding, scale,
+volume and bounds after rendering. Keep the native Part authoritative.
+
+For import, first inventory the modules, local includes, loops and operations
+used by the MK3S source files. Parse a documented subset without executing
+arbitrary scripts. Report unsupported constructs and missing dependencies
+with their source locations. Never silently omit a subtraction or pretend
+that a mesh restores the original parametric history.
+
+## Print player and connection
+
+Reuse the press brake player's layout, with machine, nozzle, material and
+process controls alongside a view with playback, layer stepping and optional
+machine display. The player may be opened before Supports to establish the
+profile. Revalidate the plate and affected paths on a profile change. An
+explicit calculation produces the timed plan. Generate G-code with a dialect
+adapter and associate the final bytes, job revision and profile identity.
+Preview the effective commands after coordinate rounding, extrusion modes
+and start/end sequences. Reject unhandled commands that affect the preview.
+
+| Action | Behavior |
+|---|---|
+| Play in ZC | Offline replay with local pause, seek and reset. No printer connection or transmission. |
+| Send to printer | Transfer the verified file to the selected device. Finish without starting it. |
+| Print and follow in ZC | Confirm the device and matching job, request one start and wait for acknowledgement of the running job before following progress. |
+
+Offer a separate Connect action. Start with read-only observation, using
+[PrusaLink](https://help.prusa3d.com/article/prusa-connect-and-prusalink-explained_302608)
+on compatible network printers. Other adapters could target
+[Moonraker](https://moonraker.readthedocs.io/en/latest/external_api/introduction/)
+or a printer hosted by [OctoPrint](https://docs.octoprint.org/en/main/api/connection.html).
+Discover available capabilities per device. Keep credentials outside the
+model and downloaded printer definitions.
+
+Use the printer's job state and progress as the playback clock in live mode.
+Validate file identity before mapping a reported command or byte offset to
+the plan. Queued instructions may be ahead of execution. A percentage alone
+supports a progress estimate only. Pause live playback on a reported pause.
+Local inspection must never send a printer command. On disconnect, mark
+telemetry stale and stop advancing live playback. Query job identity and
+state after reconnect, including when a start response was lost. Never
+blindly retry a start, assume a stop, or attach to another job. Exercise
+these transitions with a simulated endpoint before connecting a machine.
+
+Provide explicit **Pause print**, **Resume print** and **Cancel print** for
+adapters that support them. [OctoPrint job operations](https://docs.octoprint.org/en/main/api/job.html)
+and [Moonraker printer administration](https://moonraker.readthedocs.io/en/latest/external_api/printer/)
+expose separate actions. Request the intended state explicitly, avoid a
+toggle and disable duplicate requests while awaiting confirmation. Require
+confirmation for cancellation. Reconcile a timeout with device status before
+offering another action. Never equate pausing playback with a paused machine.
 
 ## Connecting firmware
 
