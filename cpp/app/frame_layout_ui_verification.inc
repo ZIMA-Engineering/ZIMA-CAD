@@ -840,6 +840,20 @@
                         check(count()==3,"Missing V joint or brace wires");
                         if(node.brace&&!roll.isEmpty()){
                             auto* table=editor->findChild<QTableWidget*>("frameEditorRows");
+                            if(std::ranges::find(node.sources,1u)!=node.sources.end()){
+                                const int base=node.sources[0]==0?0:1;
+                                auto* rail=qobject_cast<QComboBox*>(table->cellWidget(base,5));
+                                auto* post=qobject_cast<QComboBox*>(table->cellWidget(1-base,5));
+                                check(rail&&post&&rail->count()==4&&post->count()==4,"Missing corner section option");
+                                rail->setCurrentIndex(1);flush();
+                                check(post->currentIndex()==3,"Missing rolled butt cope on post");
+                                post->setCurrentIndex(2);flush();
+                                check(post->currentIndex()==2,"Cannot request planar butt");
+                                post->setCurrentIndex(1);flush();
+                                check(rail->currentIndex()==3,"Cannot reverse rolled butt");
+                                post->setCurrentIndex(3);flush();
+                                check(rail->currentIndex()==1,"Cannot restore extended base");
+                            }
                             auto* cut=qobject_cast<QComboBox*>(table->cellWidget(2,5));
                             check(cut&&cut->currentIndex()==1,"No automatic section cope on corner brace");
                             cut->setCurrentIndex(0);flush();
@@ -899,6 +913,8 @@
                     const auto saved=session.document().frames.front();
                     if(!roll.isEmpty()){
                         check(saved.positions[0].roll_degrees==roll.toDouble(),"Lost base roll");
+                        check(std::ranges::any_of(saved.positions[1].profile_gap_mm,[](auto gap){return bool(gap);}),
+                            "Missing saved outer butt cope");
                         for(int i:{3,4,5})check(std::ranges::count(saved.positions[i].profile_gap_mm,0.)==1,
                             "Missing saved cope on diagonal or post");
                     }
@@ -917,6 +933,9 @@
                         const auto* part=reopened.find_occurrence(p.occurrence);
                         check(part,"Missing reopened V position");
                         const auto source=document::PartDocument::load(part->source_path);
+                        if(!roll.isEmpty() && &p==&saved.positions[1])
+                            check(std::ranges::any_of(source.history,[](const auto& f){return f.combine_mode==document::CombineMode::Subtract;}),
+                                "Missing native outer butt cutter");
                         if(!roll.isEmpty()&&(&p==&saved.positions[3]||&p==&saved.positions[4]))
                             check(std::ranges::count(source.history,document::CombineMode::Subtract,
                                 [](const auto& f){return f.combine_mode;})>=2,"Missing native brace cutters");

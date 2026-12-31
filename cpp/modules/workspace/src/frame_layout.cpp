@@ -546,7 +546,7 @@ std::vector<Member> solve(const Layout& g,const Settings& defaults,const std::ma
             }
             const auto other=node.through.value_or(node.sources[node.sources[0]==key.source?1:0]);
             const auto& peer=members.at(other);
-            if(node.through&&other!=key.source&&m.settings.profile_gap_mm[end]){
+            if((node.through||node.extended==other)&&other!=key.source&&m.settings.profile_gap_mm[end]){
                 m.slope[end]=section_contact(other).slope;
                 if(m.copes[end].empty()||!peer.bend_radius_mm)continue;
             }

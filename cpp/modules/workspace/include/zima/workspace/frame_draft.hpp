@@ -106,7 +106,7 @@ struct Draft {
             return;
         }
         std::array<double,2> offsets{},half{};
-        std::array<bool,2> square{};
+        std::array<bool,2> square{},profiled{};
         std::array<Point,2> ends{};
         for(int j:{0,1}){
             const auto it=saved.find(key(g.lines[node.sources[j]]));
@@ -119,6 +119,7 @@ struct Draft {
             const auto h=.5*std::hypot(v.x,v.y,v.z);
             offsets[j]=(p.reach[end]-p.corrections[end]-h)/std::hypot(1.,p.slope[end]);
             square[j]=p.slope[end]==0.;
+            profiled[j]=p.profile_gap_mm[end].has_value();
             half[j]=.5*Settings{{p.section,p.width,p.height},{},p.quarter_turn,0.,p.roll_degrees}.width();
         }
         const auto d=kernel::dimension_sub(ends[0],ends[1]);
@@ -128,7 +129,9 @@ struct Draft {
         // other member may now have a square, free end at the same station.
         for(int j:{0,1}){
             const bool long_end=std::abs(offsets[j]-half[1-j])<=tol;
-            const bool short_end=std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol;
+            // A section cope starts on the support axis before subtracting its outline.
+            const bool short_end=profiled[1-j]?std::abs(offsets[1-j])<=tol:
+                std::abs(offsets[1-j]+half[j]+node.gap_mm)<=tol;
             if((long_end&&short_end)||(!original.route&&
                 ((long_end&&square[1-j]&&std::abs(offsets[1-j])<=tol)||
                  (short_end&&square[j]&&std::abs(offsets[j])<=tol))))node.extended=node.sources[j];

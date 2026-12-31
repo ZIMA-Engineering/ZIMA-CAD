@@ -1038,6 +1038,17 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     // Choose the treatment when authoring a joint or changing its stock.
     // Opening an existing frame and ordinary preview refreshes keep its cuts.
     static constexpr int new_joints=-1,all_joints=-2;
+    static bool box_section(const fr::Settings& s){
+        return s.section.stock.starts_with("RHS ")||s.section.stock.starts_with("SHS ");
+    }
+    bool box_corner(const fr::Node& n)const{
+        if(original.route||!fr::can_extend(view->graph,n))return false;
+        for(int j:{0,1})if(!box_section(view->members.at(n.sources[j]).settings))return false;
+        return true;
+    }
+    static bool rolled(const fr::Settings& s){
+        return std::abs(std::remainder(s.angle(),90.))>1.e-9;
+    }
     void prefer_section_cuts(int changed=new_joints){
         const auto& g=view->graph;
         if(original.route||g.independent||g.spatial)return;
@@ -1049,22 +1060,24 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             return it==edits.end()?defaults:it->second;
         };
         for(const auto& n:g.nodes){
-            if(!n.brace&&!n.through)continue;
+            if(!n.brace&&!n.through&&!n.extended)continue;
             if(changed>=0&&std::ranges::find(n.sources,std::size_t(changed))==n.sources.end())continue;
             if(changed==new_joints&&std::ranges::none_of(n.sources,[&](auto i){
                 return cached.at(key(g.lines[i])).section.empty();
             }))continue;
-            if(!std::ranges::all_of(n.sources,[&](auto i){
-                const auto& stock=settings_for(i).section.stock;
-                return !g.lines[i].arc.sweep&&(stock.starts_with("RHS ")||stock.starts_with("SHS "));
-            }))continue;
+            const auto box=[&](auto i){return !g.lines[i].arc.sweep&&box_section(settings_for(i));};
             for(auto i:n.sources){
-                if(n.brace?i!=*n.brace:i==*n.through)continue;
+                const bool butt=n.extended&&i!=*n.extended&&i!=n.brace;
+                if(butt){
+                    if(!box(i)||!box(*n.extended)||
+                       (!rolled(settings_for(i))&&!rolled(settings_for(*n.extended))))continue;
+                }else if((n.brace?i!=*n.brace:!n.through||i==*n.through)||
+                          !std::ranges::all_of(n.sources,box))continue;
                 const auto pos=position(i);
                 const int end=pos.first==n.station?0:1;
                 if(standard_ends.contains({cached.at(key(g.lines[i])).occurrence,end}))continue;
                 auto& s=edits.try_emplace(pos,defaults).first->second;
-                if(!s.profile_gap_mm[end])s.profile_gap_mm[end]=n.brace?n.brace_gap_mm:n.gap_mm;
+                if(!s.profile_gap_mm[end])s.profile_gap_mm[end]=i==n.brace?n.brace_gap_mm:n.gap_mm;
             }
         }
     }
@@ -1340,6 +1353,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         }else if(side>=0&&!member.copes[side].empty()){
             auto s=member.settings;s.profile_gap_mm[side]=std::max(0.,value);edits[member.position]=s;
             if(n.brace==member.position.source)n.brace_gap_mm=*s.profile_gap_mm[side];
+            else if(n.extended)n.gap_mm=*s.profile_gap_mm[side];
         }else if(n.kind==Joint::Radial){
             n.gap_mm=value;
         }else if(n.brace==source_at(row)){
@@ -1400,6 +1414,23 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         if(!fr::can_extend(view->graph,n))return;
         if(choice==0)n.extended.reset();
         else n.extended=n.sources.at(choice==1?row:1-row);
+        if(!original.route){
+            const bool cope=choice==3||(choice==1&&box_corner(n)&&
+                (rolled(view->members.at(n.sources[0]).settings)||rolled(view->members.at(n.sources[1]).settings)));
+            for(int j:{0,1}){
+                const auto& m=view->members.at(n.sources[j]);
+                const int end=end_at(m);
+                if(end<0)continue;
+                auto s=m.settings;
+                const auto id=std::pair{cached.at(key(view->graph.lines[m.position.source])).occurrence,end};
+                const bool shortened=n.extended&&n.extended!=m.position.source;
+                if(shortened&&choice==2)standard_ends.insert(id);
+                else standard_ends.erase(id);
+                if(shortened&&cope)s.profile_gap_mm[end]=n.gap_mm;
+                else s.profile_gap_mm[end].reset();
+                if(s.profile_gap_mm!=m.settings.profile_gap_mm)edits[m.position]=s;
+            }
+        }
         calculate();
     }
     QDoubleSpinBox* distance_field(int row,int column,const char* name){
@@ -1529,6 +1560,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
             }else if(fr::can_extend(view->graph,n)){
                 auto* combo=new QComboBox;
                 combo->addItems({tr("Mitre"),tr("Extend to outer face"),tr("Trim to profile")});
+                if(box_corner(n))combo->addItem(tr("Trim by section"));
                 editor_rows->setCellWidget(row,5,combo);
                 connect(combo,&QComboBox::currentIndexChanged,this,[this,row](int index){treatment(row,index);});
             }else{
@@ -1705,7 +1737,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
                 if(node->corner_arc==m.position.source)combo(5)->setCurrentIndex(int(node->kind==Joint::Mitre));
                 else combo(5)->setCurrentIndex(node->kind==Joint::Mitre?2:int(bool(post.settings.profile_gap_mm[end_at(post)])));
             }else if(auto* cut=combo(5))cut->setCurrentIndex(node->through||node->brace==m.position.source?int(bool(s.profile_gap_mm[end])):
-                !node->extended?0:*node->extended==m.position.source?1:2);
+                !node->extended?0:*node->extended==m.position.source?1:s.profile_gap_mm[end]?3:2);
             const bool fixed=elbow&&elbow->isChecked();
             if(auto* cut=combo(5)){
                 cut->setEnabled(!fixed);

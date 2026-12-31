@@ -861,6 +861,40 @@ void member_parts(const std::filesystem::path& directory){
         }
         check(contact>=3,"Section cope lost face contact");
     }
+    // Either member can continue through the corner. Check the actual cut
+    // after reload against the independently rotated faces of the support.
+    for(double roll:{45.,101.,-30.})for(bool reverse:{false,true})for(int support:{0,1}){
+        Line base{{"","","s","base"},{},{500,0,0}},post{{"","","s","post"},{},{0,500,0}};
+        if(reverse){std::swap(base.a,base.b);std::swap(post.a,post.b);}
+        auto g=prepare(std::array{base,post});
+        for(auto& n:g.nodes)if(can_extend(g,n))n.extended=support;
+        Settings rail{{"RHS",20.,10.}},branch=rail;
+        rail.set_angle(roll);
+        const double gap=reverse?.35:0.;
+        branch.profile_gap_mm[reverse]=gap;
+        const auto initial=solve(g,rail);
+        const auto pair=solve(g,rail,{{initial[1-support].position,branch}});
+        const auto& m=pair[1-support];
+        const auto& through=pair[support];
+        check(!m.manual&&m.copes[reverse].size()==1&&through.copes[reverse].empty()&&
+            std::abs(through.reach_mm[reverse]-260.)<1.e-6,"Incorrect butt corner roles");
+        auto item=make_member(engine,stock,src,directory/("butt-cope-"+std::to_string(++test)+".prtz"),m,
+            [&](const std::string&)->const auto&{return stock;});
+        const auto part=document::PartDocument::load(item.source_path);
+        const auto result=engine.evaluate_history(part.kernel_operations());
+        check(result.size()==2&&result.back().volume>0.&&result.back().calculation_errors.empty(),"Invalid butt cope");
+        int contact=0;
+        for(const auto& v:result.back().mesh.vertices){
+            const auto x=m.midpoint.x+m.tangent.x*v.z+m.transverse.x*v.y;
+            const auto y=m.midpoint.y+m.tangent.y*v.z+m.transverse.y*v.y;
+            const auto u=x*through.transverse.x+y*through.transverse.y;
+            const auto d=std::max(std::abs(u*rail.sine()+v.x*rail.cosine())-5.,
+                                  std::abs(u*rail.cosine()-v.x*rail.sine())-10.);
+            check(d>=gap-1.e-5,"Butt cope crosses the support");
+            if(std::abs(d-gap)<1.e-5)++contact;
+        }
+        check(contact>=3,"Butt cope lost contact with the rolled face");
+    }
     // Both rails trim the same brace. Test the actual Part in the assembly
     // frame against the two independent, rotated rectangles after reload.
     for(double roll:{45.,101.,-30.})for(bool reverse:{false,true}){
