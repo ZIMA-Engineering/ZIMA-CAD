@@ -1,5 +1,23 @@
 # ZIMA-CAD Roadmap
 
+## Assembly idea 1 — segmented sheet-metal construction
+
+- [ ] Explore an Assembly command that generates individual sheet-metal Parts
+  from a solid Skeleton or reference Body, following the Frame workflow.
+  Place a container in space and sketch a seed curve as in a free Sheet
+  Profile. Reuse its first-side, second-side and symmetric width controls.
+- [ ] Keep the pattern direction independent of the Profile width. Repeat
+  the seed toward either side or both sides of its placement plane.
+- [ ] Offer two trimming options at each station. Use **Sheet Cut** to
+  preserve the outer envelope of the reference solid in each lamella's
+  outline. Also consider **Standard trim**. Compare a cut normal to the
+  sheet with a cut that follows the local slope of the solid before
+  deciding how the two options should treat the cut faces.
+- [ ] Check the result on a twisted, waisted solid. Adjacent lamellae should
+  have different contours where the envelope changes. Verify that the stack
+  follows the outer shape across the full sheet thickness and after edits
+  to the Skeleton, while the reference solid stays intact.
+
 ## Prototype 1000 and operation feedback, 2026-12-30
 
 - [x] Accept a single-bend Sheet Profile return attached to a converted
