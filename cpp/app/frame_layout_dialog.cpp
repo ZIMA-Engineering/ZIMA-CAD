@@ -1318,10 +1318,15 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
     int end_at(const fr::Member& m)const{
         return m.position.first==std::size_t(view->active)?0:m.position.last==std::size_t(view->active)?1:-1;
     }
+    void select_editor_row(int row){
+        // The viewport edge can lie outside the stretched RTL header during layout.
+        // Select the member by its logical position cell, independently of pixels.
+        editor_rows->setCurrentCell(row,0,QItemSelectionModel::ClearAndSelect|QItemSelectionModel::Rows);
+    }
     void focus_row(int row){
         if(!view->node_mode||row<0)return;
         view->selected=int(source_at(row));
-        editor_rows->selectRow(row);
+        select_editor_row(row);
         view->update();detail->update();
     }
     void edit_offset(int row,int end,double value){
@@ -1789,7 +1794,7 @@ class FrameDialog final : public ui::PropertiesSubWindow, private fr::Draft {
         section_tools->setVisible(!view->node_mode);
         build_editor();
         update_editor();
-        editor_rows->show();editor_rows->selectRow(0);
+        editor_rows->show();select_editor_row(0);
         finish_input();
         view->update();
     }

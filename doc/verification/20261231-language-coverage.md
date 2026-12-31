@@ -16,6 +16,13 @@ Some supplementary illustrations for FEM, PDM, frame copies and PS2PDF are
 still missing. The associated text remains available. Review annotation
 positions and terminology with native users, especially in mirrored layouts.
 
+The frame editor initially left the current row unset when opening a joint
+in Arabic. It now selects the logical member position cell directly.
+The Windows frame layout and frame copy tests open the joint, suppress and
+restore a member, click each position in turn and check the selected member
+and height handle in all 16 languages. Both tests passed, including
+switching back from right-to-left layouts.
+
 The portable updater accepts at most 50,000 files. To keep this contract,
 Git archives omit generated guide HTML and the website copies of native guide
 images. The authoring text, image originals and website generator stay in

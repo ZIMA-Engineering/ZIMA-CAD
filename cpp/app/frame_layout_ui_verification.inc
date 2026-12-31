@@ -1198,7 +1198,8 @@
                 auto* raise=qobject_cast<QDoubleSpinBox*>(fields->cellWidget(1,8));
                 const auto check_joint=[&](int row,double z){
                     const auto& grips=view->extent_manipulators();
-                    check(fields->currentRow()==row&&grips.size()==1&&grips.front().point_only&&
+                    check(fields->currentRow()==row&&fields->item(row,0)->isSelected()&&
+                        grips.size()==1&&grips.front().point_only&&
                         std::abs(grips.front().origin.z-(row?z:0.))<1.e-7&&
                         std::abs(grips.front().origin.x-(row?0.:200.))<1.e-7,"Wrong joint height grip");
                     const auto& wires=view->transient_edges();
@@ -1210,8 +1211,16 @@
                 };
                 check(raise,"Missing joint height field");
                 check_joint(0,0.);
-                fields->selectRow(1);flush();check_joint(1,0.);
-                fields->selectRow(0);flush();check_joint(0,0.);
+                for(int row:{1,0}){
+                    const auto p=fields->visualItemRect(fields->item(row,0)).center();
+                    check(fields->viewport()->rect().contains(p),"Joint position outside the viewport");
+                    for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                        QMouseEvent event(type,p,fields->viewport()->mapToGlobal(p),Qt::LeftButton,
+                            type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+                        QApplication::sendEvent(fields->viewport(),&event);
+                    }
+                    flush();check_joint(row,0.);
+                }
                 raise->setValue(10.);check_joint(1,10.);
                 raise->setValue(0.);
                 side_a->setValue(.75);
