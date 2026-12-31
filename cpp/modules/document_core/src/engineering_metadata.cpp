@@ -79,7 +79,7 @@ void validate_family_table(const FamilyTable& table,const std::string& generic_n
     std::set<std::pair<std::string,std::string>> references;
     for(const auto& [name,binding]:table.bindings) {
         if(!columns.contains(name) || binding.owner_id.empty() ||
-            (binding.kind!="dimension" && binding.kind!="feature" && binding.kind!="body" && binding.kind!="component" && binding.kind!="position") ||
+            (binding.kind!="dimension" && binding.kind!="feature" && binding.kind!="body" && binding.kind!="component" && binding.kind!="position" && binding.kind!="frame") ||
             (binding.kind=="position"?binding.semantic_key!="position":(binding.kind=="dimension")!=!binding.semantic_key.empty()))
             throw std::invalid_argument("Invalid family column reference.");
         if(!references.emplace(binding.owner_id,binding.semantic_key).second)

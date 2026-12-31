@@ -871,8 +871,12 @@ FamilyTableDialog::FamilyTableDialog(
     });
     if(read_only_)content_layout()->addWidget(new QLabel(settings.text("Read only","Read only")+" · "+
         settings.text("dialog.family_table.open","Open variant"),this));
-    else content_layout()->addWidget(new QLabel(settings.text("dialog.family_table.hint",
-        "Click a base cell, then pick a solid in View. Double-click the solid to show its dimensions. Use the row header icon to open a variant."),this));
+    else {
+        auto* hint=new QLabel(settings.text("dialog.family_table.hint",
+            "Click a base cell, then pick a solid in View. Double-click the solid to show its dimensions. Use the row header icon to open a variant."),this);
+        hint->setObjectName("familyEntryHint");
+        content_layout()->addWidget(hint);
+    }
     content_layout()->addWidget(table_, 1);
     auto* actions=new QHBoxLayout;
     auto* add=new QPushButton(settings.text("dialog.family_table.add_column","Add column"),this);add->setObjectName("familyAddColumn");
@@ -923,6 +927,11 @@ void FamilyTableDialog::add_position_column(const std::string& occurrence) {
 }
 void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyReference> references) {
     references_=std::move(references);
+    if(std::ranges::any_of(references_,[](const auto& r){return r.binding.kind=="frame";}))
+        if(auto* hint=findChild<QLabel*>("familyEntryHint")){
+            hint->setWordWrap(true);
+            hint->setText(tr("Select a component or dimension, or select a whole frame in the assembly tree. No suppresses all its members. Yes preserves individual settings."));
+        }
     auto* menu=add_position_->menu();
     menu->clear();
     int index=0;
@@ -940,6 +949,8 @@ void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyRefere
 }
 void FamilyTableDialog::refresh_references() {
     const QSignalBlocker blocker(table_);table_->clearSpans();
+    const auto prompt=std::ranges::any_of(references_,[](const auto& r){return r.binding.kind=="frame";})
+        ?tr("Vyberte…"):settings_.text("dialog.family_table.pick","Pick a solid or dimension");
     for(int i=0;i<static_cast<int>(columns_.size());++i) {
         const int c=4+2*i;const auto& column=columns_[i];
         table_->setColumnWidth(c,150);table_->setColumnWidth(c+1,30);
@@ -949,7 +960,7 @@ void FamilyTableDialog::refresh_references() {
         table_->setHorizontalHeaderItem(c+1,new QTableWidgetItem);
         auto* ref=new zima::ui::ReferenceCellItem(column?(column->binding.kind=="dimension"
             ?family_display_value(QString::fromStdString(column->value),*column):QString::fromStdString(column->owner_name))
-            :settings_.text("dialog.family_table.pick","Pick a solid or dimension"));
+            :prompt);
         if(column) {
             ref->set_reference(QString::fromStdString(column->binding.owner_id+":"+column->binding.semantic_key));
             ref->setToolTip(column->binding.kind=="position"

@@ -2287,7 +2287,8 @@ void AssemblyWorkspaceWindow::create_layout() {
             if (item == nullptr || !selected_items.contains(item)) {
                 item = selected_items.front();
             }
-            if(item->data(0,Qt::UserRole+3)=="part-flexibility-definition"&&dynamic_cast<FamilyTableDialog*>(properties_dialog_)) {
+            if((item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
+                item->data(0,Qt::UserRole+3)=="assembly-frame")&&dynamic_cast<FamilyTableDialog*>(properties_dialog_)) {
                 viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Container;
                 candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
                 candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();

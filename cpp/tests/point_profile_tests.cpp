@@ -5,6 +5,8 @@
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/document_operations.hpp>
 #include <zima/workspace/frame_parts.hpp>
+#include <zima/workspace/assembly_fem_sources.hpp>
+#include <zima/workspace/family_operations.hpp>
 #include <zima/workspace/component_set.hpp>
 #include <zima/workspace/component_set_edit.hpp>
 #include <zima/workspace/native_documents.hpp>

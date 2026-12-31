@@ -35,8 +35,13 @@ inline void remap_document_identity(nlohmann::json& value,
             else if (!path.empty() && path.is_relative())
                 value["source_path"]=path_to_utf8(std::filesystem::absolute(source_directory/path).lexically_normal());
         }
-        for (auto it=value.begin();it!=value.end();++it)
+        for (auto it=value.begin();it!=value.end();++it) {
+            // frames[].sketches holds local Sketch IDs and Skeleton keys.
+            // Preserve those keys while remapping the serialized Sketches
+            // in the document's own sketches array.
+            if(field=="frames"&&it.key()=="sketches"&&value.contains("positions"))continue;
             remap_document_identity(it.value(),old_id,new_id,it.key(),source_directory,target_path);
+        }
     } else if (value.is_array()) {
         if(field=="branch_sources") {
             for(auto& source:value) {

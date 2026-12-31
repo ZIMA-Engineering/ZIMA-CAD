@@ -31,6 +31,79 @@ void catalogue_stock(){
     std::cout<<"Catalogue stock lengths: "<<count<<" passed, "<<errors<<" failed"<<std::endl;
     check(count>0&&!errors,"Stock length inventory failed");
 }
+void frame_family(assembly::AssemblyDocument base,const std::filesystem::path& file,const kernel::OcctKernel& engine){
+    const auto id=base.document_id;
+    const auto group=base.frames.front().id;
+    const auto pieces=base.frames.front().positions;
+    const auto manual=pieces[1].occurrence;
+    base.find_occurrence(manual)->suppressed=true;
+    // A second occurrence of the very same Part lives outside the frame.
+    auto other=*base.find_occurrence(pieces[0].occurrence);
+    other.occurrence_id=kernel::make_stable_id();
+    other.name="Other";
+    base.components.push_back(other);
+    base.save(file);
+    workspace::Workspace ws;
+    ws.add_assembly(base,file);
+    const auto doc=[&](const std::string& key)->const auto&{return ws.open_assembly(key)->session.document();};
+    document::FamilyTable table;
+    table.columns={"Group","Piece"};
+    table.bindings["Group"]={"frame",group,{}};
+    table.bindings["Piece"]={"component",pieces[2].occurrence,{}};
+    table.instances={{"With",{{"Group","yes"}}},{"Without",{{"Group","no"},{"Piece","yes"}}},{"Default",{}}};
+    auto missing=table;missing.bindings["Group"].owner_id=other.occurrence_id;
+    bool refused=false;
+    try{(void)workspace::set_family_table(ws,id,missing);}catch(const std::invalid_argument&){refused=true;}
+    check(refused,"Frame binding accepted an occurrence");
+    check(workspace::set_family_table(ws,id,table),"Frame Family Table did not commit");
+    const auto count=kernel::body_calculation_count.load();
+    const auto on=workspace::open_family_instance(ws,engine,id,"With");
+    const auto off=workspace::open_family_instance(ws,engine,id,"Without");
+    const auto inherit=workspace::open_family_instance(ws,engine,id,"Default");
+    const auto verify=[&](const std::string& key,bool disabled){
+        const auto& model=doc(key);
+        check(model.frames==base.frames&&!model.find_occurrence(other.occurrence_id)->suppressed,"Leaked group suppression");
+        for(const auto& p:pieces){
+            const auto* c=model.find_occurrence(p.occurrence);
+            check(c&&c->suppressed==(disabled||p.occurrence==manual)&&
+                c->source_path==base.find_occurrence(p.occurrence)->source_path,"Wrong frame variant flags or files");
+        }
+        const auto expected=disabled?1u:pieces.size();
+        check(workspace::assembly_fem_source_candidates(ws,key).size()==expected,"Frame FEM eligibility mismatch");
+        double n=0.;
+        for(const auto& row:workspace::build_bom_rows_for_source(key,file,&ws))n+=row.quantity;
+        near(n,double(expected));
+    };
+    verify(id,false);verify(on,false);verify(off,true);verify(inherit,false);
+    check(kernel::body_calculation_count.load()==count,"Frame variant regenerated stock");
+    auto edited=doc(off);
+    edited.find_occurrence(other.occurrence_id)->name="Outside";
+    ws.open_assembly(off)->session.commit(std::move(edited));
+    verify(id,false);verify(on,false);verify(off,true);
+    auto values=workspace::family_table(ws,id);
+    check(values.instances.at(1).values.at("Piece")=="yes","Masked piece override was lost");
+    values.instances.at(1).values["Group"]="yes";
+    check(workspace::set_family_table(ws,id,values),"Frame activation did not commit");
+    verify(off,false);
+    check(workspace::step_document_history(ws,id,workspace::HistoryDirection::Undo),"Frame Family Undo");
+    verify(off,true);
+    check(workspace::step_document_history(ws,id,workspace::HistoryDirection::Redo),"Frame Family Redo");
+    verify(off,false);
+    check(workspace::step_document_history(ws,id,workspace::HistoryDirection::Undo),"Frame Family repeat Undo");
+    doc(id).save(file);
+    for(const auto& key:{on,off}){
+        const auto cold=workspace::read_family_assembly(nullptr,file,key,false);
+        check(cold.frames==base.frames&&cold.find_occurrence(manual)->suppressed&&
+              cold.find_occurrence(pieces.front().occurrence)->suppressed==(key==off),"Cold frame variant mismatch");
+        double n=0.;
+        for(const auto& row:workspace::build_bom_rows_for_source(key,file,nullptr))n+=row.quantity;
+        near(n,key==off?1.:double(pieces.size()));
+    }
+    auto invalid=doc(id);invalid.frames.clear();refused=false;
+    try{ws.open_assembly(id)->session.commit(std::move(invalid));}catch(const std::invalid_argument&){refused=true;}
+    check(refused&&doc(id).frames==base.frames,"Removed frame bound to a Family column");
+    std::cout<<"Whole frame variants, divided stock, manual suppression, FEM, BOM, Undo/Redo and reopen passed"<<std::endl;
+}
 void divided_frames(const std::filesystem::path& directory){
     using namespace workspace::frame;
     const auto src=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS/02-RHS/RHS-EN10219-2-020x010x002-L200.prtz");
@@ -131,6 +204,7 @@ void divided_frames(const std::filesystem::path& directory){
         check(frame.positions.size()==n+2&&next.components.size()==n+2&&frame.division->runs.size()==2,"Wrong stock count");
         if(first.empty()){
             first=frame.positions[0].occurrence;second=frame.positions[1].occurrence;arch=frame.positions[n].occurrence;
+            frame_family(next,directory/"frame-variants.asmz",engine);
         }
         check(frame.positions[0].occurrence==first&&frame.positions[n].occurrence==arch,"Frame head identity changed");
         if(length==6750.5)check(frame.positions[1].occurrence==second,"Existing tail identity changed");

@@ -19,7 +19,7 @@ struct FamilyInstance {
     bool operator==(const FamilyInstance&) const = default;
 };
 struct FamilyColumn {
-    std::string kind; // dimension, feature, body or component
+    std::string kind; // dimension, feature, body, component, position or frame
     std::string owner_id;
     std::string semantic_key;
     bool operator==(const FamilyColumn&) const = default;

@@ -26,6 +26,18 @@ The Assembly Tree's **Suppress** and **Restore** commands change the same occurr
 
 For divided stock, the checkbox controls every piece along the design member. The Tree can suppress a single piece. A partially checked box indicates a mix of active and suppressed pieces. The design member participates in the joint calculation while at least one piece remains active.
 
+## Whole-frame variants
+
+In the parent Assembly's **Family Table**, add a column and pick **Frame structure** in the Assembly Tree. Select the group row to control the complete frame. Picking a component still addresses one occurrence. The inspection eye shows the available member wires. Routes have their own rules and do not provide this group column.
+
+**No** suppresses every current member of that frame in this variant, including all divided pieces. **Yes** and an empty cell preserve each member's individual state. A **No** on the group takes precedence over a **Yes** on a component, regardless of column order. A Part used elsewhere in the Assembly remains independent. Edit a disabled frame in the parent. Before dissolving or deleting a bound frame, remove its Family Table column.
+
+The new Assembly family binding has kind `frame`, the persistent frame ID as owner and an empty semantic key. The group is resolved from current membership each time the row is evaluated. The column holds no file list, row numbers or copies of the Parts. Existing documents and factory library files require no conversion. Readers predating this binding cannot interpret a table that uses it.
+
+For Assembly FEM, select the sources in the evaluated variant. Check any study that refers to a removed source. Presence changes do not transfer forces, supports or contacts to a different member.
+
+The Windows regression uses a straight member and an arc divided into five pieces. An additional occurrence shares one of their source Parts outside the frame. With one piece manually suppressed, the enabled variant supplies five occurrences to the BOM and the FEM source selector. The disabled variant supplies only the independent occurrence. Reopening the saved Assembly, changing the group cell and stepping through Undo/Redo preserve the member identities. The GUI test selects the group in the Tree, checks the inspection eye and exercises both Cancel and OK. This checks FEM source selection only.
+
 ## Circular members
 
 A circular Sketch arc produces one Part. The section lies at half the signed sweep. Its local Z axis follows the oriented tangent and the radial direction points towards the centre of curvature. The two sides of the stock Feature revolve around a shared Sketch centreline. Each angle equals the corrected centre-line reach divided by the radius. End corrections are arc lengths in millimetres. The blank length is the nominal centre-line length, without a manufacturing allowance for bending. Display points have no role in determining the solid or its length.

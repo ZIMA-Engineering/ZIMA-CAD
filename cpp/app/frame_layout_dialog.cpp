@@ -18,6 +18,7 @@
 #include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QPointer>
@@ -2617,7 +2618,8 @@ void AssemblyWorkspaceWindow::dissolve_frame(const std::string& id){
         next.frame_copy_origins[p.occurrence]=p.master;
     assembly::dissolve_frame_sources(next,*frame);
     next.frames.erase(frame);
-    state->session.commit(std::move(next));
+    try {state->session.commit(std::move(next));}
+    catch(const std::exception& e){QMessageBox::warning(this,tr("Dissolve frame"),tr(e.what()));return;}
     preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
 }
 } // namespace zima::app

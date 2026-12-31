@@ -1009,6 +1009,18 @@ bool AssemblyWorkspaceWindow::accept_relation_dimension(const viewer::ViewerCand
     return true;
 }
 
+static auto family_dialog_references(const workspace::Workspace& live,const std::string& id) {
+    auto refs=workspace::family_references(live,id);
+    if(const auto* state=live.open_assembly(id)){
+        const auto& frames=state->session.document().frames;
+        for(auto& ref:refs)if(ref.binding.kind=="frame"){
+            const auto it=std::ranges::find(frames,ref.binding.owner_id,&assembly::FrameDefinition::id);
+            if(it!=frames.end())ref.owner_name=ref.name=QObject::tr("Frame structure %1").arg(int(it-frames.begin())+1).toStdString();
+        }
+    }
+    return refs;
+}
+
 void AssemblyWorkspaceWindow::edit_family_table() {
     edit_family_table_for_document(workspace_.active_document_id());
 }
@@ -1054,7 +1066,7 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     dialog->setProperty("familyDocumentId",QString::fromStdString(id));
     dialog->setProperty("familyInstancePath",QString::fromStdString(
         id==active_owner ? workspace_.active_occurrence_path() : std::string{}));
-    dialog->set_references(workspace::family_references(workspace_,id));
+    dialog->set_references(family_dialog_references(workspace_,id));
     dialog->setAttribute(Qt::WA_DeleteOnClose);properties_dialog_=dialog;
     const auto previous_dimensions=construction_dimension_object_id_;
     const auto previous_visibility=viewer_->reference_visible(viewer::ReferenceVisibility::Dimensions);
@@ -1118,7 +1130,19 @@ void AssemblyWorkspaceWindow::update_family_selection() {
     const auto mesh=workspace_.authoritative_viewer_mesh(document_id);
     for(const auto& binding:dialog->inspected_references()) {
         if(binding.kind=="dimension")highlights.insert({binding.owner_id,binding.semantic_key,prefix});
-        else if(binding.kind=="component"||binding.kind=="position") {
+        else if(binding.kind=="frame"){
+            const auto* state=workspace_.open_assembly(document_id);
+            if(!state)continue;
+            const auto& frames=state->session.document().frames;
+            const auto it=std::ranges::find(frames,binding.owner_id,&assembly::FrameDefinition::id);
+            if(it==frames.end())continue;
+            std::map<std::string,std::string> paths;
+            const auto parent=assembly::InstancePath::decode(prefix);
+            for(const auto& p:it->positions)
+                paths.emplace(assembly::InstancePath{}.child(p.occurrence).encoded(),parent.child(p.occurrence).encoded());
+            for(const auto& edge:mesh.edges)if(auto path=paths.find(edge.reference.instance_path);path!=paths.end())
+                highlights.insert({edge.reference.owner_id,edge.reference.semantic_key,path->second});
+        } else if(binding.kind=="component"||binding.kind=="position") {
             const auto path=assembly::InstancePath::decode(prefix).child(binding.owner_id).encoded();
             for(const auto& edge:mesh.edges)if(edge.reference.instance_path==assembly::InstancePath{}.child(binding.owner_id).encoded())highlights.insert({edge.reference.owner_id,edge.reference.semantic_key,path});
         } else for(const auto& edge:mesh.original_references.edges) {
@@ -1172,7 +1196,7 @@ bool AssemblyWorkspaceWindow::accept_family_reference(const viewer::ViewerCandid
         viewer_->set_reference_visibility(viewer::ReferenceVisibility::Dimensions,true);show_parameter_dimensions(owner);update_family_selection();return true;
     }
     const auto document_id=dialog->property("familyDocumentId").toString().toStdString();
-    const auto references=workspace::family_references(workspace_,document_id);
+    const auto references=family_dialog_references(workspace_,document_id);
     for(const auto& r:references)if(r.binding.owner_id==owner &&
         (candidate.kind==viewer::CandidateKind::Dimension?r.binding.kind=="dimension"&&r.binding.semantic_key==candidate.semantic_key:r.binding.kind!="dimension"&&r.binding.kind!="position")) {
         dialog->choose_reference(r);

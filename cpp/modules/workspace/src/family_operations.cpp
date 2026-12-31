@@ -399,6 +399,11 @@ void presence(document::PartDocument& doc,const FamilyColumn& binding,bool prese
     }
     throw std::invalid_argument("Invalid Part family presence reference.");
 }
+const assembly::FrameDefinition& bound_frame(const assembly::AssemblyDocument& doc,const std::string& id) {
+    const auto it=std::ranges::find(doc.frames,id,&assembly::FrameDefinition::id);
+    if(it==doc.frames.end()||it->route)throw std::invalid_argument("Remove the frame from the Family Table first.");
+    return *it;
+}
 void presence(assembly::AssemblyDocument& doc,const FamilyColumn& binding,bool present) {
     if(binding.kind=="component") {auto* c=doc.find_occurrence(binding.owner_id);if(!c)throw std::invalid_argument("Family component no longer exists.");c->suppressed=!present;return;}
     if(binding.kind=="feature")for(auto& cut:doc.cuts)if(cut.definition.id==binding.owner_id){cut.definition.suppressed=!present;return;}
@@ -456,7 +461,7 @@ template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const
         }
         if(!assign_dimension(doc,binding,native_number(value->second)))throw std::invalid_argument("Family dimension no longer exists.");
     }
-    for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension") {
+    for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension"&&binding.kind!="frame") {
         const auto value=row.values.find(name);
         if(value==row.values.end()||value->second.empty())continue;
         if(binding.kind=="position") {
@@ -466,6 +471,18 @@ template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const
                 assembly::recall_position(*component,value->second);
             } else throw std::invalid_argument("Invalid family column reference.");
         } else presence(doc,binding,value->second=="yes");
+    }
+    // Apply the frame mask last. Yes and inheritance keep the individual
+    // flags, including any component columns. No covers all current pieces.
+    for(const auto& [name,binding]:table.bindings)if(binding.kind=="frame") {
+        if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>) {
+            const auto& frame=bound_frame(doc,binding.owner_id);
+            const auto it=row.values.find(name);
+            if(it==row.values.end()||it->second!="no")continue;
+            std::set<std::string> pieces;
+            for(const auto& p:frame.positions)pieces.insert(p.occurrence);
+            for(auto& c:doc.components)if(pieces.contains(c.occurrence_id))c.suppressed=true;
+        } else throw std::invalid_argument("Invalid family column reference.");
     }
     doc.name=row.name;doc.family_table=document::serialize_family_table({});
     doc.user_parameters["name"]=row.name;doc.user_parameter_values["name"][""]=row.name;
@@ -615,6 +632,10 @@ std::vector<FamilyReference> family_references(const Workspace& live,const std::
     } else if(const auto* state=live.open_assembly(id)) {
         const auto& doc=state->session.document();
         for(const auto& c:doc.components)out.push_back({{"component",c.occurrence_id,{}},c.name,c.name,c.suppressed?"no":"yes"});
+        for(std::size_t i=0;i<doc.frames.size();++i)if(!doc.frames[i].route) {
+            const auto label="Frame "+std::to_string(i+1);
+            out.push_back({{"frame",doc.frames[i].id,{}},label,label,"yes"});
+        }
         for(const auto& c:doc.components)if(!c.positions.empty()) {
             FamilyReference ref{{"position",c.occurrence_id,"position"},c.name,c.name,{}};
             for(const auto& p:c.positions)ref.positions.emplace_back(p.id,p.name);
@@ -725,10 +746,32 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
     auto table=document::parse_family_table(base.family_table);
     auto row=std::ranges::find(table.instances,before.family.row_id,&document::FamilyInstance::id);
     if(row==table.instances.end())throw std::invalid_argument("Family variant no longer exists.");
+    // Never publish the disabled row's mask into the parent or its siblings.
+    // Editing another field in this variant must preserve the original flags.
+    std::set<std::string> masked;
+    if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>) {
+        for(const auto& [name,binding]:table.bindings)if(binding.kind=="frame") {
+            const auto& frame=bound_frame(next,binding.owner_id);
+            const auto cell=row->values.find(name);
+            if(cell==row->values.end()||cell->second!="no")continue;
+            if(frame!=bound_frame(before,binding.owner_id))
+                throw std::invalid_argument("Edit the suppressed frame in the parent assembly.");
+            for(const auto& p:frame.positions)masked.insert(p.occurrence);
+        }
+        if(!masked.empty()){
+            std::set<std::string> suppressed;
+            for(const auto& c:base.components)if(c.suppressed)suppressed.insert(c.occurrence_id);
+            for(auto& c:next.components)if(masked.contains(c.occurrence_id)){
+                if(!c.suppressed)throw std::invalid_argument("Edit the suppressed frame in the parent assembly.");
+                c.suppressed=suppressed.contains(c.occurrence_id);
+            }
+        }
+    }
     const auto old_values=catalog(before),new_values=catalog(next),base_values=catalog(base);
     std::vector<std::string> removed;
     bool restore_placement=false;
     for(const auto& [name,binding]:table.bindings) {
+        if(binding.kind=="frame"||(binding.kind=="component"&&masked.contains(binding.owner_id)))continue;
         const auto old=std::ranges::find_if(old_values,[&](const auto& r){return r.binding==binding;});
         const auto value=std::ranges::find_if(new_values,[&](const auto& r){return r.binding==binding;});
         const auto generic=std::ranges::find_if(base_values,[&](const auto& r){return r.binding==binding;});
@@ -960,6 +1003,9 @@ bool commit_family_assembly(Workspace& live,const std::string& id,assembly::Asse
     const auto owner=family_owner(live,id);
     const auto* source=std::as_const(live).open_assembly(id);const auto* parent=std::as_const(live).open_assembly(owner);
     if(!parent)throw std::invalid_argument("The owning family document is not open.");
+    if(owner==id&&candidate.frames.size()<parent->session.document().frames.size())
+        for(const auto& [name,binding]:document::parse_family_table(candidate.family_table).bindings)
+            if(binding.kind=="frame")bound_frame(candidate,binding.owner_id);
     if(owner==id&&parent->session.document().family.evaluated.empty())return false;
     FamilyTransaction transaction(live);
     auto base=owner==id?candidate:merge_member(parent->session.document(),source->session.document(),candidate);

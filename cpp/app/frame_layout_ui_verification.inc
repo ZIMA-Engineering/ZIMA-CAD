@@ -222,7 +222,59 @@
                     check(session.undo()&&session.document().frames.at(0)==full&&
                           session.undo()&&session.document().frames.at(0)==equal&&
                           session.redo()&&session.document().frames.at(0)==full,"Frame division Undo/Redo");
-                    std::cout<<"Straight and circular frame division, edit, Cancel, unchanged OK, persistence and Undo/Redo passed"<<std::endl;
+                    // Pick the actual group. One presence column must cover
+                    // both design members and all five manufactured pieces.
+                    const auto revision=session.data_generation();
+                    const auto frame_name=window.tr("Frame structure %1").arg(1);
+                    for(bool save:{false,true}){
+                        document::FamilyTable draft;
+                        draft.instances={{"A",{}},{"B",{}}};
+                        window.edit_family_table_for_document(session.document().document_id,draft);flush();
+                        auto* family=dynamic_cast<FamilyTableDialog*>(window.properties_dialog_);
+                        check(family,"Family dialog unavailable for a frame");
+                        auto* grid=family->findChild<QTableWidget*>("familyTableTable");
+                        window.tree_->clearSelection();flush();
+                        tree_pick(full.id,"assembly-frame");
+                        check(grid&&grid->columnCount()==6&&grid->item(0,4)&&grid->item(0,4)->text()==frame_name,
+                              "Family Tree pick did not bind the whole frame");
+                        for(bool inspect:{true,false}){
+                            auto* eye=grid->cellWidget(0,5)->findChild<QAbstractButton*>();
+                            check(eye&&eye->isEnabled(),"Frame inspection unavailable");
+                            eye->click();flush();
+                            const auto refs=family->inspected_references();
+                            check(inspect?(refs.size()==1&&refs.front()==document::FamilyColumn{"frame",full.id,{}}):refs.empty(),
+                                  "Group inspection lost the frame identity");
+                        }
+                        for(int row:{1,2}){
+                            auto* choice=qobject_cast<QComboBox*>(grid->cellWidget(row,4));
+                            check(choice&&choice->count()==3,"Missing frame presence choices");
+                            choice->setCurrentIndex(choice->findData(row==1?"yes":"no"));
+                        }
+                        flush();
+                        check(family->grab().save(QString::fromStdWString((directory/"frame-family.png").wstring())),
+                              "Frame Family dialog capture failed");
+                        if(!save){
+                            family->reject();flush();
+                            check(session.data_generation()==revision,"Cancelled frame binding committed");
+                        }else{
+                            family->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+                            const auto table=document::parse_family_table(session.document().family_table);
+                            check(table.columns.size()==1&&table.bindings.begin()->second==document::FamilyColumn{"frame",full.id,{}}&&
+                                  table.instances.size()==2&&table.instances[1].values.at(table.columns.front())=="no",
+                                  "Group presence not saved by OK");
+                        }
+                    }
+                    const auto parent=session.document().document_id;
+                    for(const auto& row:{"B","A"}){
+                        const auto key=workspace::open_family_instance(window.workspace_,window.kernel_,parent,row,false);
+                        const auto& variant=window.workspace_.open_assembly(key)->session.document();
+                        check(variant.frames.at(0)==full&&variant.components.size()==5,"Lost divided frame in variant");
+                        for(const auto& p:full.positions){
+                            const auto* c=variant.find_occurrence(p.occurrence);
+                            check(c&&c->suppressed==(row[0]=='B'),"Incorrect presence from group column");
+                        }
+                    }
+                    std::cout<<"Straight and circular frame division, edit, Cancel, unchanged OK, persistence, Undo/Redo and Family Table passed"<<std::endl;
                     return 0;
                 }
                 if(!route){
@@ -959,6 +1011,8 @@
                 }
                 for(const char* label:{"Arc %1","Tangent joint",
                         "Aktivní","Suppressed","Suppress or restore this member in the assembly tree. For a divided member this affects all pieces.",
+                        "Frame structure %1","Remove the frame from the Family Table first.","Edit the suppressed frame in the parent assembly.",
+                        "Select a component or dimension, or select a whole frame in the assembly tree. No suppresses all its members. Yes preserves individual settings.",
                         "Up to nearest face",
                         "Ends with a matching face: %1",
                         "Copy distances to perpendicular faces of other frames at both ends. Run again after moving the frames.",
