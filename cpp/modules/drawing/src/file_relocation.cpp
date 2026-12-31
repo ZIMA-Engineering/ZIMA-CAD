@@ -10,7 +10,7 @@ void collect_file_relocation_edits(DrawingDocument& value, document::FileRelocat
         for (auto& view : sheet.views)
             edits.source_reference(view.source_document_id, view.source_path, owning_file);
         for (auto& row : sheet.bom_rows)
-            edits.source_reference(row.source_document_id, row.source_path, owning_file, &row.file_stem);
+            edits.source_reference(row.source_document_id, row.source_path, owning_file, &row.file_stem, &row.designation);
     }
 }
 } // namespace zima::drawing

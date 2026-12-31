@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/workspace/routing.hpp>
+#include <zima/workspace/frame_part_output.hpp>
 #include <zima/workspace/component_set.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/appearance_operations.hpp>
@@ -85,10 +86,11 @@ inline assembly::ComponentPlacement elbow_placement(const assembly::FramePositio
 }
 
 inline assembly::PartOccurrence make_route_fitting(const kernel::OcctKernel& engine,const document::PartDocument& stock,
-        const std::filesystem::path& source,const std::filesystem::path& path,const assembly::FramePosition& p){
+        const std::filesystem::path& source,const std::filesystem::path& path,const assembly::FramePosition& p,
+        MemberUpdate* edit=nullptr){
     using namespace document;
     using namespace kernel::sheet_material;
-    auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
+    auto part=PartDocument::from_serialized(stock.serialized({},{edit?edit->id:kernel::make_stable_id(),source,path}));
     const auto table=parse_family_table(part.family_table);
     const auto row=std::ranges::find(table.instances,p.section.substr(p.section.find(' ')+1),&FamilyInstance::name);
     const bool elbow=p.arc.sweep!=0;
@@ -120,12 +122,6 @@ inline assembly::PartOccurrence make_route_fitting(const kernel::OcctKernel& eng
         const auto dn=sub(f->outward,i?Point{0,-s,c}:Point{0,0,-1});
         if(dot(dp,dp)>truss::tolerance_mm*truss::tolerance_mm||dot(dn,dn)>1.e-16)invalid_seat();
     }
-    part.save(path,result);
-    solid.body_boundaries.clear();solid.body_inputs.clear();
-    auto item=assembly::AssemblyDocument::create_part_occurrence(path_to_utf8(path.filename()),part.document_id,path,std::move(solid));
-    item.source_name=part.name;
-    assembly::capture_part_mass(item,part);
-    item.body_color=part.body_color;item.appearance=part_appearance(part);item.face_colors=part.face_colors;
-    return item;
+    return finish_member(path,std::move(part),std::move(result),edit);
 }
 } // namespace zima::workspace::frame

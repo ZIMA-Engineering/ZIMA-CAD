@@ -6,6 +6,7 @@
 #include <zima/document/file_relocation.hpp>
 #include <zima/drawing/drawing_document.hpp>
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -42,7 +43,16 @@ struct PartState {
     // Promoting a hydrated source to a tab transfers ownership, not its inputs.
     // An untouched tab may transfer the same packet back on close.
     std::optional<NativeSourceCheckpoint> native_source_checkpoint;
-
+    // Only revisions authored together with the owning frame may be rebuilt
+    // again before Save. Ordinary Part edits retain the existing write guard.
+    struct FrameEdits {
+        std::string owner, disk_stamp;
+        std::vector<std::uint64_t> revisions;
+    };
+    std::optional<FrameEdits> frame_edits;
+    bool generated_revision() const {
+        return frame_edits && std::ranges::find(frame_edits->revisions,session.revision())!=frame_edits->revisions.end();
+    }
 };
 
 struct AssemblyState {

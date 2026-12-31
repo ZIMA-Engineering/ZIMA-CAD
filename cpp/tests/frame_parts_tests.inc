@@ -104,6 +104,23 @@ void frame_family(assembly::AssemblyDocument base,const std::filesystem::path& f
     check(refused&&doc(id).frames==base.frames,"Removed frame bound to a Family column");
     std::cout<<"Whole frame variants, divided stock, manual suppression, FEM, BOM, Undo/Redo and reopen passed"<<std::endl;
 }
+// Exercise the same linked document publication as the desktop. Reading the
+// Part directly from disk before Save must still return its previous shape.
+void save_frame_output(assembly::AssemblyDocument& doc,const std::filesystem::path& file,
+        workspace::frame::Output& output){
+    if(output.updates.empty()){output.committed=true;return;}
+    workspace::Workspace live;
+    const auto id=doc.document_id;
+    live.add_assembly(doc,file);
+    output.commit(live,*live.open_assembly(id),doc);
+    const auto saved=workspace::prepare_document_save(live,id,file).write();
+    check(workspace::complete_document_save(live,saved),"Generated Part save did not complete");
+    doc=live.open_assembly(id)->session.document();
+    for(const auto& frame:doc.frames)for(const auto& p:frame.positions)
+        check(p.source_stamp==workspace::frame::source_stamp(doc.find_occurrence(p.occurrence)->source_path),
+            "Saved frame checkpoint stale");
+}
+
 void divided_frames(const std::filesystem::path& directory){
     using namespace workspace::frame;
     const auto src=std::filesystem::absolute("config/lib/02-ENGINEERING-TABLES/15-SEMI-FINISHED/16-HOLLOW-SECTIONS/02-RHS/RHS-EN10219-2-020x010x002-L200.prtz");
@@ -143,9 +160,9 @@ void divided_frames(const std::filesystem::path& directory){
             Output update;
             check(refresh_frame(live,file,engine,doc,doc.frames.front(),sources,[&]()->const StockPaths&{return paths;},update),
                 "Tree change ignored during frame regeneration");
-            check(update.created.size()==1&&doc.find_occurrence(rail)->source_path==rail_path&&
+            check(update.created.empty()&&update.updates.size()==1&&doc.find_occurrence(rail)->source_path==rail_path&&
                 doc.find_occurrence(rail)->suppressed==off,"Suppression regenerated the wrong stock");
-            update.committed=true;
+            save_frame_output(doc,file,update);
             const auto part=document::PartDocument::load(doc.find_occurrence(post)->source_path);
             near(std::stod(part.user_parameters.at("L")),off?300.:290.);
             near(assembly::physical_values(doc).at("model.mass"),initial*(off?300./490.:1.));
@@ -198,7 +215,7 @@ void divided_frames(const std::filesystem::path& directory){
             }
             check(changed,"Split did not follow edited sketch");
         }
-        output.committed=true;
+        save_frame_output(next,file,output);
         const auto& frame=next.frames.at(0);
         const auto n=std::size_t(std::ceil(length/6000.));
         check(frame.positions.size()==n+2&&next.components.size()==n+2&&frame.division->runs.size()==2,"Wrong stock count");
@@ -580,6 +597,16 @@ void member_parts(const std::filesystem::path& directory){
         prepare_members(live,file,engine,doc,frame,paths,members,out);out.committed=true;
         doc.save(file);
         const auto source=doc.components.front().source_path;
+        check(source==dir/"frame-R01-Profile-01.prtz"&&out.created.size()==1,"Shared stock was not beside the Assembly");
+        {
+            Output collision;
+            const auto occupied=source_stamp(source);
+            const auto other=collision.next(file,1,1);
+            check(other==dir/"frame-R01-Profile-01-02.prtz"&&source_stamp(source)==occupied,
+                "Name collision overwrote existing stock");
+            check(collision.next(file,2,1)==dir/"frame-R02-Profile-01.prtz","Frame number lost");
+        }
+        check(!std::filesystem::exists(dir/"frame-R01-Profile-01-02.prtz"),"Aborted frame left a file");
         std::vector<kernel::BodyResult> boundaries;
         auto part=document::PartDocument::load(source,&boundaries);
         const auto id=part.document_id;
@@ -604,9 +631,45 @@ void member_parts(const std::filesystem::path& directory){
             Output updated;
             prepare_members(live,file,engine,changed,edited,paths,longer,updated);
             const auto path=changed.components[0].source_path;
-            check(path!=renamed&&path.filename()==renamed.filename()&&changed.components[1].source_path==path&&
-                document::PartDocument::load(path).name=="Příčka-01"&&source_stamp(renamed)==frame.positions[0].source_stamp,
-                "Rebuilding a renamed profile lost its name or changed its previous file");
+            check(path==renamed&&changed.components[1].source_path==path&&changed.components[0].source_document_id==id&&
+                updated.created.empty()&&updated.updates.size()==1&&source_stamp(renamed)==frame.positions[0].source_stamp,
+                "Rebuilding a renamed profile lost its identity or changed the saved file");
+            auto edited_live=live;
+            const auto owner=doc.document_id;
+            updated.commit(edited_live,*edited_live.open_assembly(owner),changed);
+            auto length=[&]{return std::stod(edited_live.open_part(id)->session.document().user_parameters.at("L"));};
+            near(length(),202.);
+            check(edited_live.open_part(id)->session.document().name=="Příčka-01"&&
+                workspace::step_document_history(edited_live,owner,workspace::HistoryDirection::Undo),"Linked Part Undo failed");
+            near(length(),200.);
+            check(workspace::step_document_history(edited_live,id,workspace::HistoryDirection::Redo),"Linked Part Redo failed");
+            near(length(),202.);
+            check(source_stamp(renamed)==frame.positions[0].source_stamp,"Unsaved edit overwrote source");
+            auto save_linked=[&](double expected){
+                auto job=workspace::prepare_document_save(edited_live,owner,file);
+                check(workspace::complete_document_save(edited_live,job.write()),"Linked save failed");
+                auto reopened=assembly::AssemblyDocument::load(file);
+                const auto disk=document::PartDocument::load(renamed);
+                near(std::stod(disk.user_parameters.at("L")),expected);
+                check(disk.document_id==id&&disk.name=="Příčka-01"&&
+                    reopened.frames==edited_live.open_assembly(owner)->session.document().frames,
+                    "Linked save changed identity or left stale frame stamps");
+                for(const auto& p:reopened.frames.front().positions){
+                    const auto* c=reopened.find_occurrence(p.occurrence);
+                    check(c&&c->source_path==renamed&&c->source_document_id==id&&p.source_stamp==source_stamp(renamed),
+                        "Part checkpoint differed between shared positions");
+                }
+            };
+            save_linked(202.);
+            check(workspace::step_document_history(edited_live,owner,workspace::HistoryDirection::Undo),"Post-save Undo failed");
+            near(length(),200.);
+            save_linked(200.);
+            check(workspace::step_document_history(edited_live,owner,workspace::HistoryDirection::Redo),"Post-save Redo failed");
+            near(length(),202.);
+            check(workspace::step_document_history(edited_live,owner,workspace::HistoryDirection::Undo),"Cannot restore original length");
+            live=std::move(edited_live);
+            rest=assembly::AssemblyDocument::load(file);
+            frame=rest.frames.front();
         }
         frame.positions[1].height_offset_mm=1.;
         members[1].midpoint.z=1.;

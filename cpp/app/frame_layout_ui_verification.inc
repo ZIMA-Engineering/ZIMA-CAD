@@ -36,6 +36,19 @@
             check(window.open_document_path(QString::fromStdWString(file.wstring())),"Cannot open frame example");flush();
             auto* owner=window.workspace_.open_assembly(window.workspace_.active_document_id());
             check(owner,"Assembly unavailable");
+            // A linked edit can load another source into the workspace. Resolve
+            // the owner anew and use the same multi-document history as the UI.
+            struct FrameSession {
+                workspace::Workspace& live;
+                std::string id;
+                assembly::AssemblySession& get() const{return live.open_assembly(id)->session;}
+                const assembly::AssemblyDocument& document() const{return get().document();}
+                std::uint64_t revision() const{return get().revision();}
+                std::uint64_t data_generation() const{return get().data_generation();}
+                void commit(assembly::AssemblyDocument doc) const{get().commit(std::move(doc));}
+                bool undo() const{return workspace::step_document_history(live,id,workspace::HistoryDirection::Undo);}
+                bool redo() const{return workspace::step_document_history(live,id,workspace::HistoryDirection::Redo);}
+            };
             const auto tree_suppression=[&](const std::string& id,bool suppress){
                 bool chosen=false;
                 QString failure;
@@ -57,7 +70,7 @@
                 window.show_component_context_menu(assembly::InstancePath{{id}}.encoded(),window.mapToGlobal(QPoint(90,200)));
                 flush();drive.stop();
                 if(!failure.isEmpty())throw std::runtime_error(failure.toStdString());
-                const auto* part=owner->session.document().find_occurrence(id);
+                const auto* part=window.workspace_.open_assembly(assembly_doc.document_id)->session.document().find_occurrence(id);
                 check(chosen&&part&&part->suppressed==suppress,"Tree suppression failed");
             };
             const auto check_branch=[&](QDialog* dialog,int row,Qt::CheckState expected,bool toggle){
@@ -152,7 +165,7 @@
                 check(dialog->isEnabled()&&whole->currentText()==(rhs?"RHS 50×20×1.5":"SHS 40×40×3"),"Explicit section selection failed");
             };
             // Exercise the real Assembly tree, not the dialog's network tree.
-            if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")){
+            if(!qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")&&!qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_FILES")){
                 const auto before=owner->session.revision();
                 const bool route=qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT");
                 const auto start_filter=view->selection_filter();
@@ -197,7 +210,7 @@
                     };
                     choose40(d);d->findChild<QPushButton*>("frameAssignAll")->click();flush();
                     choose(0,1);accept();
-                    auto& session=owner->session;
+                    FrameSession session{window.workspace_,assembly_doc.document_id};
                     const auto equal=session.document().frames.at(0);
                     check(equal.division&&equal.division->equal&&equal.division->runs.size()==2&&
                         equal.positions.size()==5&&session.document().components.size()==5,"Wrong equal cut count");
@@ -241,6 +254,9 @@
                     check(session.undo()&&session.document().frames.at(0)==full&&
                           session.undo()&&session.document().frames.at(0)==equal&&
                           session.redo()&&session.document().frames.at(0)==full,"Frame division Undo/Redo");
+                    // Finish the history action as the desktop does before
+                    // measuring the next command's effect on the document.
+                    window.refresh_tabs();window.refresh_scene();flush();
                     // Pick the actual group. One presence column must cover
                     // both design members and all five manufactured pieces.
                     const auto revision=session.data_generation();
@@ -358,7 +374,7 @@
                 if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_FEATURE"))return 0;
             }
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_ROUTE_LAYOUT")){
-                auto& session=owner->session;
+                FrameSession session{window.workspace_,assembly_doc.document_id};
                 auto mixed=session.document();
                 auto path=assembly::AssemblyDocument::create_construction(document::ConstructionKind::Curve3D);
                 for(const auto point:{kernel::Vec3{200,0,0},kernel::Vec3{200,200,0}}){
@@ -908,7 +924,7 @@
                         }
                     }
                     editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-                    auto& session=window.workspace_.open_assembly(root)->session;
+                    FrameSession session{window.workspace_,root};
                     check(session.document().frames.size()==1&&!session.document().frames.front().unresolved,"V frame did not calculate");
                     const auto saved=session.document().frames.front();
                     if(!roll.isEmpty()){
@@ -1325,9 +1341,9 @@
                 field->setValue(value);flush();
             };
             const auto first_failure=[&](QDialog* editor){
-                const auto before=owner->session.revision();
+                const auto before=window.workspace_.open_assembly(assembly_doc.document_id)->session.revision();
                 editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();flush();
-                check(owner->session.revision()==before&&editor->isVisible(),"First failure closed or committed");
+                check(window.workspace_.open_assembly(assembly_doc.document_id)->session.revision()==before&&editor->isVisible(),"First failure closed or committed");
             };
             const auto red_frame=[&]{
                 for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
@@ -1342,7 +1358,7 @@
             staged=open_frame({});pick_both();offset_first(staged,-900.);first_failure(staged);
             const auto failed_calls=kernel::body_calculation_count.load();
             save_frame(staged);
-            auto& trial=owner->session;
+            FrameSession trial{window.workspace_,assembly_doc.document_id};
             check(trial.document().frames.size()==1&&trial.document().components.empty()&&red_frame()&&
                 trial.document().frames.front().unresolved&&kernel::body_calculation_count.load()==failed_calls,
                 "Failed retry created material, recalculated or lost its error");
@@ -1412,7 +1428,7 @@
             dialog->findChild<QPushButton*>("frameFind")->click();
             dialog->findChild<QPushButton*>("frameUse")->click();
             save_frame(dialog);
-            auto& session=owner->session;
+            FrameSession session{window.workspace_,assembly_doc.document_id};
             check(session.document().frames.size()==1&&session.document().components.size()==4,"Four frame occurrences expected");
             auto frame=session.document().frames.front();
             check(frame.positions.size()==4&&frame.positions[1].master==frame.positions[0].occurrence,"Lost master identity");
@@ -1434,6 +1450,72 @@
                 check(groups==int(grouped)&&occurrences==4,"Lost or duplicate frame rows");
             };
             check_frame_tree(true);
+            if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_FILES")) {
+                const auto top=assembly_doc.document_id;
+                const auto original=session.document().components.front();
+                const auto part_id=original.source_document_id;
+                const auto copy=frame.positions[1].occurrence;
+                check(original.source_path.parent_path()==file.parent_path(),"Frame file in a subdirectory");
+                session.document().save(file);
+                const auto member_action=[&](const std::string& id,const QString& name){
+                    auto* tree=window.tree_;
+                    QTreeWidgetItem* row=nullptr;
+                    for(QTreeWidgetItemIterator it(tree);*it;++it)
+                        if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"&&
+                           (*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+                    check(row,"Missing grouped member");
+                    for(auto* p=row->parent();p;p=p->parent())p->setExpanded(true);
+                    tree->scrollToItem(row);const auto point=tree->visualItemRect(row).center();
+                    bool chosen=false;
+                    QTimer timer;timer.setInterval(10);
+                    QObject::connect(&timer,&QTimer::timeout,[&]{
+                        auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                        if(!menu||chosen)return;
+                        for(auto* a:menu->actions())if(a->objectName()==name&&a->isEnabled()){
+                            chosen=true;menu->setActiveAction(a);
+                            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                            QApplication::sendEvent(menu,&enter);return;
+                        }
+                        menu->close();
+                    });
+                    timer.start();tree->customContextMenuRequested(point);timer.stop();flush();
+                    check(chosen,"Missing grouped member file action");
+                };
+                const auto entered=QString("PŘÍČKA-")+QString::fromStdString(part_id).left(16)+".prtz";
+                const auto name=window.application_settings_.document_naming.normalize(entered);
+                for(bool cancel:{true,false}){
+                    member_action(copy,"renameComponentSourceAction");
+                    auto* rename=window.findChild<QDialog*>("renameDocumentDialog");
+                    check(rename&&rename->isVisible(),"No file rename for a shared frame member");
+                    auto* field=rename->findChild<QLineEdit*>("renameDocumentName");
+                    check(field&&field->text()==QString::fromStdWString(original.source_path.filename().wstring()),"Wrong source");
+                    field->setText(entered);
+                    rename->findChild<QDialogButtonBox*>()->button(cancel?QDialogButtonBox::Cancel:QDialogButtonBox::Ok)->click();
+                    flush();
+                    check(window.workspace_.displayed_document_id()==top&&std::filesystem::exists(original.source_path)==cancel,
+                        "Rename changed context or failed to move the file");
+                }
+                const auto target=session.document().find_occurrence(copy)->source_path;
+                const auto saved=assembly::AssemblyDocument::load(file);
+                check(target.parent_path()==file.parent_path()&&QString::fromStdWString(target.filename().wstring())==name,
+                    "Rename did not follow the configured naming rules");
+                check(saved.find_occurrence(copy)->source_path==target&&saved.find_occurrence(original.occurrence_id)->source_path==target&&
+                    document::PartDocument::load(target).document_id==part_id,"Renaming a shared member lost the disk link");
+                int labels=0;
+                for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+                    if((*it)->data(0,Qt::UserRole+3)=="part-occurrence"&&(*it)->text(0).startsWith(name,Qt::CaseInsensitive))++labels;
+                check(labels==2,"Tree did not refresh all names");
+                window.dissolve_frame(frame.id);flush();
+                check(session.document().frames.empty()&&session.document().find_occurrence(copy)->source_path==target&&
+                    session.document().find_occurrence(original.occurrence_id)->source_document_id==part_id&&session.undo(),
+                    "Dissolve copied or replaced a shared file");
+                window.refresh_scene();flush();
+                member_action(original.occurrence_id,"openComponentSourceAction");
+                check(window.workspace_.displayed_document_id()==part_id&&window.workspace_.open_part(part_id)->path==target,
+                    "Open from the frame Tree lost the renamed source");
+                std::cout<<"Shared Part Tree Rename, Cancel, dissolve, Undo and Open passed\n";
+                return 0;
+            }
             if(qEnvironmentVariableIsSet("ZIMA_VERIFY_FRAME_COPIES")) {
                 auto current=[&]() -> auto& {return window.workspace_.open_assembly(assembly_doc.document_id)->session;};
                 auto pick_row=[&](const std::string& id) {
@@ -2088,16 +2170,16 @@
                 doc.frames.back().positions[0].segment="removed-source";
                 broken.commit(std::move(doc));
                 const auto before_failure=broken.revision();
-                const auto output_dirs=[&]{
-                    return QDir(QString::fromStdWString(directory.wstring())).entryList({"Frame-*"},QDir::Dirs,QDir::Name);
+                const auto output_files=[&]{
+                    return QDir(QString::fromStdWString(directory.wstring())).entryList({"*.prtz","Frame-*"},QDir::Files|QDir::Dirs,QDir::Name);
                 };
-                const auto created=output_dirs();
+                const auto created=output_files();
                 bool failed=false;
                 try{regenerate_with_frames(invalid,window.kernel_,fixture.document_id,{},window.application_settings_.file_manager);}
                 catch(const std::exception& e){failed=std::string_view(e.what()).starts_with("Missing sketch geometry.");}
                 const auto& retained=invalid.open_assembly(fixture.document_id)->session;
                 check(failed&&retained.revision()==before_failure&&retained.document().frames.front()==plan&&
-                    output_dirs()==created,"Failed regeneration partially published a frame");
+                    output_files()==created,"Failed regeneration partially published a frame");
             }
             QElapsedTimer timer;timer.start();
             window.regenerate_active_document();flush();
@@ -2105,13 +2187,14 @@
             const auto regenerated=current_layout().document().frames.front();
             const auto& updated=regenerated.positions.front();
             const auto* changed_part=current_layout().document().find_occurrence(member.occurrence);
-            check(changed_part&&changed_part->source_path!=old_file&&std::filesystem::exists(old_file)&&
+            check(changed_part&&changed_part->source_path==old_file&&std::filesystem::exists(old_file)&&
                 updated.occurrence==member.occurrence&&updated.section==member.section&&updated.height_offset_mm==20.&&
                 std::abs(updated.last.y-540.)<1.e-7&&std::abs(updated.reach[0]-260.)<1.e-7&&
                 std::abs(changed_part->placement.z-20.)<1.e-7&&current_layout().document().frames.back()==posts,
                 "Explicit regeneration missed the unsaved Skeleton, position or height");
             const auto actual_file=changed_part->source_path;
-            const auto generated_part=document::PartDocument::load(actual_file);
+            const auto actual_id=changed_part->source_document_id;
+            const auto generated_part=window.workspace_.open_part(actual_id)->session.document();
             check(generated_part.history.at(0).feature.sides[0].length==260.&&generated_part.history.at(0).feature.sides[1].length==260.,
                 "Regeneration only updated the preview");
             const auto refreshed=directory/"regenerated.asmz";
@@ -2119,9 +2202,11 @@
             const auto reloaded=assembly::AssemblyDocument::load(refreshed);
             check(reloaded.frames.front()==regenerated&&reloaded.frames.back()==posts&&
                 std::abs(reloaded.find_occurrence(member.occurrence)->placement.z-20.)<1.e-7,"Regenerated frame lost on reopen");
-            check(current_layout().undo()&&current_layout().document().frames.front()==plan&&
+            FrameSession linked{window.workspace_,fixture.document_id};
+            check(linked.undo()&&current_layout().document().frames.front()==plan&&
                 current_layout().document().find_occurrence(member.occurrence)->source_path==old_file&&
-                current_layout().redo()&&current_layout().document().frames.front()==regenerated,
+                linked.redo()&&current_layout().document().frames.front()==regenerated&&
+                current_layout().document().find_occurrence(member.occurrence)->source_document_id==actual_id,
                 "Frame regeneration Undo/Redo failed");
             const auto steady=current_layout().revision();
             timer.restart();window.regenerate_active_document();flush();
@@ -2267,11 +2352,25 @@
             profile_sketch.arcs.at(0).radius=250.;
             arch_session().commit(std::move(expanded));
             window.regenerate_active_document();flush();
-            verify_arch(250.);
             const auto expanded_arch=arch_session().document().frames.at(0);
-            check(expanded_arch.positions.at(2).occurrence==original_arch.positions.at(2).occurrence&&
-                arch_session().undo()&&arch_session().document().frames.front()==original_arch&&
-                arch_session().redo()&&arch_session().document().frames.front()==expanded_arch,"Arch regeneration lost its identity");
+            FrameSession arch_history{window.workspace_,arch.document_id};
+            const auto beam_id=original_arch.positions.at(2).occurrence;
+            const auto rail_file=arch_session().document().find_occurrence(beam_id)->source_path;
+            const auto rail_id=arch_session().document().find_occurrence(beam_id)->source_document_id;
+            check(expanded_arch.positions.at(2).occurrence==beam_id&&
+                arch_history.undo()&&arch_session().document().frames.front()==original_arch&&
+                arch_session().document().find_occurrence(beam_id)->source_path==rail_file&&
+                arch_session().document().find_occurrence(beam_id)->source_document_id==rail_id&&
+                arch_history.redo()&&arch_session().document().frames.front()==expanded_arch,"Arch regeneration lost its identity");
+            // The volume and revolution checks below read the actual saved
+            // member. Until Assembly Save its file must contain the old arc.
+            check(workspace::frame::source_stamp(rail_file)==original_arch.positions.at(2).source_stamp,
+                "Regeneration overwrote the saved arch");
+            auto job=workspace::prepare_document_save(window.workspace_,arch.document_id,arch_file);
+            check(workspace::complete_document_save(window.workspace_,job.write())&&
+                assembly::AssemblyDocument::load(arch_file).frames.front()==arch_session().document().frames.front(),
+                "Saving the regenerated arch lost its member changes");
+            verify_arch(250.);
             std::cout<<"Curved frame: circular pick, tangent legs, corrections, volume, save, regeneration and undo passed\n";
             std::cout<<"Frame preview, matching, corrections, persistence, changes, undo, dissolve and translations passed\n";
             return 0;

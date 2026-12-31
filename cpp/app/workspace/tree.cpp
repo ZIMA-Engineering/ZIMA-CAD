@@ -105,7 +105,7 @@ void AssemblyWorkspaceWindow::populate_sketch_tree(
     tree_->headerItem()->setIcon(0, resource_icon("sketch"));
     if(sketch.drawing_template) {
         const auto* part=workspace_.open_part(workspace_.active_document_id());
-        tree_->setHeaderLabels({QString::fromStdString(part->path.empty()?part->session.document().name:part->path.filename().string())});
+        tree_->setHeaderLabels({QString::fromStdString(part->path.empty()?part->session.document().name:document::path_to_utf8(part->path.filename()))});
         tree_->headerItem()->setIcon(0,resource_icon(sketch.drawing_template->kind=="title_block"?"title-block":"drawing-format"));
         for(const auto& region:sketch.drawing_template->repeat_regions) {
             auto* item=new QTreeWidgetItem(tree_,{tr("Oblast kusovníku")});item->setIcon(0,resource_icon("bom-region"));

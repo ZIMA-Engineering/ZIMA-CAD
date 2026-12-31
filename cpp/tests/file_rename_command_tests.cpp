@@ -59,6 +59,9 @@ struct Fixture {
         drawing.sheets.front().views.push_back(drawing::DrawingDocument::create_view(part.document_id, source, boundaries.back().mesh));
         drawing::BomRow row; row.item_number = 1; row.source_document_id = part.document_id;
         row.source_path = source; row.name = "saved row"; row.file_stem = document::path_to_utf8(source.stem());
+        row.designation = part.document_id + "|" + document::path_to_utf8(source);
+        drawing.sheets.front().bom_rows.push_back(row);
+        row.item_number = 2; row.designation = "Original drawing designation";
         drawing.sheets.front().bom_rows.push_back(row); drawing.save(companion);
         for (const auto& file : {source, companion, assembly_file, closed_file}) original[file] = read(file);
         live.add_part(part, boundaries, source); live.add_assembly(group, assembly_file); live.add_drawing(drawing, companion);
@@ -136,6 +139,8 @@ int main() {
                 assembly::AssemblyDocument::load(new_group,{},false).components[1].source_path==f.target &&
                 drawing.source_path==f.target && drawing.sheets[0].views[0].source_path==f.target &&
                 drawing.sheets[0].bom_rows[0].source_path==f.target &&
+                drawing.sheets[0].bom_rows[0].designation==part.document_id+"|"+document::path_to_utf8(f.target) &&
+                drawing.sheets[0].bom_rows[1].designation=="Original drawing designation" &&
                 read(archive)==f.original.at(f.source),"Batch did not preserve saved relationships");
             auto* active=f.live.open_part(part.document_id);
             require(active->path==f.target && active->session.redo() &&
@@ -249,6 +254,8 @@ int main() {
                     open_group->session.document().components[0].source_path == fixture.target &&
                     open_drawing->is_dirty() && open_drawing->path == fixture.renamed_companion &&
                     open_drawing->document().sheets.front().bom_rows[0].name == "live row" &&
+                    open_drawing->document().sheets.front().bom_rows[0].designation == part.document_id+"|"+document::path_to_utf8(fixture.target) &&
+                    open_drawing->document().sheets.front().bom_rows[1].designation == "Original drawing designation" &&
                     open_drawing->document().sheets.front().bom_rows[0].source_path == fixture.target,
                     "Rename saved/lost live Assembly/Drawing changes");
                 const auto saved_part = document::PartDocument::load(fixture.target);

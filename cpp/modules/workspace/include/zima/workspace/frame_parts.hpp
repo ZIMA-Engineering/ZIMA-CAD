@@ -16,6 +16,7 @@
 #include <zima/kernel/feature_side_identity.hpp>
 #include <nlohmann/json.hpp>
 #include <zima/workspace/frame_source_stamp.hpp>
+#include <zima/workspace/frame_part_output.hpp>
 #include <cmath>
 #include <numbers>
 #include <sstream>
@@ -339,7 +340,7 @@ inline assembly::ComponentPlacement spline_placement(const truss::RouteSpline& s
 
 inline assembly::PartOccurrence make_spline_member(const kernel::OcctKernel& engine,
         document::PartDocument stock,const fs::path& path,const assembly::FramePosition& p,
-        const truss::RouteSpline& spline){
+        const truss::RouteSpline& spline,MemberUpdate* edit=nullptr){
     using namespace document;
     const auto bore=tube_bore_mm(p);
     if(!bore)throw std::invalid_argument("Invalid route geometry");
@@ -357,6 +358,7 @@ inline assembly::PartOccurrence make_spline_member(const kernel::OcctKernel& eng
     };
     if(!matches(p.width)||!matches(*bore))throw std::invalid_argument("Invalid route geometry");
     auto part=PartDocument::create_default();
+    if(edit)part.document_id=edit->id;
     part.name=path_to_utf8(path.stem());
     part.physical_parameters=stock.physical_parameters;
     part.physical_parameter_units=stock.physical_parameter_units;
@@ -396,12 +398,7 @@ inline assembly::PartOccurrence make_spline_member(const kernel::OcctKernel& eng
         if(!resolve_routing_port(port,solid.mesh.original_references))invalid_seat();
         part.relations+=document::routing_port_statement(port)+"\n";
     }
-    part.save(path,results);
-    solid.body_boundaries.clear();solid.body_inputs.clear();
-    auto item=assembly::AssemblyDocument::create_part_occurrence(path_to_utf8(path.filename()),part.document_id,path,std::move(solid));
-    item.source_name=part.name;assembly::capture_part_mass(item,part);
-    item.body_color=part.body_color;item.appearance=part_appearance(part);
-    return item;
+    return finish_member(path,std::move(part),std::move(results),edit);
 }
 
 // A catalogue blank is centred on its Sketch. In a frame both ends instead
@@ -435,9 +432,9 @@ inline std::string catalogue_length_rules(const document::PartDocument& part,con
 
 inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
         const document::PartDocument& stock,const fs::path& source,const fs::path& path,const Member& m,
-        const std::function<const document::PartDocument&(const std::string&)>& rail_stock={}){
+        const std::function<const document::PartDocument&(const std::string&)>& rail_stock={},MemberUpdate* edit=nullptr){
     using namespace document;
-    auto part=PartDocument::from_serialized(stock.serialized({},{kernel::make_stable_id(),source,path}));
+    auto part=PartDocument::from_serialized(stock.serialized({},{edit?edit->id:kernel::make_stable_id(),source,path}));
     const auto& section=m.settings.section;
     const std::size_t stock_index=section.tube()?1:0;
     if(part.history.size()!=stock_index+1||part.sketches.size()!=stock_index+1||m.manual)
@@ -560,42 +557,8 @@ inline assembly::PartOccurrence make_member(const kernel::OcctKernel& engine,
     if(section.tube()&&(limits||m.bend_radius_mm||!m.openings.empty()))
         tube_interfaces(part,result.back().mesh.original_references,m);
     apply_relation_parameters(part,part_relation_values(part,result));
-    part.save(path,result);
-    auto& solid=result.back();
-    solid.body_boundaries.clear();solid.body_inputs.clear();
-    auto item=assembly::AssemblyDocument::create_part_occurrence(document::path_to_utf8(path.filename()),part.document_id,path,std::move(solid));
-    item.source_name=part.name;
-    assembly::capture_part_mass(item,part);
-    item.body_color=part.body_color;item.appearance=part_appearance(part);item.face_colors=part.face_colors;
-    return item;
+    return finish_member(path,std::move(part),std::move(result),edit);
 }
-
-// A fresh output directory per changed batch keeps previous Part sources
-// available to Undo, other assemblies and the last saved assembly on disk.
-struct Output {
-    std::vector<fs::path> folders,created;
-    bool committed{};
-    ~Output(){
-        if(committed)return;
-        std::error_code ec;
-        for(const auto& path:created)fs::remove(path,ec);
-        for(const auto& path:folders)fs::remove(path,ec);
-    }
-    fs::path next(const fs::path& assembly_path,std::size_t n,const fs::path& previous){
-        const auto name=std::to_string(n+1);
-        const auto filename=previous.empty()?fs::path("Profile-"+(n<9?"0"+name:name)+".prtz"):previous.filename();
-        // Renamed members from different batches can share a filename.
-        if(folders.empty()||fs::exists(folders.back()/filename)){
-            const auto directory=assembly_path.parent_path()/("Frame-"+kernel::make_stable_id());
-            if(!fs::create_directory(directory))throw std::runtime_error("Cannot create frame folder.");
-            folders.push_back(directory);
-        }
-        auto file=folders.back()/filename;
-        if(fs::exists(file))throw std::runtime_error("Cannot create frame folder.");
-        created.push_back(file);
-        return file;
-    }
-};
 // FrameDivision orders stock under the run's first occurrence. Read the
 // Assembly's manual suppression only, never visibility or a dependency mask.
 inline void visit_stock(const assembly::FrameDefinition& frame,auto visit){
@@ -663,6 +626,7 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
     const auto frame_id=frame.id;
     std::set<std::string> added;
     auto saved=std::ranges::find(next.frames,frame.id,&FrameDefinition::id);
+    const auto group=std::size_t(saved-next.frames.begin())+1;
     std::map<std::string,FramePosition> previous;
     decltype(previous_secondary_cuts(frame)) secondary;
     const bool repairing=saved!=next.frames.end()&&saved->unresolved;
@@ -720,7 +684,8 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
             auto [stamp,fresh]=stamps.try_emplace(current->source_path);
             if(fresh)stamp->second=source_stamp(current->source_path);
             const auto* open=live.open_part(current->source_document_id);
-            if(stamp->second.empty()||stamp->second!=before.source_stamp||(open&&open->session.is_dirty())||
+            if(stamp->second.empty()||stamp->second!=before.source_stamp||
+               (open&&open->session.is_dirty()&&!open->generated_revision())||
                !current->placement_references.empty())throw std::runtime_error("Frame source changed.");
             reuse=!repairing&&before.master.empty()&&before.section==p.section&&before.quarter_turn==p.quarter_turn&&before.roll_degrees==p.roll_degrees&&
                 before.reach==p.reach&&before.slope==p.slope&&before.arc==p.arc;
@@ -761,11 +726,19 @@ inline void prepare_members(Workspace& live,const fs::path& assembly_path,const 
                     if(added)def->second=document::PartDocument::load(paths.at(id));
                     return def->second;
                 };
-                const auto previous_file=current&&old->second.master.empty()?current->source_path:fs::path{};
-                const auto target=output.next(assembly_path,i,previous_file);
-                item=m.spline?make_spline_member(engine,stock(key),target,p,*m.spline):
-                    elbow||stacked?make_route_fitting(engine,stock(key),path,target,p):make_member(engine,stock(key),path,target,m,stock);
-                p.source_stamp=source_stamp(item.source_path);
+                // Only a new master or a copy detached from its master needs
+                // a new file. Editing a generated Part keeps its source ID.
+                MemberUpdate* edit=nullptr;
+                if(current&&old->second.master.empty()){
+                    edit=&output.updates.emplace_back();
+                    edit->id=current->source_document_id;
+                    edit->path=current->source_path;
+                    edit->stamp=old->second.source_stamp;
+                }
+                const auto target=edit?edit->path:output.next(assembly_path,group,i+1);
+                item=m.spline?make_spline_member(engine,stock(key),target,p,*m.spline,edit):
+                    elbow||stacked?make_route_fitting(engine,stock(key),path,target,p,edit):make_member(engine,stock(key),path,target,m,stock,edit);
+                p.source_stamp=edit?edit->stamp:source_stamp(item.source_path);
                 if(p.source_stamp.empty())throw std::runtime_error("Cannot create frame folder.");
             }
         }
@@ -811,7 +784,7 @@ inline void remove_replaced_stock(Workspace& live,assembly::AssemblyDocument& ne
             const auto dep=component_removal_dependencies(next,p.occurrence);
             const auto* open=live.open_part(part->source_document_id);
             if(dep.blocked()||!dep.placement_components.empty()||!part->placement_references.empty()||
-               (open&&open->session.is_dirty())||source_stamp(part->source_path)!=p.source_stamp||
+               (open&&open->session.is_dirty()&&!open->generated_revision())||source_stamp(part->source_path)!=p.source_stamp||
                std::ranges::any_of(next.cuts,[&](const auto& cut){
                    return std::ranges::find(cut.target_occurrence_ids,p.occurrence)!=cut.target_occurrence_ids.end();
                })||std::ranges::any_of(next.components,[&](const auto& c){
@@ -1025,7 +998,6 @@ inline void publish(Workspace& live,AssemblyState& state,const kernel::OcctKerne
     auto next=state.session.document();
     Output output;
     if(!prepare_frame(live,state.path,engine,next,std::move(frame),paths,members,output))return;
-    state.session.commit(std::move(next));
-    output.committed=true;
+    output.commit(live,state,std::move(next));
 }
 } // namespace zima::workspace::frame

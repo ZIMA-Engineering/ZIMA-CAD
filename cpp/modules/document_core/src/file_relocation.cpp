@@ -60,7 +60,7 @@ void FileRelocationEdits::source_filename(const std::string& id, std::string& va
     }
 }
 void FileRelocationEdits::source_reference(const std::string& id, fs::path& path,
-        const fs::path& owning_file, std::string* source_name) {
+        const fs::path& owning_file, std::string* source_name, std::string* identity_path_key) {
     fs::path resolved;
     if (!path.empty()) {
         if (!path.is_absolute() && !owning_file.is_absolute())
@@ -74,6 +74,13 @@ void FileRelocationEdits::source_reference(const std::string& id, fs::path& path
         if (id != file.document_id) continue;
         if (path != file.to) paths_.emplace_back(&path, file.to);
         if (source_name) name(*source_name, file);
+        // A generated BOM key follows the same source as its row. Preserve
+        // authored designations and Family grouping keys verbatim.
+        if (identity_path_key && !path.empty() &&
+            *identity_path_key == id + "|" + path_to_utf8(path.lexically_normal())) {
+            auto next = id + "|" + path_to_utf8(file.to);
+            if (*identity_path_key != next) names_.emplace_back(identity_path_key, std::move(next));
+        }
         return;
     }
 }

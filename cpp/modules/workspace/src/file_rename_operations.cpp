@@ -520,6 +520,8 @@ FileRenameResult FileRenameJob::commit(Workspace& live) {
             if (value.source_geometry && value.source_generation == value.session.data_generation())
                 current_source_caches.push_back(&value);
             value.session.prepare_native_file_rebase(edits);
+            if(value.frame_edits)
+                edits.frame_source_stamp(value.session.document().document_id,value.frame_edits->disk_stamp);
         }
         else if constexpr (std::is_same_v<T, AssemblyState>) value.session.prepare_native_file_rebase(edits, normalized_path(value.path));
         else value.prepare_native_file_rebase(edits);

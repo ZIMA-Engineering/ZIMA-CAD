@@ -13,9 +13,16 @@ void rename_snapshot(std::vector<OccurrenceSnapshot>& rows,document::FileRelocat
 void collect_file_relocation_edits(AssemblyDocument& value, document::FileRelocationEdits& edits,
         const std::filesystem::path& owning_file) {
     edits.document_name(value.document_id, value.name);
-    for(auto& frame:value.frames)for(auto& position:frame.positions)
-        if(const auto* part=value.find_occurrence(position.occurrence))
-            edits.frame_source_stamp(part->source_document_id,position.source_stamp);
+    const auto rebase_members=[&](auto& positions) {
+        for(auto& position:positions)
+            if(const auto* part=value.find_occurrence(position.occurrence))
+                edits.frame_source_stamp(part->source_document_id,position.source_stamp);
+    };
+    for(auto& frame:value.frames) {
+        rebase_members(frame.positions);
+        if(frame.division)rebase_members(frame.division->runs);
+        if(frame.route)rebase_members(frame.route->runs);
+    }
     for (auto& component : value.components) {
         edits.source_reference(component.source_document_id, component.source_path, owning_file,
             component.derived_copy||component.source_kind==ComponentSourceKind::Pattern?nullptr:&component.name);

@@ -198,7 +198,7 @@ void automatic_elbow(const std::filesystem::path& directory){
             continue;
         }
         last_angle=deg;
-        output.committed=true;
+        save_frame_output(next,file,output);
         previous=next.frames.at(0);
         check(next.components.size()==3&&previous.positions.size()==3&&previous.positions.back().occurrence==elbow,
               "Elbow identity or component count");
@@ -563,7 +563,7 @@ void spline_tube_run(const std::filesystem::path& directory){
         check(spline.length>1020.&&spline.length<1200.,"Spline was replaced by a chord");
         Output output;
         check(prepare_route(live,file,engine,doc,input,paths,members,output)==changed,"Spline reuse");
-        output.committed=true;
+        save_frame_output(doc,file,output);
         check(doc.components.size()==1,"Spline must ignore max stock length");
         const auto& tube=doc.components.front();
         check(tube.placement==spline_placement(spline),"Spline 3D placement");
@@ -589,7 +589,7 @@ void spline_tube_run(const std::filesystem::path& directory){
     build(false);
     doc.constructions.front().curve_points[2].origin.x*=-1.;
     build(true);
-    check(first!=doc.components.front().source_path&&doc.components.front().occurrence_id==occurrence,"Spline shape or identity was stale");
+    check(first==doc.components.front().source_path&&doc.components.front().occurrence_id==occurrence,"Spline shape or identity was stale");
     doc.save(file);
     auto reopened=assembly::AssemblyDocument::load(file,native_source_resolver(live));
     check(reopened.frames==doc.frames&&reopened.components.size()==1,"Spline route reopen");

@@ -2170,7 +2170,7 @@ public:
         load_sections(settings.file_manager,paths,&stock);
         profile->setPlaceholderText(tr("Choose profile…"));
         auto* body=content_layout();
-        auto* note=new QLabel(original.route?tr("Select sketches and 3D curves. OK creates stock pieces beside the saved assembly."):tr("OK creates the parts beside the saved assembly. Deselected sketches keep their parts as independent components."));
+        auto* note=new QLabel(original.route?tr("Select sketches and 3D curves. OK creates stock pieces in the assembly folder."):tr("OK creates the parts in the assembly folder. Parts from deselected sketches remain independent components."));
         note->setWordWrap(true);body->addWidget(note);
         references->setObjectName("frameSketchReferences");
         references->setHorizontalHeaderLabels({"#",{},original.route?tr("Sketches and 3D curves"):tr("Sketches"),{}});
@@ -2546,8 +2546,7 @@ bool change_frame_suppression(workspace::Workspace& live,const kernel::OcctKerne
             qWarning()<<"Frame suppression:"<<e.what();
             throw std::runtime_error("Cannot create frame parts. Check the sections, cuts and output folder.");
         }
-        owner->session.commit(std::move(next));
-        output.committed=true;
+        output.commit(live,*owner,std::move(next));
         return true;
     }
     return false;
@@ -2564,6 +2563,8 @@ QString frame_regeneration_message(const std::exception& error){
 void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel& engine,const std::string& id,
         const workspace::PartCalculationPolicy& policy,const FileManagerPreferences& preferences){
     std::vector<std::unique_ptr<fr::Output>> pending;
+    workspace::AssemblyState::SourceAppearanceHistory group;
+    const auto owner_id=id;
     workspace::regenerate_assembly(live,engine,id,policy,[&](workspace::Workspace& staged,assembly::AssemblyDocument& next){
         try{
             auto sources=fr::sketch_sources(staged,id,&next);
@@ -2582,6 +2583,7 @@ void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel&
                 if(fr::refresh_frame(staged,path,engine,next,saved,lines,catalogue,*files))
                     pending.push_back(std::move(files));
             }
+            for(auto& files:pending)files->apply(staged,owner_id,group);
             return !pending.empty();
         }catch(const std::exception& e){
             const std::string_view why=e.what();
@@ -2593,6 +2595,7 @@ void regenerate_with_frames(workspace::Workspace& live,const kernel::OcctKernel&
         }
     });
     // The full Assembly calculation has succeeded, including cuts and welds.
+    if(!group.sources.empty())fr::Output::link(*live.open_assembly(owner_id),std::move(group));
     for(auto& output:pending)output->committed=true;
 }
 
@@ -2653,8 +2656,7 @@ void AssemblyWorkspaceWindow::show_frame_layout(const std::string& frame_id,bool
             else if(*row==frame)return;
             else *row=std::move(frame);
         }
-        current->session.commit(std::move(next));
-        output.committed=true;
+        output.commit(workspace_,*current,std::move(next));
     };
     const auto prefix=workspace_.active_occurrence_path();
     auto* dialog=new FrameDialog(this,application_settings_,

@@ -27,6 +27,7 @@ class SavedDocument {
     std::filesystem::path original_path_, target_;
     std::size_t kind_{};
     std::uint64_t revision_{}, generation_{}, allocations_{};
+    std::string frame_owner_, frame_before_, frame_after_;
     document::NativeCalculatedCachePtr native_cache_;
     std::vector<std::shared_ptr<const SavedDocument>> sources_;
     std::variant<std::monostate,SavedPartAnalysis,SavedAssemblyAnalysis> analysis_;

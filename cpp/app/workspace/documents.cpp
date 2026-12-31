@@ -308,7 +308,12 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
     // A background close still retains the displayed document as before.
     remember_document_camera(id!=workspace_.displayed_document_id());
     bool discard=false;
-    const bool dirty=workspace::family_owner(workspace_,id)==id && workspace::document_needs_save(workspace_,id);
+    // A regenerated member is one side of an Assembly history entry. Closing
+    // its tab must not discard the only editable copy or break linked Undo.
+    const auto* member=std::get_if<workspace::PartState>(state);
+    const auto frame_owner=member&&member->generated_revision()&&workspace_.open_assembly(member->frame_edits->owner)
+        ?member->frame_edits->owner:std::string{};
+    const bool dirty=frame_owner.empty()&&workspace::family_owner(workspace_,id)==id && workspace::document_needs_save(workspace_,id);
     if (dirty) {
         const auto answer = QMessageBox::warning(
             this, tr("Neuložené změny"),
@@ -346,7 +351,13 @@ void AssemblyWorkspaceWindow::close_document(int tab_index) {
         workspace::visit_document_sketches(workspace_,id,[&](const auto& sketch){sketch_views.push_back(sketch.id);return true;});
     const bool closing_view=id==workspace_.displayed_document_id()&&viewer_->isVisible()&&viewer_->updatesEnabled();
     const auto owner=workspace::family_owner(workspace_,id);
-    if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
+    if(!frame_owner.empty()) {
+        workspace_.open_part(id)->background_import_source=true;
+        if(workspace_.displayed_document_id()==id||workspace_.active_document_id()==id) {
+            workspace_.activate(frame_owner);
+            workspace_.display_top_level(frame_owner);
+        }
+    } else if (workspace::close_document(workspace_,id,discard,release)!=workspace::CloseDocumentResult::Closed) return;
     if(family_open_sources_.contains(owner)&&!std::ranges::any_of(workspace_.documents(),[&](const auto& state){
         if(const auto* part=std::get_if<workspace::PartState>(&state))
             return part->session.document().family.parent_id==owner;

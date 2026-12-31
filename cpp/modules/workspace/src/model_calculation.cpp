@@ -2679,6 +2679,9 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
             });return result;
         };
         const bool frames_changed=refresh_frames&&!next.frames.empty()&&refresh_frames(workspace,next);
+        // Frame edits may have opened a generated Part in the staged workspace.
+        // Do not retain a document vector pointer across source publication.
+        if(frames_changed)regenerated=workspace.open_assembly(id);
         const bool sets_changed=component_set::regenerate(workspace,kernel,next);
         const auto before_intersections=intersection_sketches(next);
         calculate_resolved_assembly_cuts(kernel,next,false,&workspace,true);

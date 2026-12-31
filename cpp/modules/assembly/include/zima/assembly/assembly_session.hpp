@@ -56,6 +56,10 @@ public:
     // Append a deferred metadata batch. Owner/session storage must stay stable
     // until the caller applies or discards it on the Workspace owner thread.
     void prepare_native_file_rebase(document::FileRelocationEdits&, const std::filesystem::path& owning_file);
+    // A linked Part Save advances the disk checkpoint for every matching
+    // revision. Undo restores the authored model, never a previous disk file.
+    void advance_frame_checkpoint(const std::string& part, const std::string& before,
+                                  const std::string& after);
     // Metadata-only rebase after native file relocation; preserves history,
     // calculated geometry and dirty state. Never invokes the modeling kernel.
     void rebase_native_files(std::span<const document::FileRelocation>, const std::filesystem::path& owning_file);

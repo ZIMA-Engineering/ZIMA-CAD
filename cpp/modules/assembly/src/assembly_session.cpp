@@ -55,6 +55,34 @@ void AssemblySession::prepare_native_file_rebase(document::FileRelocationEdits& 
     if (edits.edit_count() != before) edits.track_generation(data_generation_);
 }
 
+void AssemblySession::advance_frame_checkpoint(const std::string& part,const std::string& before,
+        const std::string& after) {
+    if(before.empty()||after.empty()||before==after)return;
+    const auto advance=[&](auto& state) {
+        const auto matches=[&](const auto& p) {
+            if(p.source_stamp!=before)return false;
+            const auto* c=state->document.find_occurrence(p.occurrence);
+            return c&&c->source_document_id==part;
+        };
+        if(std::ranges::none_of(state->document.frames,[&](const auto& frame) {
+            return std::ranges::any_of(frame.positions,matches);
+        }))return;
+        if(state.use_count()!=1)state=std::make_shared<State>(*state);
+        const auto update=[&](auto& positions) {
+            for(auto& p:positions)if(matches(p))p.source_stamp=after;
+        };
+        for(auto& frame:state->document.frames) {
+            update(frame.positions);
+            if(frame.division)update(frame.division->runs);
+            if(frame.route)update(frame.route->runs);
+        }
+        state->dependency_state_dirty=true;
+    };
+    advance(current_);
+    for(auto& state:undo_)advance(state);
+    for(auto& state:redo_)advance(state);
+}
+
 AssemblySession::AssemblySession(AssemblyDocument document)
     : current_(std::make_shared<State>(State{std::move(document),0,false})) {
     document::validate_render_scenes(current_->document.renders);

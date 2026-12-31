@@ -1963,6 +1963,7 @@ if(ZIMA_BUILD_TESTS)
     target_link_libraries(zima_frame_layout_tests PRIVATE zima_workspace)
     add_test(NAME zima_frame_layout_tests COMMAND zima_frame_layout_tests)
     add_executable(zima_point_profile_tests tests/point_profile_tests.cpp)
+    target_compile_options(zima_point_profile_tests PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
     target_link_libraries(zima_point_profile_tests PRIVATE zima_workspace zima_kernel_occt Qt6::Core TKTopAlgo)
     add_test(NAME zima_point_profile_tests COMMAND zima_point_profile_tests)
     set_tests_properties(zima_point_profile_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/..")
@@ -4105,6 +4106,11 @@ if(ZIMA_BUILD_TESTS)
         "--working-directory=${CMAKE_BINARY_DIR}/route-layout-ui-contract")
     set_tests_properties(zima_cpp_route_layout_ui_contract PROPERTIES
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_FRAME_LAYOUT=1;ZIMA_VERIFY_ROUTE_LAYOUT=1"
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
+    add_test(NAME zima_cpp_frame_files_ui_contract COMMAND zima-cad-cpp --verify-startup
+        "--working-directory=${CMAKE_BINARY_DIR}/frame-files-ui-contract")
+    set_tests_properties(zima_cpp_frame_files_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_ASSEMBLY_MODES=1;ZIMA_VERIFY_FRAME_LAYOUT=1;ZIMA_VERIFY_FRAME_FILES=1"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/.." RUN_SERIAL TRUE TIMEOUT 150)
     add_test(NAME zima_cpp_frame_copies_ui_contract COMMAND zima-cad-cpp --verify-startup
         "--working-directory=${CMAKE_BINARY_DIR}/frame-copies-ui-contract")

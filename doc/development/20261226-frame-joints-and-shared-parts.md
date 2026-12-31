@@ -12,7 +12,7 @@ On dissolution the occurrences remain independently placed. Activating a copy, e
 
 The open Assembly is authoritative. When opening Properties from a standalone Part, the desktop can locate a saved Assembly in the Part directory, its parent or the working directory. It verifies the Assembly ID, the occurrence chain and the dependent Part ID. A missing, suppressed or ambiguous context leaves the local definition available for repair. Navigation adds no dependency, changes no native format and does not regenerate the Assembly.
 
-Renaming a generated Part through the normal file rename command updates both occurrence paths and matching frame source stamps. A stamp that was stale before the rename stays stale. A subsequent rebuild preserves the generated member's filename in a new output directory. Previously saved sources remain available for undo.
+Renaming a generated Part through the normal file rename command updates both occurrence paths and matching frame source stamps. A stamp that was stale before the rename stays stale. Rebuilding a member preserves the same Part file and document ID. Frame edits use the ordinary linked document history and Assembly Save. New files are created beside the Assembly. See [Frame structure](20261225-frame-structure.md).
 
 ## Storage and verification
 

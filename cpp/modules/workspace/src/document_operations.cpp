@@ -4,6 +4,7 @@
 #include <zima/workspace/part_transactions.hpp>
 #include <zima/workspace/save_properties.hpp>
 #include <zima/workspace/appearance_operations.hpp>
+#include <zima/workspace/frame_source_stamp.hpp>
 #include <stdexcept>
 #include <cctype>
 #include <type_traits>
@@ -97,6 +98,10 @@ DocumentSave DocumentSave::prepare(const Workspace& workspace,
             job.receipt_.generation_=value.session.data_generation();
             job.receipt_.allocations_=value.session.document().dimension_identifiers.allocation_count();
             if constexpr(std::is_same_v<State, PartState>) {
+                if(value.generated_revision()&&target==value.path) {
+                    job.receipt_.frame_owner_=value.frame_edits->owner;
+                    job.receipt_.frame_before_=value.frame_edits->disk_stamp;
+                }
                 if(value.symbol_definition) {
                     auto extension=target.extension().string();
                     std::ranges::transform(extension,extension.begin(),[](unsigned char c){return std::tolower(c);});
@@ -241,12 +246,18 @@ SavedDocument DocumentSave::write_once(Writes& writes,std::atomic_size_t* writte
         if constexpr(std::is_same_v<Snapshot, Part>) {
             auto candidate=snapshot;
             const bool changed=refresh_save_properties(candidate.document,candidate.boundaries);
+            if(!result.frame_before_.empty()&&frame::source_stamp(result.target_)!=result.frame_before_)
+                throw std::runtime_error("Frame source changed.");
             result.native_cache_=candidate.document.save_with_native_cache(
                 receipt_.target_,candidate.boundaries,
                 changed?document::NativeCalculatedCachePtr{}:
                     std::move(candidate.native_cache),{},
                 document::NativeCalculatedCacheReuse::
                     UnchangedCalculatedPacket);
+            if(!result.frame_before_.empty()) {
+                result.frame_after_=frame::source_stamp(result.target_);
+                if(result.frame_after_.empty())throw std::runtime_error("Frame source changed.");
+            }
             if(changed)result.analysis_=SavedPartAnalysis{std::move(candidate.document),std::move(candidate.boundaries)};
         } else if constexpr(std::is_same_v<Snapshot,assembly::AssemblyDocument>) {
             auto context=save_context(*context_,receipt_.id_);
@@ -289,6 +300,16 @@ bool SavedDocument::Publication::complete(const SavedDocument& saved) {
     if(!state || state->index()!=saved.kind_)return false;
     return std::visit([&](auto& value) {
         if(value.path!=saved.original_path_ || value.runtime_identity!=saved.runtime_identity_)return false;
+        if constexpr(std::is_same_v<std::decay_t<decltype(value)>,PartState>) {
+            // Apply this also to the isolated Save context, before serializing
+            // the Assembly. Never acknowledge an ordinary user edit as stock.
+            if(!saved.frame_after_.empty()) {
+                if(value.frame_edits&&value.frame_edits->disk_stamp==saved.frame_before_)
+                    value.frame_edits->disk_stamp=saved.frame_after_;
+                if(auto* owner=workspace.open_assembly(saved.frame_owner_))
+                    owner->session.advance_frame_checkpoint(saved.id_,saved.frame_before_,saved.frame_after_);
+            }
+        }
         value.path=saved.target_;
         const auto rows=families.find(saved.id_);
         if(rows!=families.end())for(auto* member:rows->second)
@@ -416,6 +437,10 @@ CloseDocumentResult close_document(Workspace& workspace, const std::string& id,
     std::vector<std::string> members;
     for(const auto& state:workspace.documents())std::visit([&](const auto& value){
         if constexpr(requires{value.session;})if(value.session.document().family.parent_id==id)members.push_back(value.session.document().document_id);
+        if constexpr(std::is_same_v<std::decay_t<decltype(value)>,PartState>) {
+            if(value.background_import_source&&value.generated_revision()&&value.frame_edits->owner==id)
+                members.push_back(value.session.document().document_id);
+        }
     },state);
     for(const auto& member:members)static_cast<void>(workspace.remove(member,release));
     workspace.drawing_edited_sources().erase(id);

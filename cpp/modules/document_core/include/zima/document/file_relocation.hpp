@@ -23,7 +23,8 @@ public:
     void source_path_utf8(const std::string& id, std::string& path, const std::filesystem::path& owning_file = {});
     void source_filename(const std::string& id, std::string& filename);
     void source_reference(const std::string& id, std::filesystem::path& path,
-        const std::filesystem::path& owning_file, std::string* name = nullptr);
+        const std::filesystem::path& owning_file, std::string* name = nullptr,
+        std::string* identity_path_key = nullptr);
     [[nodiscard]] bool empty() const { return names_.empty() && paths_.empty(); }
     [[nodiscard]] std::size_t edit_count() const { return names_.size() + paths_.size(); }
     void track_generation(std::uint64_t&);
