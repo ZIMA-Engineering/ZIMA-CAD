@@ -1,4 +1,5 @@
 #include "model_tree.hpp"
+#include "resource_icon.hpp"
 #include "appearance_dialog.hpp"
 #include "../common/datum_display.hpp"
 #include "assembly_workspace_window.hpp"

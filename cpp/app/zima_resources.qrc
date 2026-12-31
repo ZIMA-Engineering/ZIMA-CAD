@@ -13,6 +13,17 @@
     <file alias="icons/language-en.svg">../../resources/icons/language-en.svg</file>
     <file alias="icons/language-fr.svg">../../resources/icons/language-fr.svg</file>
     <file alias="icons/language-ru.svg">../../resources/icons/language-ru.svg</file>
+    <file alias="icons/language-pl.svg">../../resources/icons/language-pl.svg</file>
+    <file alias="icons/language-it.svg">../../resources/icons/language-it.svg</file>
+    <file alias="icons/language-es.svg">../../resources/icons/language-es.svg</file>
+    <file alias="icons/language-pt.svg">../../resources/icons/language-pt.svg</file>
+    <file alias="icons/language-zh.svg">../../resources/icons/language-zh.svg</file>
+    <file alias="icons/language-ja.svg">../../resources/icons/language-ja.svg</file>
+    <file alias="icons/language-ar.svg">../../resources/icons/language-ar.svg</file>
+    <file alias="icons/language-fa.svg">../../resources/icons/language-fa.svg</file>
+    <file alias="icons/language-he.svg">../../resources/icons/language-he.svg</file>
+    <file alias="icons/language-tr.svg">../../resources/icons/language-tr.svg</file>
+    <file alias="icons/language-hi.svg">../../resources/icons/language-hi.svg</file>
     <file alias="icons/theme-light.svg">../../resources/icons/theme-light.svg</file>
     <file alias="icons/theme-dark.svg">../../resources/icons/theme-dark.svg</file>
     <file alias="bending-starter-presets.json">../../config/lib/01-ZIMA-CAD/01-SHEETMETAL/02-BENDING/starter-presets.json</file>
@@ -251,6 +262,7 @@
     <file alias="icons/mirror.svg">../../resources/icons/mirror.svg</file>
     <file alias="icons/scale.svg">../../resources/icons/scale.svg</file>
     <file alias="icons/shell.svg">../../resources/icons/shell.svg</file>
+    <file alias="icons/infill.svg">../../resources/icons/infill.svg</file>
     <file alias="icons/result-body.svg">../../resources/icons/result-body.svg</file>
     <file alias="fonts/osifont-lgpl3fe.ttf">../../config/fonts/osifont-lgpl3fe.ttf</file>
   </qresource>

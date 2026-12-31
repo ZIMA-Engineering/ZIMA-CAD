@@ -3,6 +3,9 @@ tree_click(sources[2]);
 click(tree->viewport(),tree->visualItemRect(row(sources[2])).center(),Qt::LeftButton,true);
 auto* action=window.findChild<QAction*>("infillAction");
 check(action&&action->isEnabled()&&active()==sources[2],"Infill missing for active Body");
+const auto infill_icon=resource_icon("infill").pixmap(24).toImage();
+check(!infill_icon.isNull()&&infill_icon!=resource_icon("shell").pixmap(24).toImage()&&
+      action->icon().pixmap(24).toImage()==infill_icon,"Infill command needs its own icon");
 const auto editor=[&]{return dynamic_cast<PrimitivePropertiesDialog*>(window.properties_dialog_);};
 auto& target=window.workspace_.open_part(part.document_id)->session;
 const auto revision=target.revision();
@@ -32,6 +35,8 @@ std::cout<<"Infill OK to display (ms): "<<infill_timer.elapsed()<<std::endl;
 check(!editor()&&target.document().find_container(feature_id)&&target.document().reference_errors.empty()&&
       target.calculated_boundaries().back().calculation_errors.empty(),
     "Infill creation failed");
+check(row(feature_id)&&row(feature_id)->icon(0).pixmap(24).toImage()==resource_tree_icon("infill").pixmap(24).toImage(),
+      "Infill Tree icon does not match the feature");
 check(window.execute_console_command("save").ok,"Infill Save failed");
 const auto saved_infill=document::PartDocument::load(path);
 check(saved_infill.find_container(feature_id)&&saved_infill.find_container(feature_id)->infill==pending.infill&&

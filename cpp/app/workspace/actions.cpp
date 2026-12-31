@@ -972,7 +972,7 @@ void AssemblyWorkspaceWindow::create_actions() {
     chamfer_action_->setObjectName("chamferAction");
     shell_action_ = make_action(tr("Shell"), "shell");
     shell_action_->setObjectName("shellAction");
-    infill_action_=make_action(tr("Internal infill"),"shell");
+    infill_action_=make_action(tr("Internal infill"),"infill");
     infill_action_->setObjectName("infillAction");
     sketch_action_ = make_action(tr("Skica"), "sketch");
     sketch_action_->setObjectName("sketchAction");

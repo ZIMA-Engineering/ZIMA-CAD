@@ -51,16 +51,32 @@ static int verify_command_guidance_ui(QApplication& application,const std::files
                 &&guidance->message().contains(settings.qt_translations.value("Správce souborů")),"Startup guidance is missing the localized File Manager action");
             window.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("guidance-empty-")+language+".png"))));
         }
-        {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language","cs");config.sync();}
-        app::apply_application_translations(application,app::ApplicationSettings::load(settings_directory.path()));
-        for(const auto* theme:{"light","dark","light"}) {
+        struct SettingsCase { const char* language; const char* theme; bool rtl; };
+        constexpr SettingsCase settings_cases[]={{"ar","light",true},{"fa","dark",true},{"he","light",true},
+                                                  {"cs","dark",false},{"cs","light",false}};
+        for(const auto [language,theme,rtl]:settings_cases) {
+            {QSettings config(config_path,QSettings::IniFormat);config.setValue("Application/Language",language);config.sync();}
             auto settings=app::ApplicationSettings::load(settings_directory.path());settings.theme=theme;
+            app::apply_application_translations(application,settings);
             app::apply_application_appearance(application,settings);
             app::GlobalSettingsDialog dialog(settings,&window);dialog.setAttribute(Qt::WA_DeleteOnClose,false);dialog.show();flush();
-            dialog.grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string("settings-icons-")+theme+".png"))));
+            const auto suffix=std::string(theme)+(dialog.isRightToLeft()?std::string("-")+language:"")+".png";
+            dialog.grab().save(QString::fromStdString(document::path_to_utf8(directory/("settings-icons-"+suffix))));
             for(const auto* name:{"globalSettingsLanguage","globalApplicationTheme"}) {
-                auto* combo=dialog.findChild<QComboBox*>(name);combo->showPopup();flush();
-                combo->view()->window()->grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string(name)+"-"+theme+".png"))));
+                auto* combo=dialog.findChild<QComboBox*>(name);
+                check(combo,"Settings selector missing");
+                combo->showPopup();flush();
+                if(combo->objectName()=="globalSettingsLanguage"){
+                    check(combo->currentText()==language&&combo->count()==16,"Incorrect application language selection");
+                    check(combo->view()->isRightToLeft()==rtl,"Incorrect language list direction");
+                    QList<QImage> flags;
+                    for(int i=0;i<combo->count();++i){
+                        const auto flag=combo->itemIcon(i).pixmap(combo->iconSize()).toImage();
+                        check(!flag.isNull()&&!flags.contains(flag),"Missing or duplicate language flag");
+                        flags.append(flag);
+                    }
+                }
+                combo->view()->window()->grab().save(QString::fromStdString(document::path_to_utf8(directory/(std::string(name)+"-"+suffix))));
                 combo->hidePopup();flush();
             }
             dialog.reject();flush();
