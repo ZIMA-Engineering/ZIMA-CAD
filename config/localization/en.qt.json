@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "A layer is too thin for this nozzle.",
   "Could not slice this body.": "Could not slice this body.",
   "Unsupported regions. Change orientation or enable supports before export.": "Unsupported regions. Change orientation or enable supports before export.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Virtual printer. Check the G-code against your machine before printing."
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtual printer. Check the G-code against your machine before printing.",
+  "Create 3D print": "Create 3D print",
+  "Build plate": "Build plate",
+  "Supports": "Supports",
+  "Filament": "Filament",
+  "Assign filaments": "Assign filaments",
+  "Simulation and export": "Simulation and export",
+  "Only PLA is supported for G-code export.": "Only PLA is supported for G-code export.",
+  "Printer settings": "Printer settings",
+  "Press brake settings": "Press brake settings",
+  "Create simulation": "Create simulation",
+  "Simulation": "Simulation",
+  "Invalid 3D print setup.": "Invalid 3D print setup.",
+  "Print speed": "Print speed",
+  "Playback": "Playback",
+  "Print layer": "Print layer"
 }

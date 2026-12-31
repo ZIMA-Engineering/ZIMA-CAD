@@ -13,6 +13,7 @@ public:
     void set_job(std::shared_ptr<const cam::printing::Job>);
     void seek(const cam::printing::Sample&);
     void show_machine(bool);
+    void set_color(QColor color){color_=color;update();}
 protected:
     void initializeGL() override;
     void paintGL() override;
@@ -27,6 +28,7 @@ private:
     GLuint vao_{}, buffer_{};
     bool dirty_{true},machine_{true};
     float yaw_{-28},pitch_{61},zoom_{1};
+    QColor color_{"#1CD6CC"};
     QPointF last_;
 };
 }

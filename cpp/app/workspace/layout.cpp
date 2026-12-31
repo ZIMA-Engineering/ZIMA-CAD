@@ -1,3 +1,4 @@
+#include "../print_workspace.hpp"
 #include "../model_tree.hpp"
 #include <zima/ui/numeric_value_lock.hpp>
 #include <zima/viewer/feature_ownership.hpp>
@@ -2969,9 +2970,14 @@ void AssemblyWorkspaceWindow::create_layout() {
                 }
                 if(auto* action=findChild<QAction*>("defineMechanismAction")){action->setData(id);action->setProperty("mechanismJoint",joint);action->setProperty("mechanismMember",role=="mechanism-anchor"?item->data(0,Qt::UserRole):QVariant{});action->trigger();}return;
             }
+            if(role=="print-study"||role=="print-simulation"||role=="print-plate"||role=="print-supports"||role=="print-filament"){
+                if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())
+                    PrintWorkspace::activate(*this,owner,role);
+                return;
+            }
             if(role=="press-brake-study"){
                 if(item->data(0,Qt::UserRole+2).toString().toStdString()==workspace_.active_document_id())
-                    show_press_brake(owner);
+                    PrintWorkspace::brake(*this,owner);
                 return;
             }
             if(role=="cfd-study") {open_cfd_study(item);return;}
@@ -3171,6 +3177,22 @@ void AssemblyWorkspaceWindow::create_layout() {
                         if(std::erase_if(next.mechanisms,[&](const auto& m){return m.id==id.toStdString();}))owner->session.commit(std::move(next));
                         preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
                     }
+                }
+                return;
+            }
+            if(item&&(item->data(0,Qt::UserRole+3)=="print-study"||item->data(0,Qt::UserRole+3)=="print-simulation")){
+                const auto role=item->data(0,Qt::UserRole+3).toString();
+                if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||
+                    item->data(0,Qt::UserRole+2).toString().toStdString()!=workspace_.active_document_id())return;
+                const auto id=item->data(0,Qt::UserRole).toString().toStdString();
+                QMenu menu(this);
+                auto* activate=menu.addAction(tr("Aktivovat"));
+                menu.addAction(resource_icon("properties"),tr("Vlastnosti…"));
+                auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
+                if(auto* selected=exec_tree_menu(menu,item,position)){
+                    if(selected==activate)PrintWorkspace::activate(*this,id,role);
+                    else if(role=="print-simulation")PrintWorkspace::simulation(*this,id,selected==remove);
+                    else PrintWorkspace::edit(*this,id,selected==remove);
                 }
                 return;
             }

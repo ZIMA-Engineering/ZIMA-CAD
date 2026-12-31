@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Eine Schicht ist für diese Düse zu dünn.",
   "Could not slice this body.": "Der Körper konnte nicht in Schichten zerlegt werden.",
   "Unsupported regions. Change orientation or enable supports before export.": "Ungestützte Bereiche. Ändern Sie vor dem Export die Ausrichtung oder aktivieren Sie Stützen.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Virtueller Drucker. Prüfen Sie vor dem Druck, ob der G-Code zu Ihrer Maschine passt."
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtueller Drucker. Prüfen Sie vor dem Druck, ob der G-Code zu Ihrer Maschine passt.",
+  "Create 3D print": "3D-Druck erstellen",
+  "Build plate": "Druckbett",
+  "Supports": "Stützen",
+  "Filament": "Filament",
+  "Assign filaments": "Filamente zuweisen",
+  "Simulation and export": "Simulation und Export",
+  "Only PLA is supported for G-code export.": "G-Code kann nur für PLA exportiert werden.",
+  "Printer settings": "Drucker einrichten",
+  "Press brake settings": "Abkantpresse einrichten",
+  "Create simulation": "Simulation erstellen",
+  "Simulation": "Simulation",
+  "Invalid 3D print setup.": "Ungültige 3D-Druckeinstellungen.",
+  "Print speed": "Druckgeschwindigkeit",
+  "Playback": "Wiedergabe",
+  "Print layer": "Druckschicht"
 }

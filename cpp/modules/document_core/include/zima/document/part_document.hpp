@@ -10,6 +10,7 @@
 #include <zima/document/family_document.hpp>
 #include <zima/document/cfd_study.hpp>
 #include <zima/document/press_brake_study.hpp>
+#include <zima/document/print_study.hpp>
 #include <zima/document/truss_definition.hpp>
 #include <zima/document/profile_parameters.hpp>
 #include <zima/document/feature_parameters.hpp>
@@ -1158,6 +1159,7 @@ public:
     zima::document::FamilyDocument family;
     std::vector<zima::document::CfdStudy> cfd_studies;
     std::vector<BrakeStudy> brake_studies;
+    std::vector<PrintStudy> print_studies;
     TrussStudies sketch_trusses;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     // JSON-encoded array of custom named camera views saved from the

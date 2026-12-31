@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "یک لایه برای این نازل بیش از حد نازک است.",
   "Could not slice this body.": "لایه‌بندی این جسم ممکن نشد.",
   "Unsupported regions. Change orientation or enable supports before export.": "بخش‌هایی بدون تکیه‌گاه هستند. پیش از صدور، جهت را تغییر دهید یا تکیه‌گاه‌ها را فعال کنید.",
-  "Virtual printer. Check the G-code against your machine before printing.": "چاپگر مجازی است. پیش از چاپ، سازگاری G-code با دستگاه خود را بررسی کنید."
+  "Virtual printer. Check the G-code against your machine before printing.": "چاپگر مجازی است. پیش از چاپ، سازگاری G-code با دستگاه خود را بررسی کنید.",
+  "Create 3D print": "ایجاد چاپ سه‌بعدی",
+  "Build plate": "صفحهٔ چاپ",
+  "Supports": "تکیه‌گاه‌ها",
+  "Filament": "فیلامنت",
+  "Assign filaments": "تخصیص فیلامنت‌ها",
+  "Simulation and export": "شبیه‌سازی و خروجی",
+  "Only PLA is supported for G-code export.": "خروجی G-code فقط برای PLA پشتیبانی می‌شود.",
+  "Printer settings": "تنظیم چاپگر",
+  "Press brake settings": "تنظیم پرس خم‌کاری",
+  "Create simulation": "ایجاد شبیه‌سازی",
+  "Simulation": "شبیه‌سازی",
+  "Invalid 3D print setup.": "تنظیمات چاپ سه‌بعدی نامعتبر است.",
+  "Print speed": "سرعت چاپ",
+  "Playback": "پخش",
+  "Print layer": "لایهٔ چاپ"
 }

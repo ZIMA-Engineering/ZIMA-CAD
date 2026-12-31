@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="79")return 102; // Part-owned 3D print setups.
         if(outer_version=="78")return 101; // Parts with internal infill.
         if(outer_version=="77")return 100; // Manufacturing tolerances and inspection chains.
         if(outer_version=="76")return 99; // CAM press brake studies.
@@ -37,12 +38,14 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>101)
+        if(version<82||version>102)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
         const ManufacturingTolerance empty_rule;
+        if((source_version==102)!=source.contains("print_studies"))
+            throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         if(source_version==101&&std::ranges::none_of(source.at("history"),[](const auto& item){return item.contains("infill");}))
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         for(const auto& item:source.at("history"))
@@ -102,6 +105,8 @@ struct PartFormatConversion {
         return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
+        // 101 -> 102. No CAM print jobs are inferred from existing solids or infill.
+        if(source_version<102)converted.print_studies.clear();
         // 100 -> 101 adds an optional history kind. Existing histories have no infill.
         if(source_version<101)for(auto& row:converted.history)row.infill={};
         // 98 -> 99. Never infer a manufacturing order from construction history.

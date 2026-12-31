@@ -10,6 +10,7 @@ bool same_weldment(const std::shared_ptr<const WeldmentSource>& a,
 }
 #include <zima/document/cfd_study_storage.hpp>
 #include <zima/document/press_brake_storage.hpp>
+#include <zima/document/print_storage.hpp>
 #include <zima/document/placement_drag.hpp>
 #include <zima/document/mech_gear.hpp>
 #include <zima/document/face_milled_gear_parameters.hpp>
@@ -1139,6 +1140,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
         ini_required(ini,"Document","calculated_scope"));
     if(ini.at("Document").contains("tolerances"))root["tolerances"]=nlohmann::json::parse(ini_required(ini,"Document","tolerances"));
     if(payload_version>=99)root["brake_studies"]=nlohmann::json::parse(ini_required(ini,"Document","brake_studies"));
+    if(payload_version>=102)root["print_studies"]=nlohmann::json::parse(ini_required(ini,"Document","print_studies"));
     if(payload_version>=93)root["cfd_studies"]=nlohmann::json::parse(ini_required(ini,"Document","cfd_studies"));
     if(payload_version>=86)root["sketch_truss"]=nlohmann::json::parse(ini_required(ini,"Document","sketch_truss"));
     const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
@@ -1299,7 +1301,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", root.at("format_version")==101?"78":"77"},
+        {"format_version", root.at("format_version")==102?"79":root.at("format_version")==101?"78":"77"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -1332,6 +1334,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"appearance", root.value("appearance", std::string("{}"))},
         {"history_cursor", std::to_string(root.at("history_cursor").get<std::size_t>())},
     };
+    if(root.contains("print_studies"))ini["Document"]["print_studies"]=root.at("print_studies").dump();
     const auto copy_object = [&](const char* section_name, const char* root_name) {
         for (auto it = root.at(root_name).begin(); it != root.at(root_name).end(); ++it) {
             ini[section_name][it.key()] = json_text(it.value());
@@ -13798,6 +13801,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.material_parameter_descriptions = root.at("material_parameter_descriptions").get<decltype(document.material_parameter_descriptions)>();
     document.family=family_document_from_json(root.at("family"));
     if(conversion.source_version>=99)document.brake_studies=read_brake_studies(root.at("brake_studies"));
+    if(conversion.source_version>=102)document.print_studies=read_print_studies(root.at("print_studies"));
     document.cfd_studies=zima::document::read_cfd_studies(root,conversion.source_version>=93);
     document.family_table = root.at("family_table").get<std::string>();
     document.named_views = root.value("named_views", std::string("[]"));
@@ -16307,7 +16311,7 @@ nlohmann::json PartDocument::serialized(
     static_cast<void>(zima::document::parse_named_views(named_views));
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
+        {"format_version", !print_studies.empty()?102:std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
@@ -16349,6 +16353,7 @@ nlohmann::json PartDocument::serialized(
         {"surface_wire_visibility", surface_wire_visibility},
         {"history_cursor", std::min(history_cursor, serialized_order.size())},
     };
+    if(!print_studies.empty())root["print_studies"]=store_print_studies(print_studies);
     if(bending_tool_default)root["bending_tool_default"]=nlohmann::json::parse(serialize_bending_tool(*bending_tool_default));
     root["history"]=std::move(serialized_history);
     root["sketches"]=std::move(serialized_sketches);

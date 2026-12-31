@@ -35,7 +35,7 @@ void main(){
         vec2 xy=ends.xy+p.x*f*d+vec2(-axis.y,axis.x)*(p.y-.5)*params.z;
         xy+=axis*(p.x-.5)*min(params.z*.72,length(d)*f);
         world=vec3(xy.x,xy.y+shiftY,params.x+(p.z-1.)*params.y);
-        base=params.w>=3.5?vec3(1.,.61,.21):vec3(.11,.84,.80);
+        base=params.w>=3.5?vec3(1.,.61,.21):tint;
         if(params.w>4.5)base=vec3(1.,.8,.4);
         base*=.97+.03*cos(params.x*12.);
     }
@@ -161,6 +161,7 @@ void PrintView::paintGL(){
         block(x-.4f,55.6f,z,.8f,.8f,1,gold);
     }
     if(job_&&sample_.draw.count){
+        shader.setUniformValue("tint",QVector3D(color_.redF(),color_.greenF(),color_.blueF()));
         shader.setUniformValue("lastRoad",int(sample_.draw.count-1));
         shader.setUniformValue("fraction",float(sample_.draw.last_fraction));
         glDrawArraysInstanced(GL_TRIANGLES,0,36,GLsizei(sample_.draw.count));

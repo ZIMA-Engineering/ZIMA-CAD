@@ -95,7 +95,10 @@ struct FileManagerNativeParameters;
 struct FileManagerChoice;
 
 class WireFemWorkspace;
+class PrintWorkspace;
 class AssemblyWorkspaceWindow final : public QMainWindow {
+    friend class PrintWorkspace;
+    std::shared_ptr<PrintWorkspace> print_workspace_;
     friend class WireFemWorkspace;
     std::shared_ptr<WireFemWorkspace> wire_fem_;
     friend int verify_body_link(QApplication&,AssemblyWorkspaceWindow&,const std::filesystem::path&);
@@ -584,7 +587,7 @@ private:
     void show_fem_mesh_settings();
     void generate_fem_mesh();
     void solve_fem_statics();
-    void show_press_brake(const std::string& id={},bool remove=false);
+    void show_press_brake(const std::string& id={},bool remove=false,bool playback=false);
     void bind_cfd_study(QDialog*);
     void open_cfd_study(QTreeWidgetItem*,bool remove=false);
     void populate_cfd_studies(QTreeWidgetItem*,const std::vector<zima::document::CfdStudy>&);

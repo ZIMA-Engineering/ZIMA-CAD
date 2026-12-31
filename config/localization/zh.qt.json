@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "某层对该喷嘴而言过薄。",
   "Could not slice this body.": "无法对此实体切片。",
   "Unsupported regions. Change orientation or enable supports before export.": "存在无支撑区域。请在导出前更改方向或启用支撑。",
-  "Virtual printer. Check the G-code against your machine before printing.": "虚拟打印机。打印前请检查 G 代码是否适用于您的设备。"
+  "Virtual printer. Check the G-code against your machine before printing.": "虚拟打印机。打印前请检查 G 代码是否适用于您的设备。",
+  "Create 3D print": "创建 3D 打印",
+  "Build plate": "打印平台",
+  "Supports": "支撑",
+  "Filament": "耗材",
+  "Assign filaments": "分配耗材",
+  "Simulation and export": "仿真与导出",
+  "Only PLA is supported for G-code export.": "仅支持为 PLA 导出 G 代码。",
+  "Printer settings": "打印机设置",
+  "Press brake settings": "折弯机设置",
+  "Create simulation": "创建仿真",
+  "Simulation": "仿真",
+  "Invalid 3D print setup.": "3D 打印设置无效。",
+  "Print speed": "打印速度",
+  "Playback": "播放",
+  "Print layer": "打印层"
 }

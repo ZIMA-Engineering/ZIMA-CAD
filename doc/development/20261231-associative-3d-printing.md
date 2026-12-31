@@ -3,28 +3,52 @@
 Status on 2026-12-31. The [filament library](#filament-library) and
 [Internal infill](#internal-infill-as-a-body-feature) are available in the
 Part workspace. The [desktop prototype](#desktop-prototype) slices one
-calculated Body, plays its paths and exports G-code. The later workflow
-sections describe the intended extensions, including stored jobs, explicit
-placement, material assignments and printer control.
+calculated Body. A Part can store multiple print setups and simulation
+variants. The later workflow sections include planned extensions such as
+multi-material assignments, printer libraries and device control.
 
 ## Desktop prototype
 
-Open a standalone Part, activate **CAM** in the Tree and select **3D printing**.
-Choose a calculated solid Body, one of six up directions, a maximum layer
-height of 0.10 to 0.30 mm, infill from 1 to 100 percent and optional automatic
-supports. **Calculate** centers the unscaled Body in XY with its lowest point
-at Z zero. The first run shows the last layer. Start replays the motion.
-Drag to rotate, use the wheel to zoom, enter a layer number to inspect its
-completed paths or hide **Machine** to hold the plate still. Teal represents
-the Part. Orange represents supports with a lighter interface.
+1. Open a standalone Part. Double-click **CAM** in the Tree, choose
+   **Create 3D print**, name the setup and select a calculated solid Body.
+   Double-click a saved setup to return to preparation. Double-click CAM to
+   start another independent setup.
+2. **Build plate** suggests the XY centre and lowest Z of the unscaled Body.
+   The shared placement editor accepts references, an Origin and numeric
+   corrections. The grid in the main view follows the plate. Its centre is
+   the placement origin. Machine zero is the lower left corner. A manually
+   moved plate stays where it was placed. Exceeding the envelope blocks slicing.
+3. **Assign filaments** selects one material and one display colour for this
+   single-nozzle setup. **Supports** enables a preview of the support paths
+   in the main view. Clear the checkbox to remove them. Large previews
+   sample repeated support layers. The calculated program retains all paths.
+4. **Create simulation** adds a named variant below this setup. Double-click
+   a variant and use the gear at the top of the command panel to edit
+   **Printer settings**. The first available machine is the virtual ZC Print
+   01. Set the maximum layer height from 0.10 to 0.30 mm, infill from 1 to 100
+   percent and deposition speed from 10 to 100 percent of the profile feed.
+   New variants inherit the selected variant's settings. Each variant keeps
+   its own values. The Body, plate, filament and support switch are shared.
+5. **Simulation and export** runs the selected variant. The first frame
+   shows the finished print. Start replays the motion. Drag to rotate, use
+   the wheel to zoom, enter a layer number or hide **Machine** to hold the
+   plate still. The speed control here changes playback only. Orange paths
+   represent supports with a lighter interface. Hardware settings are read-only.
 
-The command takes a read-only snapshot and performs slicing on a worker.
-Changing an input discards the result. Closing the window cancels pending
-work. The dialog does not store a job or change the Part. The timeline and
-the exported program share the same ordered motion data. The GPU draws a
-prefix of packed instances, including the partially extruded segment.
-Elapsed time covers linear moves at constant feed. It excludes heating,
-homing, retractions, acceleration and firmware delays.
+Double-click a press brake study to access **Press brake settings** and
+**Playback**. Each study retains its machine, stations, bend order and
+clearance. The player runs the clearance check on the current profile.
+Closing it leaves the saved setup unchanged.
+
+A Part with a print setup writes native format 79 and payload 102. Earlier
+Parts open with no print setups. Parts without them continue to use their
+previous format. Saving stores definitions, stable identities and references.
+Paths and playback buffers are temporary. After reopening, confirm **Supports**
+to recalculate its preview or run **Simulation and export**. Calculating takes
+an immutable Body snapshot on a worker. Playback and export use the same
+timeline. The GPU draws a prefix of packed instances, including the partially
+extruded segment. Elapsed time covers linear moves at constant feed. It
+excludes heating, homing, retractions, acceleration and firmware delays.
 
 The slicer reads a private copy of the calculated native shape. OCCT makes
 a manufacturing mesh with 0.01 mm linear and 0.12 rad angular deflection
@@ -39,7 +63,7 @@ Unresolved support regions prevent export. Inspect thin features, narrow gaps,
 internal cavities, bridges and bed contact before use. The prototype stops at
 eight million triangle crossings or two million moves.
 
-**Export G-code** saves a local file for the virtual ZC Print 01. It assumes
+**Export G-code** is available for PLA only. It saves a local file for the virtual ZC Print 01. It assumes
 a 160 × 112 × 100 mm envelope, a single 0.4 mm nozzle, 0.5 mm roads and
 1.75 mm PLA with 210 °C nozzle and 60 °C bed settings. The file uses
 absolute XYZ and relative extrusion, with a rectangular flow estimate.
@@ -56,8 +80,11 @@ the timeline, excluding GUI and file I/O. Flipping the bracket removes the
 supports. The test checks the G-code against the timeline for each move,
 including accumulated filament, feed and balanced retractions. It also checks
 six orientations, a bore, a sphere, a lost thin island, oversized geometry
-and cancellation. The UI test reopens the Part, exercises playback, layer
-selection, export and invalidation, and checks the GPU image when available.
+and cancellation. Additional cases exercise an offset and rotated plate, a
+gap below a solid and changes to the deposition feed. The UI test covers
+two simulation variants, whole-Origin placement, inspection, cancellation,
+Undo/Redo, native readback, layer selection, export and invalidation. It
+checks the GPU image when available.
 
 Run `zima_cpp_print_job_tests <output-directory>` to generate the bracket
 and its offline G-code in a fresh directory. Run the three CTest cases

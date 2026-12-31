@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "שכבה דקה מדי עבור פייה זו.",
   "Could not slice this body.": "לא ניתן לחלק גוף זה לשכבות.",
   "Unsupported regions. Change orientation or enable supports before export.": "יש אזורים ללא תמיכה. לפני הייצוא יש לשנות את הכיוון או להפעיל תמיכות.",
-  "Virtual printer. Check the G-code against your machine before printing.": "מדפסת וירטואלית. לפני ההדפסה יש לבדוק שקוד G מתאים למכונה שלך."
+  "Virtual printer. Check the G-code against your machine before printing.": "מדפסת וירטואלית. לפני ההדפסה יש לבדוק שקוד G מתאים למכונה שלך.",
+  "Create 3D print": "יצירת הדפסת תלת־ממד",
+  "Build plate": "משטח הדפסה",
+  "Supports": "תמיכות",
+  "Filament": "חוט הדפסה",
+  "Assign filaments": "שיוך חוטי הדפסה",
+  "Simulation and export": "הדמיה וייצוא",
+  "Only PLA is supported for G-code export.": "ייצוא G-code זמין רק עבור PLA.",
+  "Printer settings": "הגדרות מדפסת",
+  "Press brake settings": "הגדרות מכבש כיפוף",
+  "Create simulation": "יצירת הדמיה",
+  "Simulation": "הדמיה",
+  "Invalid 3D print setup.": "הגדרות הדפסת התלת־ממד אינן תקינות.",
+  "Print speed": "מהירות הדפסה",
+  "Playback": "נגינה",
+  "Print layer": "שכבת הדפסה"
 }

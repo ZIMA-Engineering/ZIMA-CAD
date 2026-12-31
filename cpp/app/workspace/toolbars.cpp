@@ -1,6 +1,5 @@
 #include "../model_tree.hpp"
-#include "../print_command.hpp"
-#include <QTabBar>
+#include "../print_workspace.hpp"
 #include "../screw_flight_dialog.hpp"
 #include <QSaveFile>
 #include "../fem_condition_labels.hpp"
@@ -254,6 +253,7 @@ void AssemblyWorkspaceWindow::set_active_application(ApplicationMode mode,bool f
         update_application_actions();
         return;
     }
+    if(mode!=ApplicationMode::Cam)PrintWorkspace::leave(*this);
     if(wire_fem_&&mode!=ApplicationMode::Fem)WireFemWorkspace::leave(*this,true);
     const auto owner=workspace_.active_document_id();
     if(mode==ApplicationMode::Assembly&&owner==workspace_.displayed_document_id()) {
@@ -336,6 +336,7 @@ void AssemblyWorkspaceWindow::activate_assembly_group(QTreeWidgetItem* item) {
         const auto expansion=capture_tree_expansion(tree_);
         if(auto* part=workspace_.open_part(owner)) {
             if(owner!=workspace_.displayed_document_id())return;
+            PrintWorkspace::leave(*this);
             part->session.activate_body({});
         } else if(render)assembly_render_ids_.erase(owner);
         else if(fem)assembly_fem_ids_.erase(owner);
@@ -392,7 +393,26 @@ void AssemblyWorkspaceWindow::update_assembly_group_states() {
                         !WireFemWorkspace::active(*this):child->data(0,Qt::UserRole+3)=="document-cfd"&&active_application_==ApplicationMode::Cfd);
                 }
             }
-            else if(role=="part-cam-group")highlight(item,active_application_==ApplicationMode::Cam&&!active_cam_body());
+            else if(role=="part-cam-group"){
+                const auto* print=PrintWorkspace::active(*this);
+                const auto* sim=PrintWorkspace::selected(*this);
+                const auto* brake=PrintWorkspace::active_brake(*this);
+                highlight(item,active_application_==ApplicationMode::Cam&&!active_cam_body()&&!print&&!brake);
+                for(int j=0;j<item->childCount();++j){
+                    auto* study=item->child(j);
+                    const auto kind=study->data(0,Qt::UserRole+3).toString();
+                    const auto id=study->data(0,Qt::UserRole).toString().toStdString();
+                    if(kind=="press-brake-study")highlight(study,brake&&brake->id==id);
+                    if(kind!="print-study")continue;
+                    const bool setup=print&&print->id==id;
+                    highlight(study,setup&&!sim);
+                    for(int k=0;k<study->childCount();++k){
+                        auto* row=study->child(k);
+                        if(row->data(0,Qt::UserRole+3)=="print-simulation")
+                            highlight(row,setup&&sim&&row->data(0,Qt::UserRole).toString().toStdString()==sim->id);
+                    }
+                }
+            }
             else if(role=="document-renders")highlight(item,active_application_==ApplicationMode::Render&&!active_render_body());
         }
         return;
@@ -803,6 +823,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         if(empty_fem||empty_render||empty_cam) {
             add_command(selection_action_);
             if(empty_cam){
+                if(PrintWorkspace::active(*this)||PrintWorkspace::active_brake(*this)){PrintWorkspace::toolbar(*this,add_command);return;}
                 add_create_cam();
                 auto* brake=findChild<QAction*>("createBrakeAction");
                 if(!brake){
@@ -815,38 +836,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                     workspace_.active_document_id()==workspace_.displayed_document_id()&&
                     workspace_.open_part(workspace_.active_document_id()));
                 add_command(brake);
-                auto* print=findChild<QAction*>("createPrintAction");
-                if(!print){
-                    print=new QAction(resource_icon("infill"),QString(),this);
-                    print->setObjectName("createPrintAction");
-                    connect(print,&QAction::triggered,this,[this]{
-                        const auto owner=workspace_.active_document_id();
-                        const auto* part=workspace_.open_part(owner);
-                        if(!part||owner!=workspace_.displayed_document_id()||properties_dialog_||
-                            tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
-                        auto current=[this,owner,identity=part->runtime_identity,
-                                generation=part->session.data_generation(),revision=part->session.revision()]{
-                            const auto* source=workspace_.open_part(owner);
-                            return source&&owner==workspace_.active_document_id()&&owner==workspace_.displayed_document_id()&&
-                                source->runtime_identity==identity&&source->session.revision()==revision&&
-                                source->session.data_generation()==generation;
-                        };
-                        auto* dialog=create_print_dialog(this,part->session,std::move(current));
-                        const auto enabled=tabs_->isEnabled();
-                        tabs_->setEnabled(false);
-                        properties_dialog_=dialog;
-                        rebuild_application_toolbar();
-                        connect(dialog,&QDialog::finished,this,[this,enabled]{
-                            tabs_->setEnabled(enabled);
-                            properties_dialog_=nullptr;
-                            rebuild_application_toolbar();
-                        });
-                        dialog->show();
-                    });
-                }
-                print->setText(tr("3D printing"));
-                print->setEnabled(brake->isEnabled());
-                add_command(print);
+                PrintWorkspace::toolbar(*this,add_command);
             }
             else if(empty_fem)add_create_fem();
             else add_create_render();

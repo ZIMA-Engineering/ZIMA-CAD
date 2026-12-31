@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "إحدى الطبقات رقيقة جدًا لهذه الفوهة.",
   "Could not slice this body.": "تعذّر تقسيم المجسم إلى طبقات.",
   "Unsupported regions. Change orientation or enable supports before export.": "توجد مناطق بلا دعم. غيّر الاتجاه أو فعّل الدعامات قبل التصدير.",
-  "Virtual printer. Check the G-code against your machine before printing.": "طابعة افتراضية. تحقّق من توافق G-code مع جهازك قبل الطباعة."
+  "Virtual printer. Check the G-code against your machine before printing.": "طابعة افتراضية. تحقّق من توافق G-code مع جهازك قبل الطباعة.",
+  "Create 3D print": "إنشاء طباعة ثلاثية الأبعاد",
+  "Build plate": "منصة الطباعة",
+  "Supports": "الدعامات",
+  "Filament": "خيط الطباعة",
+  "Assign filaments": "تعيين خيوط الطباعة",
+  "Simulation and export": "المحاكاة والتصدير",
+  "Only PLA is supported for G-code export.": "تصدير G-code متاح لمادة PLA فقط.",
+  "Printer settings": "إعداد الطابعة",
+  "Press brake settings": "إعداد مكبس الثني",
+  "Create simulation": "إنشاء محاكاة",
+  "Simulation": "محاكاة",
+  "Invalid 3D print setup.": "إعدادات الطباعة ثلاثية الأبعاد غير صالحة.",
+  "Print speed": "سرعة الطباعة",
+  "Playback": "تشغيل",
+  "Print layer": "طبقة الطباعة"
 }

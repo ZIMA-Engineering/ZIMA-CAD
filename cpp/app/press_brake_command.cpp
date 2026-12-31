@@ -1,5 +1,6 @@
 #include "assembly_workspace_window.hpp"
 #include "playback_controls.hpp"
+#include "print_workspace.hpp"
 #include "workspace/workspace_internal.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/cam/press_brake_geometry.hpp>
@@ -172,6 +173,7 @@ kernel::ViewerMesh scene(const pb::Strip& strip,const pb::Placement& p,const pb:
 }
 class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls {
     Study draft_;
+    bool playback_only_{};
     // Reconcile profile width and bend identities only in a private draft.
     // Opening and confirming old Properties must not silently discard locks.
     std::optional<Study> saved_,shown_;
@@ -829,6 +831,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         }
     }
     bool submit()override{
+        if(playback_only_)return true;
         if(work_||body_->currentIndex()<0)return false;
         auto submitted=saved_&&shown_&&*shown_==draft_?*saved_:draft_;
         submitted.name=name_->text().trimmed().toStdString();
@@ -839,11 +842,13 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     }
 public:
     ~BrakeDialog()override{if(work_)work_->stop=true;}
-    BrakeDialog(Study draft,std::vector<Source> sources,std::vector<ToolSource> solids,std::function<bool(const Study&)> commit,QWidget* parent)
+    BrakeDialog(Study draft,std::vector<Source> sources,std::vector<ToolSource> solids,std::function<bool(const Study&)> commit,QWidget* parent,bool playback)
         :PropertiesSubWindow(tr("Press brake"),parent),draft_(std::move(draft)),sources_(std::move(sources)),solids_(std::move(solids)),commit_(std::move(commit)){
         setObjectName("pressBrakeDialog");setAttribute(Qt::WA_DeleteOnClose);setProperty("expandBottomTable",true);
         auto* area=new QHBoxLayout;content_layout()->addLayout(area,1);
-        auto* left=new QVBoxLayout;area->addLayout(left);
+        auto* setup=new QWidget(this);
+        auto* left=new QVBoxLayout(setup);left->setContentsMargins(0,0,0,0);
+        area->addWidget(setup);
         auto* form=new QFormLayout;left->addLayout(form);
         auto field=[&](const char* text,QWidget* control){
             auto* label=new QLabel(this);labels_.emplace_back(label,text);
@@ -1018,11 +1023,21 @@ public:
             saved_=initial;shown_=draft_;
             report("The profile changed. Review the bend order and calculate again.");
         }
+        playback_only_=playback;
+        if(playback){
+            setup->hide();
+            auto* machine=new QLabel(name_->text()+" · "+machine_->currentText(),this);
+            machine->setTextFormat(Qt::PlainText);machine->setObjectName("brakeAssignedMachine");
+            right->insertWidget(0,machine);
+            // Revalidate the stored plan on the current solid. No editable
+            // hardware or model writes are allowed in playback mode.
+            if(run_->isEnabled())QTimer::singleShot(0,run_,&QPushButton::click);
+        }
         set_initial_size({1040,650});
     }
 };
 }
-void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove){
+void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove,bool playback){
     const auto owner=workspace_.active_document_id();
     if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||
        owner!=workspace_.displayed_document_id())return;
@@ -1080,13 +1095,17 @@ void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove
             else next.brake_studies.at(old-rows.begin())=study;
             workspace::commit_part_document_metadata(workspace_,owner,std::move(next));
             return true;
-        },this);
+        },this,playback);
     if(!editable)dialog->show_submission_error(tr("Invalid press brake setup."));
     const auto enabled=tabs_->isEnabled();tabs_->setEnabled(false);
     properties_dialog_=dialog;rebuild_application_toolbar();
-    connect(dialog,&QDialog::finished,this,[this,enabled,owner,revision]{
+    connect(dialog,&QDialog::finished,this,[this,enabled,owner,revision,id,playback]{
         tabs_->setEnabled(enabled);properties_dialog_=nullptr;
         if(auto* part=workspace_.open_part(owner);part&&part->session.revision()!=revision){
+            if(!playback&&id.empty()&&!part->session.document().brake_studies.empty()){
+                PrintWorkspace::brake(*this,part->session.document().brake_studies.back().id);
+                return;
+            }
             preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
         }
         rebuild_application_toolbar();

@@ -924,7 +924,7 @@ add_executable(zima-cad-cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp app/wire_fem_workspace.cpp app/frame_layout_dialog.cpp app/component_set_dialog.cpp app/pipe_study.cpp
     app/cam_body_command.cpp app/cam_body_ui_verification.cpp app/press_brake_command.cpp
-    app/print_command.cpp app/print_view.cpp
+    app/print_command.cpp app/print_view.cpp app/print_workspace.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
     app/linked_sketch_ui_verification.cpp

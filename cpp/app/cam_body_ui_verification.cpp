@@ -1,3 +1,4 @@
+#include "print_workspace.hpp"
 #include "assembly_workspace_window.hpp"
 #include "gui_verification.hpp"
 #include "cam_body_dialog.hpp"
@@ -237,6 +238,16 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             session.document().save(saved,session.calculated_boundaries());check(document::PartDocument::load(saved).brake_studies==stored,"Study reopening failed");
             const auto after=session.revision();
             window.tree_->itemDoubleClicked(study,0);flush();
+            auto* gear=window.findChild<QAction*>("brakeSettingsAction");
+            auto* player=window.findChild<QAction*>("brakePlaybackAction");
+            check(!window.properties_dialog_&&gear&&player&&gear->isEnabled()&&player->isEnabled(),"Missing brake commands");
+            player->trigger();flush();
+            dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
+            check(dialog&&dialog->findChild<QLabel*>("brakeAssignedMachine")&&
+                !dialog->findChild<QComboBox*>("brakeFrame")->isVisible(),"Playback exposes a mutable press");
+            dialog->reject();flush();
+            check(session.revision()==after,"Playback edited the machine");
+            gear->trigger();flush();
             dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
             check(dialog&&!dialog->findChild<QSlider*>("brakeTimeline")->isEnabled(),"Reopened study reused stale result");
             dialog->buttons()->button(QDialogButtonBox::Ok)->click();flush();

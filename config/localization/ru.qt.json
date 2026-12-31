@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Слой слишком тонкий для этого сопла.",
   "Could not slice this body.": "Не удалось разбить тело на слои.",
   "Unsupported regions. Change orientation or enable supports before export.": "Есть участки без опоры. Измените ориентацию или включите поддержки перед экспортом.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Виртуальный принтер. Перед печатью проверьте совместимость G-кода с вашим оборудованием."
+  "Virtual printer. Check the G-code against your machine before printing.": "Виртуальный принтер. Перед печатью проверьте совместимость G-кода с вашим оборудованием.",
+  "Create 3D print": "Создать 3D-печать",
+  "Build plate": "Стол печати",
+  "Supports": "Поддержки",
+  "Filament": "Филамент",
+  "Assign filaments": "Назначить филаменты",
+  "Simulation and export": "Симуляция и экспорт",
+  "Only PLA is supported for G-code export.": "Экспорт G-кода доступен только для PLA.",
+  "Printer settings": "Настроить принтер",
+  "Press brake settings": "Настроить листогибочный пресс",
+  "Create simulation": "Создать симуляцию",
+  "Simulation": "Симуляция",
+  "Invalid 3D print setup.": "Недопустимые параметры 3D-печати.",
+  "Print speed": "Скорость печати",
+  "Playback": "Воспроизведение",
+  "Print layer": "Слой печати"
 }

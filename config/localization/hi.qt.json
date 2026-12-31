@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "इस नोज़ल के लिए एक परत बहुत पतली है।",
   "Could not slice this body.": "इस पिंड को परतों में बाँटा नहीं जा सका।",
   "Unsupported regions. Change orientation or enable supports before export.": "कुछ हिस्सों को सहारा नहीं मिला। निर्यात से पहले दिशा बदलें या सहारे चालू करें।",
-  "Virtual printer. Check the G-code against your machine before printing.": "यह वर्चुअल प्रिंटर है। प्रिंट करने से पहले जाँचें कि G-code आपकी मशीन के अनुकूल है।"
+  "Virtual printer. Check the G-code against your machine before printing.": "यह वर्चुअल प्रिंटर है। प्रिंट करने से पहले जाँचें कि G-code आपकी मशीन के अनुकूल है।",
+  "Create 3D print": "3D प्रिंट बनाएँ",
+  "Build plate": "प्रिंट प्लेट",
+  "Supports": "सपोर्ट",
+  "Filament": "फ़िलामेंट",
+  "Assign filaments": "फ़िलामेंट असाइन करें",
+  "Simulation and export": "सिमुलेशन और निर्यात",
+  "Only PLA is supported for G-code export.": "केवल PLA के लिए G-code निर्यात उपलब्ध है।",
+  "Printer settings": "प्रिंटर सेटिंग",
+  "Press brake settings": "प्रेस ब्रेक सेटिंग",
+  "Create simulation": "सिमुलेशन बनाएँ",
+  "Simulation": "सिमुलेशन",
+  "Invalid 3D print setup.": "3D प्रिंट सेटिंग अमान्य है।",
+  "Print speed": "प्रिंट की गति",
+  "Playback": "प्लेबैक",
+  "Print layer": "प्रिंट परत"
 }

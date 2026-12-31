@@ -1,3 +1,4 @@
+#include "../print_workspace.hpp"
 #include "sketch_fillet_helpers.hpp"
 #include <zima/sketcher/equation_curve.hpp>
 #include "model_label.hpp"
@@ -2461,6 +2462,9 @@ void AssemblyWorkspaceWindow::refresh_scene(std::function<zima::kernel::ViewerMe
                 !preserve_view_on_refresh_ && active_sketch_id_.empty());
             phase("viewer publication");
             preserve_view_on_refresh_ = false;
+        } else if(PrintWorkspace::active(*this)) {
+            publish_mesh(PrintWorkspace::scene(*this),!preserve_view_on_refresh_);
+            preserve_view_on_refresh_=false;
         } else if(cam_setup_input_) {
             publish_mesh(*cam_setup_input_,!preserve_view_on_refresh_);preserve_view_on_refresh_=false;
         } else if(active_cam_body()&&!properties_dialog_) {

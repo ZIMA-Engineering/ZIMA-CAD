@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Une couche est trop fine pour cette buse.",
   "Could not slice this body.": "Impossible de découper ce solide en couches.",
   "Unsupported regions. Change orientation or enable supports before export.": "Zones sans support. Changez l’orientation ou activez les supports avant l’exportation.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Imprimante virtuelle. Vérifiez la compatibilité du G-code avec votre machine avant l’impression."
+  "Virtual printer. Check the G-code against your machine before printing.": "Imprimante virtuelle. Vérifiez la compatibilité du G-code avec votre machine avant l’impression.",
+  "Create 3D print": "Créer une impression 3D",
+  "Build plate": "Plateau d’impression",
+  "Supports": "Supports",
+  "Filament": "Filament",
+  "Assign filaments": "Affecter les filaments",
+  "Simulation and export": "Simulation et exportation",
+  "Only PLA is supported for G-code export.": "Seul le PLA est pris en charge pour l’exportation du G-code.",
+  "Printer settings": "Configurer l’imprimante",
+  "Press brake settings": "Configurer la presse plieuse",
+  "Create simulation": "Créer une simulation",
+  "Simulation": "Simulation",
+  "Invalid 3D print setup.": "Paramètres d’impression 3D non valides.",
+  "Print speed": "Vitesse d’impression",
+  "Playback": "Lecture",
+  "Print layer": "Couche d’impression"
 }

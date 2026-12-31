@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "このノズルには薄すぎる層があります。",
   "Could not slice this body.": "このソリッドをスライスできませんでした。",
   "Unsupported regions. Change orientation or enable supports before export.": "支えのない領域があります。エクスポートする前に向きを変えるかサポートを有効にしてください。",
-  "Virtual printer. Check the G-code against your machine before printing.": "仮想プリンターです。印刷前に G コードが実機に適合するか確認してください。"
+  "Virtual printer. Check the G-code against your machine before printing.": "仮想プリンターです。印刷前に G コードが実機に適合するか確認してください。",
+  "Create 3D print": "3D プリントを作成",
+  "Build plate": "ビルドプレート",
+  "Supports": "サポート",
+  "Filament": "フィラメント",
+  "Assign filaments": "フィラメントを割り当て",
+  "Simulation and export": "シミュレーションとエクスポート",
+  "Only PLA is supported for G-code export.": "G コードをエクスポートできるのは PLA のみです。",
+  "Printer settings": "プリンターの設定",
+  "Press brake settings": "プレスブレーキの設定",
+  "Create simulation": "シミュレーションを作成",
+  "Simulation": "シミュレーション",
+  "Invalid 3D print setup.": "3D プリントの設定が無効です。",
+  "Print speed": "印刷速度",
+  "Playback": "再生",
+  "Print layer": "印刷レイヤー"
 }

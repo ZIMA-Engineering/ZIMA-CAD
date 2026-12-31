@@ -322,6 +322,18 @@ void AssemblyWorkspaceWindow::update_section_ui(){
         auto* analysis=add_group(tr("Analysis"),"simulation-analysis","simulations",simulations);
         add_group(tr("Combined pressure loads"),"pressure-loads","cfd",analysis);
         auto* cam_group=add_group(tr("CAM"),"part-cam-group","cam");
+        for(const auto& study:part->session.document().print_studies){
+            const auto key=QString::fromStdString(study.id);
+            auto* item=add_group(QString::fromStdString(study.name),"print-study","infill",cam_group);
+            item->setData(0,Qt::UserRole,key);
+            if(study.plate)add_group(tr("Build plate"),"print-plate","plane",item)->setData(0,Qt::UserRole,key);
+            add_group(tr("Filament")+" · "+QString::fromStdString(study.filament),"print-filament","infill",item)->setData(0,Qt::UserRole,key);
+            if(study.supports)add_group(tr("Supports"),"print-supports","infill",item)->setData(0,Qt::UserRole,key);
+            for(const auto& sim:study.simulations){
+                auto* node=add_group(QString::fromStdString(sim.name),"print-simulation","simulations",item);
+                node->setData(0,Qt::UserRole,QString::fromStdString(sim.id));
+            }
+        }
         for(const auto& study:part->session.document().brake_studies){
             auto* item=add_group(QString::fromStdString(study.name),"press-brake-study","press-brake",cam_group);
             item->setData(0,Qt::UserRole,QString::fromStdString(study.id));

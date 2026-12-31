@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Bir katman bu nozül için çok ince.",
   "Could not slice this body.": "Bu gövde dilimlenemedi.",
   "Unsupported regions. Change orientation or enable supports before export.": "Desteksiz bölgeler var. Dışa aktarmadan önce yönü değiştirin veya destekleri açın.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Sanal yazıcı. Baskıdan önce G kodunun makinenizle uyumunu kontrol edin."
+  "Virtual printer. Check the G-code against your machine before printing.": "Sanal yazıcı. Baskıdan önce G kodunun makinenizle uyumunu kontrol edin.",
+  "Create 3D print": "3B baskı oluştur",
+  "Build plate": "Baskı tablası",
+  "Supports": "Destekler",
+  "Filament": "Filament",
+  "Assign filaments": "Filamentleri ata",
+  "Simulation and export": "Simülasyon ve dışa aktarma",
+  "Only PLA is supported for G-code export.": "G kodu yalnızca PLA için dışa aktarılabilir.",
+  "Printer settings": "Yazıcı ayarları",
+  "Press brake settings": "Abkant pres ayarları",
+  "Create simulation": "Simülasyon oluştur",
+  "Simulation": "Simülasyon",
+  "Invalid 3D print setup.": "3B baskı ayarları geçersiz.",
+  "Print speed": "Baskı hızı",
+  "Playback": "Oynatma",
+  "Print layer": "Baskı katmanı"
 }

@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Uno strato è troppo sottile per questo ugello.",
   "Could not slice this body.": "Impossibile suddividere il corpo in strati.",
   "Unsupported regions. Change orientation or enable supports before export.": "Zone senza supporto. Cambiare orientamento o attivare i supporti prima dell’esportazione.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Stampante virtuale. Prima della stampa verificare che il G-code sia adatto alla macchina."
+  "Virtual printer. Check the G-code against your machine before printing.": "Stampante virtuale. Prima della stampa verificare che il G-code sia adatto alla macchina.",
+  "Create 3D print": "Crea stampa 3D",
+  "Build plate": "Piano di stampa",
+  "Supports": "Supporti",
+  "Filament": "Filamento",
+  "Assign filaments": "Assegna filamenti",
+  "Simulation and export": "Simulazione ed esportazione",
+  "Only PLA is supported for G-code export.": "È possibile esportare il G-code solo per il PLA.",
+  "Printer settings": "Imposta stampante",
+  "Press brake settings": "Imposta pressa piegatrice",
+  "Create simulation": "Crea simulazione",
+  "Simulation": "Simulazione",
+  "Invalid 3D print setup.": "Impostazioni di stampa 3D non valide.",
+  "Print speed": "Velocità di stampa",
+  "Playback": "Riproduzione",
+  "Print layer": "Strato di stampa"
 }

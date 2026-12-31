@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Una capa es demasiado fina para esta boquilla.",
   "Could not slice this body.": "No se pudo laminar este sólido.",
   "Unsupported regions. Change orientation or enable supports before export.": "Hay zonas sin apoyo. Cambie la orientación o active los soportes antes de exportar.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Impresora virtual. Antes de imprimir, compruebe la compatibilidad del código G con su máquina."
+  "Virtual printer. Check the G-code against your machine before printing.": "Impresora virtual. Antes de imprimir, compruebe la compatibilidad del código G con su máquina.",
+  "Create 3D print": "Crear impresión 3D",
+  "Build plate": "Base de impresión",
+  "Supports": "Soportes",
+  "Filament": "Filamento",
+  "Assign filaments": "Asignar filamentos",
+  "Simulation and export": "Simulación y exportación",
+  "Only PLA is supported for G-code export.": "Solo se puede exportar el código G para PLA.",
+  "Printer settings": "Configurar impresora",
+  "Press brake settings": "Configurar plegadora",
+  "Create simulation": "Crear simulación",
+  "Simulation": "Simulación",
+  "Invalid 3D print setup.": "Configuración de impresión 3D no válida.",
+  "Print speed": "Velocidad de impresión",
+  "Playback": "Reproducción",
+  "Print layer": "Capa de impresión"
 }

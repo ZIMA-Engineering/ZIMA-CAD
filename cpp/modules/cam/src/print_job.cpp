@@ -9,15 +9,30 @@
 #include <Bnd_Box.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
+#include <gp_Quaternion.hxx>
+#include <gp_Trsf.hxx>
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <numbers>
 #include <utility>
 
 namespace zima::cam::printing {
 namespace {
+gp_Trsf machine_to_model(const Plate& plate){
+    const auto angle=plate.rotation_degrees;
+    constexpr double rad=std::numbers::pi/180.;
+    gp_Quaternion rotation;
+    rotation.SetEulerAngles(gp_Extrinsic_XYZ,angle.x*rad,angle.y*rad,angle.z*rad);
+    gp_Trsf transform;
+    transform.SetRotation(rotation);
+    const auto o=plate.origin;
+    const auto center=gp_Vec(print_volume.x*.5,print_volume.y*.5,0).Transformed(transform);
+    transform.SetTranslationPart(gp_Vec(o.x,o.y,o.z)-center);
+    return transform;
+}
 namespace cl=Clipper2Lib;
 using Paths=cl::Paths64;
 using Ring=cl::Path64;
@@ -119,11 +134,14 @@ std::vector<Slice> sections(const TopoDS_Shape& solid,Settings cfg,Point& size,s
     if(size.x>print_volume.x+1.e-6||size.y>print_volume.y+1.e-6||size.z>print_volume.z+1.e-6)
         throw Failure(Issue::Envelope);
     if(size.z<.05)throw Failure(Issue::TooThin);
-    const Point shift{(print_volume.x-size.x)*.5-std::min(a.x,b.x),
+    const Point shift=cfg.plate?Point{}:Point{(print_volume.x-size.x)*.5-std::min(a.x,b.x),
                       (print_volume.y-size.y)*.5-std::min(a.y,b.y),-std::min(a.z,b.z)};
+    if(cfg.plate&&(x< -1.e-6||y< -1.e-6||z< -1.e-6||u>print_volume.x+1.e-6||
+        v>print_volume.y+1.e-6||w>print_volume.z+1.e-6))throw Failure(Issue::Envelope);
     // Share any remainder over all layers to avoid a microscopic last skin.
-    const auto count=std::size_t(std::max(1.,std::ceil((size.z-1.e-6)/cfg.height)));
-    const double height=std::min(size.z,print_volume.z)/count;
+    const auto build_height=cfg.plate?w:size.z;
+    const auto count=std::size_t(std::max(1.,std::ceil((build_height-1.e-6)/cfg.height)));
+    const double height=std::min(build_height,print_volume.z)/count;
     std::vector<Slice> result(count);
     for(std::size_t i=0;i<count;++i) {
         result[i].z=std::min((i+1)*height,print_volume.z);
@@ -261,6 +279,7 @@ struct Builder {
     std::size_t count{};
     std::vector<Layer> layers;
     double height{};
+    int feed_percent{100};
     void move(Point to,Role role,double speed){
         if(to==tip)return;
         if(++count>max_moves)throw Failure(Issue::Limit);
@@ -270,6 +289,7 @@ struct Builder {
         // cannot represent. The renderer must not fail inside paintGL.
         if(w&&float(to.x)==float(tip.x)&&float(to.y)==float(tip.y))throw Failure(Issue::TooThin);
         if(w&&layers.size()==1)speed=std::min(speed,1200.);
+        if(w)speed=std::round(speed*feed_percent/100.);
         layers.back().moves.push_back({to,role,speed,w,length*w*height});
         tip=to;
     }
@@ -332,11 +352,11 @@ struct Builder {
 
 Job plan(const TopoDS_Shape& solid,Settings cfg,std::stop_token stop){
     if(!std::isfinite(cfg.height)||cfg.height<.1||cfg.height>.3||
-       cfg.fill_percent<1||cfg.fill_percent>100)throw Failure(Issue::Limit);
+       cfg.fill_percent<1||cfg.fill_percent>100||cfg.feed_percent<10||cfg.feed_percent>100)throw Failure(Issue::Limit);
     Point size;
     auto slices=sections(solid,cfg,size,stop);
     bool unresolved=support_plan(slices,cfg,stop);
-    Builder print;
+    Builder print;print.feed_percent=cfg.feed_percent;
     print.layers.reserve(slices.size());
     for(std::size_t i=0;i<slices.size();++i){
         guard(stop);
@@ -380,20 +400,51 @@ Job plan(const TopoDS_Shape& solid,Settings cfg,std::stop_token stop){
                         s.bridge?Role::Bridge:Role::Fill);
             print.hatch(sparse,i%2,width*100./cfg.fill_percent,Role::Fill);
         }
-        if(print.layers.back().moves.empty())throw Failure(Issue::TooThin);
+        if(print.layers.back().moves.empty()){
+            if(!s.part.empty())throw Failure(Issue::TooThin);
+            // A completely elevated island still has a free contact layer.
+            // Preserve a Z-only travel across that gap.
+            if(!i&&s.base.empty()&&s.contact.empty())unresolved=true;
+            print.move({print.tip.x,print.tip.y,s.z},Role::Travel,300.);
+        }
     }
+    if(!std::ranges::any_of(slices,[](const Slice& s){return !s.part.empty();}))throw Failure(Issue::TooThin);
     Timeline timeline(print_volume,print_start,print.layers);
     return {cfg,size,slices.size(),std::move(timeline),unresolved};
 }
 } // namespace
+
+Point ModelFrame::model(Point p)const{
+    return {origin.x+x.x*p.x+y.x*p.y+z.x*p.z,origin.y+x.y*p.x+y.y*p.y+z.y*p.z,
+        origin.z+x.z*p.x+y.z*p.y+z.z*p.z};
+}
+ModelFrame model_frame(const Plate& plate){
+    const auto transform=machine_to_model(plate);
+    auto axis=[&](gp_Vec v){v.Transform(transform);return Point{v.X(),v.Y(),v.Z()};};
+    auto t=transform.TranslationPart();
+    return {{t.X(),t.Y(),t.Z()},axis({1,0,0}),axis({0,1,0}),axis({0,0,1})};
+}
+Plate suggested_plate(const kernel::BodyResult& body){
+    try{
+        const auto shape=kernel::read_calculated_body_shape(body);
+        Bnd_Box b;BRepBndLib::AddOptimal(shape,b,false,false);
+        if(b.IsVoid()||b.IsOpen())throw Failure(Issue::Geometry);
+        double x,y,z,u,v,w;b.Get(x,y,z,u,v,w);
+        return {{std::midpoint(x,u),std::midpoint(y,v),z},{}};
+    }catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
+}
 
 Job slice_body(const kernel::BodyResult& body,Settings cfg,std::stop_token stop){
     guard(stop);
     if(!body.solid_present||body.invalid_imported_geometry||!body.calculation_errors.empty())
         throw Failure(Issue::Geometry);
     try{
-        const auto shape=kernel::read_calculated_body_shape(body);
+        auto shape=kernel::read_calculated_body_shape(body);
         if(shape.IsNull()||!BRepCheck_Analyzer(shape).IsValid())throw Failure(Issue::Geometry);
+        if(cfg.plate){
+            if(cfg.up!=Up::Z)throw Failure(Issue::Geometry);
+            shape=shape.Moved(TopLoc_Location(machine_to_model(*cfg.plate).Inverted()));
+        }
         return plan(shape,cfg,stop);
     }catch(const Failure&){throw;}
     catch(const Standard_Failure&){throw Failure(Issue::Geometry);}

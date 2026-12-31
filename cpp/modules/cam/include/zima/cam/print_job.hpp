@@ -1,6 +1,7 @@
 #pragma once
 #include <zima/cam/print_playback.hpp>
 #include <iosfwd>
+#include <optional>
 #include <stop_token>
 
 namespace zima::cam::printing {
@@ -9,11 +10,25 @@ inline constexpr Point print_volume{160.,112.,100.};
 inline constexpr Point print_start{80.,56.,5.};
 inline constexpr double road_width=.5, filament_diameter=1.75;
 enum class Up { Z, MinusZ, X, MinusX, Y, MinusY };
+// The frame origin is the bed centre. Machine XY zero is the lower left.
+struct Plate {
+    Point origin, rotation_degrees;
+    bool operator==(const Plate&)const=default;
+};
+struct ModelFrame {
+    Point origin,x,y,z;
+    Point model(Point machine) const;
+};
+[[nodiscard]] ModelFrame model_frame(const Plate&);
+[[nodiscard]] Plate suggested_plate(const kernel::BodyResult&);
 struct Settings {
     Up up{Up::Z};
     double height{.25};
     int fill_percent{20};
     bool supports{true};
+    std::optional<Plate> plate;
+    int feed_percent{100};
+    bool operator==(const Settings&)const=default;
 };
 enum class Issue { Geometry, Envelope, Section, TooThin, Limit, Cancelled, Unsupported };
 struct Failure : std::runtime_error {

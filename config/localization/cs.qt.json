@@ -6426,5 +6426,20 @@
   "A layer is too thin for this nozzle.": "Vrstva je pro tuto trysku příliš tenká.",
   "Could not slice this body.": "Těleso se nepodařilo rozdělit na vrstvy.",
   "Unsupported regions. Change orientation or enable supports before export.": "Některá místa nemají oporu. Před exportem změňte orientaci nebo zapněte podpěry.",
-  "Virtual printer. Check the G-code against your machine before printing.": "Virtuální tiskárna. Před tiskem ověřte, že G-kód odpovídá vašemu stroji."
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtuální tiskárna. Před tiskem ověřte, že G-kód odpovídá vašemu stroji.",
+  "Create 3D print": "Vytvořit 3D tisk",
+  "Build plate": "Podložka",
+  "Supports": "Podpěry",
+  "Filament": "Filament",
+  "Assign filaments": "Přiřadit filamenty",
+  "Simulation and export": "Simulace a export",
+  "Only PLA is supported for G-code export.": "G-kód lze exportovat pouze pro PLA.",
+  "Printer settings": "Nastavit tiskárnu",
+  "Press brake settings": "Nastavit lis",
+  "Create simulation": "Vytvořit simulaci",
+  "Simulation": "Simulace",
+  "Invalid 3D print setup.": "Neplatné nastavení 3D tisku.",
+  "Print speed": "Rychlost tisku",
+  "Playback": "Přehrávač",
+  "Print layer": "Vrstva"
 }
