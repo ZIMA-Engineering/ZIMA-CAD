@@ -6411,5 +6411,20 @@
   "Clipping plane": "裁剪平面",
   "Select a planar face": "请选择一个平面",
   "Drag vertically to move the plane": "上下拖动以移动平面",
-  "Close preview": "关闭预览"
+  "Close preview": "关闭预览",
+  "3D printing": "3D 打印",
+  "Up direction": "朝上方向",
+  "Layer height": "层高",
+  "Infill": "填充率",
+  "Automatic supports": "自动支撑",
+  "Export G-code…": "导出 G 代码…",
+  "Slicing…": "正在切片…",
+  "Part %1 cm³ · Supports %2 cm³": "零件 %1 cm³ · 支撑 %2 cm³",
+  "Regenerate a solid body first.": "请先重新计算实体。",
+  "The body exceeds the print volume.": "实体超出打印范围。",
+  "Too many print moves. Increase the layer height or reduce infill.": "移动次数过多。请增加层高或降低填充率。",
+  "A layer is too thin for this nozzle.": "某层对该喷嘴而言过薄。",
+  "Could not slice this body.": "无法对此实体切片。",
+  "Unsupported regions. Change orientation or enable supports before export.": "存在无支撑区域。请在导出前更改方向或启用支撑。",
+  "Virtual printer. Check the G-code against your machine before printing.": "虚拟打印机。打印前请检查 G 代码是否适用于您的设备。"
 }

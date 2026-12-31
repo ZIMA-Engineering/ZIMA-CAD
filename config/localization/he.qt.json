@@ -6411,5 +6411,20 @@
   "Clipping plane": "מישור חיתוך",
   "Select a planar face": "יש לבחור פאה מישורית",
   "Drag vertically to move the plane": "גרירה למעלה או למטה מזיזה את המישור",
-  "Close preview": "סגירת התצוגה המקדימה"
+  "Close preview": "סגירת התצוגה המקדימה",
+  "3D printing": "הדפסה בתלת־ממד",
+  "Up direction": "כיוון כלפי מעלה",
+  "Layer height": "גובה שכבה",
+  "Infill": "מילוי",
+  "Automatic supports": "תמיכות אוטומטיות",
+  "Export G-code…": "ייצוא G-code…",
+  "Slicing…": "מתבצעת חלוקה לשכבות…",
+  "Part %1 cm³ · Supports %2 cm³": "חלק %1 סמ״ק · תמיכות %2 סמ״ק",
+  "Regenerate a solid body first.": "תחילה יש לחשב מחדש גוף מוצק.",
+  "The body exceeds the print volume.": "הגוף חורג מנפח ההדפסה.",
+  "Too many print moves. Increase the layer height or reduce infill.": "יותר מדי תנועות. יש להגדיל את גובה השכבה או להפחית את המילוי.",
+  "A layer is too thin for this nozzle.": "שכבה דקה מדי עבור פייה זו.",
+  "Could not slice this body.": "לא ניתן לחלק גוף זה לשכבות.",
+  "Unsupported regions. Change orientation or enable supports before export.": "יש אזורים ללא תמיכה. לפני הייצוא יש לשנות את הכיוון או להפעיל תמיכות.",
+  "Virtual printer. Check the G-code against your machine before printing.": "מדפסת וירטואלית. לפני ההדפסה יש לבדוק שקוד G מתאים למכונה שלך."
 }

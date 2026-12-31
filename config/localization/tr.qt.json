@@ -6411,5 +6411,20 @@
   "Clipping plane": "Kırpma düzlemi",
   "Select a planar face": "Düzlemsel bir yüz seçin",
   "Drag vertically to move the plane": "Düzlemi taşımak için yukarı veya aşağı sürükleyin",
-  "Close preview": "Önizlemeyi kapat"
+  "Close preview": "Önizlemeyi kapat",
+  "3D printing": "3B baskı",
+  "Up direction": "Yukarı yön",
+  "Layer height": "Katman yüksekliği",
+  "Infill": "Dolgu",
+  "Automatic supports": "Otomatik destekler",
+  "Export G-code…": "G kodunu dışa aktar…",
+  "Slicing…": "Dilimleniyor…",
+  "Part %1 cm³ · Supports %2 cm³": "Parça %1 cm³ · Destekler %2 cm³",
+  "Regenerate a solid body first.": "Önce bir katı gövdeyi yeniden hesaplayın.",
+  "The body exceeds the print volume.": "Gövde baskı hacmini aşıyor.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Çok fazla hareket var. Katman yüksekliğini artırın veya dolguyu azaltın.",
+  "A layer is too thin for this nozzle.": "Bir katman bu nozül için çok ince.",
+  "Could not slice this body.": "Bu gövde dilimlenemedi.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Desteksiz bölgeler var. Dışa aktarmadan önce yönü değiştirin veya destekleri açın.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Sanal yazıcı. Baskıdan önce G kodunun makinenizle uyumunu kontrol edin."
 }

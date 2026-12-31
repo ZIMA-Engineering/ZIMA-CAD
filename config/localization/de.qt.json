@@ -6411,5 +6411,20 @@
   "Clipping plane": "Schnittebene",
   "Select a planar face": "Ebene Fläche auswählen",
   "Drag vertically to move the plane": "Ebene durch vertikales Ziehen verschieben",
-  "Close preview": "Vorschau schließen"
+  "Close preview": "Vorschau schließen",
+  "3D printing": "3D-Druck",
+  "Up direction": "Richtung nach oben",
+  "Layer height": "Schichthöhe",
+  "Infill": "Fülldichte",
+  "Automatic supports": "Automatische Stützen",
+  "Export G-code…": "G-Code exportieren…",
+  "Slicing…": "Schichten werden berechnet…",
+  "Part %1 cm³ · Supports %2 cm³": "Teil %1 cm³ · Stützen %2 cm³",
+  "Regenerate a solid body first.": "Berechnen Sie zuerst einen Volumenkörper neu.",
+  "The body exceeds the print volume.": "Der Körper passt nicht in den Bauraum.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Zu viele Bewegungen. Erhöhen Sie die Schichthöhe oder reduzieren Sie die Fülldichte.",
+  "A layer is too thin for this nozzle.": "Eine Schicht ist für diese Düse zu dünn.",
+  "Could not slice this body.": "Der Körper konnte nicht in Schichten zerlegt werden.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Ungestützte Bereiche. Ändern Sie vor dem Export die Ausrichtung oder aktivieren Sie Stützen.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtueller Drucker. Prüfen Sie vor dem Druck, ob der G-Code zu Ihrer Maschine passt."
 }

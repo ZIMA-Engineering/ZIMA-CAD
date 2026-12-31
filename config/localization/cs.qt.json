@@ -6411,5 +6411,20 @@
   "Clipping plane": "Ořezová rovina",
   "Select a planar face": "Vyberte rovinnou plochu",
   "Drag vertically to move the plane": "Posuňte rovinu tažením nahoru nebo dolů",
-  "Close preview": "Zavřít náhled"
+  "Close preview": "Zavřít náhled",
+  "3D printing": "3D tisk",
+  "Up direction": "Směr nahoru",
+  "Layer height": "Výška vrstvy",
+  "Infill": "Výplň",
+  "Automatic supports": "Automatické podpěry",
+  "Export G-code…": "Exportovat G-kód…",
+  "Slicing…": "Počítám vrstvy…",
+  "Part %1 cm³ · Supports %2 cm³": "Díl %1 cm³ · Podpěry %2 cm³",
+  "Regenerate a solid body first.": "Nejprve přepočítejte objemové těleso.",
+  "The body exceeds the print volume.": "Těleso se nevejde do tiskového prostoru.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Příliš mnoho pohybů. Zvyšte výšku vrstvy nebo snižte hustotu výplně.",
+  "A layer is too thin for this nozzle.": "Vrstva je pro tuto trysku příliš tenká.",
+  "Could not slice this body.": "Těleso se nepodařilo rozdělit na vrstvy.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Některá místa nemají oporu. Před exportem změňte orientaci nebo zapněte podpěry.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtuální tiskárna. Před tiskem ověřte, že G-kód odpovídá vašemu stroji."
 }

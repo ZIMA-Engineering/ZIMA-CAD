@@ -1,0 +1,32 @@
+#pragma once
+#include <zima/cam/print_playback.hpp>
+#include <iosfwd>
+#include <stop_token>
+
+namespace zima::cam::printing {
+// Offline test rig. The machine illustration is independent of the planner.
+inline constexpr Point print_volume{160.,112.,100.};
+inline constexpr Point print_start{80.,56.,5.};
+inline constexpr double road_width=.5, filament_diameter=1.75;
+enum class Up { Z, MinusZ, X, MinusX, Y, MinusY };
+struct Settings {
+    Up up{Up::Z};
+    double height{.25};
+    int fill_percent{20};
+    bool supports{true};
+};
+enum class Issue { Geometry, Envelope, Section, TooThin, Limit, Cancelled, Unsupported };
+struct Failure : std::runtime_error {
+    Issue issue;
+    explicit Failure(Issue code):std::runtime_error("3D print calculation failed"),issue(code){}
+};
+struct Job {
+    Settings settings;
+    Point size;
+    std::size_t layer_count;
+    Timeline timeline;
+    bool unresolved_support{};
+};
+[[nodiscard]] Job slice_body(const kernel::BodyResult&,Settings = {},std::stop_token = {});
+void write_gcode(const Job&, std::ostream&);
+} // namespace zima::cam::printing

@@ -1,6 +1,11 @@
 #include "assembly_workspace_window.hpp"
 #include "gui_verification.hpp"
 #include "cam_body_dialog.hpp"
+#include "print_view.hpp"
+#include "../tests/print_fixture.hpp"
+#include <QSlider>
+#include <QSpinBox>
+#include <QCheckBox>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -65,6 +70,9 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto library = paths.config / "lib/01-ZIMA-CAD/03-CAM";
         const auto locale_directory = QString::fromStdString(document::path_to_utf8(paths.config / "localization"));
         constexpr const char* languages[]{"cs", "en", "de", "fr", "ru", "it", "pl"};
+        if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_ONLY")){
+#include "print_ui_verification.inc"
+        }
         if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRESS_BRAKE_ONLY")){
             auto doc=document::PartDocument::create_default();
             document::BodyHistoryGraph graph;static_cast<void>(graph.create_body("Brake strip"));

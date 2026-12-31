@@ -6411,5 +6411,20 @@
   "Clipping plane": "Clipping plane",
   "Select a planar face": "Select a planar face",
   "Drag vertically to move the plane": "Drag vertically to move the plane",
-  "Close preview": "Close preview"
+  "Close preview": "Close preview",
+  "3D printing": "3D printing",
+  "Up direction": "Up direction",
+  "Layer height": "Layer height",
+  "Infill": "Infill",
+  "Automatic supports": "Automatic supports",
+  "Export G-code…": "Export G-code…",
+  "Slicing…": "Slicing…",
+  "Part %1 cm³ · Supports %2 cm³": "Part %1 cm³ · Supports %2 cm³",
+  "Regenerate a solid body first.": "Regenerate a solid body first.",
+  "The body exceeds the print volume.": "The body exceeds the print volume.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Too many print moves. Increase the layer height or reduce infill.",
+  "A layer is too thin for this nozzle.": "A layer is too thin for this nozzle.",
+  "Could not slice this body.": "Could not slice this body.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Unsupported regions. Change orientation or enable supports before export.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Virtual printer. Check the G-code against your machine before printing."
 }

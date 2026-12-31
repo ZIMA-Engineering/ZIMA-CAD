@@ -6411,5 +6411,20 @@
   "Clipping plane": "Plano de recorte",
   "Select a planar face": "Selecciona una cara plana",
   "Drag vertically to move the plane": "Arrastra en vertical para mover el plano",
-  "Close preview": "Cerrar vista previa"
+  "Close preview": "Cerrar vista previa",
+  "3D printing": "Impresión 3D",
+  "Up direction": "Dirección hacia arriba",
+  "Layer height": "Altura de capa",
+  "Infill": "Relleno",
+  "Automatic supports": "Soportes automáticos",
+  "Export G-code…": "Exportar código G…",
+  "Slicing…": "Laminando…",
+  "Part %1 cm³ · Supports %2 cm³": "Pieza %1 cm³ · Soportes %2 cm³",
+  "Regenerate a solid body first.": "Primero regenere un sólido.",
+  "The body exceeds the print volume.": "El sólido excede el volumen de impresión.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Demasiados movimientos. Aumente la altura de capa o reduzca el relleno.",
+  "A layer is too thin for this nozzle.": "Una capa es demasiado fina para esta boquilla.",
+  "Could not slice this body.": "No se pudo laminar este sólido.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Hay zonas sin apoyo. Cambie la orientación o active los soportes antes de exportar.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Impresora virtual. Antes de imprimir, compruebe la compatibilidad del código G con su máquina."
 }

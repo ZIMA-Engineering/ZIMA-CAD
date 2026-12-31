@@ -399,6 +399,13 @@ add_library(zima_cam_native modules/cam/src/press_brake_geometry.cpp modules/cam
 target_link_libraries(zima_cam_native PUBLIC zima_cam PRIVATE TKMesh
     TKernel TKMath TKG2d TKG3d TKGeomBase TKBRep TKGeomAlgo TKTopAlgo TKPrim TKBO TKBool)
 
+add_library(zima_clipper2 STATIC third_party/clipper2/src/clipper.engine.cpp
+    third_party/clipper2/src/clipper.offset.cpp)
+target_include_directories(zima_clipper2 SYSTEM PUBLIC third_party/clipper2/include)
+add_library(zima_print STATIC modules/cam/src/print_job.cpp modules/cam/src/print_gcode.cpp)
+target_link_libraries(zima_print PUBLIC zima_cam PRIVATE zima_kernel_occt zima_clipper2
+    TKernel TKMath TKBRep TKMesh TKTopAlgo TKGeomBase TKG3d TKG2d)
+
 add_library(zima_render modules/render/src/renderer.cpp)
 find_package(Threads REQUIRED)
 target_include_directories(zima_render PUBLIC modules/render/include)
@@ -917,6 +924,7 @@ add_executable(zima-cad-cpp
     app/fem_body_command.cpp app/fem_assembly_command.cpp app/fem_body_ui_verification.cpp app/fem_assembly_ui_verification.cpp app/fem_video_export.cpp
     app/fem_condition_command.cpp app/wire_fem_workspace.cpp app/frame_layout_dialog.cpp app/component_set_dialog.cpp app/pipe_study.cpp
     app/cam_body_command.cpp app/cam_body_ui_verification.cpp app/press_brake_command.cpp
+    app/print_command.cpp app/print_view.cpp
     app/render_body_command.cpp app/render_job.cpp app/render_ui_verification.cpp
     app/body_link_ui_verification.cpp app/external_placement_ui_verification.cpp
     app/linked_sketch_ui_verification.cpp
@@ -968,7 +976,7 @@ endif()
 
 target_include_directories(zima-cad-cpp PRIVATE app)
 target_link_libraries(zima-cad-cpp PRIVATE
-    zima_figures zima_cam_native TKBRep
+    zima_figures zima_cam_native zima_print TKBRep
     zima_assembly_motion_view
     zima_controller
     zima_update_ui zima_ai zima_dxf_preview
@@ -1252,6 +1260,13 @@ if(ZIMA_BUILD_TESTS)
     add_executable(zima_cpp_print_playback_tests tests/print_playback_tests.cpp)
     target_link_libraries(zima_cpp_print_playback_tests PRIVATE zima_cam)
     add_test(NAME zima_cpp_print_playback_tests COMMAND zima_cpp_print_playback_tests)
+    add_executable(zima_cpp_print_job_tests tests/print_job_tests.cpp)
+    target_link_libraries(zima_cpp_print_job_tests PRIVATE zima_print zima_workspace
+        zima_kernel_occt TKernel TKBRep TKPrim TKBO TKBool TKTopAlgo TKMath)
+    add_test(NAME zima_cpp_print_job_tests COMMAND zima_cpp_print_job_tests)
+    if(MSVC)
+        target_link_options(zima_cpp_print_job_tests PRIVATE /STACK:8388608)
+    endif()
     add_executable(zima_cpp_cam_machine_dialog_tests tests/cam_machine_dialog_tests.cpp app/application_settings.cpp)
     add_executable(zima_cpp_cam_editors_tests tests/cam_editors_tests.cpp
         app/resource_icon.cpp app/zima_resources.qrc)
@@ -3531,6 +3546,12 @@ if(ZIMA_BUILD_TESTS)
         ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1"
         TIMEOUT 180 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/cam-body-ui-contract")
     file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/press-brake-ui-contract")
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/print-ui-contract")
+    add_test(NAME zima_cpp_print_ui_contract COMMAND zima-cad-cpp --verify-startup
+        --working-directory "${CMAKE_BINARY_DIR}/print-ui-contract")
+    set_tests_properties(zima_cpp_print_ui_contract PROPERTIES
+        ENVIRONMENT "${ZIMA_GUI_TEST_ENVIRONMENT};ZIMA_VERIFY_CAM_BODY_ONLY=1;ZIMA_VERIFY_PRINT_ONLY=1"
+        TIMEOUT 150 WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/print-ui-contract")
     add_test(NAME zima_cpp_press_brake_ui_contract COMMAND zima-cad-cpp --verify-startup
         --working-directory "${CMAKE_BINARY_DIR}/press-brake-ui-contract")
     set_tests_properties(zima_cpp_press_brake_ui_contract PROPERTIES

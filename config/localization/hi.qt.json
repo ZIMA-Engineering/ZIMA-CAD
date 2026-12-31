@@ -6411,5 +6411,20 @@
   "Clipping plane": "क्लिपिंग समतल",
   "Select a planar face": "एक समतल फलक चुनें",
   "Drag vertically to move the plane": "समतल खिसकाने के लिए ऊपर या नीचे खींचें",
-  "Close preview": "पूर्वावलोकन बंद करें"
+  "Close preview": "पूर्वावलोकन बंद करें",
+  "3D printing": "3D प्रिंटिंग",
+  "Up direction": "ऊपर की दिशा",
+  "Layer height": "परत की ऊँचाई",
+  "Infill": "भराव",
+  "Automatic supports": "स्वचालित सहारे",
+  "Export G-code…": "G-code निर्यात करें…",
+  "Slicing…": "परतें बनाई जा रही हैं…",
+  "Part %1 cm³ · Supports %2 cm³": "पुर्जा %1 cm³ · सहारे %2 cm³",
+  "Regenerate a solid body first.": "पहले ठोस पिंड की फिर से गणना करें।",
+  "The body exceeds the print volume.": "पिंड प्रिंट क्षेत्र से बड़ा है।",
+  "Too many print moves. Increase the layer height or reduce infill.": "बहुत अधिक गतियाँ हैं। परत की ऊँचाई बढ़ाएँ या भराव घटाएँ।",
+  "A layer is too thin for this nozzle.": "इस नोज़ल के लिए एक परत बहुत पतली है।",
+  "Could not slice this body.": "इस पिंड को परतों में बाँटा नहीं जा सका।",
+  "Unsupported regions. Change orientation or enable supports before export.": "कुछ हिस्सों को सहारा नहीं मिला। निर्यात से पहले दिशा बदलें या सहारे चालू करें।",
+  "Virtual printer. Check the G-code against your machine before printing.": "यह वर्चुअल प्रिंटर है। प्रिंट करने से पहले जाँचें कि G-code आपकी मशीन के अनुकूल है।"
 }

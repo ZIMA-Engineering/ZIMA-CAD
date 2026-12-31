@@ -2,10 +2,67 @@
 
 Status on 2026-12-31. The [filament library](#filament-library) and
 [Internal infill](#internal-infill-as-a-body-feature) are available in the
-Part workspace. A [first offline playback study](#offline-playback-study)
-now runs in the CAM tests. The desktop print job, slicing, G-code and printer
-control sections describe future work. The initial target is a single-nozzle
-filament printer.
+Part workspace. The [desktop prototype](#desktop-prototype) slices one
+calculated Body, plays its paths and exports G-code. The later workflow
+sections describe the intended extensions, including stored jobs, explicit
+placement, material assignments and printer control.
+
+## Desktop prototype
+
+Open a standalone Part, activate **CAM** in the Tree and select **3D printing**.
+Choose a calculated solid Body, one of six up directions, a maximum layer
+height of 0.10 to 0.30 mm, infill from 1 to 100 percent and optional automatic
+supports. **Calculate** centers the unscaled Body in XY with its lowest point
+at Z zero. The first run shows the last layer. Start replays the motion.
+Drag to rotate, use the wheel to zoom, enter a layer number to inspect its
+completed paths or hide **Machine** to hold the plate still. Teal represents
+the Part. Orange represents supports with a lighter interface.
+
+The command takes a read-only snapshot and performs slicing on a worker.
+Changing an input discards the result. Closing the window cancels pending
+work. The dialog does not store a job or change the Part. The timeline and
+the exported program share the same ordered motion data. The GPU draws a
+prefix of packed instances, including the partially extruded segment.
+Elapsed time covers linear moves at constant feed. It excludes heating,
+homing, retractions, acceleration and firmware delays.
+
+The slicer reads a private copy of the calculated native shape. OCCT makes
+a manufacturing mesh with 0.01 mm linear and 0.12 rad angular deflection
+settings independently of viewer quality. Layers have equal heights and use
+mid-plane sections. The section grid is 0.00001 mm. Clipper2 combines closed
+loops per solid, offsets two walls where they fit and masks three skin layers.
+Adjacent layers alternate straight fill directions. Supports descend vertically
+to the plate with one free layer and up to two dense interface layers. Only
+simple spans with both ends supported and a maximum length of 24 mm qualify
+for bridging. This geometric heuristic does not establish printability.
+Unresolved support regions prevent export. Inspect thin features, narrow gaps,
+internal cavities, bridges and bed contact before use. The prototype stops at
+eight million triangle crossings or two million moves.
+
+**Export G-code** saves a local file for the virtual ZC Print 01. It assumes
+a 160 × 112 × 100 mm envelope, a single 0.4 mm nozzle, 0.5 mm roads and
+1.75 mm PLA with 210 °C nozzle and 60 °C bed settings. The file uses
+absolute XYZ and relative extrusion, with a rectangular flow estimate.
+This profile has no hardware validation, collision certification or printer
+connection. Check the target firmware, origin, homing sequence, temperatures,
+clearances and material limits independently before any physical use.
+
+### Windows verification
+
+The native print test creates an editable bracket with a 22 mm bridge and
+a 42 mm cantilever. At 0.25 mm it produces 208 layers and 11,026 deposited
+segments. A Windows Release run took 13.1 ms from the calculated snapshot to
+the timeline, excluding GUI and file I/O. Flipping the bracket removes the
+supports. The test checks the G-code against the timeline for each move,
+including accumulated filament, feed and balanced retractions. It also checks
+six orientations, a bore, a sphere, a lost thin island, oversized geometry
+and cancellation. The UI test reopens the Part, exercises playback, layer
+selection, export and invalidation, and checks the GPU image when available.
+
+Run `zima_cpp_print_job_tests <output-directory>` to generate the bracket
+and its offline G-code in a fresh directory. Run the three CTest cases
+`zima_cpp_print_job_tests`, `zima_cpp_print_playback_tests` and
+`zima_cpp_print_ui_contract` for the calculation and playback checks.
 
 ## Filament library
 

@@ -6411,5 +6411,20 @@
   "Clipping plane": "مستوى القص",
   "Select a planar face": "اختر وجهًا مستويًا",
   "Drag vertically to move the plane": "اسحب لأعلى أو لأسفل لتحريك المستوى",
-  "Close preview": "إغلاق المعاينة"
+  "Close preview": "إغلاق المعاينة",
+  "3D printing": "الطباعة ثلاثية الأبعاد",
+  "Up direction": "الاتجاه لأعلى",
+  "Layer height": "ارتفاع الطبقة",
+  "Infill": "الحشو",
+  "Automatic supports": "دعامات تلقائية",
+  "Export G-code…": "تصدير G-code…",
+  "Slicing…": "جارٍ تقسيم المجسم إلى طبقات…",
+  "Part %1 cm³ · Supports %2 cm³": "القطعة %1 سم³ · الدعامات %2 سم³",
+  "Regenerate a solid body first.": "أعد حساب المجسم الصلب أولًا.",
+  "The body exceeds the print volume.": "يتجاوز المجسم حيز الطباعة.",
+  "Too many print moves. Increase the layer height or reduce infill.": "عدد الحركات كبير جدًا. زِد ارتفاع الطبقة أو قلّل كثافة الحشو.",
+  "A layer is too thin for this nozzle.": "إحدى الطبقات رقيقة جدًا لهذه الفوهة.",
+  "Could not slice this body.": "تعذّر تقسيم المجسم إلى طبقات.",
+  "Unsupported regions. Change orientation or enable supports before export.": "توجد مناطق بلا دعم. غيّر الاتجاه أو فعّل الدعامات قبل التصدير.",
+  "Virtual printer. Check the G-code against your machine before printing.": "طابعة افتراضية. تحقّق من توافق G-code مع جهازك قبل الطباعة."
 }

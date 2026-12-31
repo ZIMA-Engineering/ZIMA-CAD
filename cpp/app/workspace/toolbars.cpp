@@ -1,4 +1,6 @@
 #include "../model_tree.hpp"
+#include "../print_command.hpp"
+#include <QTabBar>
 #include "../screw_flight_dialog.hpp"
 #include <QSaveFile>
 #include "../fem_condition_labels.hpp"
@@ -813,6 +815,38 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
                     workspace_.active_document_id()==workspace_.displayed_document_id()&&
                     workspace_.open_part(workspace_.active_document_id()));
                 add_command(brake);
+                auto* print=findChild<QAction*>("createPrintAction");
+                if(!print){
+                    print=new QAction(resource_icon("infill"),QString(),this);
+                    print->setObjectName("createPrintAction");
+                    connect(print,&QAction::triggered,this,[this]{
+                        const auto owner=workspace_.active_document_id();
+                        const auto* part=workspace_.open_part(owner);
+                        if(!part||owner!=workspace_.displayed_document_id()||properties_dialog_||
+                            tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+                        auto current=[this,owner,identity=part->runtime_identity,
+                                generation=part->session.data_generation(),revision=part->session.revision()]{
+                            const auto* source=workspace_.open_part(owner);
+                            return source&&owner==workspace_.active_document_id()&&owner==workspace_.displayed_document_id()&&
+                                source->runtime_identity==identity&&source->session.revision()==revision&&
+                                source->session.data_generation()==generation;
+                        };
+                        auto* dialog=create_print_dialog(this,part->session,std::move(current));
+                        const auto enabled=tabs_->isEnabled();
+                        tabs_->setEnabled(false);
+                        properties_dialog_=dialog;
+                        rebuild_application_toolbar();
+                        connect(dialog,&QDialog::finished,this,[this,enabled]{
+                            tabs_->setEnabled(enabled);
+                            properties_dialog_=nullptr;
+                            rebuild_application_toolbar();
+                        });
+                        dialog->show();
+                    });
+                }
+                print->setText(tr("3D printing"));
+                print->setEnabled(brake->isEnabled());
+                add_command(print);
             }
             else if(empty_fem)add_create_fem();
             else add_create_render();

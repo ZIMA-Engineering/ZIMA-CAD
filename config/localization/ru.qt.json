@@ -6411,5 +6411,20 @@
   "Clipping plane": "Секущая плоскость",
   "Select a planar face": "Выберите плоскую грань",
   "Drag vertically to move the plane": "Перетаскивайте вверх или вниз для смещения плоскости",
-  "Close preview": "Закрыть предпросмотр"
+  "Close preview": "Закрыть предпросмотр",
+  "3D printing": "3D-печать",
+  "Up direction": "Направление вверх",
+  "Layer height": "Высота слоя",
+  "Infill": "Заполнение",
+  "Automatic supports": "Автоматические поддержки",
+  "Export G-code…": "Экспортировать G-код…",
+  "Slicing…": "Разбиение на слои…",
+  "Part %1 cm³ · Supports %2 cm³": "Деталь %1 см³ · Поддержки %2 см³",
+  "Regenerate a solid body first.": "Сначала пересчитайте твёрдое тело.",
+  "The body exceeds the print volume.": "Тело выходит за пределы области печати.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Слишком много перемещений. Увеличьте высоту слоя или уменьшите заполнение.",
+  "A layer is too thin for this nozzle.": "Слой слишком тонкий для этого сопла.",
+  "Could not slice this body.": "Не удалось разбить тело на слои.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Есть участки без опоры. Измените ориентацию или включите поддержки перед экспортом.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Виртуальный принтер. Перед печатью проверьте совместимость G-кода с вашим оборудованием."
 }

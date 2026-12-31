@@ -6411,5 +6411,20 @@
   "Clipping plane": "Płaszczyzna przycinania",
   "Select a planar face": "Wybierz płaską ścianę",
   "Drag vertically to move the plane": "Przeciągnij w pionie, aby przesunąć płaszczyznę",
-  "Close preview": "Zamknij podgląd"
+  "Close preview": "Zamknij podgląd",
+  "3D printing": "Druk 3D",
+  "Up direction": "Kierunek w górę",
+  "Layer height": "Wysokość warstwy",
+  "Infill": "Wypełnienie",
+  "Automatic supports": "Automatyczne podpory",
+  "Export G-code…": "Eksportuj G-code…",
+  "Slicing…": "Podział na warstwy…",
+  "Part %1 cm³ · Supports %2 cm³": "Część %1 cm³ · Podpory %2 cm³",
+  "Regenerate a solid body first.": "Najpierw przelicz bryłę.",
+  "The body exceeds the print volume.": "Bryła wykracza poza obszar wydruku.",
+  "Too many print moves. Increase the layer height or reduce infill.": "Zbyt wiele ruchów. Zwiększ wysokość warstwy lub zmniejsz wypełnienie.",
+  "A layer is too thin for this nozzle.": "Warstwa jest zbyt cienka dla tej dyszy.",
+  "Could not slice this body.": "Nie udało się podzielić bryły na warstwy.",
+  "Unsupported regions. Change orientation or enable supports before export.": "Obszary bez podparcia. Przed eksportem zmień orientację lub włącz podpory.",
+  "Virtual printer. Check the G-code against your machine before printing.": "Drukarka wirtualna. Przed drukowaniem sprawdź zgodność G-code z maszyną."
 }

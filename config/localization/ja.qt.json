@@ -6411,5 +6411,20 @@
   "Clipping plane": "クリッピング平面",
   "Select a planar face": "平面のフェイスを選択",
   "Drag vertically to move the plane": "上下にドラッグして平面を移動",
-  "Close preview": "プレビューを閉じる"
+  "Close preview": "プレビューを閉じる",
+  "3D printing": "3D プリント",
+  "Up direction": "上方向",
+  "Layer height": "積層ピッチ",
+  "Infill": "充填率",
+  "Automatic supports": "自動サポート",
+  "Export G-code…": "G コードをエクスポート…",
+  "Slicing…": "スライス中…",
+  "Part %1 cm³ · Supports %2 cm³": "部品 %1 cm³ · サポート %2 cm³",
+  "Regenerate a solid body first.": "先にソリッドを再計算してください。",
+  "The body exceeds the print volume.": "ソリッドが造形範囲を超えています。",
+  "Too many print moves. Increase the layer height or reduce infill.": "移動回数が多すぎます。積層ピッチを大きくするか充填率を下げてください。",
+  "A layer is too thin for this nozzle.": "このノズルには薄すぎる層があります。",
+  "Could not slice this body.": "このソリッドをスライスできませんでした。",
+  "Unsupported regions. Change orientation or enable supports before export.": "支えのない領域があります。エクスポートする前に向きを変えるかサポートを有効にしてください。",
+  "Virtual printer. Check the G-code against your machine before printing.": "仮想プリンターです。印刷前に G コードが実機に適合するか確認してください。"
 }
