@@ -392,6 +392,7 @@ target_link_libraries(zima_document_core
     PRIVATE OpenSSL::Crypto ZLIB::ZLIB zstd::libzstd zima_simdjson)
 
 add_library(zima_cam modules/cam/src/press_brake.cpp modules/cam/src/program.cpp modules/cam/src/facing.cpp modules/cam/src/profile_milling.cpp modules/cam/src/serialization.cpp)
+target_sources(zima_cam PRIVATE modules/cam/src/print_playback.cpp)
 target_include_directories(zima_cam PUBLIC modules/cam/include)
 target_link_libraries(zima_cam PUBLIC zima_kernel_api nlohmann_json::nlohmann_json PRIVATE zima_sketcher)
 add_library(zima_cam_native modules/cam/src/press_brake_geometry.cpp modules/cam/src/native_sweep.cpp modules/cam/src/native_simulation.cpp)
@@ -1248,6 +1249,9 @@ if(ZIMA_BUILD_TESTS)
     add_test(NAME zima_cpp_cam_profile_milling_tests COMMAND zima_cpp_cam_profile_milling_tests)
     target_link_libraries(zima_cpp_cam_program_tests PRIVATE zima_cam)
     add_test(NAME zima_cpp_cam_program_tests COMMAND zima_cpp_cam_program_tests)
+    add_executable(zima_cpp_print_playback_tests tests/print_playback_tests.cpp)
+    target_link_libraries(zima_cpp_print_playback_tests PRIVATE zima_cam)
+    add_test(NAME zima_cpp_print_playback_tests COMMAND zima_cpp_print_playback_tests)
     add_executable(zima_cpp_cam_machine_dialog_tests tests/cam_machine_dialog_tests.cpp app/application_settings.cpp)
     add_executable(zima_cpp_cam_editors_tests tests/cam_editors_tests.cpp
         app/resource_icon.cpp app/zima_resources.qrc)

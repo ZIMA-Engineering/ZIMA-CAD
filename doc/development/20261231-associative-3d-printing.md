@@ -2,8 +2,10 @@
 
 Status on 2026-12-31. The [filament library](#filament-library) and
 [Internal infill](#internal-infill-as-a-body-feature) are available in the
-Part workspace. The print job, slicing, G-code and printer control sections
-describe future work. The initial target is a single-nozzle filament printer.
+Part workspace. A [first offline playback study](#offline-playback-study)
+now runs in the CAM tests. The desktop print job, slicing, G-code and printer
+control sections describe future work. The initial target is a single-nozzle
+filament printer.
 
 ## Filament library
 
@@ -455,7 +457,117 @@ and response semantics on the chosen machine. Keep programmed position,
 controller-reported position and independent measurements distinct. A delayed
 status report cannot verify continuous motion or physical clearance.
 
-## First demonstration
+## Offline playback study
+
+The [CAM timeline](../../cpp/modules/cam/include/zima/cam/print_playback.hpp)
+accepts linear moves grouped by layer in the plate coordinate system.
+Each move carries its endpoint, feed in mm/min, role, bead width and explicit
+deposited volume. The planner owns the flow model. The first implementation
+uses constant speed within each move. Real machine time will also depend
+on acceleration, temperature waits, extrusion preparation and controller
+behavior. No device commands or native document fields are involved.
+
+### Player design
+
+Open the print job under CAM by double-clicking it. Use the same
+[transport controls](../../cpp/app/playback_controls.hpp) and two-pane layout
+as [press brake simulation](../../cpp/app/press_brake_command.cpp). The left
+side shows the selected Body and its revision, plate, machine, nozzle, filament,
+layer height and support settings. The right side displays the active layer,
+time, nozzle coordinates relative to the plate and deposited material.
+Offer three views of the same instant.
+
+| View | Geometry and interaction |
+|---|---|
+| Machine | Show the stationary frame, traveling bed, gantry and carriage. Keep the deposited part and supports attached to the bed. |
+| Part | Hold the bed fixed. Follow the moving tip and retain the same deposited prefix. Allow hiding supports without changing their mass or the time. |
+| Layer | Look down local Z. Distinguish walls, fill, bridges, support and interface. Show the current travel as a dashed line. Scrubbing back removes later paths. |
+
+Use the shared normalized slider for coarse navigation. Layer stepping uses
+the exact layer index, even for jobs with more layers than slider positions.
+Pause on a seek or step. Stop returns to the initial tip and empty bed.
+Reaching the end holds the final pose. Start from that pose restarts at zero.
+Change playback speed by scaling elapsed wall time since the last clock
+anchor. Changing views, speed or visibility leaves the program intact.
+Camera interaction must never command a drive. A missing machine model
+leaves the Part and Layer views available.
+
+| Event | Calculation and publication |
+|---|---|
+| Open a job or return to its tab | Reuse the published result. Opening the player never slices or starts a printer. |
+| Edit the Body, plate, profile or support contacts | Keep the old preview identifiable by its original revision. Mark affected geometry and downstream results stale. |
+| Calculate | Capture the exact Body identity, input generation, placement and settings. Publish the entire new plan after successful validation if the inputs still match. Retain the old plan on failure or cancellation. |
+| Seek, step, pause, replay or change view | Update only the playback cursor, transient deposit and optional machine pose. Preserve the document revision and Undo stack. |
+| Close the player | Release presentation buffers, restore the construction pose and keep the calculated job. |
+
+### Time and coordinate checks
+
+The [compiler](../../cpp/modules/cam/src/print_playback.cpp) stores one end
+time and cumulative part and support volumes per segment. The first segment
+of each layer gives direct access to its start. At time `t`, binary search
+selects the first segment ending strictly after `t`. Interpolate its tip
+and volumes from the previous endpoint. A shared endpoint starts the next
+segment at zero fraction. The last endpoint remains fully deposited.
+Draw only completed roads and the current partial road. Travel deposits
+nothing. This takes linear preprocessing, logarithmic time per seek and
+constant time per layer lookup. Reject non-finite quantities, non-increasing
+times, invalid layer order, off-plane deposition, travel with extrusion and
+roads extending outside the rectangular envelope by half their width.
+This check covers the planned lines only. It cannot certify machine clearance.
+
+For ZC Print 01 let the nozzle's fixed machine Y be 56 mm. At relative tip
+`(x,y,z)`, the carriage tip is `(x,56,z)` and the plate origin is
+`(0,56-y,0)` in machine coordinates. Their difference must recover the
+requested tip. A 20 mm increase in relative Y moves the bed by −20 mm.
+Place all deposited roads under the moving bed transform exactly once.
+The eventual mechanism adapter must verify the same equation against the
+actual tool and plate frames after applying the machine calibration.
+
+### Reproducible sample
+
+Build and run `zima_cpp_print_playback_tests`. The optional `--fixture`
+argument emits the two test trajectories as compact JSON for inspection.
+It is a disposable fixture, separate from the native job and printer code.
+The [fixture](../../cpp/tests/print_playback_tests.cpp) defines an analytic
+112 × 26 × 52 mm bracket on a 160 × 112 mm plate. Both feet are 24 mm wide
+and 40 mm high. A 12 mm roof spans a 22 mm opening and projects 42 mm
+beyond the second foot. The sample assumes the bridge has already qualified.
+Only the projection receives breakaway support. Use one spool, a 0.5 mm
+road width and a 0.25 mm layer height. The rectangular flow approximation,
+motion speeds and support pattern are illustrative inputs.
+
+| Pose | Expected transitions |
+|---|---|
+| Upright | 208 layers. Sparse support through layer 157, dense interface at 158 and 159, one layer of clearance at 160, 52 bridge spans on layer 161. |
+| On its side | 104 layers. The broad side touches the plate. The opening remains empty with no support or bridge moves. |
+
+The tests also shorten the roof by 10 mm, recompile both poses, verify
+decreased part volume and check that the original plan remains unchanged.
+They evaluate 100,000 nonsequential time samples per pose. Timing covers
+compilation and cursor lookup with pose checks. It excludes slicing, mesh
+preparation, rendering and actual printer communication.
+
+### GPU workload
+
+Pack each depositing move into two four-float vertex attributes once. Reuse
+one unit solid for every instance, stretching only the last road to its
+current fraction. A horizontal cut at a layer boundary uses the smaller
+of the cursor count and the layer's final road count (`through_layer`).
+When the cut hides the active road the last retained road is complete.
+Travel still animates the printer and adds no instances. The plate transform,
+instance count and partial fraction can change without rewriting that buffer.
+Keep the source B-rep unchanged and avoid a second solid for the deposit.
+
+One Windows x64 Release run measured the following offline inputs. Buffer
+sizes count only packed road attributes. The CPU timeline, GL driver,
+framebuffer, rendering time and printer are outside those byte counts.
+
+| Pose | Moves | Roads | Bytes | Pack time | 100,000 seeks with pose checks |
+|---|---:|---:|---:|---:|---:|
+| Upright | 18,823 | 10,699 | 342,368 | 0.16 ms | 15.50 ms |
+| On its side | 15,708 | 8,738 | 279,616 | 0.16 ms | 15.91 ms |
+
+## First desktop demonstration
 
 Change a dimension on a bracket, regenerate and compare two layer sections.
 Scrub the program once with the printer library unavailable, then show the same
