@@ -19,6 +19,7 @@ struct PartFormatConversion {
         if(outer_version=="62")return 85;
         if(outer_version=="63")return 86;
         if(outer_version=="64")return 87; // Rigid-frame inputs in sketch_truss.
+        if(outer_version=="81")return 104; // Multi-body print placements.
         if(outer_version=="80")return 103; // Ordered Tree groups and centered free Profiles.
         if(outer_version=="79")return 102; // Part-owned 3D print setups.
         if(outer_version=="78")return 101; // Parts with internal infill.
@@ -39,7 +40,7 @@ struct PartFormatConversion {
     }
     static PartFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<82||version>103)
+        if(version<82||version>104)
             throw std::runtime_error("Unsupported ZIMA-CAD Part document format");
         return {version};
     }
@@ -107,6 +108,8 @@ struct PartFormatConversion {
         return source_version<85?nlohmann::json(nullptr):source.at("calculated_scope");
     }
     void initialize_extension(PartDocument& converted) const {
+        // 103 -> 104. read_print_studies maps each old Body to one unshifted
+        // entry, preserving the original plate and simulation definitions.
         // 102 -> 103. Existing history is ungrouped. Profiles keep their signed skin.
         if(source_version<103)converted.feature_groups.clear();
         // 101 -> 102. No CAM print jobs are inferred from existing solids or infill.

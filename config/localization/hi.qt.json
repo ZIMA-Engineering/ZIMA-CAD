@@ -1,4 +1,11 @@
 {
+  "Print in place": "जुड़ी हुई अवस्था में प्रिंट करें",
+  "Separate objects": "अलग-अलग पुर्ज़े",
+  "Minimum gap": "न्यूनतम अंतर",
+  "Arrange": "व्यवस्थित करें",
+  "Assign a filament supported by this printer.": "इस प्रिंटर के लिए समर्थित फ़िलामेंट चुनें।",
+  "Bodies touch or the printing gap is too small.": "पिंड एक दूसरे को छू रहे हैं या प्रिंट के लिए अंतर बहुत कम है।",
+  "Export": "निर्यात",
   "Project cut into source Parts": "कट को स्रोत पार्ट में लागू करें",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "हर पार्ट के लिए एक ऑपरेशन। उस पार्ट की सभी प्रतियों पर सभी चुने गए कट लागू होंगे।",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "स्रोत पार्ट अपडेट नहीं हो सके। लक्ष्य बॉडी और उनकी निर्भरताएँ जाँचें।",

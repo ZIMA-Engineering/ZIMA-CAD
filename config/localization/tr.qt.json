@@ -1,4 +1,11 @@
 {
+  "Print in place": "Birleşik baskı",
+  "Separate objects": "Ayrı parçalar",
+  "Minimum gap": "En az boşluk",
+  "Arrange": "Yerleştir",
+  "Assign a filament supported by this printer.": "Bu yazıcının desteklediği bir filament atayın.",
+  "Bodies touch or the printing gap is too small.": "Gövdeler birbirine değiyor veya baskı boşluğu çok küçük.",
+  "Export": "Dışa aktar",
   "Project cut into source Parts": "Kesimi kaynak parçalara aktar",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "Her parça için bir işlem oluşturulur. Seçilen tüm kesimler aynı parçanın tüm örneklerine uygulanır.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "Kaynak parçalar güncellenemedi. Hedef gövdeleri ve bağımlılıklarını kontrol edin.",

@@ -45,7 +45,7 @@ void main(){
         world=origin+extent*p;
         base=tint;
     }else{
-        vec2 d=ends.zw-ends.xy;
+        vec2 d=ends.zw;
         vec2 axis=d/max(length(d),0.000001);
         float f=gl_InstanceID==lastRoad?fraction:1.;
         vec2 xy=ends.xy+p.x*f*d+vec2(-axis.y,axis.x)*(p.y-.5)*params.z;
@@ -114,7 +114,7 @@ void PrintView::initializeGL(){
 }
 void PrintView::set_job(std::shared_ptr<const Job> job){
     job_=std::move(job);
-    sample_={};sample_.tip=print_start;dirty_=true;update();
+    sample_={};sample_.tip=job_?start_position(job_->settings.volume):print_start;dirty_=true;update();
 }
 void PrintView::set_machine(std::shared_ptr<assembly::MachineMotion> motion){
     motion_=std::move(motion);
@@ -125,7 +125,7 @@ void PrintView::set_machine(std::shared_ptr<assembly::MachineMotion> motion){
 bool PrintView::seek(const Sample& sample){
     if(motion_){
         try {
-            if(!motion_->move({sample.tip.x-80,sample.tip.y-56,sample.tip.z}))return false;
+            if(!motion_->move({sample.tip.x-job_->settings.volume.x*.5,sample.tip.y-job_->settings.volume.y*.5,sample.tip.z}))return false;
         }catch(const std::exception&){return false;}
     }
     sample_=sample;update();
@@ -174,6 +174,7 @@ void PrintView::paintGL(){
         dirty_=false;
     }
     const auto pose=zc_print_01_pose(job_?sample_.tip:print_start,56.);
+    const auto volume=job_?job_->settings.volume:print_volume;
     const bool actual=machine_&&motion_;
     const float dy=machine_&&!actual?float(pose.plate_origin.y):0.f;
     float half=actual?330.f:125.f,center=actual?100.f:54.f;
@@ -188,7 +189,7 @@ void PrintView::paintGL(){
     projection.rotate(-pitch_,1,0,0);
     projection.rotate(yaw_,0,0,1);
     if(actual)projection.translate(0,0,-center);
-    else projection.translate(-80,-56,-center);
+    else projection.translate(-volume.x*.5,-volume.y*.5,-center);
     auto& shader=*program_;
     shader.bind();
     shader.setUniformValue("projection",projection);
@@ -216,7 +217,7 @@ void PrintView::paintGL(){
         glBindVertexArray(vao_);
         // The entire deposit stays attached to the current work frame.
         auto roads=projection*from_machine_*matrix(motion_->work());
-        roads.translate(-80,-56,0);
+        roads.translate(-volume.x*.5,-volume.y*.5,0);
         shader.setUniformValue("projection",roads);
     }else if(machine_||!job_){
         block(-12,-19,-17,185,150,6,frame);

@@ -1303,7 +1303,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", root.at("format_version")==103?"80":root.at("format_version")==102?"79":root.at("format_version")==101?"78":"77"},
+        {"format_version", root.at("format_version")==104?"81":root.at("format_version")==103?"80":root.at("format_version")==102?"79":root.at("format_version")==101?"78":"77"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -13808,7 +13808,7 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
         const auto& studies=root.at("print_studies");
         // Version 102 was exclusive to print setups. Grouped Parts can have none.
         if(conversion.source_version==102||!studies.is_array()||!studies.empty())
-            document.print_studies=read_print_studies(studies);
+            document.print_studies=read_print_studies(studies,conversion.source_version>=104);
     }
     if(conversion.source_version>=103)document.feature_groups=read_feature_groups(root.at("feature_groups"));
     document.cfd_studies=zima::document::read_cfd_studies(root,conversion.source_version>=93);
@@ -16332,13 +16332,15 @@ nlohmann::json PartDocument::serialized(
     identifiers.synchronize(dimension_parameters());
     nlohmann::json serialized_relations = relations;
     static_cast<void>(zima::document::parse_named_views(named_views));
-    const bool use_v103=!feature_groups.empty() || std::ranges::any_of(history,[](const auto& f) {
+    const bool use_v104=std::ranges::any_of(print_studies,[](const auto& study){return study.bodies.size()>1||study.defaults!=PrintPreset{}||
+        std::ranges::any_of(study.simulations,[](const auto& s){return s.width!=160||s.depth!=112||s.limit_z!=100;});});
+    const bool use_v103=use_v104||!feature_groups.empty() || std::ranges::any_of(history,[](const auto& f) {
         return (f.feature_kind==FeatureKind::SheetProfile && f.sheet_profile.material_side==0) ||
             (f.feature_kind==FeatureKind::ImportedStep&&!f.imported_step.cut_assembly_id.empty());
     });
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", use_v103?103:!print_studies.empty()?102:std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
+        {"format_version", use_v104?104:use_v103?103:!print_studies.empty()?102:std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},

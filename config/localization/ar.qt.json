@@ -1,4 +1,11 @@
 {
+  "Print in place": "الطباعة في وضع التجميع",
+  "Separate objects": "أجزاء منفصلة",
+  "Minimum gap": "الحد الأدنى للخلوص",
+  "Arrange": "ترتيب",
+  "Assign a filament supported by this printer.": "عيّن خيط طباعة تدعمه هذه الطابعة.",
+  "Bodies touch or the printing gap is too small.": "الأجسام متلامسة أو الخلوص غير كافٍ للطباعة.",
+  "Export": "تصدير",
   "Project cut into source Parts": "نقل القطع إلى الأجزاء المصدرية",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "عملية واحدة لكل جزء. تُطبّق كل عمليات القطع المحددة على كل نسخ الجزء.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "تعذر تحديث الأجزاء المصدرية. تحقق من الأجسام المستهدفة وتبعياتها.",

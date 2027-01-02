@@ -1,8 +1,8 @@
 # Printing a mechanism in place
 
-This is a design study. The regression exercises the existing single-input
-planner with a compound of two solids. Selecting multiple Bodies, storing
-their membership and applying calibration are proposed changes.
+The prototype accepts multiple calculated Bodies in one Part. The regression
+compares a compound against independent pin and bush inputs and checks the
+deposited paths. Process calibration and physical testing remain open.
 
 ## User workflow
 
@@ -24,34 +24,29 @@ PrusaSlicer makes a similar distinction between
 and documents the extra constraints of
 [sequential printing](https://help.prusa3d.com/article/sequential-printing_124589).
 
-## Where to change ZC
+## Implementation and remaining checks
 
-1. `PrintStudy` currently stores one `body_id`. After agreement on a native
-   format change, migrate that ID to a one-entry list with the existing plate
-   unchanged. Retain the source ID for repair when suppressed or missing.
-   Reject duplicate entries, stale results and double-counted Boolean inputs.
-   Keep the initial scope within one Part. Later, Assembly support would need
-   occurrence paths as well as document and Body IDs.
-2. In `print_workspace.cpp`, resolve each final source into the shared Part
-   frame exactly once. Reuse the same transform for plate placement, support
-   previews and slicing. Bind a job to the complete set of source snapshots,
-   transforms, settings and calibration. Cancel stale work on any change.
-3. In `print_job.cpp`, share the build envelope, layer elevations and motion
-   timeline. Keep labelled sections per Body until fit checks have run.
-   The current section union can merge touching solids and lose the interface.
-   Never concatenate two independently centred paths or G-code files.
-4. Use bounding boxes to shortlist neighbouring Bodies. Check nominal contact,
-   penetration and the closest feature pair on calculated B-reps in the print
-   pose. Independently check the compensated slices and deposited strips,
-   including the first layer, support interfaces and bridges. Check vertical
-   clearance against actual occupied layer intervals. A small nominal Z gap
-   can disappear under the shared layer schedule. Highlight the offending
-   Bodies and layer. Reject fused moving pairs and trapped support paths.
-   Mark unverified bridges and inaccessible cavities for review. Allow explicit
-   [support blockers](https://help.prusa3d.com/article/paint-on-supports_168584).
-5. Reuse the timeline and instanced playback. Keep these checks in explicit
-   planning, outside playback and selection. Ensure that the preview and
-   export consume the same verified job.
+- Part payload 104 (outer version 81) stores multiple Body IDs, print mode,
+  minimum clearance and optional independent XY centres in the bed frame.
+  A nonstandard study preset or simulation volume also selects this version.
+  Earlier single-Body records map to one unshifted entry. A missing Body
+  keeps its ID for repair. Repeated inputs and overlapping Boolean ancestry
+  are rejected.
+- Use [printer profiles](printer-profiles.md) to set the envelope, material
+  choices and optional motion model. Automatic layout uses rows ordered by
+  decreasing depth and a spacing of at least 3 mm. The user can adjust XY
+  in millimetres from the bed centre. The gap field checks the model. It
+  does not alter mating surfaces.
+- The planner checks exact placed B-rep bounds and closest distances before
+  preparing one interleaved timeline. Sections retain Body identity through
+  the check for overlapping material on the same or adjacent layers. The
+  support planner then considers the combined obstacles. The player and
+  G-code writer consume the same transient result. Recalculate after reopening.
+- Future work includes identifying the offending pair and layer in the view,
+  process-specific deposited-strip checks, bridge and trapped-support
+  diagnostics, explicit [support blockers](https://help.prusa3d.com/article/paint-on-supports_168584)
+  and Assembly occurrence selection. The prototype cannot establish that
+  a printed joint will move freely.
 
 ## Functional clearance and process calibration
 

@@ -218,7 +218,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     QElapsedTimer clock_;
     std::shared_ptr<Work> work_;
     std::vector<pb::Operation> plan_;
-    std::map<std::size_t,pb::ToolMeshes> meshes_;
+    std::shared_ptr<const Work> result_;
     // Keep the intended span while the user assembles a partial punch.
     std::map<std::string,double> target_spans_;
     double cursor_{},from_{};
@@ -238,7 +238,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         if(filling_)return;
         if(work_)work_->stop=true;
         bubble_->hide();
-        work_.reset();poll_.stop();tick_.stop();plan_.clear();meshes_.clear();
+        work_.reset();poll_.stop();tick_.stop();plan_.clear();result_.reset();
         obstruction_.reset();stops_.clear();
         view_->set_mesh({});phase_->clear();
         report("Check the bend order before playback.");
@@ -606,7 +606,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         if(result.operations.empty()){
             if(result.obstruction){
                 obstruction_=result.obstruction;
-                meshes_=std::move(task->meshes);
+                result_=task;
                 display_obstruction(true);
             }
             report(result.status==pb::Status::Infeasible?"No feasible sequence with these tools and locks.":
@@ -614,7 +614,12 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
             return;
         }
         saved_.reset();shown_.reset();
-        meshes_=std::move(task->meshes);plan_=result.operations;
+        if(prepared){
+            prepared(std::move(task));
+            accept();
+            return;
+        }
+        result_=task;plan_=result.operations;
         for(std::size_t i=0;i<plan_.size();++i){
             const auto& op=plan_[i];
             draft_.order[i]={op.bend,draft_.stations[op.setup].id,op.reversed,draft_.order[i].locked};
@@ -636,7 +641,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
     void display_obstruction(bool fit){
         const auto& op=obstruction_->operation;
         const auto& contact=obstruction_->contact;
-        const auto& mesh=meshes_.at(op.setup);
+        const auto& mesh=result_->meshes.at(op.setup);
         auto pose=pb::stroke(strip(),obstruction_->before,op,setup(draft_.stations.at(op.setup)),
                              contact.phase,contact.fraction);
         place_axially(pose,mesh,contact.phase);
@@ -690,7 +695,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         auto state=strip().fractions(false);
         for(const auto& op:plan_){
             const auto s=setup(draft_.stations.at(op.setup));
-            const auto& mesh=meshes_.at(op.setup);
+            const auto& mesh=result_->meshes.at(op.setup);
             if(prototype()){
                 const auto& g=stops_.at(&op-plan_.data());
                 for(double x:{g.x,g.park_x})for(const auto& block:g.blocks(x))
@@ -779,7 +784,7 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         try{
             const auto p=pb::stroke(strip(),state,op,s,cycle.phase,std::clamp(cycle.fraction,0.,1.));
             auto placed=p;
-            const auto& mesh=meshes_.at(op.setup);
+            const auto& mesh=result_->meshes.at(op.setup);
             place_axially(placed,mesh,cycle.phase);
             auto frame=scene(strip(),placed,mesh,op.bend,visibility());
             if(prototype()&&show_frame_->isChecked()){
@@ -841,6 +846,14 @@ class BrakeDialog final:public ui::PropertiesSubWindow, private PlaybackControls
         return true;
     }
 public:
+    std::function<void(std::shared_ptr<Work>)> prepared;
+    void play_result(std::shared_ptr<Work> task){
+        work_=std::move(task);
+        collect();
+    }
+    void prepare_result(){
+        if(run_->isEnabled())QTimer::singleShot(0,run_,&QPushButton::click);
+    }
     ~BrakeDialog()override{if(work_)work_->stop=true;}
     BrakeDialog(Study draft,std::vector<Source> sources,std::vector<ToolSource> solids,std::function<bool(const Study&)> commit,QWidget* parent,bool playback)
         :PropertiesSubWindow(tr("Press brake"),parent),draft_(std::move(draft)),sources_(std::move(sources)),solids_(std::move(solids)),commit_(std::move(commit)){
@@ -1029,14 +1042,21 @@ public:
             auto* machine=new QLabel(name_->text()+" · "+machine_->currentText(),this);
             machine->setTextFormat(Qt::PlainText);machine->setObjectName("brakeAssignedMachine");
             right->insertWidget(0,machine);
-            // Revalidate the stored plan on the current solid. No editable
-            // hardware or model writes are allowed in playback mode.
-            if(run_->isEnabled())QTimer::singleShot(0,run_,&QPushButton::click);
         }
         set_initial_size({1040,650});
     }
 };
 }
+struct BrakePlayback {
+    std::shared_ptr<Work> result;
+    std::function<bool()> current;
+};
+
+bool PrintWorkspace::brake_ready(Window& w){
+    const auto& state=w.print_workspace_;
+    return active_brake(w)&&state->brake_playback_&&state->brake_playback_->current();
+}
+
 void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove,bool playback){
     const auto owner=workspace_.active_document_id();
     if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||
@@ -1096,6 +1116,24 @@ void AssemblyWorkspaceWindow::show_press_brake(const std::string& id,bool remove
             workspace::commit_part_document_metadata(workspace_,owner,std::move(next));
             return true;
         },this,playback);
+    if(playback&&editable&&PrintWorkspace::active_brake(*this)){
+        if(PrintWorkspace::brake_ready(*this)){
+            dialog->play_result(print_workspace_->brake_playback_->result);
+        }else{
+            // The player consumes the verified sequence and tool meshes. A
+            // changed setup or Part calculation requires explicit preparation.
+            auto current=[this,owner,identity,revision,id,generation=part->session.data_generation()]{
+                const auto* part=workspace_.open_part(owner);
+                const auto* study=PrintWorkspace::active_brake(*this);
+                return study&&study->id==id&&part&&part->runtime_identity==identity&&
+                    part->session.revision()==revision&&part->session.data_generation()==generation;
+            };
+            dialog->prepared=[this,current](std::shared_ptr<Work> result){
+                if(current())print_workspace_->brake_playback_=std::make_shared<BrakePlayback>(BrakePlayback{std::move(result),current});
+            };
+            dialog->prepare_result();
+        }
+    }
     if(!editable)dialog->show_submission_error(tr("Invalid press brake setup."));
     const auto enabled=tabs_->isEnabled();tabs_->setEnabled(false);
     properties_dialog_=dialog;rebuild_application_toolbar();

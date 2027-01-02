@@ -1,4 +1,11 @@
 {
+  "Print in place": "Druk w złożeniu",
+  "Separate objects": "Osobne części",
+  "Minimum gap": "Minimalny odstęp",
+  "Arrange": "Rozmieść",
+  "Assign a filament supported by this printer.": "Przypisz filament obsługiwany przez tę drukarkę.",
+  "Bodies touch or the printing gap is too small.": "Bryły stykają się lub odstęp jest za mały do druku.",
+  "Export": "Eksportuj",
   "Project cut into source Parts": "Przenieś wycięcie do części źródłowych",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "Jedna operacja na część. Wszystkie wystąpienia części otrzymają wszystkie wybrane wycięcia.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "Nie można zaktualizować części źródłowych. Sprawdź bryły docelowe i ich zależności.",

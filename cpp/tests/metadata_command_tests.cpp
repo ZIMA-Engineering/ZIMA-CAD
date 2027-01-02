@@ -8,6 +8,7 @@
 #include <zima/workspace/operation_input.hpp>
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <zima/document/flat.hpp>
+#include <zima/document/print_storage.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/document/pattern_dimensions.hpp>
 #include <zima/assembly/physical_properties.hpp>
@@ -89,7 +90,7 @@ void verify_parameter_inspection(const fs::path& directory) {
                 {"part","68",true},{"assembly","59",true},
                 {"part","69",true},{"assembly","60",true},
                 {"part","70",true},{"part","71",true},{"part","72",true},{"part","73",true},{"part","74",true},{"part","75",true},{"part","76",true},{"part","77",true},
-                {"part","78",true},{"part","79",true},{"part","80",true},{"part","81",false},
+                {"part","78",true},{"part","79",true},{"part","80",true},{"part","81",true},{"part","82",false},
                 {"assembly","61",true},{"assembly","62",true},{"assembly","63",true},{"assembly","64",true},{"assembly","65",true},{"assembly","66",true},{"assembly","67",true},
                 {"assembly","68",true},{"assembly","69",true},{"assembly","70",true},{"assembly","71",true},{"assembly","72",true},{"assembly","73",true},{"assembly","74",true},{"assembly","75",false},{"drawing","60",false},
                 {"part","garbage",false},{"part","",false},{"","60",false}}) {
@@ -672,6 +673,30 @@ void verify(const kernel::OcctKernel& kernel,fs::path dir) {
 // Native-file performance, prefix-identity and storage-map probes share this test host.
 #include "native_io_performance_probe.inc"
 int main(int argc,char** argv){try{
+    {
+        const auto old=Json::parse(R"([{"id":"study","body":"A","plate":null,"name":"Print",
+            "supports":false,"filament":"PLA","color":"#0033ff","simulations":[]}])");
+        auto data=document::read_print_studies(old,false);
+        if(data.at(0).bodies.at(0).id!="A"||document::store_print_studies(data)!=old)
+            throw std::runtime_error("Old single-body print changed");
+        auto& study=data.front();
+        study.separate=true;study.minimum_gap=.35;
+        study.bodies.push_back({"B",-21.,2.});
+        study.defaults.printer="motion/test";study.defaults.width=190.;study.defaults.feed_percent=85;
+        auto native=document::store_print_studies(data);
+        if(document::read_print_studies(native,true)!=data)throw std::runtime_error("Print layout did not round-trip");
+        const auto reject=[](const Json& value,bool extended=true){
+            try{(void)document::read_print_studies(value,extended);}
+            catch(const std::invalid_argument&){return;}
+            throw std::runtime_error("Invalid print study accepted");
+        };
+        reject(native,false);
+        auto invalid=native;invalid[0]["bodies"][1]["id"]="A";reject(invalid);
+        invalid=native;invalid[0]["separate"]=false;reject(invalid);
+        invalid=native;invalid[0]["defaults"]["volume"][1]=-1.;reject(invalid);
+        invalid=native;invalid[0]["minimum_gap"]=-1.;reject(invalid);
+        invalid=native;invalid[0]["body"]="A";reject(invalid);
+    }
 if(argc==2&&std::string_view(argv[1])=="--parameter-inspection") {
     const auto parent=fs::canonical(fs::temp_directory_path());
     const auto directory=parent/("zima-parameter-inspection-"+document::PartDocument::create_default().document_id);

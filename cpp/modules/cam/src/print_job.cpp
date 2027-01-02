@@ -2,6 +2,9 @@
 #include <zima/kernel/calculated_body_shape.hpp>
 #include <clipper2/clipper.h>
 #include <BRepBndLib.hxx>
+#include <BRepExtrema_DistShapeShape.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Compound.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
@@ -21,7 +24,7 @@
 
 namespace zima::cam::printing {
 namespace {
-gp_Trsf machine_to_model(const Plate& plate){
+gp_Trsf machine_to_model(const Plate& plate,Point volume){
     const auto angle=plate.rotation_degrees;
     constexpr double rad=std::numbers::pi/180.;
     gp_Quaternion rotation;
@@ -29,7 +32,7 @@ gp_Trsf machine_to_model(const Plate& plate){
     gp_Trsf transform;
     transform.SetRotation(rotation);
     const auto o=plate.origin;
-    const auto center=gp_Vec(print_volume.x*.5,print_volume.y*.5,0).Transformed(transform);
+    const auto center=gp_Vec(volume.x*.5,volume.y*.5,0).Transformed(transform);
     transform.SetTranslationPart(gp_Vec(o.x,o.y,o.z)-center);
     return transform;
 }
@@ -123,7 +126,8 @@ Paths stitch(const std::vector<Segment>& cuts) {
     return rings;
 }
 
-std::vector<Slice> sections(const TopoDS_Shape& solid,Settings cfg,Point& size,std::stop_token stop) {
+std::vector<Slice> sections(const TopoDS_Shape& solid,const Settings& cfg,Point& size,std::stop_token stop,
+                            std::span<const TopoDS_Shape> bodies) {
     Bnd_Box bounds;
     BRepBndLib::AddOptimal(solid,bounds,false,false);
     if(bounds.IsVoid()||bounds.IsOpen())throw Failure(Issue::Geometry);
@@ -131,20 +135,20 @@ std::vector<Slice> sections(const TopoDS_Shape& solid,Settings cfg,Point& size,s
     const auto a=orient({x,y,z},cfg.up),b=orient({u,v,w},cfg.up);
     size={std::abs(a.x-b.x),std::abs(a.y-b.y),std::abs(a.z-b.z)};
     if(!(size.x>0&&size.y>0&&size.z>0))throw Failure(Issue::Geometry);
-    if(size.x>print_volume.x+1.e-6||size.y>print_volume.y+1.e-6||size.z>print_volume.z+1.e-6)
+    if(size.x>cfg.volume.x+1.e-6||size.y>cfg.volume.y+1.e-6||size.z>cfg.volume.z+1.e-6)
         throw Failure(Issue::Envelope);
     if(size.z<.05)throw Failure(Issue::TooThin);
-    const Point shift=cfg.plate?Point{}:Point{(print_volume.x-size.x)*.5-std::min(a.x,b.x),
-                      (print_volume.y-size.y)*.5-std::min(a.y,b.y),-std::min(a.z,b.z)};
-    if(cfg.plate&&(x< -1.e-6||y< -1.e-6||z< -1.e-6||u>print_volume.x+1.e-6||
-        v>print_volume.y+1.e-6||w>print_volume.z+1.e-6))throw Failure(Issue::Envelope);
+    const Point shift=cfg.plate?Point{}:Point{(cfg.volume.x-size.x)*.5-std::min(a.x,b.x),
+                      (cfg.volume.y-size.y)*.5-std::min(a.y,b.y),-std::min(a.z,b.z)};
+    if(cfg.plate&&(x< -1.e-6||y< -1.e-6||z< -1.e-6||u>cfg.volume.x+1.e-6||
+        v>cfg.volume.y+1.e-6||w>cfg.volume.z+1.e-6))throw Failure(Issue::Envelope);
     // Share any remainder over all layers to avoid a microscopic last skin.
     const auto build_height=cfg.plate?w:size.z;
     const auto count=std::size_t(std::max(1.,std::ceil((build_height-1.e-6)/cfg.height)));
-    const double height=std::min(build_height,print_volume.z)/count;
+    const double height=std::min(build_height,cfg.volume.z)/count;
     std::vector<Slice> result(count);
     for(std::size_t i=0;i<count;++i) {
-        result[i].z=std::min((i+1)*height,print_volume.z);
+        result[i].z=std::min((i+1)*height,cfg.volume.z);
         result[i].middle=(i+.5)*height;
     }
     // The B-rep is private to this explicit CAM calculation. Never slice an
@@ -154,7 +158,9 @@ std::vector<Slice> sections(const TopoDS_Shape& solid,Settings cfg,Point& size,s
     if(!mesher.IsDone())throw Failure(Issue::Geometry);
     guard(stop);
     std::size_t total=0;
-    for(TopExp_Explorer part(solid,TopAbs_SOLID);part.More();part.Next()){
+    const auto section_body=[&](const TopoDS_Shape& body){
+      std::vector<Paths> layers(count);
+      for(TopExp_Explorer part(body,TopAbs_SOLID);part.More();part.Next()){
         std::vector<std::vector<Segment>> cuts(count);
         for(TopExp_Explorer faces(part.Current(),TopAbs_FACE);faces.More();faces.Next()){
             guard(stop);
@@ -193,10 +199,26 @@ std::vector<Slice> sections(const TopoDS_Shape& solid,Settings cfg,Point& size,s
             guard(stop);
             if(cuts[i].empty())continue;
             auto loops=stitch(cuts[i]);
-            if(result[i].part.empty())result[i].part=std::move(loops);
-            else result[i].part=add(result[i].part,loops);
+            if(layers[i].empty())layers[i]=std::move(loops);
+            else layers[i]=add(layers[i],loops);
         }
-    }
+      }
+      if(std::ranges::all_of(layers,[](const auto& layer){return layer.empty();}))throw Failure(Issue::TooThin);
+      // A nominal vertical gap can disappear on the layer grid. Test before
+      // merging this source into the shared material and support calculation.
+      if(bodies.size()>1)for(std::size_t i=0;i<count;++i){
+          if(layers[i].empty())continue;
+          for(auto j=i?i-1:0;j<=std::min(count-1,i+1);++j)
+              if(!result[j].part.empty()&&!cl::Intersect(layers[i],result[j].part,rule).empty())
+                  throw Failure(Issue::Clearance);
+      }
+      for(std::size_t i=0;i<count;++i){
+          if(result[i].part.empty())result[i].part=std::move(layers[i]);
+          else if(!layers[i].empty())result[i].part=add(result[i].part,layers[i]);
+      }
+    };
+    if(bodies.empty())section_body(solid);
+    else for(const auto& body:bodies)section_body(body);
     return result;
 }
 
@@ -287,7 +309,7 @@ struct Builder {
         const double w=role==Role::Travel?0.:road_width;
         // Never publish a job with a road that the packed GPU format
         // cannot represent. The renderer must not fail inside paintGL.
-        if(w&&float(to.x)==float(tip.x)&&float(to.y)==float(tip.y))throw Failure(Issue::TooThin);
+        if(w&&float(to.x-tip.x)==0&&float(to.y-tip.y)==0)throw Failure(Issue::TooThin);
         if(w&&layers.size()==1)speed=std::min(speed,1200.);
         if(w)speed=std::round(speed*feed_percent/100.);
         layers.back().moves.push_back({to,role,speed,w,length*w*height});
@@ -350,13 +372,13 @@ struct Builder {
     }
 };
 
-Job plan(const TopoDS_Shape& solid,Settings cfg,std::stop_token stop){
+Job plan(const TopoDS_Shape& solid,Settings cfg,std::stop_token stop,std::span<const TopoDS_Shape> bodies={}){
     if(!std::isfinite(cfg.height)||cfg.height<.1||cfg.height>.3||
        cfg.fill_percent<1||cfg.fill_percent>100||cfg.feed_percent<10||cfg.feed_percent>100)throw Failure(Issue::Limit);
     Point size;
-    auto slices=sections(solid,cfg,size,stop);
+    auto slices=sections(solid,cfg,size,stop,bodies);
     bool unresolved=support_plan(slices,cfg,stop);
-    Builder print;print.feed_percent=cfg.feed_percent;
+    Builder print;print.tip=start_position(cfg.volume);print.feed_percent=cfg.feed_percent;
     print.layers.reserve(slices.size());
     for(std::size_t i=0;i<slices.size();++i){
         guard(stop);
@@ -409,7 +431,7 @@ Job plan(const TopoDS_Shape& solid,Settings cfg,std::stop_token stop){
         }
     }
     if(!std::ranges::any_of(slices,[](const Slice& s){return !s.part.empty();}))throw Failure(Issue::TooThin);
-    Timeline timeline(print_volume,print_start,print.layers);
+    Timeline timeline(cfg.volume,start_position(cfg.volume),print.layers);
     return {cfg,size,slices.size(),std::move(timeline),unresolved};
 }
 } // namespace
@@ -418,8 +440,8 @@ Point ModelFrame::model(Point p)const{
     return {origin.x+x.x*p.x+y.x*p.y+z.x*p.z,origin.y+x.y*p.x+y.y*p.y+z.y*p.z,
         origin.z+x.z*p.x+y.z*p.y+z.z*p.z};
 }
-ModelFrame model_frame(const Plate& plate){
-    const auto transform=machine_to_model(plate);
+ModelFrame model_frame(const Plate& plate,Point volume){
+    const auto transform=machine_to_model(plate,volume);
     auto axis=[&](gp_Vec v){v.Transform(transform);return Point{v.X(),v.Y(),v.Z()};};
     auto t=transform.TranslationPart();
     return {{t.X(),t.Y(),t.Z()},axis({1,0,0}),axis({0,1,0}),axis({0,0,1})};
@@ -434,16 +456,142 @@ Plate suggested_plate(const kernel::BodyResult& body){
     }catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
 }
 
-Job slice_body(const kernel::BodyResult& body,Settings cfg,std::stop_token stop){
-    guard(stop);
+namespace {
+void check_volume(Point v){
+    for(auto n:{v.x,v.y,v.z})
+        if(!std::isfinite(n)||n<1||n>10000)throw Failure(Issue::Envelope);
+}
+Bnd_Box bounds_of(const TopoDS_Shape& shape){
+    Bnd_Box b;BRepBndLib::AddOptimal(shape,b,false,false);
+    if(b.IsVoid()||b.IsOpen())throw Failure(Issue::Geometry);
+    return b;
+}
+TopoDS_Shape input_shape(const kernel::BodyResult& body){
     if(!body.solid_present||body.invalid_imported_geometry||!body.calculation_errors.empty())
         throw Failure(Issue::Geometry);
+    auto shape=kernel::read_calculated_body_shape(body);
+    if(shape.IsNull()||!TopExp_Explorer(shape,TopAbs_SOLID).More())throw Failure(Issue::Geometry);
+    return shape;
+}
+struct Layout {
+    std::vector<TopoDS_Shape> shapes;
+    std::vector<Point> offsets;
+};
+// Use the same exact machine-space bounds for seating, preview and slicing.
+// CAM offsets are transient, never written back to the Part's Body placements.
+Layout layout(const Inputs& bodies,const Settings& cfg,bool check,std::stop_token stop={}){
+    check_volume(cfg.volume);
+    if(bodies.empty()||(!cfg.centres.empty()&&cfg.centres.size()!=bodies.size())||
+        (!cfg.centres.empty()&&!cfg.plate)||(cfg.plate&&cfg.up!=Up::Z))throw Failure(Issue::Geometry);
+    if(!std::isfinite(cfg.minimum_gap)||cfg.minimum_gap<0)throw Failure(Issue::Clearance);
+    Layout out;
+    const auto to_model=cfg.plate?machine_to_model(*cfg.plate,cfg.volume):gp_Trsf{};
+    const TopLoc_Location to_plate(to_model.Inverted());
+    std::vector<Bnd_Box> boxes;
+    for(std::size_t i=0;i<bodies.size();++i){
+        guard(stop);
+        auto shape=input_shape(bodies[i].get());
+        if(check&&!BRepCheck_Analyzer(shape).IsValid())throw Failure(Issue::Geometry);
+        if(cfg.plate)shape=shape.Moved(to_plate);
+        auto bounds=bounds_of(shape);
+        gp_Vec shift(0,0,0);
+        if(!cfg.centres.empty()){
+            const auto c=cfg.centres[i];
+            if(!std::isfinite(c.x)||!std::isfinite(c.y)||c.z!=0)throw Failure(Issue::Envelope);
+            double x,y,z,u,v,w;bounds.Get(x,y,z,u,v,w);
+            shift={cfg.volume.x*.5+c.x-std::midpoint(x,u),cfg.volume.y*.5+c.y-std::midpoint(y,v),-z};
+            gp_Trsf move;move.SetTranslation(shift);
+            shape=shape.Moved(TopLoc_Location(move));bounds=bounds.Transformed(move);
+        }
+        if(check){
+            constexpr double tol=1.e-7;
+            for(std::size_t j=0;j<i;++j){
+                guard(stop);
+                if(bounds.Distance(boxes[j])>cfg.minimum_gap+tol)continue;
+                BRepExtrema_DistShapeShape distance(shape,out.shapes[j]);
+                if(!distance.IsDone())throw Failure(Issue::Geometry);
+                if(distance.InnerSolution()||distance.Value()<=tol||distance.Value()+tol<cfg.minimum_gap)
+                    throw Failure(Issue::Clearance);
+            }
+        }
+        boxes.push_back(bounds);out.shapes.push_back(shape);
+        shift.Transform(to_model);
+        out.offsets.push_back({shift.X(),shift.Y(),shift.Z()});
+    }
+    return out;
+}
+} // namespace
+
+Plate suggested_plate(const Inputs& bodies)try{
+    if(bodies.empty())throw Failure(Issue::Geometry);
+    Bnd_Box b;
+    for(const auto& item:bodies)b.Add(bounds_of(input_shape(item.get())));
+    double x,y,z,u,v,w;b.Get(x,y,z,u,v,w);
+    return {{std::midpoint(x,u),std::midpoint(y,v),z},{}};
+}catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
+
+std::vector<Point> body_offsets(const Inputs& bodies,const Settings& cfg)try{
+    if(cfg.centres.empty())return {};
+    return layout(bodies,cfg,false).offsets;
+}catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
+
+std::vector<Point> arrange(const Inputs& bodies,const Plate& plate,double gap,Point volume)try{
+    check_volume(volume);
+    if(bodies.empty()||!std::isfinite(gap)||gap<0)throw Failure(Issue::Geometry);
+    const TopLoc_Location to_plate(machine_to_model(plate,volume).Inverted());
+    struct Item{std::size_t index;double width,depth;};
+    std::vector<Item> items;
+    for(const auto& source:bodies){
+        double x,y,z,u,v,w;bounds_of(input_shape(source.get()).Moved(to_plate)).Get(x,y,z,u,v,w);
+        if(u-x>volume.x+1.e-6||v-y>volume.y+1.e-6||w-z>volume.z+1.e-6)throw Failure(Issue::Envelope);
+        items.push_back({items.size(),u-x,v-y});
+    }
+    std::stable_sort(items.begin(),items.end(),[](auto a,auto b){return a.depth>b.depth;});
+    std::vector<Point> centres(items.size());
+    const double pitch=std::max(3.,gap);
+    double top=0;
+    for(std::size_t first=0;first<items.size();){
+        auto end=first+1;
+        double width=items[first].width;
+        while(end<items.size()&&width+pitch+items[end].width<=volume.x+1.e-6)
+            width+=pitch+items[end++].width;
+        if(first)top+=pitch;
+        double left=-width*.5;
+        for(auto i=first;i<end;++i){
+            const auto& item=items[i];
+            centres[item.index]={left+item.width*.5,top+item.depth*.5,0};
+            left+=item.width+pitch;
+        }
+        top+=items[first].depth;first=end;
+    }
+    if(top>volume.y+1.e-6)throw Failure(Issue::Envelope);
+    for(auto& c:centres)c.y-=top*.5;
+    return centres;
+}catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
+
+Job slice_bodies(const Inputs& bodies,Settings cfg,std::stop_token stop)try{
+    guard(stop);
+    if(bodies.size()==1&&cfg.centres.empty())return slice_body(bodies.front().get(),cfg,stop);
+    auto placed=layout(bodies,cfg,true,stop);
+    BRep_Builder builder;
+    TopoDS_Compound all;builder.MakeCompound(all);
+    for(const auto& shape:placed.shapes)builder.Add(all,shape);
+    return plan(all,cfg,stop,placed.shapes);
+}catch(const Failure&){throw;}
+catch(const Standard_Failure&){throw Failure(Issue::Geometry);}
+catch(const std::bad_alloc&){throw Failure(Issue::Limit);}
+catch(const std::exception&){throw Failure(Issue::Section);}
+
+Job slice_body(const kernel::BodyResult& body,Settings cfg,std::stop_token stop){
+    guard(stop);
+    check_volume(cfg.volume);
+    if(!cfg.centres.empty())throw Failure(Issue::Geometry);
     try{
-        auto shape=kernel::read_calculated_body_shape(body);
-        if(shape.IsNull()||!BRepCheck_Analyzer(shape).IsValid())throw Failure(Issue::Geometry);
+        auto shape=input_shape(body);
+        if(!BRepCheck_Analyzer(shape).IsValid())throw Failure(Issue::Geometry);
         if(cfg.plate){
             if(cfg.up!=Up::Z)throw Failure(Issue::Geometry);
-            shape=shape.Moved(TopLoc_Location(machine_to_model(*cfg.plate).Inverted()));
+            shape=shape.Moved(TopLoc_Location(machine_to_model(*cfg.plate,cfg.volume).Inverted()));
         }
         return plan(shape,cfg,stop);
     }catch(const Failure&){throw;}

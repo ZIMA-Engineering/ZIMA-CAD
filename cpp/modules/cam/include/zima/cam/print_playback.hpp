@@ -25,7 +25,9 @@ struct Deposit {
 // Two instanced vec4 attributes. Positions stay local to the bed. The
 // renderer owns the buffer, so the timeline retains no second mesh or VBO.
 struct RoadInstance {
-    float x0,y0,x1,y1;
+    // Subtract in double precision before packing. At the far bed edge,
+    // two distinct endpoints can round to the same float.
+    float x0,y0,dx,dy;
     float top,height,width,role;
 };
 static_assert(sizeof(RoadInstance)==32);

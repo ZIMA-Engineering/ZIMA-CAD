@@ -1,4 +1,11 @@
 {
+  "Print in place": "原位打印",
+  "Separate objects": "独立零件",
+  "Minimum gap": "最小间隙",
+  "Arrange": "排列",
+  "Assign a filament supported by this printer.": "请分配此打印机支持的耗材。",
+  "Bodies touch or the printing gap is too small.": "实体相互接触或打印间隙过小。",
+  "Export": "导出",
   "Project cut into source Parts": "将切除传递到源零件",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "每个零件生成一个操作。该零件的所有实例都会应用所有选定的切除。",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "无法更新源零件。请检查目标实体及其依赖关系。",

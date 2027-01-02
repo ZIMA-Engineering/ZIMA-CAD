@@ -14,14 +14,15 @@
 #include <iostream>
 #include <numbers>
 #include <sstream>
+#include <source_location>
 
 using namespace zima;
 using namespace cam::printing;
 namespace {
 void require(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
-template<typename F> void reject(Issue expected,F run){
+template<typename F> void reject(Issue expected,F run,std::source_location where=std::source_location::current()){
     try{run();}catch(const Failure& failure){require(expected==failure.issue,"Wrong failure code");return;}
-    throw std::runtime_error("Invalid job accepted");
+    throw std::runtime_error("Invalid job accepted at "+std::to_string(where.line()));
 }
 kernel::BodyResult source(const TopoDS_Shape& solid){
     std::ostringstream data;
@@ -75,7 +76,12 @@ void verify_annular_clearance(double clearance) {
     TopoDS_Compound solids;builder.MakeCompound(solids);
     builder.Add(solids,cylinder(5.));
     builder.Add(solids,BRepAlgoAPI_Cut(cylinder(9.),cylinder(5.+clearance)).Shape());
-    const auto job=slice_body(source(solids),{Up::Z,.2});
+    Inputs pair{source(cylinder(5.)),source(BRepAlgoAPI_Cut(cylinder(9.),cylinder(5.+clearance)).Shape())};
+    Settings settings;settings.height=.2;settings.plate=suggested_plate(pair);settings.minimum_gap=clearance;
+    const auto job=slice_bodies(pair,settings);
+    require(verify(job)==verify(slice_body(source(solids),{Up::Z,.2})),"Body placement changed printed paths");
+    settings.minimum_gap+=.001;
+    reject(Issue::Clearance,[&]{(void)slice_bodies(pair,settings);});
     require(job.layer_count==10&&!job.unresolved_support,"Pin or bush missing");
     const auto radius=[](cam::Point p) { return std::hypot(p.x-print_volume.x*.5,p.y-print_volume.y*.5); };
     auto from=print_start;
@@ -110,6 +116,31 @@ void verify_annular_clearance(double clearance) {
 int main(int argc,char** argv)try{
     for(double gap:{.1,.2,.3,.4,.5})verify_annular_clearance(gap);
     auto box=source(BRepPrimAPI_MakeBox(gp_Pnt(-203,501,-7),20,12,4).Shape());
+    Inputs sources{box,source(BRepPrimAPI_MakeBox(gp_Pnt(-170,501,-5),6,9,4).Shape())};
+    Settings setup;setup.plate=suggested_plate(sources);
+    const auto rigid=slice_bodies(sources,setup);
+    require(rigid.layer_count==24&&rigid.size.x==39,"Lost relative height or spacing");
+    setup.plate->rotation_degrees.z=90;
+    setup.centres=arrange(sources,*setup.plate,3);
+    const auto offsets=body_offsets(sources,setup);
+    require(offsets.size()==2&&std::abs(offsets[1].z+2)<1.e-6,"Separate seating");
+    const auto seated=slice_bodies(sources,setup);
+    require(seated.layer_count==16&&std::abs(seated.size.x-24.)<1.e-6,"Separate footprint");
+    verify(seated);
+    setup.volume={22,40,6};
+    reject(Issue::Envelope,[&]{(void)slice_bodies(sources,setup);});
+    setup.centres=arrange(sources,*setup.plate,3,setup.volume);
+    const auto narrow=slice_bodies(sources,setup);
+    require(narrow.size.y>28&&narrow.size.x<13,"Ignored printer dimensions");
+    reject(Issue::Unsupported,[&]{(void)verify(narrow);});
+    setup.centres[1]=setup.centres[0];
+    reject(Issue::Clearance,[&]{(void)slice_bodies(sources,setup);});
+    reject(Issue::Geometry,[&]{(void)slice_bodies({});});
+    Inputs touching{box,box};
+    reject(Issue::Clearance,[&]{(void)slice_bodies(touching);});
+    Inputs adjacent{source(BRepPrimAPI_MakeBox(4,4,1).Shape()),
+        source(BRepPrimAPI_MakeBox(gp_Pnt(0,0,1.05),4,4,.95).Shape())};
+    reject(Issue::Clearance,[&]{(void)slice_bodies(adjacent);});
     auto regular=slice_body(box);
     auto a=verify(regular);
     require(regular.layer_count==16&&regular.size==cam::Point{20,12,4}&&!regular.unresolved_support,"Bounds");

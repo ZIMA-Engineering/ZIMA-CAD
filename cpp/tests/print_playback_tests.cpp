@@ -35,10 +35,15 @@ void contract() {
     const Timeline path(bed,home,layers);
     std::vector<RoadInstance> roads(path.road_count());
     path.write_instances(roads);
-    check(roads.size()==3 && roads[1].x0==20 && roads[1].y0==20 && roads[1].x1==10 &&
+    check(roads.size()==3 && roads[1].x0==20 && roads[1].y0==20 && roads[1].dx==-10 && roads[1].dy==0 &&
           roads[1].role==static_cast<float>(Role::Interface) && roads[2].top==.5f && roads[2].height==.25f,
           "Invalid print instances");
     reject([&]{path.write_instances({});});
+    const std::vector<Layer> edge{{.25,{{{151.00002,20,.25},Role::Wall,600,.5,.00000125}}}};
+    const Timeline tiny(bed,{151.00001,20,.25},edge);
+    std::vector<RoadInstance> strip(1);
+    tiny.write_instances(strip);
+    near(strip[0].dx,.00001,1.e-10);
     near(path.duration(),5.5);
     near(path.layer_start(0),0.);
     near(path.layer_start(1),2.5);
@@ -215,8 +220,8 @@ void exercise(bool flat, Json* output) {
         const auto rig=zc_print_01_pose(s.tip,56.);
         if (s.draw.count && path.segments()[s.move].move.role!=Role::Travel && s.fraction>0.) {
             const auto& r=roads.at(s.draw.count-1);
-            near(std::lerp(double(r.x0),double(r.x1),s.draw.last_fraction),s.tip.x);
-            near(std::lerp(double(r.y0),double(r.y1),s.draw.last_fraction),s.tip.y);
+            near(r.x0+r.dx*s.draw.last_fraction,s.tip.x);
+            near(r.y0+r.dy*s.draw.last_fraction,s.tip.y);
             near(r.top,s.tip.z);
         }
         near(rig.tip.x-rig.plate_origin.x,s.tip.x);

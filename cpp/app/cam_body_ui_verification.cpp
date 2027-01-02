@@ -1,4 +1,5 @@
 #include "print_workspace.hpp"
+#include "command_feedback.hpp"
 #include "assembly_workspace_window.hpp"
 #include "gui_verification.hpp"
 #include "cam_body_dialog.hpp"
@@ -57,7 +58,7 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
         const auto flush=[&]{application.processEvents();QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);application.processEvents();};
         const auto click=[&](QWidget* widget,QPoint point){for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
             QMouseEvent event(type,QPointF(point),QPointF(widget->mapToGlobal(point)),Qt::LeftButton,type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);QApplication::sendEvent(widget,&event);flush();}};
-        const auto choose_file=[&](QPushButton* trigger,const std::filesystem::path& file){
+        const auto choose_file=[&](auto* trigger,const std::filesystem::path& file){
             bool chosen=false,timed_out=false;QTimer choose;choose.setInterval(80);
             QObject::connect(&choose,&QTimer::timeout,[&]{if(auto* d=qobject_cast<QFileDialog*>(QApplication::activeModalWidget())){
                 if(!chosen){d->setDirectory(QString::fromStdString(document::path_to_utf8(file.parent_path())));d->selectFile(QString::fromStdString(document::path_to_utf8(file.filename())));chosen=true;return;}
@@ -65,7 +66,10 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
                 QMetaObject::invokeMethod(d,"accept",Qt::DirectConnection);
             }});
             QTimer timeout;timeout.setSingleShot(true);QObject::connect(&timeout,&QTimer::timeout,[&]{timed_out=true;if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
-            choose.start();timeout.start(10000);trigger->click();choose.stop();timeout.stop();flush();check(chosen&&!timed_out,"CAM library/export file chooser failed");
+            choose.start();timeout.start(10000);
+            if constexpr(requires{trigger->click();})trigger->click();
+            else trigger->trigger();
+            choose.stop();timeout.stop();flush();check(chosen&&!timed_out,"CAM library/export file chooser failed");
         };
         const auto paths = gui_verification_paths();
         const auto library = paths.config / "lib/01-ZIMA-CAD/03-CAM";
@@ -240,7 +244,13 @@ int verify_cam_body(QApplication& application,AssemblyWorkspaceWindow& window,co
             window.tree_->itemDoubleClicked(study,0);flush();
             auto* gear=window.findChild<QAction*>("brakeSettingsAction");
             auto* player=window.findChild<QAction*>("brakePlaybackAction");
-            check(!window.properties_dialog_&&gear&&player&&gear->isEnabled()&&player->isEnabled(),"Missing brake commands");
+            auto* prepare=window.findChild<QAction*>("brakeCalculateAction");
+            check(!window.properties_dialog_&&gear&&player&&prepare&&gear->isEnabled()&&
+                prepare->isEnabled()&&!player->isEnabled(),"Missing brake commands");
+            prepare->trigger();flush();elapsed.restart();
+            while(elapsed.elapsed()<30000&&window.properties_dialog_){QThread::msleep(20);flush();}
+            check(!window.properties_dialog_&&player->isEnabled()&&!prepare->isEnabled()&&
+                session.revision()==after,"Brake calculation did not prepare a read-only result");
             player->trigger();flush();
             dialog=dynamic_cast<ui::PropertiesSubWindow*>(window.properties_dialog_);
             check(dialog&&dialog->findChild<QLabel*>("brakeAssignedMachine")&&

@@ -1,4 +1,11 @@
 {
+  "Print in place": "Tisk mechanismu vcelku",
+  "Separate objects": "Samostatné díly",
+  "Minimum gap": "Minimální mezera",
+  "Arrange": "Rozmístit",
+  "Assign a filament supported by this printer.": "Přiřaďte filament podporovaný touto tiskárnou.",
+  "Bodies touch or the printing gap is too small.": "Tělesa se dotýkají nebo je mezera pro tisk příliš malá.",
+  "Export": "Export",
   "Project cut into source Parts": "Promítnout řez do zdrojových dílů",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "V každém dílu vznikne jedna operace. Všechny výskyty téhož dílu převezmou řezy ze všech vybraných poloh.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "Zdrojové díly nelze aktualizovat. Zkontrolujte cílová tělesa a jejich závislosti.",

@@ -1,4 +1,11 @@
 {
+  "Print in place": "Print in place",
+  "Separate objects": "Separate objects",
+  "Minimum gap": "Minimum gap",
+  "Arrange": "Arrange",
+  "Assign a filament supported by this printer.": "Assign a filament supported by this printer.",
+  "Bodies touch or the printing gap is too small.": "Bodies touch or the printing gap is too small.",
+  "Export": "Export",
   "Project cut into source Parts": "Project cut into source Parts",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "One operation per Part. All occurrences of that Part receive all selected cuts.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "Cannot update the source Parts. Check the target Bodies and their dependencies.",

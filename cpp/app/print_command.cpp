@@ -3,7 +3,6 @@
 #include <QLocale>
 #include <cmath>
 #include "playback_controls.hpp"
-#include "file_dialog.hpp"
 #include <zima/ui/properties_subwindow.hpp>
 #include <zima/document/print_study.hpp>
 #include <QApplication>
@@ -47,7 +46,6 @@ class PrintDialog final : public ui::PropertiesSubWindow, private PlaybackContro
     QComboBox* speed_;
     QSpinBox* layer_;
     QCheckBox* machine_;
-    QPushButton* save_;
     bool supported_{};
     QLabel *status_,*result_;
     PrintView* view_;
@@ -79,29 +77,6 @@ class PrintDialog final : public ui::PropertiesSubWindow, private PlaybackContro
             tr("Part %1 cm³ · Supports %2 cm³").arg(number(sample.deposited.part_mm3/1000),
                 number(sample.deposited.support_mm3/1000)));
     }
-    void save(){
-        if(!supported_||!job_||job_->unresolved_support)return;
-        if(!current_()){reject();return;}
-        timer_.stop();seek(seconds_);
-        auto job=job_;
-        const auto path=save_file(this,tr("Export G-code…"),QStringLiteral("ZC-Print-01.gcode"),
-            QStringLiteral("G-code (*.gcode)"),QStringLiteral("gcode"));
-        if(path.isEmpty()||job!=job_)return;
-        if(!current_()){reject();return;}
-        QSaveFile file(path);
-        if(path.endsWith(".gcode",Qt::CaseInsensitive)&&file.open(QIODevice::WriteOnly)){
-            try{
-                OutputBuffer data(file);
-                std::ostream output(&data);
-                write_gcode(*job,output);
-                output.flush();
-                if(output&&file.commit()){
-                    status_->setText(path);return;
-                }
-            }catch(const std::exception&){}
-        }
-        status_->setText(tr("Export selhal"));
-    }
 public:
     PrintDialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current,std::shared_ptr<assembly::MachineMotion> motion,QString model)
         :PropertiesSubWindow(QString::fromStdString(study.name+" · "+sim.name),parent),current_(std::move(current)),job_(std::move(job)){
@@ -110,7 +85,7 @@ public:
         auto* area=new QHBoxLayout;content_layout()->addLayout(area,1);
         auto* left=new QVBoxLayout;area->addLayout(left);
         supported_=!motion&&study.filament=="PLA";
-        auto* profile=new QLabel((motion?model:QStringLiteral("ZC Print 01"))+QStringLiteral("\n160 × 112 × 100 mm   ·   Ø0.4 mm"),this);
+        auto* profile=new QLabel((motion?model:QStringLiteral("ZC Print 01"))+QStringLiteral("\n%1 × %2 × %3 mm   ·   Ø0.4 mm").arg(sim.width).arg(sim.depth).arg(sim.limit_z),this);
         profile->setObjectName("printAssignedMachine");
         profile->setLayoutDirection(Qt::LeftToRight);profile->setTextFormat(Qt::PlainText);
         left->addWidget(profile);left->addSpacing(10);
@@ -127,7 +102,6 @@ public:
         left->addSpacing(10);
         auto* note=new QLabel(motion?tr("Motion preview only. G-code export is unavailable for this machine."):tr("Virtual printer. Check the G-code against your machine before printing."),this);
         note->setWordWrap(true);note->setMaximumWidth(300);left->addWidget(note);
-        save_=new QPushButton(tr("Export G-code…"),this);save_->setObjectName("printSave");left->addWidget(save_);
         left->addStretch();
         result_=new QLabel(this);result_->setObjectName("printResult");result_->setWordWrap(true);
         left->addWidget(result_);
@@ -163,11 +137,9 @@ public:
         connect(pause_,&QAction::triggered,this,[this]{timer_.stop();seek(seconds_);});
         connect(stop_,&QAction::triggered,this,[this]{timer_.stop();seek(0);});
         connect(&timer_,&QTimer::timeout,this,[this]{seek(seconds_+clock_.restart()*.001*speed_->currentData().toInt());});
-        connect(save_,&QPushButton::clicked,this,&PrintDialog::save);
         connect(this,&QDialog::finished,this,[this]{timer_.stop();});
         if(motion)view_->set_machine(motion);
         view_->set_job(job_);
-        save_->setEnabled(supported_&&!job_->unresolved_support);
         stop_->setEnabled(true);timeline_->setEnabled(true);
         const QSignalBlocker block(layer_);
         layer_->setRange(1,int(job_->layer_count));
@@ -177,6 +149,17 @@ public:
         seek(job_->timeline.duration());set_initial_size({1040,640});
     }
 };
+}
+bool save_print_code(const QString& path,const Job& job){
+    QSaveFile file(path);
+    if(!path.endsWith(".gcode",Qt::CaseInsensitive)||!file.open(QIODevice::WriteOnly))return false;
+    try{
+        OutputBuffer data(file);
+        std::ostream output(&data);
+        write_gcode(job,output);
+        output.flush();
+        return output&&file.commit();
+    }catch(const std::exception&){return false;}
 }
 QDialog* create_print_dialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current,std::shared_ptr<assembly::MachineMotion> motion,QString model){
     return new PrintDialog(parent,study,sim,std::move(job),std::move(current),std::move(motion),std::move(model));

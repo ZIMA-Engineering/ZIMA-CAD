@@ -8,7 +8,7 @@
 
 namespace zima::cam::printing {
 void write_gcode(const Job& job,std::ostream& out) {
-    if(job.unresolved_support)throw Failure(Issue::Unsupported);
+    if(job.unresolved_support||job.settings.volume!=print_volume)throw Failure(Issue::Unsupported);
     const auto& path=job.timeline;
     const auto& end=path.segments().back();
     const auto previous_locale=out.imbue(std::locale::classic());

@@ -40,6 +40,12 @@ check(session.revision()==revision&&!node("print-study"),"Cancelled print was sa
 fire("createPrintAction");ok();
 check(node("print-study")&&node("print-study")->parent()==node("part-cam-group")&&!node("print-plate"),"Print tree setup");
 check(!window.findChild<QAction*>("printPlaybackAction")->isEnabled(),"Player available without printer");
+fire("printSettingsAction");
+current()->findChild<QSpinBox*>("printFeed")->setValue(92);ok();
+check(session.document().print_studies.front().defaults.feed_percent==92&&!node("print-simulation")&&!node("print-plate"),
+    "Missing independent printer settings");
+const auto preset_revision=session.revision();
+fire("printSettingsAction");ok();check(session.revision()==preset_revision,"Unchanged defaults created Undo");
 fire("printPlateAction");
 auto* origin=current()->findChild<QPushButton*>("containerDefaultOriginButton");
 check(origin&&origin->isEnabled(),"Plate is missing the shared origin control");origin->click();flush();
@@ -68,16 +74,30 @@ fire("printSupportsAction");ok();
 const auto wait_for=[&](auto predicate,const char* error){
     QElapsedTimer clock;clock.start();
     while(!predicate()&&clock.elapsed()<(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_MACHINE")?90000:15000)){flush();QThread::msleep(5);}
-    flush();check(predicate(),error);
+    flush();
+    if(!predicate()){
+        window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"failed.png")));
+        std::cerr<<error<<" - "<<window.state_->text().toStdString()<<std::endl;
+    }
+    check(predicate(),error);
 };
 wait_for([&]{return has_color("#FF9D37");},"Missing support preview");
 check(node("print-supports")&&!window.properties_dialog_,"Supports launched a player");
 window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"setup.png")));
-fire("createPrintSimulationAction");ok();
-check(row().simulations.size()==1&&node("print-simulation")->parent()==node("print-study"),"Missing simulation");
-fire("createPrintSimulationAction");
+const auto playable=[&]{return window.findChild<QAction*>("printPlaybackAction")->isEnabled();};
+const auto calculate=[&]{
+    fire("createPrintSimulationAction");
+    wait_for(playable,"Simulation was not calculated");
+    check(!window.properties_dialog_,"Calculation opened the player");
+};
+calculate();
+check(row().simulations.size()==1&&node("print-simulation")->parent()==node("print-study")&&
+      row().simulations.front().feed_percent==92,"Missing simulation or defaults");
+activate("print-study");
+fire("printSettingsAction");
 current()->findChild<QDoubleSpinBox*>("printHeight")->setValue(.20);
 current()->findChild<QSpinBox*>("printFeed")->setValue(70);ok();
+calculate();
 const auto both=row();
 check(both.simulations.size()==2&&both.simulations[0].id!=both.simulations[1].id&&
       both.simulations[0].height==.25&&both.simulations[1].height==.20,"Simulation variants not independent");
@@ -97,6 +117,7 @@ window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"simu
 const auto stored=session.revision();
 fire("printSettingsAction");ok();check(session.revision()==stored,"Unchanged printer settings created Undo");
 const auto open_player=[&]{
+    if(!playable())calculate();
     fire("printPlaybackAction");
     wait_for([&]{return window.properties_dialog_&&window.properties_dialog_->objectName()=="printDialog";},"Missing print player");
     return current();
@@ -105,7 +126,7 @@ auto* dialog=open_player();
 dialog->grab().save(QString::fromStdString(document::path_to_utf8(directory/"player.png")));
 check(dialog->findChild<QLabel*>("printAssignedMachine")&&!dialog->findChild<QComboBox*>("printPrinter"),"Player must have a fixed printer");
 auto* view=dialog->findChild<QOpenGLWidget*>("printPreview");
-auto* export_button=dialog->findChild<QPushButton*>("printSave");
+auto* export_button=window.findChild<QAction*>("printExportAction");
 auto* machine=dialog->findChild<QCheckBox*>("printMachine");
 auto* layer=dialog->findChild<QSpinBox*>("printLayer");
 auto* timeline=dialog->findChild<QSlider*>("printTimeline");
@@ -113,7 +134,7 @@ auto* play=dialog->findChild<QAction*>("printPlayAction");
 auto* pause=dialog->findChild<QAction*>("printPauseAction");
 auto* stop=dialog->findChild<QAction*>("printStopAction");
 check(view&&export_button&&layer&&machine&&timeline&&play&&pause&&stop,"Missing print control");
-check(export_button->isEnabled()&&layer->value()==208,"Ready job not available");
+check(!export_button->isEnabled()&&layer->value()==208,"Ready job not available");
 if(view->isValid()){
     auto capture=[&](const char* title){
         auto image=view->grabFramebuffer().convertToFormat(QImage::Format_RGB32);
@@ -140,19 +161,23 @@ layer->setValue(42);flush();check(layer->value()==42&&timeline->value()<550,"Lay
 QTemporaryDir output;
 check(output.isValid(),"Missing output directory");
 const auto file=std::filesystem::path(output.filePath("bracket.gcode").toStdU16String());
+dialog->reject();flush();
+check(export_button->isEnabled(),"No standalone export");
 choose_file(export_button,file);
 QFile data(output.filePath("bracket.gcode"));
 check(data.open(QIODevice::ReadOnly),"G-code export failed");
 const auto bytes=data.readAll();
 check(bytes.count(";LAYER:")==208&&bytes.contains(";TYPE:Bridge")&&bytes.contains(";TYPE:Interface"),"Missing printed features");
-dialog->reject();flush();check(session.revision()==stored,"Playback modified Part");
+check(session.revision()==stored,"Playback modified Part");
 activate("print-simulation",1);
 dialog=open_player();
 check(dialog->findChild<QSpinBox*>("printLayer")->maximum()==260,"Wrong layer count for second printer setup");
 dialog->reject();flush();
 fire("printSupportsAction");current()->findChild<QCheckBox*>("printSupports")->setChecked(false);ok();
 check(!has_color("#FF9D37"),"Stale support geometry");
-dialog=open_player();check(!dialog->findChild<QPushButton*>("printSave")->isEnabled(),"Unsupported print exported");
+check(!playable()&&!export_button->isEnabled(),"Stale paths after changing supports");
+calculate();check(!export_button->isEnabled(),"Unsupported print exported");
+dialog=open_player();
 dialog->reject();flush();
 PrintWorkspace::simulation(window,both.simulations.back().id,true);flush();
 check(row().simulations.size()==1,"Cannot remove simulation");
@@ -168,14 +193,29 @@ dialog=open_player();
 check(dialog->findChild<QSpinBox*>("printLayer")->maximum()==260,"Reopened simulation lost setup");
 dialog->reject();flush();
 if(const auto id=qEnvironmentVariable("ZIMA_VERIFY_PRINT_MACHINE");!id.isEmpty()){
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_PROFILE")){
+        fire("printFilamentAction");
+        current()->findChild<QComboBox*>("printFilament")->setCurrentText("ABS");ok();
+        check(!playable()&&!export_button->isEnabled(),"Stale paths after changing material");
+    }
     fire("printSettingsAction");
     auto* choice=current()->findChild<QComboBox*>("printPrinter");
-    check(choice&&choice->findData(id)>0,"Missing local machine");
+    check(choice&&choice->findData(id)>=0,"Missing local machine");
     choice->setCurrentIndex(choice->findData(id));
     ok();
     check(row().simulations.at(1).printer==id.toStdString(),"Optional machine not assigned");
+    fire("printFilamentAction");
+    auto* materials=current()->findChild<QComboBox*>("printFilament");
+    check(materials&&materials->findText("PLA")>=0,"Missing printer materials");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_PROFILE"))
+        check(materials->count()==2&&materials->findText("PETG")>=0&&materials->findText("ABS")<0&&
+              row().simulations.back().width==190&&row().defaults.width==160,"Profile did not constrain printer or filament");
+    if(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_PROFILE")){
+        check(materials->currentIndex()==-1&&row().filament=="ABS","Machine silently substituted an incompatible filament");
+        materials->setCurrentText("PLA");ok();
+    }else{current()->reject();flush();}
+    calculate();check(!export_button->isEnabled(),"Preview machine allowed export");
     dialog=open_player();
-    check(!dialog->findChild<QPushButton*>("printSave")->isEnabled(),"Preview machine allowed export");
     view=dialog->findChild<QOpenGLWidget*>("printPreview");
     check(view&&view->isValid(),"No preview context");
     auto end=view->grabFramebuffer();
@@ -185,6 +225,44 @@ if(const auto id=qEnvironmentVariable("ZIMA_VERIFY_PRINT_MACHINE");!id.isEmpty()
     check(!early.isNull()&&early!=end,"Stationary preview");
     dialog->grab().save(QString::fromStdString(document::path_to_utf8(directory/"motion.png")));
     dialog->reject();flush();
+}
+if(const auto fixture=qEnvironmentVariable("ZIMA_VERIFY_PRINT_MULTIPLE");!fixture.isEmpty()){
+    const auto copy=directory/"six.prtz";
+    std::filesystem::copy_file(std::filesystem::path(fixture.toStdU16String()),copy,std::filesystem::copy_options::overwrite_existing);
+    check(window.open_document_path(QString::fromStdString(document::path_to_utf8(copy))),"Missing multiple Body fixture");
+    flush();window.activate_body({});flush();activate("part-cam-group");
+    fire("createPrintAction");
+    auto* all=current()->findChild<QCheckBox*>("printAll");
+    check(all&&current()->findChild<QTableWidget*>("printBodies")->rowCount()==6,"Missing Bodies");all->click();
+    current()->grab().save(QString::fromStdString(document::path_to_utf8(directory/"bodies.png")));
+    ok();fire("printPlateAction");ok();
+    auto& multi=window.workspace_.open_part(window.workspace_.active_document_id())->session;
+    const auto rigid=*PrintWorkspace::active(window);
+    check(!rigid.separate&&rigid.bodies.size()==6&&rigid.plate,"Lost in-place Bodies");
+    calculate();
+    const auto mechanism=directory/"in-place.prtz";
+    multi.document().save(mechanism,multi.calculated_boundaries());
+    check(document::PartDocument::load(mechanism).print_studies==multi.document().print_studies,"Lost mechanism on disk");
+    auto* player=open_player();check(player->findChild<QSpinBox*>("printLayer")->maximum()==26,"Pin height changed");
+    player->grab().save(QString::fromStdString(document::path_to_utf8(directory/"mechanism.png")));
+    player->reject();flush();
+    fire("printBodiesAction");current()->findChild<QComboBox*>("printMode")->setCurrentIndex(1);
+    current()->findChild<QPushButton*>("printArrange")->click();flush();
+    current()->grab().save(QString::fromStdString(document::path_to_utf8(directory/"arrange.png")));
+    ok();
+    auto separate=*PrintWorkspace::active(window);
+    check(separate.separate&&separate.bodies.front().x!=separate.bodies.back().x,"Layout was not saved");
+    const auto before=multi.revision();
+    fire("printBodiesAction");ok();check(multi.revision()==before,"Unchanged Body layout created undo");
+    window.undo_action_->trigger();flush();check(!multi.document().print_studies.back().separate,"Undo layout");
+    window.redo_action_->trigger();flush();check(multi.document().print_studies.back()==separate,"Redo layout");
+    activate("print-study");
+    window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"layout.png")));
+    calculate();
+    const auto result=directory/"multi.prtz";
+    multi.document().save(result,multi.calculated_boundaries());
+    check(document::PartDocument::load(result).print_studies==multi.document().print_studies,"Lost multi-body options");
+    window.grab().save(QString::fromStdString(document::path_to_utf8(directory/"separate.png")));
 }
 std::cout<<"3D print UI checks passed "<<checks<<std::endl;
 return 0;

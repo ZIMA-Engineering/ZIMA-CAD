@@ -67,7 +67,7 @@ Timeline::Timeline(Point size, Point start, std::span<const Layer> layers) : ini
 void Timeline::write_instances(std::span<RoadInstance> destination) const {
     if (destination.size() != road_count()) throw std::invalid_argument("Wrong print buffer size");
     const auto pack = [](double value) {
-        if (value > std::numeric_limits<float>::max()) throw std::overflow_error("Print coordinate range");
+        if (std::abs(value) > std::numeric_limits<float>::max()) throw std::overflow_error("Print coordinate range");
         return static_cast<float>(value);
     };
     auto from = initial_;
@@ -76,9 +76,9 @@ void Timeline::write_instances(std::span<RoadInstance> destination) const {
         if (m.role != Role::Travel) {
             const auto base = layers_[step.layer].base_mm;
             auto& out = destination[step.roads-1];
-            out = {pack(from.x),pack(from.y),pack(m.end.x),pack(m.end.y),
+            out = {pack(from.x),pack(from.y),pack(m.end.x-from.x),pack(m.end.y-from.y),
                    pack(m.end.z),pack(m.end.z-base),pack(m.width_mm),static_cast<float>(m.role)};
-            if ((out.x0==out.x1 && out.y0==out.y1) || !out.height || !out.width)
+            if ((out.dx==0 && out.dy==0) || !out.height || !out.width)
                 throw std::overflow_error("Print road below display resolution");
         }
         from = m.end;

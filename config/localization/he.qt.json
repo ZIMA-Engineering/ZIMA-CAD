@@ -1,4 +1,11 @@
 {
+  "Print in place": "הדפסה במצב מורכב",
+  "Separate objects": "חלקים נפרדים",
+  "Minimum gap": "מרווח מזערי",
+  "Arrange": "סידור",
+  "Assign a filament supported by this printer.": "יש להקצות חומר הדפסה שהמדפסת תומכת בו.",
+  "Bodies touch or the printing gap is too small.": "הגופים נוגעים זה בזה או שהמרווח קטן מדי להדפסה.",
+  "Export": "ייצוא",
   "Project cut into source Parts": "העברת החיתוך לחלקי המקור",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "פעולה אחת לכל חלק. כל החיתוכים שנבחרו יחולו על כל המופעים של אותו חלק.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "לא ניתן לעדכן את חלקי המקור. יש לבדוק את גופי היעד ואת התלויות שלהם.",

@@ -2,9 +2,10 @@
 
 ## Printing mechanisms in place
 
-- [ ] Prototype a [multi-body print study](doc/design/20270102-print-in-place.md)
-  with one common plate frame. Check toolpath clearance on a pin and bush
-  before moving to a pair of gears.
+- [x] Prototype a [multi-body print study](doc/design/20270102-print-in-place.md)
+  with one common plate frame, independent layout and pin/bush checks.
+  [Printer profiles](doc/design/printer-profiles.md) supply travel and filament choices.
+- [ ] Qualify compensated clearances, captive supports and a gear pair on hardware.
 
 ## Standalone simulation playback
 

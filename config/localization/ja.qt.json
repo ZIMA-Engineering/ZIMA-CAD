@@ -1,4 +1,11 @@
 {
+  "Print in place": "組み立てたまま印刷",
+  "Separate objects": "個別の部品",
+  "Minimum gap": "最小隙間",
+  "Arrange": "配置",
+  "Assign a filament supported by this printer.": "このプリンターが対応するフィラメントを割り当ててください。",
+  "Bodies touch or the printing gap is too small.": "ボディが接触しているか、印刷に必要な隙間が足りません。",
+  "Export": "エクスポート",
   "Project cut into source Parts": "元の部品にカットを反映",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "部品ごとに 1 つの操作を作成します。同じ部品の全インスタンスに、選択したすべてのカットが適用されます。",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "元の部品を更新できません。対象ボディと依存関係を確認してください。",

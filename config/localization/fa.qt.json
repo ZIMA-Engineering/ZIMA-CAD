@@ -1,4 +1,11 @@
 {
+  "Print in place": "چاپ در حالت مونتاژ",
+  "Separate objects": "قطعات جداگانه",
+  "Minimum gap": "حداقل فاصله",
+  "Arrange": "چیدمان",
+  "Assign a filament supported by this printer.": "فیلامنتی را انتخاب کنید که این چاپگر پشتیبانی می‌کند.",
+  "Bodies touch or the printing gap is too small.": "جسم‌ها با هم تماس دارند یا فاصله برای چاپ کافی نیست.",
+  "Export": "صدور",
   "Project cut into source Parts": "انتقال برش به قطعات مبدأ",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "برای هر قطعه یک عملیات ایجاد می‌شود. تمام برش‌های انتخابی روی همه نمونه‌های آن قطعه اعمال می‌شوند.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "به‌روزرسانی قطعات مبدأ ممکن نیست. بدنه‌های مقصد و وابستگی‌های آن‌ها را بررسی کنید.",

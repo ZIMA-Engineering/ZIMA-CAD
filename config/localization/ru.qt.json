@@ -1,4 +1,11 @@
 {
+  "Print in place": "Печать в сборе",
+  "Separate objects": "Отдельные детали",
+  "Minimum gap": "Минимальный зазор",
+  "Arrange": "Разместить",
+  "Assign a filament supported by this printer.": "Назначьте филамент, поддерживаемый этим принтером.",
+  "Bodies touch or the printing gap is too small.": "Тела соприкасаются или зазор для печати слишком мал.",
+  "Export": "Экспорт",
   "Project cut into source Parts": "Перенести вырез в исходные детали",
   "One operation per Part. All occurrences of that Part receive all selected cuts.": "Одна операция на деталь. Все экземпляры детали получат все выбранные вырезы.",
   "Cannot update the source Parts. Check the target Bodies and their dependencies.": "Не удалось обновить исходные детали. Проверьте целевые тела и их зависимости.",
