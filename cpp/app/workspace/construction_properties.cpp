@@ -82,7 +82,11 @@ void AssemblyWorkspaceWindow::show_construction_properties(
                 edited->parent_construction_id.empty()&&!edited->suppressed&&
                 current_assembly_reference_scene(workspace_,*viewer_,workspace_.active_document_id()))) &&
             complete_input && active_sketch_id_.empty() && visible_local_origin_ids_.empty() &&
-            construction_dimension_object_id_.empty()&&has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
+            // Tree Properties sets the requested ID before opening the dialog.
+            // That pending selection is not an inspection on the stamped input.
+            (construction_dimension_object_id_.empty() || (edit_mode && assembly &&
+                kind==document::ConstructionKind::Point && construction_dimension_object_id_==object_id)) &&
+            has_only_native_assembly_dimensions(*viewer_) && !assembly_cut_rollback_ && !part_rollback_ &&
             !construction_parameter_preview_) {
         retain_creation_scene=retain_active_assembly_input(workspace_,*viewer_);
     }
