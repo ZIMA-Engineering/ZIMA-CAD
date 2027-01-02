@@ -39,7 +39,19 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     write_file(runtime+prototypePath+"/0000-index/metadata.ini",template_root.readAll());
     write_file(runtime+prototypePath+"/0000-index/logo-text.svg","<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24' fill='#428BCC'/></svg>");
     QJsonArray previous{QJsonObject{{"id","formats"},{"name","formats"},{"path","formats"},{"factory",true},{"enabled",false}}};
-    {QSettings shared(root+"/config/config.ini",QSettings::IniFormat);shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact)));shared.sync();}
+    const auto machines=runtime+"/config/lib/01-ZIMA-CAD/03-CAM/Machines";
+    const auto tools=root+"/config/Workshop tools";
+    const auto fixtures=root+"/Vices and chucks";
+    write_file(machines+"/3D Printer/Printer.prtz","fixture");
+    write_file(tools+"/Mill.toolz","fixture");
+    write_file(fixtures+"/Vises/Fixture.prtz","fixture");
+    {
+        QSettings shared(root+"/config/config.ini",QSettings::IniFormat);
+        shared.setValue("FileManager/Sources",QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact)));
+        shared.setValue("CAM/ToolsDirectory","Workshop tools");
+        shared.setValue("CAM/FixturesDirectory",fixtures);
+        shared.sync();
+    }
     QDir().mkpath(root+"/Projects");
     auto settings=zima::app::ApplicationSettings::load(root+"/Projects",runtime+executable);
     settings.file_manager.sources.append({"shop","Workshop",root+"/Projects",root+"/Projects",true,false,false});
@@ -90,8 +102,31 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     int expected=0;
     for(const auto& item:settings.file_manager.sources)
         if(item.enabled&&item.factory&&item.id!="engineering_tables"&&item.id!="manufacturers")++expected;
-    check(top->childCount()==expected&&combined->findItems("Engineering tables",Qt::MatchRecursive).isEmpty()&&
+    check(top->childCount()==expected+1&&combined->findItems("Engineering tables",Qt::MatchRecursive).isEmpty()&&
           combined->findItems("Workshop",Qt::MatchRecursive).isEmpty(),"Combined tree includes hidden or unrelated sources");
+    const auto cam_group=[&]{
+        const auto items=combined->findItems("CAM",Qt::MatchRecursive);
+        check(items.size()==1&&items.front()->parent()==combined->topLevelItem(0)&&
+              !items.front()->icon(0).isNull()&&items.front()->childCount()==3,"Missing grouped CAM libraries");
+        return items.front();
+    };
+    const auto open_folder=[&](QTreeWidgetItem* item,const QString& path){
+        combined->scrollToItem(item);
+        QTest::mouseClick(combined->viewport(),Qt::LeftButton,Qt::NoModifier,combined->visualItemRect(item).center());
+        application.processEvents();
+        check(tab.current_directory()==path&&stack->currentWidget()==combined,"Wrong CAM folder or source group");
+    };
+    auto* cam=cam_group();
+    check(cam->child(0)->text(0)=="Machines"&&cam->child(1)->text(0)=="Tools"&&
+          cam->child(2)->text(0)=="Workholding","Incorrect English CAM roles");
+    cam->setExpanded(true);
+    open_folder(cam->child(0),machines);
+    cam->child(0)->setExpanded(true);
+    check(wait_until([&]{return cam->child(0)->childCount()==1;}),"Missing CAM machine subfolder");
+    open_folder(cam->child(0)->child(0),machines+"/3D Printer");
+    open_folder(cam->child(1),tools);
+    check(files->topLevelItemCount()==1&&files->topLevelItem(0)->text(0)=="Mill.toolz","CAM tool file missing");
+    open_folder(cam->child(2),fixtures);
     const auto folders=combined->findItems("Folder templates",Qt::MatchRecursive);
     check(folders.size()==1&&folders.front()->data(0,Qt::UserRole+400).toString().endsWith("logo-text.svg")&&
           !folders.front()->icon(0).pixmap(24,24).isNull()&&top->indexOfChild(folders.front())>0&&
@@ -158,7 +193,16 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
           active->currentIndex().data(Qt::UserRole+400).toString().endsWith("logo-text.svg")&&
           !active->currentIndex().data(Qt::DecorationRole).value<QIcon>().isNull()&&active->isExpanded(active->currentIndex()),
           "Engineering title did not open a labeled, branded tree");
-    settings.language="cs";
+    const auto updated_tools=root+"/New tools";
+    write_file(updated_tools+"/Drill.toolz","fixture");
+    {
+        QSettings shared(root+"/config/config.ini",QSettings::IniFormat);
+        shared.setValue("Application/Language","cs");
+        shared.setValue("Paths/Localization",QFileInfo(QString::fromUtf8(__FILE__)).absoluteDir().absoluteFilePath("../../config/localization"));
+        shared.setValue("CAM/ToolsDirectory",updated_tools);
+        shared.sync();
+    }
+    settings=zima::app::ApplicationSettings::load(root+"/Projects",runtime+executable);
     write_file(personal+"/08-BEARINGS/0000-index/metadata.ini","[Directory]\nLabel\\en=Private\n");
     tab.reload_settings(settings);application.processEvents();
     check(QImageReader(logo).size()==QSize(34,20),"Reload replaced the shared company logo");
@@ -171,6 +215,10 @@ inline void verify_portable_factory_file_manager_ui(QApplication& application) {
     combined=qobject_cast<QTreeWidget*>(stack->currentWidget());
     check(combined&&combined->findItems("Šablony adresářů",Qt::MatchRecursive).size()==1,
           "The template source did not switch languages");
+    cam=cam_group();
+    check(cam->isExpanded()&&cam->child(0)->text(0)=="Stroje"&&cam->child(1)->text(0)=="Nástroje"&&
+          cam->child(2)->text(0)=="Upínání","CAM expansion or translated labels lost on reload");
+    open_folder(cam->child(1),updated_tools);
     for(auto& source:settings.file_manager.sources)if(source.id=="manufacturers")source.enabled=false;
     tab.reload_settings(settings);application.processEvents();
     check(manufacturers->isHidden()&&heading->isVisible(),"Disabled manufacturer group still visible");

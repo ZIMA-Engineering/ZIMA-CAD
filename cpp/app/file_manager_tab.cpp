@@ -1687,6 +1687,10 @@ struct SourcePresentation {
     QString tooltip;
 };
 
+static bool cam_library(const FileManagerSource& source){
+    return source.factory&&source.id.startsWith("cam:");
+}
+
 static SourcePresentation source_presentation(const FileManagerSource& source,const ApplicationSettings& settings,const QPalette& palette){
     const auto& path=source.resolved_path;
     const bool available=QFileInfo(path).isDir();
@@ -1696,15 +1700,18 @@ static SourcePresentation source_presentation(const FileManagerSource& source,co
     if(available&&source.factory&&source.id=="directory_prototypes"&&!settings.base_config_path.isEmpty()&&
             !QDir(path).exists("0000-index"))
         presentation=QFileInfo(settings.base_config_path).dir().filePath("file-manager/directory-prototypes");
-    const auto branding=available?directory_branding(presentation):DirectoryBranding{};
-    auto label=localized_directory_label(presentation,settings.language,source.name);
+    // Two CAM roles can point at the same branded directory. Keep their roles distinct.
+    const bool cam=cam_library(source);
+    const auto branding=available&&!cam?directory_branding(presentation):DirectoryBranding{};
+    auto label=cam?source.name:localized_directory_label(presentation,settings.language,source.name);
 #ifdef Q_OS_WIN
     if(path.size()==3&&QDir(path).isRoot()&&
        (label.isEmpty()||QDir::fromNativeSeparators(label)==QDir::fromNativeSeparators(path)||label==path.left(2)))
         label=drive_display_name(path);
 #endif
     const bool equations=source.factory&&source.id=="sketch_equations";
-    const auto icon=!available?resource_icon("suppress"):branding.path.isEmpty()?
+    const auto icon=!available?resource_icon("suppress"):
+        cam?resource_tree_icon("web-folder"):branding.path.isEmpty()?
         resource_icon(equations?"sketch-equations":"web-folder"):
         QIcon(branding_pixmap(branding.path,{160,30},palette,0,branding.mode==DirectoryBrandingMode::LogoWithText));
     const auto tooltip=available?label+QLatin1Char('\n')+QDir::toNativeSeparators(path):QObject::tr("Zdroj není dostupný: %1").arg(path);
@@ -1786,6 +1793,8 @@ class FileManagerTab::CatalogueTree final : public FolderTree<QTreeWidget> {
     FileManagerTab* owner_;
     QToolButton* heading_;
     QTreeWidgetItem* root_;
+    QTreeWidgetItem* cam_{};
+    QList<Folder*> source_folders_;
     QTimer pending_;
     int focus_source_{-1};
     QString focus_path_;
@@ -1850,7 +1859,17 @@ public:
             if(!includes(row))continue;
             const auto& page=owner->sources_.at(row);
             auto* folder=new Folder(row,{},page.source.resolved_path);
-            root_->addChild(folder);
+            if(cam_library(page.source)){
+                if(!cam_){
+                    cam_=new QTreeWidgetItem(root_);
+                    cam_->setText(0,tr("CAM"));
+                    cam_->setIcon(0,resource_tree_icon("cam"));
+                    const auto& layout=owner_->navigation_->layout;
+                    if(layout)cam_->setExpanded(layout->value("Trees/"+objectName()+"/CAM/Open",false).toBool());
+                }
+                cam_->addChild(folder);
+            }else root_->addChild(folder);
+            source_folders_.push_back(folder);
             restore_folder(folder);
             auto* proxy=static_cast<DirectoryTreeFilter*>(page.proxy);
             proxy->set_visible_root(folder->source_path,folder->source_path);
@@ -1865,6 +1884,7 @@ public:
             auto& memory=*owner_->navigation_;
             if(!memory.layout||memory.restoring)return;
             if(item==root_)memory.layout->setValue("Trees/"+objectName()+"/Open",item->isExpanded());
+            else if(item==cam_)memory.layout->setValue("Trees/"+objectName()+"/CAM/Open",item->isExpanded());
             else{
                 const auto* folder=static_cast<Folder*>(item);
                 memory.set_open(owner_->sources_.at(folder->source).source,folder->path(),folder->isExpanded());
@@ -1874,7 +1894,7 @@ public:
         connect(this,&QTreeWidget::itemCollapsed,this,save_branch);
         connect(this,&QTreeWidget::itemExpanded,this,schedule);
         const auto open=[this](QTreeWidgetItem* item){
-            if(!item||item==root_)return;
+            if(!item||item==root_||item==cam_)return;
             const auto* folder=static_cast<Folder*>(item);
             const auto& source=owner_->sources_.at(folder->source).source;
             const auto path=folder->path();
@@ -1890,9 +1910,9 @@ public:
         connect(this,&QTreeWidget::itemActivated,this,open);
         connect(this,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
             auto* item=itemAt(point);
-            if(!item||item==root_)return;
+            if(!item||item==root_||item==cam_)return;
             const auto* folder=static_cast<Folder*>(item);
-            if(item->parent()==root_)owner_->show_source_menu(folder->source,viewport()->mapToGlobal(point));
+            if(!folder->source_path.isEmpty())owner_->show_source_menu(folder->source,viewport()->mapToGlobal(point));
             else owner_->show_tree_menu(this,point,folder->path());
         });
     }
@@ -1905,8 +1925,7 @@ public:
             root_->setIcon(0,QIcon(heading_->icon().pixmap(48,48)));
             root_->setData(0,BrandingModeRole,static_cast<int>(DirectoryBrandingMode::LogoWithText));
         }else root_->setIcon(0,heading_->icon());
-        for(int i=0;i<root_->childCount();++i){
-            auto* item=static_cast<Folder*>(root_->child(i));
+        for(auto* item:source_folders_){
             const auto& source=owner_->sources_.at(item->source).source;
             const auto info=source_presentation(source,owner_->settings_,palette());
             item->setData(0,BrandingPathRole,info.branding.path);
@@ -1926,14 +1945,19 @@ public:
             return;
         }
         root_->setExpanded(true);
+        if(cam_&&source>=0&&cam_library(owner_->sources_.at(source).source)&&!restoring)
+            cam_->setExpanded(true);
         refresh();
     }
     void refresh(){
         if(!root_->isExpanded())return;
         const QSignalBlocker block(this);
-        for(int i=0;i<root_->childCount();++i){
-            auto* folder=static_cast<Folder*>(root_->child(i));
+        for(auto* folder:source_folders_){
             const auto& page=owner_->sources_.at(folder->source);
+            if(cam_&&folder->parent()==cam_){
+                if(!cam_->isExpanded())continue;
+                if(page.model->rootPath()!=folder->source_path)page.model->setRootPath(folder->source_path);
+            }
             update_folder(folder,page.proxy->mapFromSource(page.model->index(folder->source_path)));
         }
         viewport()->update();
@@ -2915,6 +2939,18 @@ void FileManagerTab::rebuild_sources(){
     while(source_stack_->count()){auto* page=source_stack_->widget(0);source_stack_->removeWidget(page);delete page;}sources_.clear();
     FileManagerSource working;working.id="working";working.name=tr("Pracovní adresář");working.path=working_directory_;working.resolved_path=working_directory_;working.enabled=true;working.read_only=false;working.factory=true;
     QVector<FileManagerSource> all{working};for(const auto& source:settings_.file_manager.sources)if(source.enabled)all.push_back(source);
+    // Global Settings > CAM owns these paths. Navigation shortcuts must not add
+    // persisted File Manager sources or override an existing source's permissions.
+    const auto native=std::ranges::find(all,QStringLiteral("native"),&FileManagerSource::id);
+    auto position=native==all.end()?all.size():std::distance(all.begin(),native)+1;
+    const auto add_cam=[&](const QString& key,const QString& name){
+        const auto path=settings_.resolved_paths.value(key);
+        if(path.isEmpty())return;
+        all.insert(position++,FileManagerSource{"cam:"+key,name,settings_.configured_paths.value(key),path,true,true,true});
+    };
+    add_cam("CamMachines",settings_.text("file_manager.cam.machines","Machines"));
+    add_cam("CamTools",settings_.text("file_manager.cam.tools","Tools"));
+    add_cam("CamFixtures",settings_.text("file_manager.cam.fixtures","Workholding"));
     for(const auto& source:all){
         prepare_manufacturer_library(settings_,source);
         if(source.factory && source.id=="directory_prototypes" && !source.read_only)
@@ -2963,13 +2999,15 @@ void FileManagerTab::install_directory_model(int row){
         QDir::Filters filters=QDir::Dirs|QDir::NoDotAndDotDot;
         if(settings_.file_manager.show_hidden)filters|=QDir::Hidden|QDir::System;
         model->setFilter(filters);
-        model->setRootPath(page.source.resolved_path);
+        // Defer watching CAM shares until the group is expanded or a path is opened.
+        const bool deferred=cam_library(page.source)&&!previous;
+        if(!deferred)model->setRootPath(page.source.resolved_path);
         page.model=model;
         proxy->setSourceModel(model);
         delete previous;
         proxy->sort(0,Qt::AscendingOrder);
         if(tree->model()!=proxy)tree->setModel(proxy);
-        tree->setRootIndex(proxy->mapFromSource(model->index(page.source.resolved_path)));
+        if(!deferred)tree->setRootIndex(proxy->mapFromSource(model->index(page.source.resolved_path)));
         for(int column=1;column<proxy->columnCount();++column)tree->hideColumn(column);
         navigation_->initialized.remove(row);
         model->loading_changed=[this]{update_loading_activity();};
