@@ -1,11 +1,24 @@
 # ZIMA-CAD Roadmap
 
+## Printing mechanisms in place
+
+- [ ] Prototype a [multi-body print study](doc/design/20270102-print-in-place.md)
+  with one common plate frame. Check toolpath clearance on a pin and bush
+  before moving to a pair of gears.
+
+## Standalone simulation playback
+
+- [ ] Prototype the [SIMZ recording and machine binding proposal](doc/design/20270102-simulation-playback.md)
+  with one printer, a moving bed and two instances of the same recording.
+
 ## Assembly idea 1 — segmented sheet-metal construction
+
+See the [command and geometry proposal](doc/design/20270102-segmented-sheets.md).
 
 - [ ] Explore an Assembly command that generates individual sheet-metal Parts
   from a solid Skeleton or reference Body, following the Frame workflow.
   Place a container in space and sketch a seed curve as in a free Sheet
-  Profile. Reuse its first-side, second-side and symmetric width controls.
+  Profile. Keep its thickness direction independent of its width controls.
 - [ ] Keep the pattern direction independent of the Profile width. Repeat
   the seed toward either side or both sides of its placement plane.
 - [ ] Offer two trimming options at each station. Use **Sheet Cut** to

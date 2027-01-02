@@ -67,8 +67,48 @@ std::string verify(const Job& job){
     require(next==steps.size()&&layers==job.layer_count&&retraction==0,"Incomplete G-code");
     return text;
 }
+// Two solids in a single calculated result. Inspect the deposited strips,
+// including the support paths, across every layer of a coaxial pin and bush.
+void verify_annular_clearance(double clearance) {
+    const auto cylinder=[](double radius) { return BRepPrimAPI_MakeCylinder(radius,2.).Shape(); };
+    BRep_Builder builder;
+    TopoDS_Compound solids;builder.MakeCompound(solids);
+    builder.Add(solids,cylinder(5.));
+    builder.Add(solids,BRepAlgoAPI_Cut(cylinder(9.),cylinder(5.+clearance)).Shape());
+    const auto job=slice_body(source(solids),{Up::Z,.2});
+    require(job.layer_count==10&&!job.unresolved_support,"Pin or bush missing");
+    const auto radius=[](cam::Point p) { return std::hypot(p.x-print_volume.x*.5,p.y-print_volume.y*.5); };
+    auto from=print_start;
+    std::size_t layers=0;
+    double pin=0.,bore=print_volume.x,z=0.;
+    const auto check=[&] {
+        require(std::abs(pin-5.)<.015&&std::abs(bore-5.-clearance)<.015,
+            "Missing material or extrusion inside the annular clearance");
+        ++layers;
+    };
+    for(const auto& step:job.timeline.segments()){
+        const auto& move=step.move;
+        const auto to=move.end;
+        if(move.role!=Role::Travel){
+            if(to.z!=z){
+                if(z>0.)check();
+                z=to.z;pin=0.;bore=print_volume.x;
+            }
+            const auto dx=to.x-from.x,dy=to.y-from.y;
+            const auto t=std::clamp(((print_volume.x*.5-from.x)*dx+(print_volume.y*.5-from.y)*dy)/(dx*dx+dy*dy),0.,1.);
+            const double closest=radius({from.x+t*dx,from.y+t*dy,z});
+            const double farthest=std::max(radius(from),radius(to));
+            if(farthest<=5.+clearance*.5)pin=std::max(pin,farthest+move.width_mm*.5);
+            else bore=std::min(bore,closest-move.width_mm*.5);
+        }
+        from=to;
+    }
+    check();
+    require(layers==job.layer_count,"Empty pin or bush layer");
+}
 }
 int main(int argc,char** argv)try{
+    for(double gap:{.1,.2,.3,.4,.5})verify_annular_clearance(gap);
     auto box=source(BRepPrimAPI_MakeBox(gp_Pnt(-203,501,-7),20,12,4).Shape());
     auto regular=slice_body(box);
     auto a=verify(regular);
