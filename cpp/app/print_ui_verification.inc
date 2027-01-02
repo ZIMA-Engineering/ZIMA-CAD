@@ -67,7 +67,7 @@ current()->reject();flush();check(row().filament=="PLA","Cancel changed filament
 fire("printSupportsAction");ok();
 const auto wait_for=[&](auto predicate,const char* error){
     QElapsedTimer clock;clock.start();
-    while(!predicate()&&clock.elapsed()<15000){flush();QThread::msleep(5);}
+    while(!predicate()&&clock.elapsed()<(qEnvironmentVariableIsSet("ZIMA_VERIFY_PRINT_MACHINE")?90000:15000)){flush();QThread::msleep(5);}
     flush();check(predicate(),error);
 };
 wait_for([&]{return has_color("#FF9D37");},"Missing support preview");
@@ -167,5 +167,24 @@ check(PrintWorkspace::active(window)&&PrintWorkspace::active(window)->simulation
 dialog=open_player();
 check(dialog->findChild<QSpinBox*>("printLayer")->maximum()==260,"Reopened simulation lost setup");
 dialog->reject();flush();
+if(const auto id=qEnvironmentVariable("ZIMA_VERIFY_PRINT_MACHINE");!id.isEmpty()){
+    fire("printSettingsAction");
+    auto* choice=current()->findChild<QComboBox*>("printPrinter");
+    check(choice&&choice->findData(id)>0,"Missing local machine");
+    choice->setCurrentIndex(choice->findData(id));
+    ok();
+    check(row().simulations.at(1).printer==id.toStdString(),"Optional machine not assigned");
+    dialog=open_player();
+    check(!dialog->findChild<QPushButton*>("printSave")->isEnabled(),"Preview machine allowed export");
+    view=dialog->findChild<QOpenGLWidget*>("printPreview");
+    check(view&&view->isValid(),"No preview context");
+    auto end=view->grabFramebuffer();
+    dialog->findChild<QSpinBox*>("printLayer")->setValue(12);
+    flush();
+    auto early=view->grabFramebuffer();
+    check(!early.isNull()&&early!=end,"Stationary preview");
+    dialog->grab().save(QString::fromStdString(document::path_to_utf8(directory/"motion.png")));
+    dialog->reject();flush();
+}
 std::cout<<"3D print UI checks passed "<<checks<<std::endl;
 return 0;

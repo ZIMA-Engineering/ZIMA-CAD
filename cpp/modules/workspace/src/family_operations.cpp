@@ -4,6 +4,7 @@
 #include "group_solid_state_calculation.hpp"
 #include "legacy_fasteners.hpp"
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/assembly_weld.hpp>
 #include <zima/workspace/flexibility_operations.hpp>
 #include <zima/workspace/relation_operations.hpp>
 #include <numbers>
@@ -407,7 +408,44 @@ const assembly::FrameDefinition& bound_frame(const assembly::AssemblyDocument& d
 void presence(assembly::AssemblyDocument& doc,const FamilyColumn& binding,bool present) {
     if(binding.kind=="component") {auto* c=doc.find_occurrence(binding.owner_id);if(!c)throw std::invalid_argument("Family component no longer exists.");c->suppressed=!present;return;}
     if(binding.kind=="feature")for(auto& cut:doc.cuts)if(cut.definition.id==binding.owner_id){cut.definition.suppressed=!present;return;}
+    if(binding.kind=="feature")for(auto& weld:doc.welds)if(weld.id==binding.owner_id){
+        weld.suppressed=!present;
+        if(!present)weld.invalidate();
+        return;
+    }
     throw std::invalid_argument("Invalid Assembly family presence reference.");
+}
+
+template<class Doc> const auto& bound_group(const Doc& doc,const std::string& id) {
+    const auto it=std::ranges::find(doc.feature_groups,id,&document::FeatureGroup::id);
+    if(it==doc.feature_groups.end())throw std::invalid_argument("Invalid feature group.");
+    return *it;
+}
+template<class Doc> std::set<std::string> group_mask(const Doc& doc,const document::FamilyTable& table,
+                                                   const document::FamilyInstance& row) {
+    std::set<std::string> masked;
+    for(const auto& [name,binding]:table.bindings)if(binding.kind=="group"){
+        const auto& group=bound_group(doc,binding.owner_id);
+        const auto cell=row.values.find(name);
+        if(cell==row.values.end()||cell->second!="no")continue;
+        for(const auto& id:group.members){
+            if constexpr(std::is_same_v<Doc,assembly::AssemblyDocument>){
+                const auto frame=std::ranges::find(doc.frames,id,&assembly::FrameDefinition::id);
+                if(frame!=doc.frames.end()){
+                    for(const auto& p:frame->positions)masked.insert(p.occurrence);
+                    continue;
+                }
+            }
+            masked.insert(id);
+        }
+    }
+    return masked;
+}
+document::FamilyColumn member_presence(const document::PartDocument& doc,const std::string& id) {
+    return {doc.find_container(id)?"feature":"body",id,{}};
+}
+document::FamilyColumn member_presence(const assembly::AssemblyDocument& doc,const std::string& id) {
+    return {doc.find_occurrence(id)?"component":"feature",id,{}};
 }
 const document::ThreadCatalogSize* family_pair(const document::HistoryContainer& f,
         const document::FamilyTable& table,const document::FamilyInstance& row) {
@@ -461,7 +499,7 @@ template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const
         }
         if(!assign_dimension(doc,binding,native_number(value->second)))throw std::invalid_argument("Family dimension no longer exists.");
     }
-    for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension"&&binding.kind!="frame") {
+    for(const auto& [name,binding]:table.bindings)if(binding.kind!="dimension"&&binding.kind!="frame"&&binding.kind!="group") {
         const auto value=row.values.find(name);
         if(value==row.values.end()||value->second.empty())continue;
         if(binding.kind=="position") {
@@ -484,6 +522,9 @@ template<class Doc> void apply(Doc& doc,const document::FamilyTable& table,const
             for(auto& c:doc.components)if(pieces.contains(c.occurrence_id))c.suppressed=true;
         } else throw std::invalid_argument("Invalid family column reference.");
     }
+    // A group masks individual choices for this row only. Yes and an empty
+    // cell leave the individual feature, body and component settings intact.
+    for(const auto& id:group_mask(doc,table,row))presence(doc,member_presence(doc,id),false);
     doc.name=row.name;doc.family_table=document::serialize_family_table({});
     doc.user_parameters["name"]=row.name;doc.user_parameter_values["name"][""]=row.name;
 }
@@ -605,8 +646,15 @@ bool assign_driving_dimension(assembly::AssemblyDocument& doc,const document::Fa
 
 std::vector<FamilyReference> family_references(const Workspace& live,const std::string& id) {
     std::vector<FamilyReference> out;
+    const auto groups=[&](const auto& doc){
+        for(const auto& group:doc.feature_groups){
+            const auto label="Group "+std::to_string(group.number);
+            out.push_back({{"group",group.id,{}},label,label,"yes"});
+        }
+    };
     if(const auto* state=live.open_part(id)) {
         const auto& doc=state->session.document();
+        groups(doc);
         for(const auto& body:doc.body_history.bodies()) {
             const bool present=!body.suppressed;
             out.push_back({{"body",body.scope.id,{}},body.name,body.name,present?"yes":"no"});
@@ -631,6 +679,12 @@ std::vector<FamilyReference> family_references(const Workspace& live,const std::
         dimension_units(out,doc);
     } else if(const auto* state=live.open_assembly(id)) {
         const auto& doc=state->session.document();
+        groups(doc);
+        for(std::size_t i=0;i<doc.welds.size();++i){
+            const auto& weld=doc.welds[i];
+            const auto label="Weld "+std::to_string(i+1);
+            out.push_back({{"feature",weld.id,{}},label,label,weld.suppressed?"no":"yes"});
+        }
         for(const auto& c:doc.components)out.push_back({{"component",c.occurrence_id,{}},c.name,c.name,c.suppressed?"no":"yes"});
         for(std::size_t i=0;i<doc.frames.size();++i)if(!doc.frames[i].route) {
             const auto label="Frame "+std::to_string(i+1);
@@ -767,11 +821,20 @@ template<class Doc> Doc merge_member(const Doc& base,const Doc& before,Doc next)
             }
         }
     }
-    const auto old_values=catalog(before),new_values=catalog(next),base_values=catalog(base);
+    const auto base_values=catalog(base);
+    const auto grouped=group_mask(base,table,*row);
+    for(const auto& id:grouped){
+        const auto binding=member_presence(base,id);
+        const auto generic=std::ranges::find(base_values,binding,&FamilyReference::binding);
+        if(generic==base_values.end())throw std::invalid_argument("Invalid feature group.");
+        presence(next,binding,generic->value=="yes");
+    }
+    const auto old_values=catalog(before),new_values=catalog(next);
     std::vector<std::string> removed;
     bool restore_placement=false;
     for(const auto& [name,binding]:table.bindings) {
-        if(binding.kind=="frame"||(binding.kind=="component"&&masked.contains(binding.owner_id)))continue;
+        if(binding.kind=="frame"||binding.kind=="group"||(binding.kind=="component"&&masked.contains(binding.owner_id))||
+           (binding.kind!="dimension"&&binding.kind!="position"&&grouped.contains(binding.owner_id)))continue;
         const auto old=std::ranges::find_if(old_values,[&](const auto& r){return r.binding==binding;});
         const auto value=std::ranges::find_if(new_values,[&](const auto& r){return r.binding==binding;});
         const auto generic=std::ranges::find_if(base_values,[&](const auto& r){return r.binding==binding;});
@@ -898,14 +961,28 @@ bool same_assembly_calculation(const assembly::AssemblyDocument& a,const assembl
     return true;
 }
 void evaluate_assembly(assembly::AssemblyDocument& next,const assembly::AssemblyDocument* before,
-    const kernel::OcctKernel& kernel,const Workspace& sources) {
-    if(before&&same_assembly_calculation(next,*before))return;
-    next.resolve_constructions();
-    const bool curve_points=std::ranges::any_of(next.sketches,[](const auto& sketch){
-        return std::ranges::any_of(sketch.external_references,[](const auto& reference){return reference.curve_intersection.has_value();});
-    });
-    if(curve_points||!next.cuts.empty()||std::ranges::any_of(next.components,[](const auto& c){return c.derived_copy.has_value();}))
-        calculate_resolved_assembly_cuts(kernel,next,false,&sources);
+    const kernel::OcctKernel& kernel,const Workspace& sources,const assembly::AssemblyDocument& inherited) {
+    const bool reuse=before&&same_assembly_calculation(next,*before)&&next.cuts==inherited.cuts;
+    if(!reuse){
+        // Members inherit the generic's final geometry. A row can suppress
+        // or resize a cut, so replay from its real uncut input boundary.
+        if(!next.cuts.empty()){
+            const auto& input=next.cuts.front().input_component_bodies;
+            for(auto& c:next.components)if(const auto it=input.find(c.occurrence_id);it!=input.end())
+                c.calculated_source=it->second;
+        }
+        next.resolve_constructions();
+        const bool curve_points=std::ranges::any_of(next.sketches,[](const auto& sketch){
+            return std::ranges::any_of(sketch.external_references,[](const auto& reference){return reference.curve_intersection.has_value();});
+        });
+        if(curve_points||!next.cuts.empty()||std::ranges::any_of(next.components,[](const auto& c){return c.derived_copy.has_value();}))
+            calculate_resolved_assembly_cuts(kernel,next,false,&sources);
+    }
+    // The starting deposits belong to the copied source, not the previous
+    // evaluated row. A restored weld may have no deposit in that source.
+    if(!next.welds.empty()&&(!same_assembly_calculation(next,inherited)||
+       std::ranges::any_of(next.welds,[](const auto& w){return !w.suppressed&&!w.calculated();})))
+        regenerate_welds(next);
 }
 }
 std::string family_owner(const Workspace& live,const std::string& id) {
@@ -1018,7 +1095,7 @@ bool commit_family_assembly(Workspace& live,const std::string& id,assembly::Asse
         }
     },state);
     const kernel::OcctKernel kernel;
-    if(owner!=id)evaluate_assembly(base,&parent->session.document(),kernel,live);
+    if(owner!=id)evaluate_assembly(base,&parent->session.document(),kernel,live,candidate);
     auto rows=evaluated_rows(parent->session.document().family);if(owner!=id)rows.insert(source->session.document().family.row_id);
     base.family={};std::map<std::string,assembly::AssemblySession> members;
     for(const auto& row:table.instances)if(rows.contains(row.id)) {
@@ -1030,7 +1107,7 @@ bool commit_family_assembly(Workspace& live,const std::string& id,assembly::Asse
         if(next.document_id==id)next.mechanisms=candidate.mechanisms;
         else if(existing)next.mechanisms=existing->session.document().mechanisms;
         else if(previous)next.mechanisms=previous->mechanisms;
-        evaluate_assembly(next,existing?&existing->session.document():previous?&*previous:nullptr,kernel,live);
+        evaluate_assembly(next,existing?&existing->session.document():previous?&*previous:nullptr,kernel,live,base);
         auto session=existing?existing->session:assembly::AssemblySession(next);
         if(existing)session.commit(std::move(next));
         base.family.evaluated[row.id]=std::make_shared<const nlohmann::json>(session.document().serialized());
@@ -1152,7 +1229,7 @@ std::string open_family_instance(Workspace& live,const kernel::OcctKernel& kerne
         auto family=source->session.document().family;const auto path=source->path;assembly::AssemblyDocument next;
         if(const auto found=family.evaluated.find(row->id);found!=family.evaluated.end())next=assembly::AssemblyDocument::from_serialized(*found->second);
         else {
-            next=member(source->session.document(),table,*row);evaluate_assembly(next,nullptr,kernel,live);
+            next=member(source->session.document(),table,*row);evaluate_assembly(next,nullptr,kernel,live,source->session.document());
             const bool keep_clean=live.part_read_only(id)&&!source->session.is_dirty();
             family.evaluated[row->id]=std::make_shared<const nlohmann::json>(next.serialized());
             source->session.update_family_evaluated(std::move(family));

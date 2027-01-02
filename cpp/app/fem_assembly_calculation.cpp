@@ -108,9 +108,10 @@ FemAssemblyMeshDefinition fem_assembly_mesh_definition(const assembly::FemStudy&
     for(std::size_t i=0;i<sources.welds.size();++i) {
         const auto& weld=sources.welds[i];
         if(weld.selection!=study.welds[i]||
-           (weld.definition.is_spot()?(!weld.spots||weld.spots->empty()):weld.segments.empty()&&weld.patches.empty()))
+           (weld.definition.is_spot()?(!weld.spots||(weld.spots->empty()&&weld.patches.empty())):weld.segments.empty()&&weld.patches.empty()))
             throw std::invalid_argument("Invalid FEM weld selection or elastic properties.");
         if(weld.definition.is_spot()) {
+            for(const auto& patch:weld.patches)result.spot_interfaces.push_back({weld.supports,{},patch});
             for(const auto& disc:*weld.spots)result.spot_interfaces.push_back({weld.supports,disc});
             continue;
         }

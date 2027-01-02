@@ -1,4 +1,6 @@
 #include <zima/workspace/assembly_cut_operations.hpp>
+#include <zima/workspace/assembly_weld.hpp>
+#include "projected_cuts.hpp"
 #include <zima/workspace/assembly_history_operations.hpp>
 #include <zima/workspace/history_policy.hpp>
 #include <zima/workspace/reference_index.hpp>
@@ -21,6 +23,17 @@ document::PartDocument reference_carrier(const assembly::AssemblyDocument& sourc
     for (const auto& cut : source.cuts) result.history.push_back(cut.definition);
     return result;
 }
+void commit_cut_change(Workspace& live, const kernel::OcctKernel& kernel, AssemblyState& state,
+        const std::string& id, assembly::AssemblyDocument next) {
+    // Deletion no longer has a row in next. Use the original targets to
+    // restore both the weld geometry and the linked source Part history.
+    const auto& original=*state.session.document().find_cut(id);
+    if(std::ranges::any_of(original.target_occurrence_ids,[&](const auto& target) {
+        return std::ranges::find(next.welds,target,&assembly::Weld::id)!=next.welds.end();
+    }))regenerate_welds(next);
+    if(original.project_to_parts)commit_projected_cuts(live,kernel,std::move(next));
+    else state.session.commit(std::move(next));
+}
 }
 bool set_assembly_cut_suppressed(Workspace& live, const kernel::OcctKernel& kernel,
     const std::string& id, const std::string& cut, bool suppressed) {
@@ -29,7 +42,7 @@ bool set_assembly_cut_suppressed(Workspace& live, const kernel::OcctKernel& kern
     auto next = live.prepare_assembly_calculation(id);
     next.find_cut(cut)->definition.suppressed = suppressed;
     calculate_resolved_assembly_cuts(kernel, next,false,&live);
-    state.session.commit(std::move(next));
+    commit_cut_change(live,kernel,state,cut,std::move(next));
     return true;
 }
 void remove_assembly_cut(Workspace& live, const kernel::OcctKernel& kernel,
@@ -46,7 +59,7 @@ void remove_assembly_cut(Workspace& live, const kernel::OcctKernel& kernel,
         if (removed.contains(reference.source_owner_id) && reference.source_instance_path.empty() &&
             (reference.source_document_id.empty() || reference.source_document_id == id)) reference.broken = true;
     calculate_resolved_assembly_cuts(kernel, next,false,&live);
-    state.session.commit(std::move(next));
+    commit_cut_change(live,kernel,state,cut,std::move(next));
 }
 bool move_assembly_cut(Workspace& live, const kernel::OcctKernel& kernel,
     const std::string& id, const std::string& cut, const std::string& before, bool commit) {
@@ -81,7 +94,7 @@ bool move_assembly_cut(Workspace& live, const kernel::OcctKernel& kernel,
     new_references.add_geometry(next.build_scene().original_references);
     if (!std::includes(new_references.keys.begin(), new_references.keys.end(), old_references.keys.begin(), old_references.keys.end()))
         throw HistoryOperationError("history_dependency", "The move would remove original Assembly reference geometry.");
-    state.session.commit(std::move(next));
+    commit_cut_change(live,kernel,state,cut,std::move(next));
     return true;
 }
 }

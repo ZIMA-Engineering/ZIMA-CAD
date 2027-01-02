@@ -1,5 +1,6 @@
 #pragma once
 #include <zima/document/family_document.hpp>
+#include <zima/document/feature_group.hpp>
 #include <zima/document/cfd_study.hpp>
 #include <zima/document/measurement_record.hpp>
 #include <zima/kernel/dimension_layout.hpp>
@@ -409,9 +410,13 @@ struct AssemblyCut {
     // Assembly-owned exact reference curves. Native persistence owns this
     // calculated result independently of all read-only component snapshots.
     zima::kernel::BodySnapshot reference_result;
+    bool project_to_parts{};
+    // Exact evaluated tool for the current transaction. Native Part history
+    // owns a frozen copy in its own coordinates after explicit projection.
+    std::optional<kernel::BodySnapshot> calculated_tool;
     bool operator==(const AssemblyCut& other) const {
         return definition == other.definition &&
-            target_occurrence_ids == other.target_occurrence_ids;
+            target_occurrence_ids == other.target_occurrence_ids && project_to_parts == other.project_to_parts;
     }
 };
 
@@ -509,6 +514,7 @@ public:
         {"linear_tolerance", "0.001"}, {"angular_tolerance", "0.001"},
         {"mesh_deflection", "0.1"}, {"decimal_places", "3"}};
     zima::document::FamilyDocument family;
+    std::vector<zima::document::FeatureGroup> feature_groups;
     std::vector<zima::document::CfdStudy> cfd_studies;
     std::string family_table{"{\"bindings\":{},\"columns\":[],\"instances\":[]}"};
     std::string named_views{"[]"};

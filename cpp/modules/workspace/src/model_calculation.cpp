@@ -1,4 +1,5 @@
 #include "component_regeneration.hpp"
+#include "projected_cuts.hpp"
 #include <zima/workspace/stock_measurements.hpp>
 #include <zima/workspace/frame_regeneration.hpp>
 #include <zima/workspace/component_set_edit.hpp>
@@ -1857,6 +1858,7 @@ void calculate_resolved_assembly_cuts(
     };
     for (auto& cut : document.cuts) {
         cut.input_component_bodies.clear();
+        cut.calculated_tool.reset();
         cut.preview_wire.clear();
         // Datums also need their input boundary when Properties rolls back
         // later Assembly operations. Snapshots share the calculated packets.
@@ -1983,8 +1985,12 @@ void calculate_resolved_assembly_cuts(
             for(const auto& boundary:cutter_boundaries)
                 static_cast<void>(document::resolve_feature_up_to_choices(cut.definition.feature,cut.definition.id,
                     cut.definition.feature_id,boundary.resolved_up_to_limits));
+        bool has_weld=false;
         for (const auto& target_id : cut.target_occurrence_ids) {
             auto* target = document.find_occurrence(target_id);
+            if(!target&&std::ranges::find(document.welds,target_id,&assembly::Weld::id)!=document.welds.end()){
+                has_weld=true;continue;
+            }
             if (target == nullptr) {
                 throw std::runtime_error(
                     "Assembly cut target must be an immediate component occurrence");
@@ -1997,6 +2003,7 @@ void calculate_resolved_assembly_cuts(
                  target->placement.rotation_z}, cutter_operations.front().boolean_tolerance,
                 cutter_operations.front().mesh_deflection);
         }
+        if(has_weld||cut.project_to_parts)cut.calculated_tool=kernel::BodySnapshot(cutter_boundaries.back());
         for (const auto& edge : cutter_boundaries.back().mesh.original_references.edges)
             if (document::feature_material_wire_edge(cut.definition,edge))
                 cut.preview_wire.push_back(edge);
@@ -2689,7 +2696,9 @@ static void regenerate_assembly_impl(Workspace& workspace, const kernel::OcctKer
         const bool intersections_changed=before_intersections!=intersection_sketches(next);
         if (sets_changed || frames_changed || references_changed || intersections_changed || !next.cuts.empty() || !next.welds.empty() ||
             next.renders != regenerated->session.document().renders) {
-            regenerated->session.commit(std::move(next));
+            if(std::ranges::any_of(next.cuts,[](const auto& cut){return cut.project_to_parts;}))
+                commit_projected_cuts(workspace,kernel,std::move(next));
+            else regenerated->session.commit(std::move(next));
         }
     }
 }

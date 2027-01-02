@@ -141,6 +141,56 @@ void free_flat_bend_flat() {
     calculate(regenerated.document);
 }
 
+void centered_profile_explode() {
+    kernel::OcctKernel kernel;
+    Fixture fixture;fixture.two_bends();
+    fixture.profile.sheet_profile.material_side=0;
+    const auto prepared=workspace::prepare_sheet_profile(fixture.part,
+        fixture.profile,fixture.driver);
+    const auto ids=prepared.logical_children;
+    require(ids.size()==5&&child(prepared,0).flat.direction==
+        document::ExtrusionDirection::Symmetric,"Profile did not center its first Flat");
+    for(auto index:{1u,3u}) {
+        const auto& bend=child(prepared,index);
+        require(std::abs(bend.bend.radius-4.5)<1.e-9,"Centered radius differs from R-T/2");
+        const auto& start=*std::ranges::find(prepared.document.sketches,
+            bend.bend.sketch_id,&sketcher::Sketch::id);
+        require(std::abs(start.resolved_origin.x-(index==1?20.:25.5))<1.e-8&&
+                std::abs(start.resolved_origin.y-(index==1?-.5:25.))<1.e-8,
+                "Bend skin offset differs from half the thickness");
+    }
+    const auto id=prepared.document.document_id;
+    const auto check_shape=[&](const auto& doc,bool grouped) {
+        const auto* parent=doc.find_container(fixture.profile.id);
+        require(grouped?(parent&&parent->sheet_profile.material_side==0):!parent,
+            "Profile group or direction did not survive the operation");
+        for(std::size_t i=0;i<ids.size();++i) {
+            const auto* item=doc.find_container(ids[i]);
+            require(item&&item->feature_kind==(i%2?document::FeatureKind::Bend:
+                document::FeatureKind::Flat)&&item->sheet_profile_binding.parent_id==
+                (grouped?fixture.profile.id:std::string{}),"Explode changed a child or its owner");
+        }
+        auto result=kernel.evaluate_history(doc.kernel_operations()).back();
+        kernel.ensure_body_properties(result);
+        require(result.calculation_errors.empty()&&
+                std::abs(result.volume-20.*(60.+5.*std::acos(-1.)))<1.e-5,
+            "Centered sheet volume differs from the exact developed volume");
+    };
+    auto doc=document::PartDocument::from_serialized(prepared.document.serialized());
+    check_shape(doc,true);
+    workspace::Workspace live;
+    auto boundaries=kernel.evaluate_history(doc.kernel_operations());
+    live.add_part(std::move(doc),std::move(boundaries));live.activate(id);
+    const auto current=[&]() -> const auto& {return live.open_part(id)->session.document();};
+    require(workspace::explode_sheet_profile(live,kernel,id,fixture.profile.id),
+        "Centered Profile could not be exploded");
+    check_shape(document::PartDocument::from_serialized(current().serialized()),false);
+    require(workspace::step_part_document_history(live,id,false),"Missing Profile explode Undo");
+    check_shape(current(),true);
+    require(workspace::step_part_document_history(live,id,true),"Missing Profile explode Redo");
+    check_shape(current(),false);
+}
+
 void group_history_contracts() {
     Fixture fixture;fixture.line_arc_line();
     auto prepared=workspace::prepare_sheet_profile(fixture.part,
@@ -490,7 +540,7 @@ void multiple_up_to_targets_and_bend_corrections() {
 }
 
 void flat_target_material_envelope() {
-    for(int material:{-1,1})for(bool negative:{false,true})for(double slope:{-.7,.4}) {
+    for(int material:{-1,0,1})for(bool negative:{false,true})for(double slope:{-.7,.4}) {
         Fixture f;static_cast<void>(f.driver.add_segment(0,0,20,0));
         f.profile.sheet_profile.material_side=material;
         auto& width=f.profile.sheet_profile.width;width.symmetric=false;width.reversed_sides=false;
@@ -513,7 +563,8 @@ void flat_target_material_envelope() {
             for(const auto& point:s.points)if(!point.construction&&point.id.starts_with(s.id+":profile:")) {
                 const auto p=s.world_point(point.x,point.y);
                 for(double t:{0.,flat.flat.thickness}) {
-                    const double offset=t*(flat.flat.direction==document::ExtrusionDirection::Reverse?-1.:1.);
+                    const double offset=flat.flat.direction==document::ExtrusionDirection::Symmetric?
+                        t-.5*flat.flat.thickness:t*(flat.flat.direction==document::ExtrusionDirection::Reverse?-1.:1.);
                     const kernel::Vec3 q{p.x+s.resolved_normal.x*offset,p.y+s.resolved_normal.y*offset,p.z+s.resolved_normal.z*offset};
                     require((q.x-plane->origin.x)*plane->axis.x+(q.y-plane->origin.y)*plane->axis.y+(q.z-plane->origin.z)*plane->axis.z<=1e-7,
                         "Profile material exceeds its slanted target plane");
@@ -547,7 +598,7 @@ void flat_target_material_envelope() {
 }
 
 void flat_end_correction_chain() {
-    for(int material:{-1,1})for(std::size_t stage:{0u,2u}) {
+    for(int material:{-1,0,1})for(std::size_t stage:{0u,2u}) {
         Fixture fixture;fixture.two_bends();fixture.profile.sheet_profile.material_side=material;
         auto prepared=workspace::prepare_sheet_profile(fixture.part,fixture.profile,fixture.driver);
         const auto initial=prepared.logical_children;
@@ -2130,6 +2181,7 @@ int main() {
         flat_end_native_constraints();
         master_edit_propagation();
         attached_profile_seed_and_history();
+        centered_profile_explode();
         group_history_contracts();
         rejected_routes();
         std::cout<<"Sheet Profile contracts passed\n";

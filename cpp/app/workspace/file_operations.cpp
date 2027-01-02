@@ -3,6 +3,8 @@
 #include <QScopeGuard>
 #include <cstdio>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/feature_groups.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/component_copy.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include "workspace_internal.hpp"
@@ -682,6 +684,67 @@ void AssemblyWorkspaceWindow::add_tree_rename_action(QMenu& menu,QTreeWidgetItem
     add_object_rename_action(menu,target,kind,item->data(0,Qt::UserRole).toString().toStdString());
 }
 
+void AssemblyWorkspaceWindow::add_feature_group_action(QMenu& menu,QTreeWidgetItem* item) {
+    if(!item||!item->parent()||properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty())return;
+    const auto selected=tree_->selectedItems();
+    const auto unpack=item->data(0,Qt::UserRole+3)=="feature-group";
+    if(!unpack&&(selected.size()<2||!selected.contains(item)))return;
+    const auto id=workspace_.active_document_id();
+    const auto* part=workspace_.open_part(id);
+    const auto* assembly=workspace_.open_assembly(id);
+    if((!part&&!assembly)||workspace_.part_read_only(id)||workspace::family_owner(workspace_,id)!=id)return;
+    const auto path=workspace_.active_occurrence_path();
+    const auto group=item->data(0,Qt::UserRole).toString().toStdString();
+    std::vector<std::string> members;
+    if(unpack){
+        if(item->data(0,Qt::UserRole+1).toString().toStdString()!=path||
+           item->data(0,Qt::UserRole+2).toString().toStdString()!=id)return;
+    }else{
+        auto* parent=item->parent();
+        const auto parent_role=parent->data(0,Qt::UserRole+3).toString();
+        if(parent_role=="feature-group"||parent_role=="assembly-frame"||parent_role=="part-container")return;
+        int first=parent->childCount(),last=-1;
+        for(auto* row:selected){
+            if(row->parent()!=parent)return;
+            const auto index=parent->indexOfChild(row);
+            first=std::min(first,index);last=std::max(last,index);
+        }
+        if(last-first+1!=selected.size())return;
+        const auto refs=workspace::family_references(workspace_,id);
+        for(int i=first;i<=last;++i){
+            auto* row=parent->child(i);
+            const auto role=row->data(0,Qt::UserRole+3).toString();
+            const auto owner=row->data(0,Qt::UserRole).toString().toStdString();
+            const auto location=row->data(0,Qt::UserRole+1).toString().toStdString();
+            if(role=="part-occurrence"||role=="assembly-occurrence"){
+                if(!assembly||row->data(0,Qt::UserRole+4).toString().toStdString()!=id||
+                   location!=zima::assembly::InstancePath::decode(path).child(owner).encoded())return;
+            }else if(location!=path||(part?role!="part-container"&&role!="part-body"&&role!="part-body-boolean":
+                       role!="assembly-weld"&&role!="assembly-cut"&&role!="assembly-frame"))return;
+            if(std::ranges::none_of(refs,[&](const auto& ref){return ref.binding.owner_id==owner&&
+                    ref.binding.kind!="dimension"&&ref.binding.kind!="position"&&ref.binding.kind!="group";}))return;
+            members.push_back(owner);
+        }
+    }
+    auto* action=menu.addAction(resource_icon("web-folder"),unpack?tr("Ungroup"):tr("Group selected items"));
+    action->setObjectName(unpack?"ungroupFeatures":"groupFeatures");
+    if(unpack){
+        const auto table=workspace::family_table(workspace_,id);
+        for(const auto& [key,ref]:table.bindings)if(ref.kind=="group"&&ref.owner_id==group){
+            action->setEnabled(false);menu.setToolTipsVisible(true);
+            action->setToolTip(tr("Remove the group column from the Family Table first."));
+        }
+    }
+    connect(action,&QAction::triggered,this,[this,id,group,unpack,members]{
+        try {
+            if(unpack)workspace::ungroup_features(workspace_,id,group);
+            else workspace::group_features(workspace_,id,members);
+            tree_->clearSelection();viewer_->clear_selection();
+            preserve_view_on_refresh_=true;refresh_tabs();refresh_scene();
+        }catch(const std::exception& e){state_->setText(tr(e.what()));}
+    });
+}
+
 QAction* AssemblyWorkspaceWindow::exec_tree_menu(QMenu& menu,QTreeWidgetItem* item,const QPoint& position) {
     if(item&&!properties_dialog_&&active_sketch_id_.empty())if(auto* part=workspace_.open_part(workspace_.active_document_id())) {
         const auto role=item->data(0,Qt::UserRole+3).toString();
@@ -706,6 +769,7 @@ QAction* AssemblyWorkspaceWindow::exec_tree_menu(QMenu& menu,QTreeWidgetItem* it
             });
         }
     }
+    add_feature_group_action(menu,item);
     add_tree_rename_action(menu,item);
     return menu.exec(tree_->viewport()->mapToGlobal(position));
 }

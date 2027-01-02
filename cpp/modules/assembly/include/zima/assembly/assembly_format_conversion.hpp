@@ -33,6 +33,7 @@ struct AssemblyFormatConversion {
         if(outer_version=="54")return 68;
         if(outer_version=="55")return 69; // Rigid-frame inputs in sketch_truss.
         if(outer_version=="63")return 77; // Signed weld caps and straight flare joints.
+        if(outer_version=="74")return 88; // Ordered Tree groups.
         if(outer_version=="73")return 87; // Named exploded views and manufacturing tolerance.
         if(outer_version=="72")return 86; // Tolerance studies.
         if(outer_version=="71")return 85; // Optional division of straight and circular Frame members.
@@ -54,10 +55,11 @@ struct AssemblyFormatConversion {
     }
     static AssemblyFormatConversion plan(const nlohmann::json& source) {
         const int version=source.at("format_version");
-        if(version<56||version>87)throw std::runtime_error("Invalid Assembly Container data");
+        if(version<56||version>88)throw std::runtime_error("Invalid Assembly Container data");
         return {version};
     }
     void validate_source(const nlohmann::json& source) const {
+        if((source_version>=88)!=source.contains("feature_groups"))throw std::runtime_error("Invalid Assembly Container data");
         if((source_version>=87)!=source.contains("explosions"))throw std::runtime_error("Invalid Assembly Container data");
         if(source_version<86&&source.contains("tolerances"))throw std::runtime_error("Invalid Assembly Container data");
         if(source_version<84&&source.contains("component_sets"))throw std::runtime_error("Invalid Assembly Container data");

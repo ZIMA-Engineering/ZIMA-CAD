@@ -44,7 +44,7 @@ kernel::ViewerMesh AssemblyWorkspaceWindow::fem_display_mesh(bool annotations_on
             const auto weld=std::ranges::find(owner.welds,selected.weld_id,&assembly::Weld::id);
             if(weld==owner.welds.end()||weld->suppressed||!weld->calculated()||!owner.history_visible(weld->id))continue;
             if(weld->spots) {
-                for(auto& edge:assembly::spot_wires(*weld->spots,weld->id))result.edges.push_back(std::move(edge));
+                for(auto& edge:assembly::spot_wires(*weld))result.edges.push_back(std::move(edge));
                 continue;
             }
             if(!weld->solid)continue;

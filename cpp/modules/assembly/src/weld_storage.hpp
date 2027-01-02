@@ -12,7 +12,7 @@ inline void validate_weld(const Weld& w) {
     const auto unit=[&](kernel::Vec3 v){return finite(v)&&std::abs(v.x*v.x+v.y*v.y+v.z*v.z-1)<1e-7;};
     if(d.resistance() ? (!d.material.empty()||d.density_kg_m3!=0||w.solid||!std::isfinite(d.spot_x)||
                       !std::isfinite(d.spot_y)||!std::isfinite(d.spot_angle)||
-                      (w.spots&&(!w.route||w.spots->size()!=d.count))) :
+                      (w.spots&&(!w.route||w.spots->size()!=(w.trimmed_spots?0u:d.count)))) :
                      (d.material.empty()||!positive(d.density_kg_m3)||w.spots))
         throw std::invalid_argument("Invalid weld definition.");
     if(d.is_seam()!=!d.seam_sketch.empty()||
@@ -87,6 +87,12 @@ inline void validate_weld(const Weld& w) {
     if(w.interface_only&&(!w.route||w.solid||(!d.is_seam()&&(!d.to_rim||d.kind!=WeldDefinition::Kind::Butt))||
         w.route->gap!=0||w.route->outline.empty()||d.crown!=0||!d.full))
         throw std::invalid_argument("Invalid weld definition.");
+    if((w.trimmed_solid&&(d.resistance()||!w.route||w.interface_only))||
+       (w.trimmed_spots&&(!w.spots||!d.is_spot()||!w.route||
+        w.route->outline.empty()!=w.trimmed_spots->empty())))
+        throw std::invalid_argument("Invalid weld definition.");
+    if(w.trimmed_spots)for(const auto& patch:*w.trimmed_spots)
+        if(!positive(patch.area)||patch.brep.empty())throw std::invalid_argument("Invalid weld definition.");
     if(w.solid) {
         const auto& body=w.solid->get();
         if(!w.route||!body.physical_properties_current||!positive(body.volume)||body.kernel_shape.empty()||
@@ -166,6 +172,11 @@ WeldJson save_welds(const std::vector<Weld>& welds,GeometryId save) {
             if(plane)limit["plane"]={{"origin",point(plane->origin)},{"normal",point(plane->normal)}};
         }
         if(d.centred)output.back()["centred"]=true;
+        if(w.trimmed_solid)output.back()["trimmed_solid"]=true;
+        if(w.trimmed_spots) {
+            auto& patches=output.back()["trimmed_spots"]=WeldJson::array();
+            for(const auto& patch:*w.trimmed_spots)patches.push_back({{"area",patch.area},{"brep",patch.brep}});
+        }
         if(w.interface_only)output.back()["interface_only"]=true;
         if(d.blend)output.back()["blend"]=true;
         if(d.to_rim)output.back()["to_rim"]=true;
@@ -323,13 +334,20 @@ std::vector<Weld> load_welds(const WeldJson& array,int version,Load load) {
                 throw std::invalid_argument("Invalid weld route.");
             r.at("radii").get_to(w.route->radii);
         } else if(r.contains("radii"))throw std::invalid_argument("Invalid weld route.");
+        w.trimmed_solid=version>=88&&j.value("trimmed_solid",false);
         if(!j.at("solid").is_null())w.solid=load(j.at("solid").get<std::string>());
         if(d.is_spot()) {
             const auto& spot=j.at("spot");
             spot.at("x").get_to(d.spot_x);spot.at("y").get_to(d.spot_y);spot.at("angle").get_to(d.spot_angle);
             if(spot.at("resolved").get<bool>()) {
                 if(!w.route||w.suppressed)throw std::invalid_argument("Invalid weld route.");
-                w.spots=std::make_shared<const std::vector<WeldSpot>>(spot_discs(d,*w.route));
+                if(version>=88&&j.contains("trimmed_spots")){
+                    auto patches=std::make_shared<std::vector<WeldPatch>>();
+                    for(const auto& p:j.at("trimmed_spots"))
+                        patches->push_back({0,p.at("area").get<double>(),p.at("brep").get<std::string>()});
+                    w.trimmed_spots=std::move(patches);
+                    w.spots=std::make_shared<const std::vector<WeldSpot>>();
+                }else w.spots=std::make_shared<const std::vector<WeldSpot>>(spot_discs(d,*w.route));
             }
         } else if(j.contains("spot")&&!j.at("spot").is_null())throw std::invalid_argument("Invalid weld definition.");
         validate_weld(w);output.push_back(std::move(w));

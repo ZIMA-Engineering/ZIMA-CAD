@@ -1011,7 +1011,20 @@ bool AssemblyWorkspaceWindow::accept_relation_dimension(const viewer::ViewerCand
 
 static auto family_dialog_references(const workspace::Workspace& live,const std::string& id) {
     auto refs=workspace::family_references(live,id);
+    const auto label_groups=[&](const auto& doc){
+        for(auto& ref:refs)if(ref.binding.kind=="group"){
+            const auto it=std::ranges::find(doc.feature_groups,ref.binding.owner_id,&document::FeatureGroup::id);
+            if(it!=doc.feature_groups.end())ref.owner_name=ref.name=QObject::tr("Skupina %1").arg(it->number,2,10,QChar('0')).toStdString();
+        }
+    };
+    if(const auto* part=live.open_part(id))label_groups(part->session.document());
     if(const auto* state=live.open_assembly(id)){
+        label_groups(state->session.document());
+        const auto& welds=state->session.document().welds;
+        for(auto& ref:refs)if(ref.binding.kind=="feature"){
+            const auto it=std::ranges::find(welds,ref.binding.owner_id,&assembly::Weld::id);
+            if(it!=welds.end())ref.owner_name=ref.name=QObject::tr("Weld %1").arg(int(it-welds.begin())+1).toStdString();
+        }
         const auto& frames=state->session.document().frames;
         for(auto& ref:refs)if(ref.binding.kind=="frame"){
             const auto it=std::ranges::find(frames,ref.binding.owner_id,&assembly::FrameDefinition::id);
@@ -1067,6 +1080,14 @@ void AssemblyWorkspaceWindow::edit_family_table_for_document(std::string documen
     dialog->setProperty("familyInstancePath",QString::fromStdString(
         id==active_owner ? workspace_.active_occurrence_path() : std::string{}));
     dialog->set_references(family_dialog_references(workspace_,id));
+    const auto* part_doc=workspace_.open_part(id);
+    const auto* assembly_doc=workspace_.open_assembly(id);
+    if((part_doc&&!part_doc->session.document().feature_groups.empty())||
+       (assembly_doc&&(!assembly_doc->session.document().feature_groups.empty()||!assembly_doc->session.document().welds.empty())))
+        if(auto* hint=dialog->findChild<QLabel*>("familyEntryHint")){
+            hint->setWordWrap(true);
+            hint->setText(tr("Select an item in the tree. No suppresses the entire group. Yes keeps individual settings."));
+        }
     dialog->setAttribute(Qt::WA_DeleteOnClose);properties_dialog_=dialog;
     const auto previous_dimensions=construction_dimension_object_id_;
     const auto previous_visibility=viewer_->reference_visible(viewer::ReferenceVisibility::Dimensions);
@@ -1128,8 +1149,28 @@ void AssemblyWorkspaceWindow::update_family_selection() {
     viewer_->set_dimension_layout_editable(false);
     std::set<viewer::EdgeKey> highlights;
     const auto mesh=workspace_.authoritative_viewer_mesh(document_id);
-    for(const auto& binding:dialog->inspected_references()) {
+    std::vector<document::FamilyColumn> inspected;
+    for(const auto& binding:dialog->inspected_references()){
+        if(binding.kind!="group"){inspected.push_back(binding);continue;}
+        const auto append=[&](const auto& doc){
+            const auto group=std::ranges::find(doc.feature_groups,binding.owner_id,&document::FeatureGroup::id);
+            if(group==doc.feature_groups.end())return;
+            for(const auto& id:group->members)for(const auto& ref:references)
+                if(ref.binding.owner_id==id&&ref.binding.kind!="dimension"&&ref.binding.kind!="position")
+                    inspected.push_back(ref.binding);
+        };
+        if(const auto* state=workspace_.open_part(document_id))append(state->session.document());
+        if(const auto* state=workspace_.open_assembly(document_id))append(state->session.document());
+    }
+    for(const auto& binding:inspected) {
         if(binding.kind=="dimension")highlights.insert({binding.owner_id,binding.semantic_key,prefix});
+        else if(!part&&binding.kind=="feature"){
+            const auto owner="assembly-weld:"+binding.owner_id;
+            for(const auto& edge:mesh.edges)if(edge.reference.owner_id==owner&&edge.reference.instance_path.empty())
+                highlights.insert({owner,edge.reference.semantic_key,prefix});
+            for(const auto& edge:mesh.original_references.edges)if(edge.reference.owner_id==binding.owner_id)
+                highlights.insert({edge.reference.owner_id,edge.reference.semantic_key,prefix});
+        }
         else if(binding.kind=="frame"){
             const auto* state=workspace_.open_assembly(document_id);
             if(!state)continue;

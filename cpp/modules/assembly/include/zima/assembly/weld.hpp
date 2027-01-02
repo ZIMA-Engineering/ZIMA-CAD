@@ -112,10 +112,16 @@ struct Weld {
     WeldSpots spots;
     bool interface_only{};
     std::shared_ptr<const WeldPatch> seam_patch;
-    [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):interface_only||bool(solid);}
-    void invalidate(){solid.reset();spots.reset();seam_patch.reset();interface_only=false;}
+    // A non-null vector replaces the nominal discs after a material cut.
+    // An empty vector records complete removal without losing the definition.
+    std::shared_ptr<const std::vector<WeldPatch>> trimmed_spots;
+    bool trimmed_solid{};
+    [[nodiscard]] bool calculated()const{return definition.is_spot()?bool(spots):trimmed_solid||interface_only||bool(solid);}
+    void invalidate(){trimmed_spots.reset();trimmed_solid=false;solid.reset();spots.reset();seam_patch.reset();interface_only=false;}
+    [[nodiscard]] bool removed() const {return (trimmed_spots&&trimmed_spots->empty())||(trimmed_solid&&!solid);}
     [[nodiscard]] double mass_kg() const {
         return solid&&!suppressed?std::abs(solid->scene_independent_data().volume)*definition.density_kg_m3*1e-9:0.;
     }
 };
+std::vector<kernel::ViewerEdge> spot_wires(const Weld&);
 }

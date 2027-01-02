@@ -1548,14 +1548,14 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
     }
     if (active_application_ == ApplicationMode::Assembly) {
         // Empty FEM and Render workspaces disable shared CAD shortcuts without
-        // replacing the scene. Restore only Assembly reference authoring here.
+        // replacing the scene. Restore Assembly references and subtractive Extrusion here.
         const bool can_create=workspace_.open_assembly(workspace_.active_document_id())&&
             !properties_dialog_&&active_sketch_id_.empty();
         for(auto* action:{construction_point_action_,construction_axis_action_,construction_plane_action_,
-                          sketch_action_,curve_3d_action_,symbol_action_})
+                          sketch_action_,curve_3d_action_,symbol_action_,extrusion_action_})
             action->setEnabled(can_create);
         if(auto* feature=findChild<QAction*>("featurePrototypeAction"))feature->setEnabled(can_create);
-        for(int i=0;i<4;++i)
+        for(int i=0;i<5;++i)
             if(auto* shortcut=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))
                 shortcut->setEnabled(can_create);
         add_command(selection_action_);
@@ -1623,7 +1623,7 @@ void AssemblyWorkspaceWindow::rebuild_application_toolbar() {
         add_command(collisions,false);
         if(command_insert_menu_)
             if(auto* feature=findChild<QAction*>("featurePrototypeAction"))command_insert_menu_->addAction(feature);
-        for(int i=0;i<4;++i)
+        for(int i=0;i<5;++i)
             if(auto* shortcut=findChild<QAction*>(QStringLiteral("featureShortcut%1Action").arg(i)))add_command(shortcut);
         add_command(curve_3d_action_);
         for(bool wrap:{false,true}) {

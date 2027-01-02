@@ -307,10 +307,13 @@ AssemblyFemSources read_assembly_fem_sources(const Workspace& live,const std::st
         const auto supports=fem_weld_supports(study,*it,result.bodies,
             [](const auto& body)->const kernel::BodyResult&{return body.local.get();});
         if(it->definition.is_spot()) {
+            if(it->removed())unavailable();
             result.welds.push_back({selected,it->definition,{},supports,{},it->spots});
+            if(it->trimmed_spots)result.welds.back().patches=*it->trimmed_spots;
             continue;
         }
-        if(it->definition.limited()||it->definition.is_seam()||it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||it->route->radii[1]>0||!it->definition.continuation.empty()) {
+        if(it->removed())unavailable();
+        if(it->trimmed_solid||it->definition.limited()||it->definition.is_seam()||it->definition.to_rim||it->definition.is_flare()||it->route->angle>0||it->route->radii[1]>0||!it->definition.continuation.empty()) {
             auto patches=weld_contact_patches(doc,*it);
             if(patches.empty())unavailable();
             result.welds.push_back({selected,it->definition,it->solid.value_or(kernel::BodySnapshot{}),supports,{},{},

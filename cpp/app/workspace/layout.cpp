@@ -2289,11 +2289,16 @@ void AssemblyWorkspaceWindow::create_layout() {
                 item = selected_items.front();
             }
             if((item->data(0,Qt::UserRole+3)=="part-flexibility-definition"||
+                item->data(0,Qt::UserRole+3)=="assembly-weld"||
+                item->data(0,Qt::UserRole+3)=="feature-group"||
                 item->data(0,Qt::UserRole+3)=="assembly-frame")&&dynamic_cast<FamilyTableDialog*>(properties_dialog_)) {
                 viewer::ViewerCandidate candidate;candidate.kind=viewer::CandidateKind::Container;
                 candidate.owner_id=item->data(0,Qt::UserRole).toString().toStdString();
                 candidate.instance_path=item->data(0,Qt::UserRole+1).toString().toStdString();
                 accept_family_reference(candidate);return;
+            }
+            if(item->data(0,Qt::UserRole+3)=="feature-group"){
+                viewer_->clear_selection();return;
             }
             if(item->data(0,Qt::UserRole+3)=="assembly-model-group"||
                item->data(0,Qt::UserRole+3)=="assembly-mechanisms-group"||
@@ -3029,6 +3034,12 @@ void AssemblyWorkspaceWindow::create_layout() {
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_context_menu_ =
         [this, synchronize_tree_selection, figure_for, can_pose, pose_figure](QTreeWidgetItem* item,const QPoint& position) {
+            if(item&&item->data(0,Qt::UserRole+3)=="feature-group"){
+                QMenu menu(this);
+                add_feature_group_action(menu,item);
+                if(!menu.isEmpty())menu.exec(tree_->viewport()->mapToGlobal(position));
+                return;
+            }
             if(item&&item->data(0,Qt::UserRole+3).toString().startsWith("passive-")){
                 if(properties_dialog_||tree_edit_dialog_||section_dialog_||!active_sketch_id_.empty()||WireFemWorkspace::active(*this))return;
                 const auto kind=item->data(0,Qt::UserRole+3).toString().mid(8);

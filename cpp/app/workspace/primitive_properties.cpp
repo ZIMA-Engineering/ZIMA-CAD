@@ -250,12 +250,14 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
     const auto reference_curve_preset=[&] {return feature_preset&&
         (*feature_preset==document::FeatureType::Projection||*feature_preset==document::FeatureType::Wrapping)&&
         !wrap_relief_preset&&!projection_relief_preset;};
-    if(assembly_cut&&container_id.empty()) {
+    const bool linear_cut=feature_kind==document::FeatureKind::Feature&&
+        feature_preset==document::FeatureType::Modeling&&!rotation_preset&&!twist_preset;
+    if(assembly_cut&&container_id.empty()&&!linear_cut) {
         if(feature_kind!=zima::document::FeatureKind::Feature||
                 (feature_preset&&*feature_preset>=zima::document::FeatureType::Modeling&&!reference_curve_preset()))return;
         if(!feature_preset)feature_preset=zima::document::FeatureType::Point;
     }
-    if(assembly_cut&&feature_preset&&*feature_preset>=zima::document::FeatureType::Modeling&&!reference_curve_preset())return;
+    if(assembly_cut&&!linear_cut&&feature_preset&&*feature_preset>=zima::document::FeatureType::Modeling&&!reference_curve_preset())return;
     if (assembly_cut && feature_kind != zima::document::FeatureKind::Extrusion &&
         feature_kind != zima::document::FeatureKind::Revolution && feature_kind!=zima::document::FeatureKind::Feature) return;
     std::string source_sketch_id;
@@ -775,6 +777,13 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
             assembly_targets.emplace_back(component.occurrence_id, component.name);
             if (!edit_mode) selected_targets.push_back(component.occurrence_id);
         }
+        const auto& welds=assembly->session.document().welds;
+        for(std::size_t n=0;n<welds.size();++n) {
+            const auto& weld=welds[n];
+            if(weld.suppressed||weld.definition.is_seam()||weld.interface_only)continue;
+            assembly_targets.emplace_back(weld.id,tr("Weld %1").arg(n+1).toStdString());
+            if(!edit_mode)selected_targets.push_back(weld.id);
+        }
         if (edited_cut != nullptr) selected_targets = edited_cut->target_occurrence_ids;
     }
     auto dialog_slot=std::make_shared<PrimitivePropertiesDialog*>(nullptr);
@@ -812,10 +821,11 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
                     : state && state->session.document().find_sketch_container(committed.id)
                         ? workspace::ProfileEditMode::TransformSketch : workspace::ProfileEditMode::Create;
                 try {
+                    auto* project=(*dialog_slot)->findChild<QCheckBox*>("projectAssemblyCut");
                     zima::workspace::commit_assembly_profile(workspace_, kernel_, owner_id,
                         std::move(committed), std::move(target_occurrences),
                         mode,
-                        property_owned_sketch_draft_);
+                        property_owned_sketch_draft_,project&&!project->isHidden()&&project->isChecked());
                 } catch(const zima::kernel::OrderedUpToError&) {
                     throw;
                 } catch (const std::exception& error) {
@@ -965,6 +975,8 @@ void AssemblyWorkspaceWindow::show_primitive_properties(
         initial, edit_mode, (allow_subtract||initial.extrusion.sheet_cut)&&!initial.revolution.sheet_metal,
         std::move(commit_profile),this,std::move(assembly_targets),std::move(selected_targets),assembly_cut);
     *dialog_slot=dialog;
+    if(edited_cut)if(auto* project=dialog->findChild<QCheckBox*>("projectAssemblyCut"))
+        project->setChecked(edited_cut->project_to_parts);
     if(stock||initial.imported_step.weldment)dialog->set_internal_title(tr("Insert into Body…"));
     if(stock) {
         auto* options=new QComboBox(dialog);

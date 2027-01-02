@@ -65,7 +65,11 @@ class PrintDialog final : public ui::PropertiesSubWindow, private PlaybackContro
         seconds_=std::clamp(at,0.,duration);
         if(seconds_>=duration)timer_.stop();
         auto sample=path.at(seconds_);
-        view_->seek(sample);
+        if(!view_->seek(sample)){
+            timer_.stop();
+            status_->setText(tr("Check the machine model, drives and tracking points."));
+            return;
+        }
         const QSignalBlocker block(layer_);
         layer_->setValue(int(sample.layer+1));
         show_playback(timer_.isActive(),seconds_/duration,duration);
@@ -99,14 +103,14 @@ class PrintDialog final : public ui::PropertiesSubWindow, private PlaybackContro
         status_->setText(tr("Export selhal"));
     }
 public:
-    PrintDialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current)
+    PrintDialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current,std::shared_ptr<assembly::MachineMotion> motion,QString model)
         :PropertiesSubWindow(QString::fromStdString(study.name+" · "+sim.name),parent),current_(std::move(current)),job_(std::move(job)){
         setObjectName("printDialog");setAttribute(Qt::WA_DeleteOnClose);
         setProperty("expandBottomTable",true);
         auto* area=new QHBoxLayout;content_layout()->addLayout(area,1);
         auto* left=new QVBoxLayout;area->addLayout(left);
-        supported_=study.filament=="PLA";
-        auto* profile=new QLabel(QStringLiteral("ZC Print 01\n160 × 112 × 100 mm   ·   Ø0.4 mm"),this);
+        supported_=!motion&&study.filament=="PLA";
+        auto* profile=new QLabel((motion?model:QStringLiteral("ZC Print 01"))+QStringLiteral("\n160 × 112 × 100 mm   ·   Ø0.4 mm"),this);
         profile->setObjectName("printAssignedMachine");
         profile->setLayoutDirection(Qt::LeftToRight);profile->setTextFormat(Qt::PlainText);
         left->addWidget(profile);left->addSpacing(10);
@@ -121,7 +125,7 @@ public:
         add_value(tr("Infill"),QString::number(sim.fill_percent)+" %");
         add_value(tr("Print speed"),QString::number(sim.feed_percent)+" %");
         left->addSpacing(10);
-        auto* note=new QLabel(tr("Virtual printer. Check the G-code against your machine before printing."),this);
+        auto* note=new QLabel(motion?tr("Motion preview only. G-code export is unavailable for this machine."):tr("Virtual printer. Check the G-code against your machine before printing."),this);
         note->setWordWrap(true);note->setMaximumWidth(300);left->addWidget(note);
         save_=new QPushButton(tr("Export G-code…"),this);save_->setObjectName("printSave");left->addWidget(save_);
         left->addStretch();
@@ -161,19 +165,20 @@ public:
         connect(&timer_,&QTimer::timeout,this,[this]{seek(seconds_+clock_.restart()*.001*speed_->currentData().toInt());});
         connect(save_,&QPushButton::clicked,this,&PrintDialog::save);
         connect(this,&QDialog::finished,this,[this]{timer_.stop();});
+        if(motion)view_->set_machine(motion);
         view_->set_job(job_);
         save_->setEnabled(supported_&&!job_->unresolved_support);
         stop_->setEnabled(true);timeline_->setEnabled(true);
         const QSignalBlocker block(layer_);
         layer_->setRange(1,int(job_->layer_count));
         layer_->setSuffix(QStringLiteral(" / ")+QString::number(job_->layer_count));
-        if(!supported_)status_->setText(tr("Only PLA is supported for G-code export."));
+        if(!motion&&!supported_)status_->setText(tr("Only PLA is supported for G-code export."));
         else if(job_->unresolved_support)status_->setText(tr("Unsupported regions. Change orientation or enable supports before export."));
         seek(job_->timeline.duration());set_initial_size({1040,640});
     }
 };
 }
-QDialog* create_print_dialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current){
-    return new PrintDialog(parent,study,sim,std::move(job),std::move(current));
+QDialog* create_print_dialog(QWidget* parent,const document::PrintStudy& study,const document::PrintSimulation& sim,std::shared_ptr<const Job> job,std::function<bool()> current,std::shared_ptr<assembly::MachineMotion> motion,QString model){
+    return new PrintDialog(parent,study,sim,std::move(job),std::move(current),std::move(motion),std::move(model));
 }
 } // namespace zima::app

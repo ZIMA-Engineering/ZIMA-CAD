@@ -3,6 +3,9 @@
 #include "profile_solid_fixture.hpp"
 #include <zima/command_host/host.hpp>
 #include <zima/workspace/profile_operations.hpp>
+#include <zima/workspace/assembly_cut_operations.hpp>
+#include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/workspace/placement_edit.hpp>
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/workspace/component_source_operations.hpp>
@@ -257,7 +260,7 @@ void reference_authoring(const kernel::OcctKernel& kernel,const fs::path& direct
     Fixture f(kernel,directory,"assembly-reference-authoring");
     const auto sketch=f.rectangle(1,1,2,2);
     const auto count=kernel::body_calculation_count.load();
-    for(const auto operation:{"extrude","revolution"}) {
+    for(const auto operation:{"revolution"}) {
         auto parameters=zima::test::feature_profile_parameters(4);
         parameters["sides"][0]["operation"]=operation;
         f.reject("feature.create",{{"sketch",sketch},{"parameters",parameters},{"targets",{f.first}}},"unsupported_document");
@@ -338,10 +341,74 @@ void shared_feature(const kernel::OcctKernel& kernel,const fs::path& directory) 
     f.reject("feature.set",{{"container",id},{"parameters",zima::test::public_feature_parameters(locked)}},"value_locked");
     require(f.live.open_part(f.source)->session.document().history.size()==1,"Assembly Feature modified its source Part history");
 }
+void projected_extrusion(const kernel::OcctKernel& kernel,const fs::path& directory) {
+    Fixture f(kernel,directory,"assembly-project");
+    auto model=f.doc();model.find_occurrence(f.second)->placement.x=3;
+    f.state().session.commit(std::move(model));
+    const auto sketch=f.rectangle(-.5,-1,1,2);
+    const auto made=f.run("feature.create",{{"sketch",sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{f.first,f.second}}});
+    const std::string id=made.at("container");
+    const auto edit=[&](double length,bool project){
+        auto op=f.doc().find_cut(id)->definition;
+        op.feature.sides[0].length=length;
+        workspace::commit_assembly_profile(f.live,kernel,f.owner,op,{f.first,f.second},workspace::ProfileEditMode::Replace,{},project);
+    };
+    const auto& source=[&]()->const auto&{return f.live.open_part(f.source)->session;};
+    const auto size=source().document().history.size();
+    edit(4,true);
+    require(source().document().history.size()==size+1&&f.doc().find_cut(id)->project_to_parts,"Expected a single projected feature");
+    const auto identity=source().document().history.back().id;
+    const auto verify=[&](double volume){
+        near(f.volume(f.first),volume);near(f.volume(f.second),volume);
+        near(zima::test::measured_volume(kernel,source().calculated_boundaries().back()),volume);
+    };
+    verify(984);
+    f.run("undo");require(source().document().history.size()==size,"Undo did not restore the Part");
+    f.run("redo");verify(984);
+    require(workspace::set_assembly_cut_suppressed(f.live,kernel,f.owner,id,true),"Cannot suppress projection");
+    verify(1000);
+    require(workspace::set_assembly_cut_suppressed(f.live,kernel,f.owner,id,false),"Cannot restore projection");
+    verify(984);
+    workspace::remove_assembly_cut(f.live,kernel,f.owner,id);
+    require(!f.doc().find_cut(id),"Removed Assembly operation survived");
+    verify(1000);
+    f.run("undo");verify(984);
+    require(source().document().history.back().id==identity,"Undo replaced projected feature");
+    const auto revision=source().revision();
+    f.run("regenerate");verify(984);
+    require(source().revision()==revision,"Unchanged regeneration rewrote a projected Part");
+    auto moved=f.doc();
+    moved.find_occurrence(f.second)->placement.x=0;
+    f.state().session.commit(std::move(moved));
+    f.run("regenerate");verify(992);
+    moved=f.doc();moved.find_occurrence(f.second)->placement.x=3;
+    f.state().session.commit(std::move(moved));
+    f.run("regenerate");verify(984);
+    edit(2,true);verify(992);
+    require(source().document().history.size()==size+1&&source().document().history.back().id==identity,"Duplicated projected feature");
+    auto file=directory/"projected.prtz";
+    source().document().save(file,source().calculated_boundaries());
+    auto loaded=document::PartDocument::load(file);
+    require(loaded.history.back().imported_step.cut_feature_id==id,"Lost the cutter link");
+    require(assembly::AssemblyDocument::from_serialized(f.doc().serialized()).find_cut(id)->project_to_parts,"Lost the projection flag");
+    edit(2,false);
+    near(f.volume(f.first),996);near(f.volume(f.second),996);
+    near(zima::test::measured_volume(kernel,source().calculated_boundaries().back()),1000);
+    document::FamilyTable table;
+    table.columns={"Cut"};
+    table.bindings={{"Cut",{"feature",id,{}}}};
+    table.instances={{"Off",{{"Cut","no"}}},{"On",{{"Cut","yes"}}}};
+    require(workspace::set_family_table(f.live,f.owner,table),"Assembly Cut column rejected");
+    for(const auto& [name,volume]:std::map<std::string,double>{{"Off",1000},{"On",996}}){
+        auto member=workspace::open_family_instance(f.live,kernel,f.owner,name,false);
+        const auto& instance=f.live.open_assembly(member)->session.document();
+        near(zima::test::measured_volume(kernel,instance.find_occurrence(f.first)->calculated_source.get()),volume);
+    }
+}
 void extrusion(const kernel::OcctKernel& kernel,const fs::path& directory) {
     Fixture f(kernel,directory,"assembly-extrusion");const auto sketch=f.rectangle(-1,-1.5,2,3);
     const auto source_revision=f.live.open_part(f.source)->session.revision();
-    const auto made=f.seed_feature({{"sketch",sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{f.first}}});
+    const auto made=f.run("feature.create",{{"sketch",sketch},{"parameters",zima::test::feature_profile_parameters(4)},{"targets",{f.first}}});
     const std::string cut=made.at("container");near(f.volume(f.first),976);near(f.volume(f.second),1000);
     near(f.doc().find_cut(cut)->input_component_bodies.at(f.first)->volume,1000);
     const auto packet=f.doc().serialized();
@@ -394,7 +461,7 @@ void extrusion(const kernel::OcctKernel& kernel,const fs::path& directory) {
     kernel.ensure_body_properties(analyzed_source);near(analyzed_source.volume,2000);
     require(analyzed_source.kernel_shape.get()==source_shape,"Source property analysis replaced Assembly input geometry");
     const std::string open=f.run("sketch.create",{{"name","Open profile"},{"plane","XY"}}).at("sketch");f.line(open,0,0,2,0);
-    f.reject("feature.create",{{"sketch",open},{"targets",{f.first}}},"unsupported_document");
+    f.reject("feature.create",{{"sketch",open},{"targets",{f.first}}},"profile_rejected");
     f.run("new",{{"type","assembly"},{"name","nested-cut-target"}});const auto nested=f.live.active_document_id();
     const auto leaf=f.run("component.insert",{{"source",f.source}}).at("occurrence");f.run("save");f.run("activate",{{"document",f.owner}});
     const auto nested_occurrence=f.run("component.insert",{{"source",nested}}).at("occurrence");
@@ -574,7 +641,7 @@ namespace {
 }
 int main(){try{
     const auto root=fs::canonical(fs::temp_directory_path());const auto directory=root/("zima-assembly-profile-"+document::PartDocument::create_default().document_id);
-    require(fs::create_directory(directory),"Cannot create fixture directory");kernel::OcctKernel kernel;reference_input_source_refresh(kernel,directory);reference_only_calculation_boundary(kernel,directory);reference_authoring(kernel,directory);extrusion(kernel,directory);revolution(kernel,directory);references(kernel,directory,true);references(kernel,directory,false);shared_feature(kernel,directory);side_reversal(kernel,directory);
+    require(fs::create_directory(directory),"Cannot create fixture directory");kernel::OcctKernel kernel;reference_input_source_refresh(kernel,directory);reference_only_calculation_boundary(kernel,directory);reference_authoring(kernel,directory);projected_extrusion(kernel,directory);extrusion(kernel,directory);revolution(kernel,directory);references(kernel,directory,true);references(kernel,directory,false);shared_feature(kernel,directory);side_reversal(kernel,directory);
     require(directory.parent_path()==root,"Unexpected cleanup path");fs::remove_all(directory);
     std::cout<<"Assembly profiles: exact cuts, source ownership, shared draft edits, original end targets, native files and history passed\n";return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -328,7 +328,7 @@ std::optional<cam::brake::Strip> brake_profile(const document::PartDocument& par
             const auto bend=resolved_bend_parameters(child,defaults);
             thickness=bend.thickness;
             const double angle=span.turn_degrees*std::numbers::pi/180.;
-            const double radius=span.radius-((angle>0?1:-1)==p.material_side?thickness:0.);
+            const double radius=span.radius-profile_inner_offset(p.material_side,angle>0?1:-1,thickness);
             if(std::abs(bend.angle_degrees-std::abs(span.turn_degrees))>1.e-7||
                 std::abs(bend.radius-radius)>1.e-7||bend.corner[0]!=0.||bend.corner[1]!=0.)return {};
             const double neutral=bending_development_radius(bend.tooling,thickness,bend.radius,bend.k_factor,bend.angle_degrees);

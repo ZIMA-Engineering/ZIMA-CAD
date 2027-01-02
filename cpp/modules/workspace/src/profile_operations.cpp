@@ -792,7 +792,28 @@ kernel::BodySnapshot feature_preview_assembly_input(const assembly::AssemblyDocu
     kernel::BodyResult result;result.kernel_shape=kernel::kernel_body_compound;
     for(const auto& id:targets) {
         const auto found=std::ranges::find(source.components,id,&assembly::PartOccurrence::occurrence_id);
-        if(found==source.components.end()||found->suppressed||found->calculated_source->kernel_shape.empty())continue;
+        if(found==source.components.end()) {
+            const auto weld=std::ranges::find(source.welds,id,&assembly::Weld::id);
+            if(weld==source.welds.end()||weld->suppressed)continue;
+            if(weld->solid) {
+                result.kernel_compound_bodies.push_back(id);
+                result.body_outputs.emplace(id,*weld->solid);
+                result.source_fingerprint+=":"+id+":"+weld->solid->get().source_fingerprint;
+            }
+            // The through-all extent for a zero-thickness bond is determined
+            // by its two real supports, also when only the bond was selected.
+            for(const auto& face:weld->definition.faces)
+                if(const auto* item=source.find_occurrence(face.occurrence);
+                   item&&!item->suppressed&&!result.body_outputs.contains(face.occurrence)) {
+                    const auto input=feature_preview_assembly_input(source,{face.occurrence});
+                    if(input->kernel_shape.empty())continue;
+                    result.kernel_compound_bodies.push_back(face.occurrence);
+                    result.body_outputs.emplace(face.occurrence,input);
+                    result.source_fingerprint+=input->source_fingerprint;
+                }
+            continue;
+        }
+        if(found->suppressed||found->calculated_source->kernel_shape.empty()||result.body_outputs.contains(id))continue;
         // Wrap the immutable source rather than copying its mesh or BRep.
         kernel::BodyResult placed;placed.kernel_shape=kernel::kernel_body_compound;
         placed.kernel_compound_bodies.push_back("source");placed.body_outputs.emplace("source",found->calculated_source);

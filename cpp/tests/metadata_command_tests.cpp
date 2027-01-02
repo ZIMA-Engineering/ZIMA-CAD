@@ -89,9 +89,9 @@ void verify_parameter_inspection(const fs::path& directory) {
                 {"part","68",true},{"assembly","59",true},
                 {"part","69",true},{"assembly","60",true},
                 {"part","70",true},{"part","71",true},{"part","72",true},{"part","73",true},{"part","74",true},{"part","75",true},{"part","76",true},{"part","77",true},
-                {"part","78",true},{"part","79",true},{"part","80",false},
+                {"part","78",true},{"part","79",true},{"part","80",true},{"part","81",false},
                 {"assembly","61",true},{"assembly","62",true},{"assembly","63",true},{"assembly","64",true},{"assembly","65",true},{"assembly","66",true},{"assembly","67",true},
-                {"assembly","68",true},{"assembly","69",true},{"assembly","70",true},{"assembly","71",true},{"assembly","72",true},{"assembly","73",true},{"assembly","74",false},{"drawing","60",false},
+                {"assembly","68",true},{"assembly","69",true},{"assembly","70",true},{"assembly","71",true},{"assembly","72",true},{"assembly","73",true},{"assembly","74",true},{"assembly","75",false},{"drawing","60",false},
                 {"part","garbage",false},{"part","",false},{"","60",false}}) {
             std::ofstream output(header_path,std::ios::binary);
             output<<"[Document]\nformat_version="<<version<<"\ntype="<<type

@@ -13,7 +13,11 @@
 #include <zima/workspace/model_calculation.hpp>
 #include <zima/document/placement_reference_geometry.hpp>
 #include <zima/kernel/stable_id.hpp>
+#include <zima/assembly/machine_motion.hpp>
+#include <QDirIterator>
+#include <QFile>
 #include <QCheckBox>
+#include <nlohmann/json.hpp>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -29,6 +33,50 @@
 namespace zima::app {
 using namespace workspace_detail;
 namespace {
+struct PrinterModel {
+    QString name;
+    std::filesystem::path source;
+    assembly::MachineSetup setup;
+};
+
+// Optional offline models use the same print envelope. Never select one by
+// display name or by a path supplied in a Part.
+std::map<std::string,PrinterModel> printer_models(const QString& machines) {
+    std::map<std::string,PrinterModel> result;
+    if(machines.isEmpty())return result;
+    std::set<std::string> duplicate;
+    QDirIterator entries(QDir(machines).filePath("3D Printer"),{"*.motion.json"},
+        QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
+    while(entries.hasNext()) {
+        QFile file(entries.next());
+        if(!file.open(QFile::ReadOnly)||file.size()>65536)continue;
+        try {
+            const auto obj=nlohmann::json::parse(file.readAll().toStdString());
+            auto id=obj.at("id").get<std::string>();
+            const auto name=QString::fromStdString(obj.at("name").get<std::string>());
+            const auto source=QString::fromStdString(obj.at("assembly").get<std::string>());
+            if(id.empty()||name.trimmed().isEmpty()||source.contains('/')||source.contains('\\')||
+                source.contains(':')||!source.endsWith(".asmz",Qt::CaseInsensitive))continue;
+            const QFileInfo target(QFileInfo(file).dir(),source);
+            if(!target.isFile()||target.isSymLink())continue;
+            PrinterModel model{name,std::filesystem::path(target.absoluteFilePath().toStdU16String())};
+            const auto marker=[](const nlohmann::json& ref) {
+                return assembly::MachinePoint{ref.at("path").get<std::vector<std::string>>(),ref.at("point").get<std::string>()};
+            };
+            model.setup.tool=marker(obj.at("tool"));
+            model.setup.work=marker(obj.at("work"));
+            for(const auto& drive:obj.at("drives")) {
+                const auto& g=drive.at("gain");
+                model.setup.drives.push_back({drive.at("path").get<std::vector<std::string>>(),
+                    drive.at("mechanism").get<std::string>(),{g.at(0),g.at(1),g.at(2)},drive.at("offset")});
+            }
+            id="motion/"+id;
+            if(!result.emplace(id,std::move(model)).second)duplicate.insert(id);
+        }catch(const nlohmann::json::exception&){continue;}
+    }
+    for(const auto& id:duplicate)result.erase(id);
+    return result;
+}
 using Study=document::PrintStudy;
 using Simulation=document::PrintSimulation;
 using Session=document::DocumentSession;
@@ -49,7 +97,7 @@ printing::Plate frame(const document::Placement& p){
     return {{p.x,p.y,p.z},{p.rotation_x,p.rotation_y,p.rotation_z}};
 }
 std::optional<printing::Settings> settings(const Session& session,const Study& study,const Simulation* sim){
-    if(!study.plate||(sim&&sim->printer!="zc-print-01"))return {};
+    if(!study.plate||(sim&&sim->printer!="zc-print-01"&&!sim->printer.starts_with("motion/")))return {};
     auto p=*study.plate;
     if(!p.references.empty()&&!document::resolve_placement(p,plate_inputs(session,study)))return {};
     printing::Settings cfg;
@@ -291,7 +339,7 @@ void PrintWorkspace::toolbar(Window& w,const std::function<void(QAction*)>& add)
     command("printFilamentAction","infill",tr("Assign filaments"),free,[](Window& w){options(w,false);});
     command("printSupportsAction","infill",tr("Supports"),free&&row->plate,[](Window& w){options(w,true);});
     command("createPrintSimulationAction","simulations",tr("Create simulation"),free&&row->plate,[](Window& w){simulation(w,{});});
-    command("printPlaybackAction","simulations",tr("Simulation and export"),free&&sim&&sim->printer=="zc-print-01",
+    command("printPlaybackAction","simulations",tr("Simulation and export"),free&&sim&&(sim->printer=="zc-print-01"||sim->printer.starts_with("motion/")),
         [](Window& w){compute(w,true);});
 }
 bool PrintWorkspace::commit(Window& w,const Study& row,bool remove){
@@ -404,7 +452,11 @@ void PrintWorkspace::simulation(Window& w,const std::string& id,bool remove){
     auto* name=form->name(it->name);
     auto* machine=form->choice("printPrinter",tr("Machine"));
     machine->addItem(QStringLiteral("ZC Print 01 · 160 × 112 × 100 mm"),QStringLiteral("zc-print-01"));
-    machine->setCurrentIndex(machine->findData(QString::fromStdString(it->printer)));
+    for(const auto& [id,model]:printer_models(w.application_settings_.resolved_paths.value("CamMachines")))
+        machine->addItem(model.name+QStringLiteral(" · 160 × 112 × 100 mm"),QString::fromStdString(id));
+    const auto printer_key=QString::fromStdString(it->printer);
+    if(machine->findData(printer_key)<0)machine->addItem(printer_key,printer_key);
+    machine->setCurrentIndex(machine->findData(printer_key));
     auto* height=new QDoubleSpinBox(form);height->setObjectName("printHeight");height->setRange(.1,.3);
     height->setSingleStep(.05);height->setSuffix(" mm");height->setValue(it->height);
     form->fields->addRow(tr("Layer height"),height);
@@ -588,6 +640,36 @@ void PrintWorkspace::playback(Window& w){
         const auto& session=w.workspace_.open_part(state->owner_)->session;
         return session.revision()==revision&&session.data_generation()==generation;
     };
-    show(w,create_print_dialog(&w,*active(w),*selected(w),state->job_,current));
+    if(selected(w)->printer=="zc-print-01") {
+        show(w,create_print_dialog(&w,*active(w),*selected(w),state->job_,current));
+        return;
+    }
+    if(state->running_)return;
+    const auto models=printer_models(w.application_settings_.resolved_paths.value("CamMachines"));
+    const auto it=models.find(selected(w)->printer);
+    if(it==models.end()){w.state_->setText(tr("Check the machine model, drives and tracking points."));return;}
+    state->running_=true;state->stop_=std::stop_source{};
+    w.rebuild_application_toolbar();w.state_->setText(tr("Loading machine…"));
+    QThreadPool::globalInstance()->start([window=QPointer<Window>(&w),state,current,
+            token=state->stop_.get_token(),model=it->second,sim=state->sim_id_]{
+        std::shared_ptr<assembly::MachineMotion> motion;
+        try {
+            motion=assembly::MachineMotion::load(model.source,model.setup,token);
+            if(!motion)return;
+            for(double x:{-80.,80.})for(double y:{-56.,56.})for(double z:{0.,100.})
+                if(!motion->move({x,y,z}))throw std::invalid_argument("Machine travel");
+            if(!motion->move({0,0,0}))motion.reset();
+        }catch(const std::exception&){motion.reset();}
+        QMetaObject::invokeMethod(qApp,[window,state,current,token,motion,sim,name=model.name]{
+            if(!window||token.stop_requested()||window->print_workspace_!=state)return;
+            state->running_=false;
+            auto& w=*window;
+            w.rebuild_application_toolbar();
+            if(sim!=state->sim_id_||w.properties_dialog_||!current())return;
+            if(!motion){w.state_->setText(tr("Check the machine model, drives and tracking points."));return;}
+            w.state_->setText(tr("Připraveno."));
+            show(w,create_print_dialog(&w,*active(w),*selected(w),state->job_,current,motion,name));
+        },Qt::QueuedConnection);
+    });
 }
 } // namespace zima::app

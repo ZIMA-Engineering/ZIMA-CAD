@@ -31,6 +31,7 @@
 #include <zima/assembly/assembly_document.hpp>
 #include <zima/assembly/gear_alignment.hpp>
 #include <zima/assembly/assembly_format_conversion.hpp>
+#include <zima/document/feature_group_json.hpp>
 #include <zima/assembly/component_placement_context.hpp>
 #include <zima/assembly/scene_reference_geometry.hpp>
 #include <zima/assembly/reference_instance_index.hpp>
@@ -107,6 +108,15 @@ std::vector<kernel::ViewerEdge> spot_wires(const std::vector<WeldSpot>& discs,co
             edge.points.push_back({p.x+u*x.x+v*y.x,p.y+u*x.y+v*y.y,p.z+u*x.z+v*y.z});
         }
         edge.points.push_back(edge.points.front());
+    }
+    return edges;
+}
+std::vector<kernel::ViewerEdge> spot_wires(const Weld& weld) {
+    if(!weld.spots)return {};
+    if(!weld.trimmed_spots)return spot_wires(*weld.spots,weld.id);
+    std::vector<kernel::ViewerEdge> edges;
+    if(weld.route)for(const auto& points:weld.route->outline) {
+        auto& edge=edges.emplace_back();edge.display_owner_id=weld.id;edge.points=points;
     }
     return edges;
 }
@@ -3231,7 +3241,7 @@ zima::kernel::ViewerMesh AssemblyDocument::build_scene() const {
             }
         }
         for(const auto& weld:welds)if(!weld.suppressed&&weld.spots) {
-            for(auto& edge:spot_wires(*weld.spots,weld.id)) {
+            for(auto& edge:spot_wires(weld)) {
                 edge.reference.owner_id="assembly-weld:"+weld.id;
                 datums.edges.push_back(std::move(edge));
             }
@@ -3830,6 +3840,9 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
     document.renders=root.at("renders").get<std::vector<zima::document::RenderScene>>();
     zima::document::validate_render_scenes(document.renders);
     if(conversion.source_version>=87)document.exploded_views=read_explosions(root.at("explosions").dump());
+    // 87 -> 88. No grouping is inferred from old occurrence order.
+    if(conversion.source_version>=88)document.feature_groups=zima::document::read_feature_groups(root.at("feature_groups"));
+    else document.feature_groups.clear();
     if(conversion.source_version>=86&&root.contains("tolerances"))zima::document::load_tolerances(root.at("tolerances").dump(),document.tolerance_studies,conversion.source_version>=87?&document.manufacturing_tolerance:nullptr);
     document.measurements=zima::document::parse_measurements(root.value("measurements",nlohmann::json::array()).dump());
     document.symbol_annotations=symbols::placements_from_json(root.value("symbol_annotations",nlohmann::json::array()));
@@ -3878,6 +3891,7 @@ AssemblyDocument AssemblyDocument::from_serialized(const nlohmann::json& root) {
             cut.reference_result=document::load_body_result(value.at("reference_result"));
         }
         cut.target_occurrence_ids = value.at("targets").get<std::vector<std::string>>();
+        cut.project_to_parts=conversion.source_version>=88&&value.value("project_to_parts",false);
         for (const auto& [occurrence_id, body] : value.at("input_component_bodies").items()) {
             cut.input_component_bodies.emplace(
                 occurrence_id, zima::document::load_body_result(body));
@@ -4209,6 +4223,7 @@ nlohmann::json AssemblyDocument::serialized(
             {"value_locks", feature.value_locks}, {"targets", cut.target_occurrence_ids},
             {"input_component_bodies", std::move(input_bodies)},
             {"preview_wire", zima::document::serialize_viewer_reference_geometry(wire)}};
+        if(cut.project_to_parts)saved_cut["project_to_parts"]=true;
         zima::document::save_profile_parameters(feature, saved_cut);
         if(is_reference_curve_feature(feature))saved_cut["reference_result"]=document::serialize_body_result(cut.reference_result.get());
         cuts_json.push_back(std::move(saved_cut));
@@ -4220,9 +4235,14 @@ nlohmann::json AssemblyDocument::serialized(
             entry.kind==HistoryKind::Cut?"cut":entry.kind==HistoryKind::Weld?"weld":"construction";
         history_json.push_back({{"kind",kind},{"id",entry.id}});
     }
+    const bool version88=!feature_groups.empty()||std::ranges::any_of(cuts,[&](const auto& cut) {
+        return cut.project_to_parts||std::ranges::any_of(cut.target_occurrence_ids,[&](const auto& id) {
+            return std::ranges::find(welds,id,&Weld::id)!=welds.end();
+        });
+    });
     auto weld_data=detail::save_welds(welds,[&](const auto& body){return geometry_id(geometry_id,body);});
     nlohmann::json root = {
-        {"format", "zima-cad-cpp"}, {"format_version", exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?86:87},
+        {"format", "zima-cad-cpp"}, {"format_version", version88?88:exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?86:87},
         {"welds",std::move(weld_data)},
         {"sketch_truss",document::truss_studies_json(sketch_trusses,true)},
         {"renders",renders},
@@ -4255,8 +4275,9 @@ nlohmann::json AssemblyDocument::serialized(
         {"operation_geometries",std::move(operation_geometries)},
         {"dependencies", std::move(dependencies_json)},
     };
-    if(root.at("format_version")==87)root["explosions"]=nlohmann::json::parse(store_explosions(exploded_views));
-    if(!tolerance_studies.empty()||root.at("format_version")==87)root["tolerances"]=nlohmann::json::parse(zima::document::store_tolerances(tolerance_studies,root.at("format_version")==87?&manufacturing_tolerance:nullptr));
+    if(version88)root["feature_groups"]=zima::document::store_feature_groups(feature_groups);
+    if(root.at("format_version")>=87)root["explosions"]=nlohmann::json::parse(store_explosions(exploded_views));
+    if(!tolerance_studies.empty()||root.at("format_version")>=87)root["tolerances"]=nlohmann::json::parse(zima::document::store_tolerances(tolerance_studies,root.at("format_version")>=87?&manufacturing_tolerance:nullptr));
     if(!component_sets.empty())root["component_sets"]=detail::save_sets(*this);
     if(!frames.empty())root["frames"]=detail::save_frames(frames);
     if(!frame_copy_sources.empty())root["frame_copy_sources"]=frame_copy_sources;
@@ -4281,7 +4302,7 @@ void AssemblyDocument::save(const std::filesystem::path& path,
     const auto saved_name = root.at("name").get<std::string>();
     IniSections ini;
     ini["Document"] = {
-        {"format_version", exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?"72":"73"},
+        {"format_version", root.at("format_version")==88?"74":exploded_views.empty()&&manufacturing_tolerance==zima::document::ManufacturingTolerance{}?"72":"73"},
         {"type", "assembly"},
         {"document_id", saved_id},
         {"name", saved_name},

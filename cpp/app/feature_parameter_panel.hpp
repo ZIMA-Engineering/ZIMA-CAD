@@ -453,6 +453,14 @@ public:
         refresh_operations();
     }
     void set_assembly_context() {
+        if(initial_.type==document::FeatureType::Modeling&&
+           std::ranges::all_of(initial_.sides,[](const auto& side){
+               return side.operation==document::FeatureSideOperation::None||
+                      side.operation==document::FeatureSideOperation::Extrusion;
+           })) {
+            for(auto& side:sides_)
+                while(side.mode->count()>2)side.mode->removeItem(side.mode->count()-1);
+        }
         for(const auto* name:{"projectionOutput","wrappingOutput"})if(auto* output=findChild<QComboBox*>(name)) {
             if(auto* model=qobject_cast<QStandardItemModel*>(output->model()))for(int row=1;row<model->rowCount();++row)model->item(row)->setEnabled(false);
             output->setCurrentIndex(0);

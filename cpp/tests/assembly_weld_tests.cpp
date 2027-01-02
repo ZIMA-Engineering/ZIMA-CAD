@@ -556,6 +556,35 @@ void run() {
         };
         verify_spots(spots);
         joint.welds.push_back(spots);joint.synchronize_history();
+        {
+            auto trimmed=joint;
+            auto sketch=sketcher::Sketch::create_default();
+            static_cast<void>(sketch.add_rectangle(0,0,115,10));
+            auto feature=document::PartDocument::create_extrusion_container(sketch.id);
+            feature.combine_mode=document::CombineMode::Subtract;
+            sketch.owner_container_id=feature.id;
+            trimmed.sketches.push_back(sketch);
+            trimmed.cuts.push_back({feature,{spots.id}});
+            trimmed.synchronize_history();
+            test::ProfilePrism tool{115,10,20};tool.translation={0,0,-10};
+            const auto update=[&]{
+                trimmed.cuts.front().calculated_tool=kernel::BodySnapshot(
+                    k.evaluate_history({{"tool",tool,kernel::BooleanOperation::Add}}).back());
+                workspace::regenerate_welds(trimmed);
+            };
+            update();
+            const auto& clipped=trimmed.welds.front();
+            check(clipped.trimmed_spots&&clipped.trimmed_spots->size()==4,"Lost clipped spot patches");
+            double area=0;for(const auto& p:*clipped.trimmed_spots)area+=p.area;
+            near(area,3.5*std::numbers::pi*6.25);
+            const auto copy=AssemblyDocument::from_serialized(trimmed.serialized());
+            check(copy.welds.front().trimmed_spots&&copy.welds.front().trimmed_spots->size()==4,"Lost cut contact on reopen");
+            tool.length=300;update();
+            check(clipped.removed()&&spot_wires(clipped).empty(),"Removed spots still visible");
+            trimmed.cuts.front().definition.suppressed=true;
+            workspace::regenerate_welds(trimmed);
+            verify_spots(clipped);
+        }
         near(measure_assembly(joint).mass_kg.value(),base);
         near(physical_values(joint).at("model.mass"),base);
         check(workspace::weld_preview(spots).size()==4,"Missing spot wire preview");
@@ -598,6 +627,16 @@ void run() {
     std::cout<<"Four fillet segments in ms "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<'\n';
     near(w.route->span,300);near(w.solid->get().volume,2560);near(w.mass_kg(),.020096);
     check(!workspace::weld_preview(w).empty(),"Missing authored wire");
+    {
+        auto trimmed=doc;trimmed.welds={w};
+        test::ProfilePrism tool{150,100,100};tool.translation={0,-25,-25};
+        trimmed.cuts.emplace_back().target_occurrence_ids={w.id};
+        trimmed.cuts.front().calculated_tool=kernel::BodySnapshot(
+            k.evaluate_history({{"tool",tool,kernel::BooleanOperation::Add}}).back());
+        workspace::regenerate_welds(trimmed);
+        check(trimmed.welds.front().trimmed_solid&&trimmed.welds.front().solid,"Missing cut weld");
+        near(trimmed.welds.front().solid->get().volume,1280);
+    }
     for(bool reverse:{true,false}) {
         auto convex=w;convex.definition.reverse=reverse;convex.definition.crown=1.;
         workspace::calculate_weld(doc,convex);

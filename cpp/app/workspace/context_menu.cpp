@@ -621,6 +621,7 @@ void AssemblyWorkspaceWindow::show_component_context_menu(
     const auto paths=selected_component_paths();
     if(paths.size()>1&&std::ranges::find(paths,instance_path)!=paths.end()) {
         QMenu menu(this);menu.setObjectName("componentSelectionMenu");
+        add_feature_group_action(menu,tree_->currentItem());
         update_body_color_actions();menu.addAction(custom_body_color_action_);
         auto* remove=menu.addAction(resource_icon("delete"),tr("Odstranit"));
         remove->setObjectName("removeComponentAction");

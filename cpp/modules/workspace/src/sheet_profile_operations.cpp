@@ -771,10 +771,8 @@ void update_master_bend_route(sketcher::Sketch& driver,
         throw std::invalid_argument("Sheet Profile master is not a Bend span.");
     const auto& span=route.spans.front();
     const int turn=span.turn_degrees>0?1:-1;
-    const bool material_toward_center=
-        parent.sheet_profile.material_side==turn;
-    const double radius=edited.bend.radius+
-        (material_toward_center?thickness:0.);
+    const double radius=edited.bend.radius+document::profile_inner_offset(
+        parent.sheet_profile.material_side,turn,thickness);
     if(!std::isfinite(radius)||radius<.001||
        !std::isfinite(edited.bend.angle_degrees)||
        edited.bend.angle_degrees<=0||edited.bend.angle_degrees>180)
@@ -901,7 +899,8 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
     document::validate_native_metadata_text(profile.name);
     if(profile.name.empty())throw std::invalid_argument("Specify a Sheet Profile name.");
     document::normalize_container_front_references(profile.placement.references);
-    if(profile.sheet_profile.material_side!=1&&profile.sheet_profile.material_side!=-1)
+    if(!document::valid_profile_side(profile.sheet_profile.material_side,
+            profile.sheet_profile.sheet_attachment))
         throw std::invalid_argument("Invalid Sheet Profile material side.");
 
     // Resolve only the ordinary parent placement before reading the route.
@@ -1053,9 +1052,9 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
             // the opposite side after editing an attached Bend.
             child.feature.flat.direction=follows_bend?
                 document::ExtrusionDirection::Reverse:
-                (profile.sheet_profile.material_side>0?
-                    document::ExtrusionDirection::Forward:
-                    document::ExtrusionDirection::Reverse);
+                profile.sheet_profile.material_side==0?document::ExtrusionDirection::Symmetric:
+                profile.sheet_profile.material_side>0?document::ExtrusionDirection::Forward:
+                document::ExtrusionDirection::Reverse;
             numeric_frame(child.feature,child.sketch,flat_origin,
                 flat_x,flat_y,flat_normal);
             const auto flat_end_origin=add(flat_origin,mul(flat_y,span.length));
@@ -1068,9 +1067,12 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
                 flat_origin,flat_x);
             const auto authored_flat=child.sketch;
             if(station_targets) {
+                const auto extrusion=child.feature.flat.direction;
+                const auto first_skin=extrusion==document::ExtrusionDirection::Symmetric
+                    ?add(flat_origin,mul(flat_normal,-.5*thickness)):flat_origin;
                 auto envelope=flat_width_envelope(span_profile,
-                    flat_origin,flat_y,width_axis,flat_x,span.length,
-                    references,mul(flat_normal,thickness*(child.feature.flat.direction==document::ExtrusionDirection::Reverse?-1.:1.)));
+                    first_skin,flat_y,width_axis,flat_x,span.length,references,
+                    mul(flat_normal,extrusion==document::ExtrusionDirection::Reverse?-thickness:thickness));
                 // A preceding Bend owns its two endpoint corrections. Keep
                 // that exact shared edge while subsequent envelope stations
                 // continue to follow their selected Up-to faces.
@@ -1110,21 +1112,19 @@ PreparedSheetProfile prepare_sheet_profile(const document::PartDocument& before,
             const bool attached_start=
                 profile.sheet_profile.sheet_attachment&&index==master_index&&!own_width;
             const int turn=span.turn_degrees>0?1:-1;
-            const bool material_toward_center=
-                profile.sheet_profile.material_side==turn;
-            const double inner_radius=material_toward_center?
-                span.radius-thickness:span.radius;
+            const auto inner_offset=document::profile_inner_offset(
+                profile.sheet_profile.material_side,turn,thickness);
+            const double inner_radius=span.radius-inner_offset;
             if(inner_radius<-1e-8)
                 throw std::invalid_argument(
                     "Sheet Profile thickness exceeds an outer Bend radius.");
-            const auto material=mul(left,
-                static_cast<double>(profile.sheet_profile.material_side));
-            const double outer_offset=material_toward_center?0.:thickness;
+            // Signed distance to the outer skin in the local left direction.
+            const double outer_offset=turn*(inner_offset-thickness);
             // route_origin already contains the material-side displacement
             // produced by the preceding Bend. Apply only the change needed by
             // this Bend, otherwise consecutive same-side turns accumulate a
             // second sheet-thickness gap at their shared edge.
-            const auto outer_start=add(route_origin,mul(material,
+            const auto outer_start=add(route_origin,mul(left,
                 outer_offset-carried_outer_offset));
             const auto inward=mul(left,static_cast<double>(turn));
             const auto along=mul(width_axis,static_cast<double>(-turn));

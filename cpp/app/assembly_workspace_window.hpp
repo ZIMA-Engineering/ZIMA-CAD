@@ -1631,6 +1631,7 @@ private:
     std::function<void(QTreeWidgetItem*, const QPoint&)> tree_context_menu_;
     void add_tree_rename_action(QMenu& menu,QTreeWidgetItem* item);
     QAction* exec_tree_menu(QMenu& menu,QTreeWidgetItem* item,const QPoint& position);
+    void add_feature_group_action(QMenu& menu,QTreeWidgetItem* item);
     void add_object_rename_action(QMenu& menu,const std::string& document,const std::string& kind,const std::string& object);
     bool tree_item_reorder_enabled(QTreeWidgetItem* item) const;
     bool reorder_tree_item(QTreeWidgetItem* item, const QString& before, bool commit);

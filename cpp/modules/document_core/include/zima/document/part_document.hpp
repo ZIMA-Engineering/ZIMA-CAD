@@ -8,6 +8,7 @@
 #include <zima/document/mech_groove.hpp>
 #include <zima/document/mech_v_pulley.hpp>
 #include <zima/document/family_document.hpp>
+#include <zima/document/feature_group.hpp>
 #include <zima/document/cfd_study.hpp>
 #include <zima/document/press_brake_study.hpp>
 #include <zima/document/print_study.hpp>
@@ -497,7 +498,10 @@ struct ImportedStepParameters {
     std::optional<double> mesh_deflection; // Import-local display mesh choice.
     bool allow_invalid_geometry{};
     std::shared_ptr<const WeldmentSource> weldment;
+    // Stable provenance of an optional, self-contained Assembly cutter.
+    std::string cut_assembly_id,cut_feature_id;
     bool operator==(const ImportedStepParameters& other) const {
+        if(cut_assembly_id!=other.cut_assembly_id||cut_feature_id!=other.cut_feature_id)return false;
         if (!same_weldment(weldment,other.weldment) || source_path != other.source_path ||
             component_path != other.component_path ||
             topology != other.topology || mesh_deflection != other.mesh_deflection ||
@@ -827,7 +831,7 @@ struct SheetProfileParameters {
     double thickness{1.0};
     bool thickness_override{};
     // Material lies on this side of the one oriented finished contour (+1
-    // left, -1 right). Depending on the signed local curvature this authored
+    // left, -1 right, 0 centred for a free Profile). For one-sided material this authored
     // contour is the inner or outer skin of an individual Bend; the opposite
     // skin is always derived by the material-thickness offset.
     int material_side{1};
@@ -1157,6 +1161,7 @@ public:
     std::map<std::string, std::map<std::string, std::string>>
         material_parameter_descriptions;
     zima::document::FamilyDocument family;
+    std::vector<zima::document::FeatureGroup> feature_groups;
     std::vector<zima::document::CfdStudy> cfd_studies;
     std::vector<BrakeStudy> brake_studies;
     std::vector<PrintStudy> print_studies;

@@ -73,6 +73,7 @@ bool same_weldment(const std::shared_ptr<const WeldmentSource>& a,
 #include <zima/document/part_document.hpp>
 #include <zima/document/unified_profile.hpp>
 #include <zima/document/part_format_conversion.hpp>
+#include <zima/document/feature_group_json.hpp>
 #include <zima/document/edge_treatment_selection.hpp>
 #include <zima/document/feature_up_to.hpp>
 #include <zima/document/solid_state_calculation.hpp>
@@ -1141,6 +1142,7 @@ nlohmann::json read_part_ini(const std::filesystem::path& path,
     if(ini.at("Document").contains("tolerances"))root["tolerances"]=nlohmann::json::parse(ini_required(ini,"Document","tolerances"));
     if(payload_version>=99)root["brake_studies"]=nlohmann::json::parse(ini_required(ini,"Document","brake_studies"));
     if(payload_version>=102)root["print_studies"]=nlohmann::json::parse(ini_required(ini,"Document","print_studies"));
+    if(payload_version>=103)root["feature_groups"]=nlohmann::json::parse(ini_required(ini,"Document","feature_groups"));
     if(payload_version>=93)root["cfd_studies"]=nlohmann::json::parse(ini_required(ini,"Document","cfd_studies"));
     if(payload_version>=86)root["sketch_truss"]=nlohmann::json::parse(ini_required(ini,"Document","sketch_truss"));
     const auto tooling=nlohmann::json::parse(ini_value(ini,"Document","bending_tool_default","null"));
@@ -1301,7 +1303,7 @@ NativeCalculatedCachePtr write_part_ini(
     NativeIoProfile profile("Part write");
     IniSections ini;
     ini["Document"] = {
-        {"format_version", root.at("format_version")==102?"79":root.at("format_version")==101?"78":"77"},
+        {"format_version", root.at("format_version")==103?"80":root.at("format_version")==102?"79":root.at("format_version")==101?"78":"77"},
         {"sketch_truss",root.at("sketch_truss").dump()},
         {"calculated_scope",root.at("calculated_scope").dump()},
         {"calculated_definition", "zima-part-definition-sha256-v1"},
@@ -1335,6 +1337,7 @@ NativeCalculatedCachePtr write_part_ini(
         {"history_cursor", std::to_string(root.at("history_cursor").get<std::size_t>())},
     };
     if(root.contains("print_studies"))ini["Document"]["print_studies"]=root.at("print_studies").dump();
+    if(root.contains("feature_groups"))ini["Document"]["feature_groups"]=root.at("feature_groups").dump();
     const auto copy_object = [&](const char* section_name, const char* root_name) {
         for (auto it = root.at(root_name).begin(); it != root.at(root_name).end(); ++it) {
             ini[section_name][it.key()] = json_text(it.value());
@@ -13801,7 +13804,13 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
     document.material_parameter_descriptions = root.at("material_parameter_descriptions").get<decltype(document.material_parameter_descriptions)>();
     document.family=family_document_from_json(root.at("family"));
     if(conversion.source_version>=99)document.brake_studies=read_brake_studies(root.at("brake_studies"));
-    if(conversion.source_version>=102)document.print_studies=read_print_studies(root.at("print_studies"));
+    if(conversion.source_version>=102) {
+        const auto& studies=root.at("print_studies");
+        // Version 102 was exclusive to print setups. Grouped Parts can have none.
+        if(conversion.source_version==102||!studies.is_array()||!studies.empty())
+            document.print_studies=read_print_studies(studies);
+    }
+    if(conversion.source_version>=103)document.feature_groups=read_feature_groups(root.at("feature_groups"));
     document.cfd_studies=zima::document::read_cfd_studies(root,conversion.source_version>=93);
     document.family_table = root.at("family_table").get<std::string>();
     document.named_views = root.value("named_views", std::string("[]"));
@@ -14099,13 +14108,17 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
             profile.thickness = definition.at("thickness").get<double>();
             profile.thickness_override =
                 definition.at("thickness_override").get<bool>();
-            profile.material_side = definition.at("material_side").get<int>();
+            const auto& side=definition.at("material_side");
+            if(!side.is_number_integer() || (side!=1 && side!=-1 &&
+                    (side!=0 || conversion.source_version<103)))
+                throw std::runtime_error("Invalid Sheet Profile definition");
+            profile.material_side=side.get<int>();
             profile.sheet_attachment =
                 definition.at("sheet_attachment").get<bool>();
             if (profile.sketch_id.empty() || profile.start_point_id.empty() ||
                 !std::isfinite(profile.thickness) ||
                 profile.thickness < .001 || profile.thickness > 1000000 ||
-                (profile.material_side != 1 && profile.material_side != -1)) {
+                !valid_profile_side(profile.material_side,profile.sheet_attachment)) {
                 throw std::runtime_error("Invalid Sheet Profile definition");
             }
             validate_sheet_profile_width(profile);
@@ -14668,6 +14681,14 @@ PartDocument PartDocument::from_serialized(const nlohmann::json& root,
                 const double value=source.at("import_mesh_deflection").get<double>();
                 if (!std::isfinite(value) || value<=0) throw std::runtime_error("Invalid import mesh deflection");
                 container.imported_step.mesh_deflection=value;
+            }
+            if(source.contains("assembly_cut")){
+                const auto& cut=source.at("assembly_cut");
+                cut.at("assembly").get_to(container.imported_step.cut_assembly_id);
+                cut.at("feature").get_to(container.imported_step.cut_feature_id);
+                if(conversion.source_version<103||container.imported_step.cut_assembly_id.empty()||
+                   container.imported_step.cut_feature_id.empty()||container.combine_mode!=CombineMode::Subtract)
+                    throw std::runtime_error("Invalid Assembly cutter");
             }
             container.imported_step.source_path = source.at("source_path").get<std::string>();
             container.imported_step.component_path =
@@ -15456,7 +15477,7 @@ nlohmann::json PartDocument::serialized(
                 profile.master_feature_id.empty() ||
                 !std::isfinite(profile.thickness) ||
                 profile.thickness < .001 || profile.thickness > 1000000 ||
-                (profile.material_side != 1 && profile.material_side != -1) ||
+                !valid_profile_side(profile.material_side,profile.sheet_attachment) ||
                 container.combine_mode != CombineMode::Add) {
                 throw std::runtime_error("Invalid Sheet Profile parameters");
             }
@@ -15722,7 +15743,7 @@ nlohmann::json PartDocument::serialized(
             if (profile.sketch_id.empty() || profile.start_point_id.empty() ||
                 !std::isfinite(profile.thickness) ||
                 profile.thickness < .001 || profile.thickness > 1000000 ||
-                (profile.material_side != 1 && profile.material_side != -1)) {
+                !valid_profile_side(profile.material_side,profile.sheet_attachment)) {
                 throw std::runtime_error("Invalid Sheet Profile definition");
             }
             validate_sheet_profile_width(profile);
@@ -16109,6 +16130,8 @@ nlohmann::json PartDocument::serialized(
             }
             serialized["source_path"] = container.imported_step.source_path;
             serialized["component_path"] = container.imported_step.component_path;
+            if(!container.imported_step.cut_assembly_id.empty())
+                serialized["assembly_cut"]={{"assembly",container.imported_step.cut_assembly_id},{"feature",container.imported_step.cut_feature_id}};
             if (!container.imported_step.frozen_brep ||
                 container.imported_step.frozen_brep->empty()) {
                 throw std::runtime_error("Imported STEP has no frozen body");
@@ -16309,9 +16332,13 @@ nlohmann::json PartDocument::serialized(
     identifiers.synchronize(dimension_parameters());
     nlohmann::json serialized_relations = relations;
     static_cast<void>(zima::document::parse_named_views(named_views));
+    const bool use_v103=!feature_groups.empty() || std::ranges::any_of(history,[](const auto& f) {
+        return (f.feature_kind==FeatureKind::SheetProfile && f.sheet_profile.material_side==0) ||
+            (f.feature_kind==FeatureKind::ImportedStep&&!f.imported_step.cut_assembly_id.empty());
+    });
     nlohmann::json root = {
         {"format", "zima-cad-cpp"},
-        {"format_version", !print_studies.empty()?102:std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
+        {"format_version", use_v103?103:!print_studies.empty()?102:std::ranges::any_of(history,[](const auto& f){return f.feature_kind==FeatureKind::Infill;})?101:100},
         {"sketch_truss",truss_studies_json(sketch_trusses,false)},
         {"calculated_scope",std::move(calculated_scope)},
         {"reference_errors", reference_errors},
@@ -16353,7 +16380,8 @@ nlohmann::json PartDocument::serialized(
         {"surface_wire_visibility", surface_wire_visibility},
         {"history_cursor", std::min(history_cursor, serialized_order.size())},
     };
-    if(!print_studies.empty())root["print_studies"]=store_print_studies(print_studies);
+    if(use_v103)root["feature_groups"]=store_feature_groups(feature_groups);
+    if(!print_studies.empty()||use_v103)root["print_studies"]=store_print_studies(print_studies);
     if(bending_tool_default)root["bending_tool_default"]=nlohmann::json::parse(serialize_bending_tool(*bending_tool_default));
     root["history"]=std::move(serialized_history);
     root["sketches"]=std::move(serialized_sketches);

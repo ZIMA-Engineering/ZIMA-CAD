@@ -75,7 +75,15 @@ int verify_assembly_reference_tools(QApplication& application,
         check(kernel::body_calculation_count.load()==calculations,"Point Properties calculated material");
         std::cout<<"Existing Assembly Point: four retained open/close cycles, changed preview, Cancel/OK, Undo/Redo and native coordinates passed\n";
     }
-    for(const auto* name:{"extrusionAction","revolutionAction","featureShortcut4Action","featureShortcut5Action"}) {
+    for(const auto* name:{"extrusionAction","featureShortcut4Action"}) {
+        auto* action=window.findChild<QAction*>(name);
+        check(action&&action->isEnabled(),"Missing Assembly extrusion");
+        action->trigger();flush();
+        auto* dialog=dynamic_cast<app::PrimitivePropertiesDialog*>(window.findChild<QWidget*>("featurePropertiesDialog"));
+        check(dialog,"Assembly extrusion dialog did not open");
+        dialog->reject();flush();
+    }
+    for(const auto* name:{"revolutionAction","featureShortcut5Action"}) {
         auto* action=window.findChild<QAction*>(name);check(action&&!action->isEnabled(),"Assembly material action remains enabled");
         for(auto* button:window.findChildren<QToolButton*>())
             check(button->defaultAction()!=action||!button->isVisible(),"Assembly material shortcut remains visible");
@@ -227,6 +235,6 @@ int verify_assembly_reference_tools(QApplication& application,
         check(kernel::body_calculation_count.load()==before,"Reorder Save/Undo/Redo recalculated material");
         std::cout<<"Real copied model Tree mouse drag: "<<elapsed<<" ms, zero CAD calculations, native order and Undo/Redo passed\n";
     }
-    std::cout<<"Assembly reference tools retained; material shortcuts/conversion unavailable; Part tools restored\n";
+    std::cout<<"Assembly reference tools retained; subtractive Extrusion enabled, Revolution and datum conversion unavailable; Part tools restored\n";
     return 0;
 }

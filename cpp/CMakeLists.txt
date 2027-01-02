@@ -436,6 +436,7 @@ target_link_libraries(zima_assembly
 
 add_library(zima_assembly_mechanisms modules/assembly/src/planar_motion.cpp
     modules/assembly/src/motion_program.cpp
+    modules/assembly/src/machine_motion.cpp
     modules/assembly/src/spatial_motion.cpp)
 target_link_libraries(zima_assembly_mechanisms PUBLIC zima_assembly zima_mechanisms PRIVATE zima_kernel_occt)
 

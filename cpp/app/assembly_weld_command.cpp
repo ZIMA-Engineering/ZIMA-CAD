@@ -1,4 +1,8 @@
 #include "workspace/workspace_internal.hpp"
+#include "document_tools_dialogs.hpp"
+#include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/engineering_metadata_operations.hpp>
+#include <QTreeWidgetItemIterator>
 #include "reference_display.hpp"
 #include "sheet_anchor_controls.hpp"
 #include <zima/ui/properties_subwindow.hpp>
@@ -1594,6 +1598,74 @@ int verify_assembly_weld(QApplication& app,AssemblyWorkspaceWindow& window,const
     front.following.push_back(back);both.route=front;
     const auto mark_both=weld_symbol(window.application_settings_.resolved_paths.value("Symbols"),&both).symbol;
     check(mark_both.variant.ends_with("/both_sides")&&mark_both.text_values.at("Other size")=="s3","Missing double bevel symbol");
+    const auto pick_row=[&](const std::string& id,Qt::KeyboardModifiers mods=Qt::NoModifier){
+        QTreeWidgetItem* row=nullptr;
+        for(QTreeWidgetItemIterator it(window.tree_);*it;++it)
+            if((*it)->data(0,Qt::UserRole).toString().toStdString()==id){row=*it;break;}
+        check(row,"Missing grouped Tree row");
+        window.tree_->scrollToItem(row);flush();
+        const auto pos=window.tree_->visualItemRect(row).center();
+        auto* area=window.tree_->viewport();
+        for(auto type:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+            QMouseEvent click(type,pos,area->mapToGlobal(pos),Qt::LeftButton,
+                type==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton,mods);
+            QApplication::sendEvent(area,&click);flush();
+        }
+        return row;
+    };
+    const auto parent=model.document_id;
+    const auto first_component=model.components.at(0).occurrence_id;
+    const auto second_component=model.components.at(1).occurrence_id;
+    const auto weld_id=bounded.document().welds.front().id;
+    pick_row(first_component);
+    auto* third_row=pick_row(model.components.at(2).occurrence_id,Qt::ControlModifier);
+    QMenu invalid;
+    window.add_feature_group_action(invalid,third_row);
+    check(invalid.isEmpty(),"Nonconsecutive rows accepted");
+    pick_row(first_component);
+    auto* second_row=pick_row(second_component,Qt::ControlModifier);
+    QMenu group_menu;
+    window.add_feature_group_action(group_menu,second_row);
+    auto* make_group=group_menu.findChild<QAction*>("groupFeatures");
+    check(make_group,"Ctrl-selected components did not offer grouping");
+    make_group->trigger();flush();
+    const auto group=bounded.document().feature_groups.at(0);
+    auto* folder=pick_row(group.id);
+    check(group.members==std::vector<std::string>{first_component,second_component}&&folder->childCount()==2,
+          "Group changed component order");
+    QMenu unpack;
+    window.add_feature_group_action(unpack,folder);
+    auto* split=unpack.findChild<QAction*>("ungroupFeatures");
+    check(split&&split->isEnabled(),"Missing ungroup action");
+    split->trigger();flush();
+    check(bounded.document().feature_groups.empty()&&bounded.undo()&&
+        bounded.document().feature_groups.front()==group,"Ungroup Undo failed");
+    window.refresh_tabs();window.refresh_scene();flush();
+    document::FamilyTable modes;modes.instances={{"On",{}},{"Off",{}}};
+    window.edit_family_table_for_document(parent,modes);flush();
+    auto* family=dynamic_cast<FamilyTableDialog*>(window.properties_dialog_);
+    check(family,"Family dialog unavailable for a weld");
+    auto* grid=family->findChild<QTableWidget*>("familyTableTable");
+    window.tree_->clearSelection();flush();pick_row(weld_id);
+    check(grid&&grid->columnCount()==6&&grid->item(0,4),"Missing weld presence column");
+    for(int row:{1,2}) {
+        auto* choice=qobject_cast<QComboBox*>(grid->cellWidget(row,4));
+        check(choice&&choice->count()==3,"Missing weld presence choices");
+        choice->setCurrentIndex(choice->findData(row==1?"yes":"no"));
+    }
+    family->buttons()->button(QDialogButtonBox::Ok)->click();flush();
+    const auto table=workspace::family_table(window.workspace_,parent);
+    check(table.bindings.size()==1&&table.bindings.begin()->second==document::FamilyColumn{"feature",weld_id,{}},
+          "Family table did not save weld identity");
+    const auto grouped_path=directory/"WELD-GROUP.asmz";
+    bounded.document().save(grouped_path);
+    check(assembly::AssemblyDocument::load(grouped_path).feature_groups.at(0)==group,"Group lost on native reload");
+    for(const auto& name:{"Off","On"}) {
+        const auto key=workspace::open_family_instance(window.workspace_,window.kernel_,parent,name,false);
+        const auto& deposit=window.workspace_.open_assembly(key)->session.document().welds.at(0);
+        check(deposit.id==weld_id&&deposit.suppressed==(std::string(name)=="Off")&&
+              deposit.calculated()!=deposit.suppressed,"Family weld presence lost");
+    }
     std::cout<<"Assembly weld UI passed\n";return 0;
 } catch(const std::exception& e){std::cerr<<"Assembly weld UI failed: "<<e.what()<<'\n';return 1;}
 }

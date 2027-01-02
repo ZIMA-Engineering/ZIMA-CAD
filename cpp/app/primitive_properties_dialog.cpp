@@ -1964,11 +1964,17 @@ PrimitivePropertiesDialog::PrimitivePropertiesDialog(
         auto* target_label=new QLabel(tr("Cílové komponenty sestavy"),this);
         content_layout()->addWidget(target_label);
         content_layout()->addWidget(assembly_targets_);
+        auto* project=new QCheckBox(tr("Project cut into source Parts"),this);
+        project->setObjectName("projectAssemblyCut");
+        project->setToolTip(tr("One operation per Part. All occurrences of that Part receive all selected cuts."));
+        content_layout()->addWidget(project);
+        project->setVisible(initial.feature_kind!=document::FeatureKind::Revolution);
         connect(assembly_targets_,&QListWidget::itemChanged,this,[this]{notify_preview();});
         if(feature_panel_) {
-            const auto show_targets=[this,target_label] {
+            const auto show_targets=[this,target_label,project] {
                 const bool active=!feature_panel_->parameters().sketch_only()&&!zima::assembly::is_reference_curve_feature(pending_value());
                 target_label->setVisible(active);assembly_targets_->setVisible(active);
+                project->setVisible(active&&feature_panel_->parameters().type==zima::document::FeatureType::Modeling);
             };
             feature_panel_->on_change([this,show_targets]{show_targets();notify_preview();});show_targets();
         }

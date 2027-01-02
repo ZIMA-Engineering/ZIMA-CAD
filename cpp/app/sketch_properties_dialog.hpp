@@ -202,6 +202,7 @@ private:
     void refresh_sheet_profile_targets();
     void add_sheet_anchor_controls(const QString& prefix);
     void refresh_sheet_anchor_controls(const QString& prefix,bool attached);
+    QComboBox* add_sheet_direction(QFormLayout*, const QString&, zima::document::ExtrusionDirection);
     void lock_flat_attachment_fields();
     void lock_bend_attachment_fields();
     void lock_sheet_profile_attachment_fields();

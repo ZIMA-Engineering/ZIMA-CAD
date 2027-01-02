@@ -1,4 +1,5 @@
 #include <zima/assembly/spatial_motion.hpp>
+#include <zima/assembly/machine_motion.hpp>
 #include <zima/assembly/native_pitch_reference.hpp>
 #include <zima/assembly/pitch_transmission_geometry.hpp>
 #include <zima/assembly/motion_program.hpp>
@@ -706,7 +707,46 @@ void program_playback() {
         "Program changed construction data or calculated geometry");
     std::cout<<"Program storage, timing, reverse curve, position, joints, stop, pass, blend and limits passed\n";
 }
+void machine_playback() {
+    Fixture fixture;
+    auto& child=fixture.doc;
+    auto& drive=child.mechanisms.front();
+    drive.driven_joint_id=drive.joints.at(2).id;
+    auto point=AssemblyDocument::create_construction(document::ConstructionKind::Point);
+    point.name="Carrier";point.origin={0,0,0};
+    point.references.push_back({InstancePath{}.child(child.components.at(3).occurrence_id).encoded(),
+        "spatial-part:origin","origin:point"});
+    child.constructions={point};
+    child.synchronize_history();
+    auto root=AssemblyDocument::create_default();
+    for(auto name:{"Tool","Bed"})root.components.push_back(AssemblyDocument::create_assembly_occurrence(
+        name,child.document_id,"slider.asmz",child));
+    root.synchronize_history();
+    MachineSetup setup;
+    setup.tool={{root.components.front().occurrence_id},point.id};
+    setup.work={{root.components.back().occurrence_id},point.id};
+    // Two instances share one source but have independent coordinates.
+    setup.drives={{setup.tool.path,drive.id,{.75,0,0},0},{setup.work.path,drive.id,{-.25,0,0},0}};
+    MachineMotion motion(root,{{child.document_id,child}},setup);
+    const auto count=kernel::body_calculation_count.load();
+    for(double x:{0.,12.,-8.,16.}){
+        check(motion.move({x,0,0}),"Cannot drive both occurrences");
+        near(motion.tool().translation,{.75*x,0,0});
+        near(motion.work().translation,{-.25*x,0,0});
+        near(motion.relative().translation,{x,0,0});
+    }
+    check(!motion.move({120,0,0})&&!motion.move({1,1,0}),"Unreachable demand accepted");
+    near(motion.tool().translation,{12,0,0});
+    near(motion.work().translation,{-4,0,0});
+    check(kernel::body_calculation_count.load()==count,"Playback recalculated a solid");
+    setup.work.path={"missing"};
+    bool rejected=false;
+    try{MachineMotion missing(root,{{child.document_id,child}},setup);}
+    catch(const std::invalid_argument&){rejected=true;}
+    check(rejected,"Missing tracking point path accepted");
+}
 void run() {
+    machine_playback();
     program_playback();
     Fixture f;const auto initial=f.doc.serialized();const auto calculations=kernel::body_calculation_count.load();
     AssemblySession session(f.doc);PreparedSpatialMotion motion(session,f.doc.mechanisms[0].id);

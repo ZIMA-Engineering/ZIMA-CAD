@@ -976,7 +976,7 @@ void AssemblyWorkspaceWindow::create_actions() {
         });
         connect(feature_prototype,&QAction::changed,shortcut,[this,feature_prototype,shortcut,i] {
             shortcut->setEnabled(feature_prototype->isEnabled()&&
-                (i<4||workspace_.open_part(workspace_.active_document_id())));
+                (i<5||workspace_.open_part(workspace_.active_document_id())));
         });
     }
 

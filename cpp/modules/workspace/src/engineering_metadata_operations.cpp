@@ -3,11 +3,39 @@
 #include <zima/workspace/relation_operations.hpp>
 #include <zima/document/precision.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/feature_groups.hpp>
 #include <zima/document/metadata.hpp>
 #include "metadata_transaction.hpp"
 #include <algorithm>
 #include <numbers>
 namespace zima::workspace {
+void group_features(Workspace& live,const std::string& id,const std::vector<std::string>& members) {
+    if(members.size()<2||family_owner(live,id)!=id||live.part_read_only(id))
+        throw std::invalid_argument("Invalid feature group.");
+    const auto refs=family_references(live,id);
+    std::set<std::string> available;
+    for(const auto& ref:refs)if(ref.binding.kind!="dimension"&&ref.binding.kind!="position"&&ref.binding.kind!="group")
+        available.insert(ref.binding.owner_id);
+    metadata_detail::write(live,id,[&](auto& doc){
+        int number=1;
+        for(const auto& group:doc.feature_groups){
+            number=std::max(number,group.number+1);
+            for(const auto& member:group.members)available.erase(member);
+        }
+        for(const auto& member:members)if(!available.erase(member))throw std::invalid_argument("Invalid feature group.");
+        doc.feature_groups.push_back({kernel::make_stable_id(),number,members});
+    },[](const auto& a,const auto& b){return a.feature_groups==b.feature_groups;});
+}
+void ungroup_features(Workspace& live,const std::string& id,const std::string& group) {
+    if(family_owner(live,id)!=id||live.part_read_only(id))throw std::invalid_argument("Invalid feature group.");
+    metadata_detail::write(live,id,[&](auto& doc){
+        for(const auto& [name,binding]:document::parse_family_table(doc.family_table).bindings)
+            if(binding.kind=="group"&&binding.owner_id==group)
+                throw std::invalid_argument("Remove the group column from the Family Table first.");
+        if(!std::erase_if(doc.feature_groups,[&](const auto& row){return row.id==group;}))
+            throw std::invalid_argument("Invalid feature group.");
+    },[](const auto& a,const auto& b){return a.feature_groups==b.feature_groups;});
+}
 namespace {
 template<class Doc> document::MaterialData material(const Doc& doc) {
     return {doc.physical_parameters,doc.physical_parameter_units,doc.material_parameter_descriptions};

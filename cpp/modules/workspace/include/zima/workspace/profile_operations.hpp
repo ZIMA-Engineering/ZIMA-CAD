@@ -11,10 +11,10 @@ public:
 enum class ProfileEditMode { Create, Replace, TransformSketch };
 enum class ProfileFailurePolicy { Reject, KeepDefinition };
 void validate_profile_definition(const document::HistoryContainer&);
-// Assembly cutters affect immediate Part occurrences, never their source files.
+// Source Part changes require explicit projection. Ordinary edits retain the stored mode.
 void commit_assembly_profile(Workspace&, const kernel::OcctKernel&, const std::string& document_id,
     document::HistoryContainer, std::vector<std::string> targets, ProfileEditMode,
-    const std::optional<sketcher::Sketch>& owned_sketch = {});
+    const std::optional<sketcher::Sketch>& owned_sketch = {},std::optional<bool> project_to_parts = {});
 void normalize_owned_profile_front_references(std::vector<document::ConstructionReference>&);
 void normalize_owned_profile_front_references(document::HistoryContainer&);
 [[nodiscard]] std::string revolution_axis_segment_id(const sketcher::Sketch&, const std::string& configured_id = {});

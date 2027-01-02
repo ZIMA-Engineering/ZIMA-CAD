@@ -28,7 +28,9 @@ inline void validate_scene_definition(const AssemblyDocument& source) {
         std::unordered_set<std::string> targets;
         for(const auto& id:cut.target_occurrence_ids) {
             const auto* target=source.find_occurrence(id);
-            if(!targets.insert(id).second||!target||target->derived_copy||is_skeleton(*target))
+            const auto weld=std::ranges::find(source.welds,id,&Weld::id);
+            if(!targets.insert(id).second||(target?(target->derived_copy||is_skeleton(*target)):
+                (weld==source.welds.end()||weld->definition.is_seam()||weld->interface_only)))
                 throw std::runtime_error("Assembly cut target must be a unique immediate component occurrence");
         }
     }

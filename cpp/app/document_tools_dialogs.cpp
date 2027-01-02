@@ -949,7 +949,7 @@ void FamilyTableDialog::set_references(std::vector<zima::workspace::FamilyRefere
 }
 void FamilyTableDialog::refresh_references() {
     const QSignalBlocker blocker(table_);table_->clearSpans();
-    const auto prompt=std::ranges::any_of(references_,[](const auto& r){return r.binding.kind=="frame";})
+    const auto prompt=std::ranges::any_of(references_,[](const auto& r){return r.binding.kind=="frame"||r.binding.kind=="group";})
         ?tr("Vyberte…"):settings_.text("dialog.family_table.pick","Pick a solid or dimension");
     for(int i=0;i<static_cast<int>(columns_.size());++i) {
         const int c=4+2*i;const auto& column=columns_[i];

@@ -151,10 +151,20 @@ static int verify_sheet_profile_ui(QApplication& application,
                 "Repeated Sheet Profile Up-to expansion broke its layout");
             first_end->setCurrentIndex(0);flush();
         }
-        require(!dialog->findChild<QComboBox*>("sheetProfileMaterialSide")&&
-            !dialog->findChild<QPushButton*>(
-                "sheetProfileMaterialSideSwitch")&&
-            dialog->findChild<QPushButton*>(
+        auto* material=dialog->findChild<QComboBox*>("sheetProfileDirection");
+        auto* swap_material=dialog->findChild<QPushButton*>("sheetProfileDirectionSwitch");
+        require(material&&material->isVisible()&&swap_material&&swap_material->isVisible()&&
+            material->count()==3&&material->currentIndex()==0&&
+            mapped(plane_selector).bottom()<mapped(material).top()&&
+            mapped(material).bottom()<mapped(custom).top()&&!swap_material->icon().isNull(),
+            "Free Profile lost the Flat thickness direction row");
+        for(int index:{1,2,0}) {
+            swap_material->click();flush();
+            require(material->currentIndex()==index&&!material->itemIcon(index).isNull()&&
+                !width_symmetric->isChecked()&&width_direction->value()==1,
+                "Profile thickness direction changed the width controls");
+        }
+        require(dialog->findChild<QPushButton*>(
                 "sheetProfileOtherEndpoint")&&
             dialog->findChild<QPushButton*>("sheetProfileMidpoint")&&
             !dialog->findChild<QPushButton*>(
@@ -328,6 +338,8 @@ static int verify_sheet_profile_ui(QApplication& application,
         dialog->set_pending_sketch(std::move(driver));flush();
         require(!view->transient_edges().empty(),
             "Sheet Profile Sketch return produced no cyan feature wire");
+        material->setCurrentIndex(2);flush();
+        require(!view->transient_edges().empty(),"Centered Profile lost its preview");
         dialog->findChild<QDialogButtonBox*>()->button(
             QDialogButtonBox::Ok)->click();flush();
         require(!window.findChild<QDialog*>("sheetProfilePropertiesDialog"),
@@ -339,6 +351,7 @@ static int verify_sheet_profile_ui(QApplication& application,
             document::FeatureKind::SheetProfile,
             &document::HistoryContainer::feature_kind);
         require(parent_feature!=saved.history.end()&&
+            parent_feature->sheet_profile.material_side==0&&
             !parent_feature->sheet_profile.thickness_override&&
             std::abs(parent_feature->sheet_profile.thickness-2.5)<1e-9,
             "Sheet Profile creation lost inherited thickness");
@@ -466,6 +479,9 @@ static int verify_sheet_profile_ui(QApplication& application,
             window.findChild<QDialog*>("sheetProfilePropertiesDialog"));
         require(dialog&&dialog->isVisible(),
             "Saved Sheet Profile Properties did not reopen");
+        material=dialog->findChild<QComboBox*>("sheetProfileDirection");
+        require(material&&material->isVisible()&&material->currentIndex()==2,
+            "Profile thickness symmetry did not reopen");
         dialog->reject();flush();
         profile_row=nullptr;
         for(QTreeWidgetItemIterator row(tree);*row;++row)

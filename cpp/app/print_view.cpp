@@ -1,4 +1,6 @@
 #include "print_view.hpp"
+#include <zima/assembly/machine_motion.hpp>
+#include <array>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QMatrix4x4>
@@ -8,13 +10,21 @@
 namespace zima::app {
 using namespace cam::printing;
 namespace {
+QMatrix4x4 matrix(const kernel::RigidTransform& frame){
+    QMatrix4x4 result;
+    for(int i=0;i<3;++i)for(int j=0;j<3;++j)result(i,j)=float(frame.rotation[3*i+j]);
+    const auto& t=frame.translation;
+    result.setColumn(3,QVector4D(float(t.x),float(t.y),float(t.z),1));
+    return result;
+}
 // The road buffer never changes during playback. gl_InstanceID selects a
 // segment and a uniform truncates just the last segment under the nozzle.
 constexpr auto vertex=R"(
 #version 330 core
 layout(location=0) in vec4 ends;
 layout(location=1) in vec4 params;
-uniform mat4 projection;
+layout(location=2) in vec3 modelPosition;
+uniform mat4 projection,model;
 uniform vec3 origin,extent,tint;
 uniform int lastRoad;
 uniform float fraction,shiftY;
@@ -23,6 +33,12 @@ const int corners[36]=int[36](
   0,1,3, 0,3,2, 4,6,7, 4,7,5, 0,4,5, 0,5,1,
   2,3,7, 2,7,6, 0,2,6, 0,6,4, 1,5,7, 1,7,3);
 void main(){
+    if(lastRoad==-2){
+        world=(model*vec4(modelPosition,1.)).xyz;
+        base=tint;
+        gl_Position=projection*vec4(world,1.);
+        return;
+    }
     int k=corners[gl_VertexID];
     vec3 p=vec3(k&1,(k>>1)&1,(k>>2)&1);
     if(lastRoad<0){
@@ -69,6 +85,10 @@ void PrintView::cleanup(){
     if(!program_)return;
     makeCurrent();
     glDeleteBuffers(1,&buffer_);glDeleteVertexArrays(1,&vao_);
+    glDeleteBuffers(1,&vertices_);glDeleteBuffers(1,&indices_);
+    glDeleteVertexArrays(1,&model_vao_);
+    model_vao_=vertices_=indices_=0;
+    batches_.clear();
     vao_=buffer_=0;
     program_.reset();
     doneCurrent();
@@ -96,7 +116,48 @@ void PrintView::set_job(std::shared_ptr<const Job> job){
     job_=std::move(job);
     sample_={};sample_.tip=print_start;dirty_=true;update();
 }
-void PrintView::seek(const Sample& sample){sample_=sample;update();}
+void PrintView::set_machine(std::shared_ptr<assembly::MachineMotion> motion){
+    motion_=std::move(motion);
+    if(motion_)from_machine_=matrix(motion_->work().inverse());
+    batches_.clear();
+    update();
+}
+bool PrintView::seek(const Sample& sample){
+    if(motion_){
+        try {
+            if(!motion_->move({sample.tip.x-80,sample.tip.y-56,sample.tip.z}))return false;
+        }catch(const std::exception&){return false;}
+    }
+    sample_=sample;update();
+    return true;
+}
+void PrintView::upload_machine(){
+    if(!model_vao_){
+        glGenVertexArrays(1,&model_vao_);
+        glGenBuffers(1,&vertices_);
+        glGenBuffers(1,&indices_);
+    }
+    glBindVertexArray(model_vao_);
+    using Vertex=std::array<float,3>;
+    std::vector<Vertex> vertices;
+    std::vector<GLuint> indices;
+    for(const auto& item:motion_->members()){
+        const auto& mesh=item.geometry.get().mesh;
+        auto color=QColor(QString::fromStdString(item.color));
+        if(!color.isValid())color=QColor("#B9C2CC");
+        batches_.push_back({GLsizei(mesh.triangles.size()),indices.size(),
+            QVector3D(color.redF(),color.greenF(),color.blueF())});
+        const auto offset=GLuint(vertices.size());
+        for(const auto& p:mesh.vertices)vertices.push_back({float(p.x),float(p.y),float(p.z)});
+        for(auto index:mesh.triangles)indices.push_back(index+offset);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER,vertices_);
+    glBufferData(GL_ARRAY_BUFFER,GLsizeiptr(vertices.size()*sizeof(Vertex)),vertices.data(),GL_STATIC_DRAW);
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2,3,GL_FLOAT,GL_FALSE,sizeof(Vertex),nullptr);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,GLsizeiptr(indices.size()*sizeof(GLuint)),indices.data(),GL_STATIC_DRAW);
+}
 void PrintView::show_machine(bool on){machine_=on;zoom_=1;update();}
 void PrintView::paintGL(){
     glClearColor(.068f,.099f,.144f,1);
@@ -113,8 +174,9 @@ void PrintView::paintGL(){
         dirty_=false;
     }
     const auto pose=zc_print_01_pose(job_?sample_.tip:print_start,56.);
-    const float dy=machine_?float(pose.plate_origin.y):0.f;
-    float half=125.f,center=54.f;
+    const bool actual=machine_&&motion_;
+    const float dy=machine_&&!actual?float(pose.plate_origin.y):0.f;
+    float half=actual?330.f:125.f,center=actual?100.f:54.f;
     if(!machine_&&job_){
         const auto size=job_->size;
         half=float(.61*std::hypot(size.x,size.y,size.z));center=float(size.z*.5);
@@ -125,7 +187,8 @@ void PrintView::paintGL(){
     projection.ortho(-half*aspect,half*aspect,-half,half,-600.f,600.f);
     projection.rotate(-pitch_,1,0,0);
     projection.rotate(yaw_,0,0,1);
-    projection.translate(-80,-56,-center);
+    if(actual)projection.translate(0,0,-center);
+    else projection.translate(-80,-56,-center);
     auto& shader=*program_;
     shader.bind();
     shader.setUniformValue("projection",projection);
@@ -139,7 +202,23 @@ void PrintView::paintGL(){
     };
     const QVector3D frame(.30f,.39f,.49f),steel(.65f,.73f,.81f),blue(.1f,.66f,.94f),
         bed(.22f,.30f,.38f),lines(.32f,.42f,.52f),gold(1,.70f,.23f);
-    if(machine_||!job_){
+    if(actual){
+        if(batches_.empty())upload_machine();
+        glBindVertexArray(model_vao_);
+        shader.setUniformValue("lastRoad",-2);
+        const auto members=motion_->members();
+        for(std::size_t i=0;i<batches_.size();++i){
+            const auto& batch=batches_[i];
+            shader.setUniformValue("model",from_machine_*matrix(members[i].pose));
+            shader.setUniformValue("tint",batch.tint);
+            glDrawElements(GL_TRIANGLES,batch.count,GL_UNSIGNED_INT,reinterpret_cast<void*>(batch.offset*sizeof(GLuint)));
+        }
+        glBindVertexArray(vao_);
+        // The entire deposit stays attached to the current work frame.
+        auto roads=projection*from_machine_*matrix(motion_->work());
+        roads.translate(-80,-56,0);
+        shader.setUniformValue("projection",roads);
+    }else if(machine_||!job_){
         block(-12,-19,-17,185,150,6,frame);
         for(float x:{16.f,139.f})block(x,-23,-11,5,158,6,steel);
         block(0,dy,-5,160,112,5,bed);

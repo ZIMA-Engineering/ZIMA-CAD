@@ -10,6 +10,17 @@ namespace zima::document {
 
 struct SheetProfileParameters;
 
+// +1/-1 place the material to the left/right of the authored contour.
+// A free Profile may use 0 to put the contour at mid-thickness.
+constexpr bool valid_profile_side(int side, bool attached) {
+    return side==1 || side==-1 || (side==0 && !attached);
+}
+
+// Distance from the authored arc to the inner skin, for either turn.
+constexpr double profile_inner_offset(int side, int turn, double thickness) {
+    return side==0 ? thickness*.5 : (side==turn ? thickness : 0.);
+}
+
 enum class SheetProfileSpanKind { Flat, Bend };
 
 struct SheetProfileSpan {

@@ -551,6 +551,49 @@ void AssemblyWorkspaceWindow::add_pending_tree_item(QTreeWidgetItem* parent,
     }
 }
 
+// Wrap the already ordered rows. Their identities, occurrence paths and
+// command data stay on the original items, including while editing a member.
+static void display_feature_groups(QTreeWidgetItem* parent,const std::vector<document::FeatureGroup>& groups,
+                                   const std::string& owner,const std::string& path,bool in_part) {
+    if(groups.empty())return;
+    std::map<std::string,QTreeWidgetItem*> rows;
+    const auto index=[&](auto&& self,QTreeWidgetItem* branch)->void{
+        for(int i=0;i<branch->childCount();++i){
+            auto* row=branch->child(i);
+            const auto role=row->data(0,Qt::UserRole+3).toString();
+            if(role=="part-insert-here"||role=="part-body-insert-here"||role=="assembly-insert-here")continue;
+            rows.emplace(row->data(0,Qt::UserRole).toString().toStdString(),row);
+            if(in_part&&role=="part-body")self(self,row);
+        }
+    };
+    index(index,parent);
+    for(const auto& group:groups){
+        const auto start=rows.find(group.members.front());
+        if(start==rows.end())continue;
+        auto* branch=start->second->parent();
+        const int first=branch->indexOfChild(start->second);
+        if(first<0||first+int(group.members.size())>branch->childCount())continue;
+        bool contiguous=true;
+        for(int i=0;i<int(group.members.size());++i)
+            if(branch->child(first+i)->data(0,Qt::UserRole).toString().toStdString()!=group.members[i])contiguous=false;
+        if(!contiguous)continue; // e.g. a transient rollback cursor inside the group
+        auto* folder=new QTreeWidgetItem(QStringList{QObject::tr("Skupina %1").arg(group.number,2,10,QChar('0'))});
+        folder->setData(0,Qt::UserRole,QString::fromStdString(group.id));
+        folder->setData(0,Qt::UserRole+1,QString::fromStdString(path));
+        folder->setData(0,Qt::UserRole+2,QString::fromStdString(owner));
+        folder->setData(0,Qt::UserRole+3,"feature-group");
+        folder->setIcon(0,resource_tree_icon("web-folder"));
+        branch->insertChild(first,folder);
+        for(std::size_t i=0;i<group.members.size();++i){
+            auto* member=branch->child(first+1);
+            const bool expanded=member->isExpanded();
+            folder->addChild(branch->takeChild(first+1));
+            member->setExpanded(expanded);
+        }
+        folder->setExpanded(true);
+    }
+}
+
 void AssemblyWorkspaceWindow::add_part_tree_children(
     QTreeWidgetItem* parent,
     const zima::document::PartDocument& document) {
@@ -1119,6 +1162,7 @@ void AssemblyWorkspaceWindow::add_part_tree_children(
         else for(int i=0;i<row->childCount();++i)self(self,row->child(i));
     };
     for(int i=0;i<parent->childCount();++i)shade_wires(shade_wires,parent->child(i));
+    display_feature_groups(parent,document.feature_groups,document.document_id,construction_path.encoded(),true);
 }
 
 QTreeWidgetItem* AssemblyWorkspaceWindow::add_assembly_tree_groups(QTreeWidgetItem* parent,
@@ -1463,6 +1507,7 @@ void AssemblyWorkspaceWindow::add_assembly_tree_children(
         parent->insertChild(position,group);
         group->setExpanded(expand);
     }
+    display_feature_groups(parent,assembly->session.document().feature_groups,assembly_document_id,parent_path.encoded(),false);
     if (assembly_document_id == workspace_.active_document_id())
         add_pending_tree_item(parent, assembly_document_id, parent_path, true);
 

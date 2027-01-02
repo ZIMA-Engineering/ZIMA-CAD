@@ -178,6 +178,9 @@ struct Builder {
     void join(const assembly::AssemblyDocument& doc,const Joint& joint) {
         const auto& w=*joint.weld;
         if(!w.calculated()||!w.route)invalid();
+        if(w.removed())return;
+        // The stock joint format only supports complete circular spots.
+        if(w.trimmed_spots)invalid();
         StockJoint j{w.id,key(joint.ends[0]),key(joint.ends[1])};
         if(w.spots){
             for(const auto& spot:*w.spots) {

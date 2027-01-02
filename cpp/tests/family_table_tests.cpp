@@ -12,6 +12,7 @@
 #include <zima/drawing/balloon.hpp>
 #include <zima/workspace/metadata_operations.hpp>
 #include <zima/workspace/family_operations.hpp>
+#include <zima/workspace/feature_groups.hpp>
 #include <zima/workspace/engineering_metadata_operations.hpp>
 #include <zima/document/physical_properties.hpp>
 #include <zima/document/viewer_packet_json.hpp>
@@ -1163,6 +1164,41 @@ void family_test(const kernel::OcctKernel& kernel,const fs::path& directory) {
     workspace::Workspace live;const auto id=base.document_id;
     auto cache=kernel.evaluate_history(base.kernel_operations());
     live.add_part(base,cache,directory/"base.prtz");require(std::abs(volume(kernel,live,id)-464)<1e-8,"Generic volume must be 480 - 24 + 8");
+    {
+        workspace::Workspace grouped;
+        const auto path=directory/"grouped.prtz";
+        grouped.add_part(base,cache,path);
+        const auto& original=grouped.open_part(id)->session;
+        workspace::group_features(grouped,id,{box.id,cut.id});
+        const auto group=original.document().feature_groups.at(0);
+        require(group.number==1&&group.members==std::vector<std::string>{box.id,cut.id}&&
+            original.calculated_boundaries().back().kernel_shape==cache.back().kernel_shape,"Group changed Part geometry");
+        workspace::ungroup_features(grouped,id,group.id);
+        require(original.document().feature_groups.empty()&&
+            workspace::step_document_history(grouped,id,workspace::HistoryDirection::Undo)&&
+            original.document().feature_groups.at(0)==group&&
+            workspace::step_document_history(grouped,id,workspace::HistoryDirection::Redo)&&
+            original.document().feature_groups.empty()&&
+            workspace::step_document_history(grouped,id,workspace::HistoryDirection::Undo),"Group Undo/Redo");
+        document::FamilyTable modes;
+        modes.columns={"Group","Hole"};
+        modes.bindings={{"Group",{"group",group.id,{}}},{"Hole",{"feature",cut.id,{}}}};
+        modes.instances={{"Off",{{"Group","no"},{"Hole","yes"}}},{"Solid",{{"Group","yes"},{"Hole","no"}}},
+                         {"Both",{{"Group","yes"},{"Hole","yes"}}}};
+        require(workspace::set_family_table(grouped,id,modes),"Part group binding");
+        const auto& session=grouped.open_part(id)->session;
+        session.document().save(path,session.calculated_boundaries());
+        const auto restored=document::PartDocument::load(path);
+        require(restored.feature_groups.at(0)==group&&
+            document::parse_family_table(restored.family_table).bindings==modes.bindings,"Part group native reload");
+        bool blocked=false;
+        try{workspace::ungroup_features(grouped,id,group.id);}catch(const std::invalid_argument&){blocked=true;}
+        require(blocked,"Ungroup orphaned a bound column");
+        for(const auto& [name,expected]:std::map<std::string,double>{{"Off",8.},{"Solid",488.},{"Both",464.}}) {
+            const auto key=workspace::open_family_instance(grouped,kernel,id,name,false);
+            require(std::abs(volume(kernel,grouped,key)-expected)<1.e-7,"Part group mask did not preserve individual presence");
+        }
+    }
     const auto refs=workspace::family_references(live,id);
     const auto find=[&](const std::string& owner,const std::string& key){for(const auto& r:refs)if(r.binding.owner_id==owner&&r.binding.semantic_key==key)return r;throw std::runtime_error("Missing family reference");};
     const auto length=find(length_owner,length_key),presence=find(cut.id,""),body=find(second,"");

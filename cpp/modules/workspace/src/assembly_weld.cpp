@@ -1357,6 +1357,7 @@ assembly::WeldRoute weld_guide(const assembly::AssemblyDocument& doc,const assem
 } catch(const Standard_Failure&){reject(bad_route);}
 
 void calculate_weld(const assembly::AssemblyDocument& doc,assembly::Weld& w) try {
+    w.trimmed_spots.reset();w.trimmed_solid=false;
     const auto& d=w.definition;
     if(!d.resistance()&&(d.material.empty()||!std::isfinite(d.density_kg_m3)||d.density_kg_m3<=0))
         reject("Choose a weld material with a positive density.");
@@ -1498,7 +1499,7 @@ std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDo
         append(0,patch);
         return result;
     }
-    if(d.kind!=WeldDefinition::Kind::Butt||d.limited()) {
+    if(w.trimmed_solid||d.kind!=WeldDefinition::Kind::Butt||d.limited()) {
         if(!w.solid)return {};
         const auto shape=kernel::read_calculated_body_shape(w.solid->get());
         // Intersect the actual deposit with each selected trimmed support.
@@ -1535,11 +1536,73 @@ std::vector<assembly::WeldPatch> weld_contact_patches(const assembly::AssemblyDo
     return result;
 } catch(const Standard_Failure&){reject(bad_ends);}
 
+// Resolve the weld on the two original supports at its input boundary.
+// Subtract the same exact tools used for the selected Part occurrences.
+static void calculate_cut_weld(assembly::AssemblyDocument& doc,assembly::Weld& weld) try {
+    std::vector<const assembly::AssemblyCut*> cuts;
+    for(const auto& cut:doc.cuts)
+        if(!cut.definition.suppressed&&cut.calculated_tool&&
+           std::ranges::find(cut.target_occurrence_ids,weld.id)!=cut.target_occurrence_ids.end())
+            cuts.push_back(&cut);
+    if(cuts.empty()){calculate_weld(doc,weld);return;}
+    {
+        struct Restore {
+            std::vector<std::pair<kernel::BodySnapshot*,kernel::BodySnapshot>> saved;
+            ~Restore(){for(auto& [slot,value]:saved)*slot=std::move(value);}
+        } restore;
+        const auto& inputs=cuts.front()->input_component_bodies;
+        for(auto& item:doc.components)if(const auto it=inputs.find(item.occurrence_id);it!=inputs.end()){
+            restore.saved.emplace_back(&item.calculated_source,item.calculated_source);
+            item.calculated_source=it->second;
+        }
+        calculate_weld(doc,weld);
+    }
+    const auto trim=[&](TopoDS_Shape shape){
+        for(const auto* cut:cuts) {
+            const auto tool=kernel::read_calculated_body_shape(cut->calculated_tool->get());
+            BRepAlgoAPI_Cut op;
+            NCollection_List<TopoDS_Shape> objects,tools;
+            objects.Append(shape);tools.Append(tool);
+            op.SetArguments(objects);op.SetTools(tools);op.SetNonDestructive(true);op.Build();
+            if(!op.IsDone()||op.HasErrors()||op.Shape().IsNull())reject(invalid);
+            shape=op.Shape();
+            if(!TopExp_Explorer(shape,TopAbs_FACE).More())break;
+        }
+        return shape;
+    };
+    if(weld.solid) {
+        const auto result=trim(kernel::read_calculated_body_shape(weld.solid->get()));
+        if(TopExp_Explorer(result,TopAbs_SOLID).More())
+            weld.solid=kernel::BodySnapshot(kernel::make_weld_result(result,weld.id));
+        else weld.solid.reset();
+        weld.trimmed_solid=true;
+    }else if(weld.spots) {
+        auto patches=std::make_shared<std::vector<assembly::WeldPatch>>();
+        weld.route->outline.clear();
+        for(const auto& disc:*weld.spots){
+            const auto circle=gp_Circ(gp_Ax2(point(disc.centre),gp_Dir(axis(disc.normal))),disc.radius);
+            const auto wire=BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circle).Edge()).Wire();
+            const auto result=trim(BRepBuilderAPI_MakeFace(wire,true).Face());
+            for(TopExp_Explorer f(result,TopAbs_FACE);f.More();f.Next()){
+                const auto& face=f.Current();
+                if(area(face)<=tol*tol)continue;
+                std::ostringstream data;
+                BRepTools::Write(face,data,false,false,TopTools_FormatVersion_CURRENT);
+                patches->push_back({0,area(face),data.str()});
+                for(TopExp_Explorer e(face,TopAbs_EDGE);e.More();e.Next())
+                    append_seam_edge(*weld.route,TopoDS::Edge(e.Current()));
+            }
+        }
+        weld.trimmed_spots=std::move(patches);
+        weld.spots=std::make_shared<const std::vector<assembly::WeldSpot>>();
+    }else reject(invalid);
+} catch(const Standard_Failure&){reject(invalid);}
+
 void regenerate_welds(assembly::AssemblyDocument& doc) {
     if(doc.welds.empty())return;
     for(auto& weld:doc.welds)weld.invalidate();
     for(auto& weld:doc.welds)if(!weld.suppressed) {
-        try{calculate_weld(doc,weld);}
+        try{calculate_cut_weld(doc,weld);}
         catch(const std::invalid_argument&){weld.invalidate();}
         catch(const std::runtime_error&){weld.invalidate();}
     }
@@ -1548,7 +1611,7 @@ void regenerate_welds(assembly::AssemblyDocument& doc) {
 std::vector<assembly::WeldContacts> weld_contacts(const assembly::Weld& weld) {
     std::vector<assembly::WeldContacts> result;
     // The FEM strip contract is planar. A chord cannot represent a curved bond.
-    if(weld.suppressed||!weld.solid||!weld.route||weld.definition.is_flare()||
+    if(weld.suppressed||weld.trimmed_solid||!weld.solid||!weld.route||weld.definition.is_flare()||
        weld.definition.limited()||weld.definition.to_rim||weld.route->angle>0||weld.route->radii[1]>0||!weld.definition.continuation.empty())return result;
     // Exactly the two ruled strips checked against the supporting faces by
     // prism(). The cap, root and reinforcement never become bonded patches.
@@ -1571,6 +1634,7 @@ std::vector<kernel::ViewerEdge> weld_preview(const assembly::Weld& w) {
         edge.display_owner_id=w.id;edges.push_back(std::move(edge));
     };
     try {
+        if(w.trimmed_spots)return spot_wires(w);
         if(w.definition.is_spot())return spot_wires(spot_discs(w.definition,*w.route),w.id);
         if(w.definition.is_seam()||(w.definition.kind==WeldDefinition::Kind::Butt&&w.definition.to_rim)||
            (w.definition.is_groove()&&!w.route->outline.empty())) {

@@ -205,6 +205,34 @@ void SketchPropertiesDialog::set_holes_mode(double diameter,
     edit_pending_sketch_ = std::move(edit_sketch);
 }
 
+QComboBox* SketchPropertiesDialog::add_sheet_direction(QFormLayout* form,
+        const QString& prefix, zima::document::ExtrusionDirection initial) {
+    auto* direction=new QComboBox(this);direction->setObjectName(prefix+"Direction");
+    direction->addItem(resource_foreground_icon("direction-first"),tr("První strana"),static_cast<int>(zima::document::ExtrusionDirection::Forward));
+    direction->addItem(resource_foreground_icon("direction-second"),tr("Druhá strana"),static_cast<int>(zima::document::ExtrusionDirection::Reverse));
+    direction->addItem(resource_foreground_icon("direction-symmetric"),tr("Symetricky"),static_cast<int>(zima::document::ExtrusionDirection::Symmetric));
+    direction->setCurrentIndex(direction->findData(static_cast<int>(initial)));
+    auto* direction_row=new QWidget(this);
+    direction_row->setObjectName(prefix+"DirectionRow");
+    auto* direction_layout=new QHBoxLayout(direction_row);
+    direction_layout->setContentsMargins(0,0,0,0);
+    auto* direction_switch=new QPushButton(tr("Přepnout"),direction_row);
+    direction_switch->setObjectName(prefix+"DirectionSwitch");
+    direction_switch->setIcon(resource_icon("swap-sides"));
+    direction_layout->addWidget(direction,1);
+    direction_layout->addWidget(direction_switch);
+    connect(direction_switch,&QPushButton::clicked,this,[direction] {
+        direction->setCurrentIndex((direction->currentIndex()+1)%direction->count());
+    });
+    form->addRow(tr("Směr"),direction_row);
+    return direction;
+}
+
+static zima::document::ExtrusionDirection profile_direction(int side) {
+    using Direction=zima::document::ExtrusionDirection;
+    return side==0?Direction::Symmetric:side>0?Direction::Forward:Direction::Reverse;
+}
+
 void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initial,
     const zima::document::SheetMetalDefaults& defaults,std::set<std::string>& locks,
     std::function<void(zima::document::FlatParameters)> changed,std::function<void()> edit_sketch) {
@@ -217,23 +245,7 @@ void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initia
     flat_pending_=pending;flat_changed_=changed;
     auto* form=new QFormLayout;
     form->setObjectName("flatForm");
-    auto* direction=new QComboBox(this);direction->setObjectName("flatDirection");
-    direction->addItem(resource_foreground_icon("direction-first"),tr("První strana"),static_cast<int>(zima::document::ExtrusionDirection::Forward));
-    direction->addItem(resource_foreground_icon("direction-second"),tr("Druhá strana"),static_cast<int>(zima::document::ExtrusionDirection::Reverse));
-    direction->addItem(resource_foreground_icon("direction-symmetric"),tr("Symetricky"),static_cast<int>(zima::document::ExtrusionDirection::Symmetric));
-    direction->setCurrentIndex(direction->findData(static_cast<int>(initial.direction)));
-    auto* direction_row=new QWidget(this);
-    direction_row->setObjectName("flatDirectionRow");
-    auto* direction_layout=new QHBoxLayout(direction_row);
-    direction_layout->setContentsMargins(0,0,0,0);
-    auto* direction_switch=new QPushButton(tr("Přepnout"),direction_row);
-    direction_switch->setObjectName("flatDirectionSwitch");
-    direction_switch->setIcon(resource_icon("swap-sides"));
-    direction_layout->addWidget(direction,1);
-    direction_layout->addWidget(direction_switch);
-    connect(direction_switch,&QPushButton::clicked,this,[direction] {
-        direction->setCurrentIndex((direction->currentIndex()+1)%direction->count());
-    });
+    auto* direction=add_sheet_direction(form,QStringLiteral("flat"),initial.direction);
     auto* custom=new QCheckBox(tr("Vlastní tloušťka"),this);custom->setObjectName("flatThicknessOverride");custom->setChecked(initial.thickness_override);
     auto* thickness=new zima::ui::UnitDoubleSpinBox(zima::ui::InputQuantity::Length,this);thickness->setObjectName("flatThickness");
     thickness->setRange(.001,1000000);thickness->set_display_decimals(zima::ui::numeric_decimal_places(this,3));
@@ -254,7 +266,7 @@ void SketchPropertiesDialog::set_flat_mode(zima::document::FlatParameters initia
         pending->thickness_override=enabled;refresh();changed(*pending);notify_preview();
     });
     connect(thickness,&QDoubleSpinBox::valueChanged,this,[=,this](double value){pending->thickness=value;changed(*pending);notify_preview();});
-    form->addRow(tr("Směr"),direction_row);form->addRow(custom);form->addRow(tr("Tloušťka"),thickness);
+    form->addRow(custom);form->addRow(tr("Tloušťka"),thickness);
     add_sheet_anchor_controls(QStringLiteral("flat"));
     // Keep the Flat-owned Sketch beside the work-plane View field, matching
     // Sheet Profile while preserving the ordinary Sketch dialog layout.
@@ -309,6 +321,9 @@ void SketchPropertiesDialog::set_sheet_profile_mode(
 
     auto* thickness_form=new QFormLayout;
     thickness_form->setObjectName("sheetProfileForm");
+    auto* direction=add_sheet_direction(thickness_form,QStringLiteral("sheetProfile"),
+        profile_direction(initial.material_side));
+    thickness->setToolTip(tr("Celková tloušťka plechu. Symetricky znamená polovinu na každé straně skici."));
     thickness_form->addRow(custom);
     thickness_form->addRow(tr("Tloušťka"),thickness);
     auto* note=new QLabel(
@@ -409,6 +424,13 @@ void SketchPropertiesDialog::set_sheet_profile_mode(
     const auto publish=[this,pending,changed,refresh,schedule_fit] {
         refresh();changed(*pending);notify_preview();schedule_fit();
     };
+    connect(direction,&QComboBox::currentIndexChanged,this,[direction,pending,publish] {
+        if(pending->sheet_attachment)return;
+        using Direction=zima::document::ExtrusionDirection;
+        const auto value=static_cast<Direction>(direction->currentData().toInt());
+        pending->material_side=value==Direction::Symmetric?0:value==Direction::Forward?1:-1;
+        publish();
+    });
     sheet_profile_width_panel_->on_swap([this,pending,publish] {
         sheet_profile_width_panel_->swap_sides();
         pending->width=sheet_profile_width_panel_->parameters();publish();
@@ -1075,6 +1097,15 @@ void SketchPropertiesDialog::lock_sheet_profile_attachment_fields() {
     const bool automatic=sheet_profile_pending_->sheet_attachment;
     const bool centered=zima::document::sheet_attachment_at_midpoint(placement_->combined_references(3));
     refresh_sheet_anchor_controls(QStringLiteral("sheetProfile"),automatic);
+    if(auto* form=findChild<QFormLayout*>("sheetProfileForm"))
+        if(auto* row=findChild<QWidget*>("sheetProfileDirectionRow"))
+            form->setRowVisible(row,!automatic);
+    if(auto* direction=findChild<QComboBox*>("sheetProfileDirection")) {
+        const QSignalBlocker blocker(direction);
+        direction->setCurrentIndex(direction->findData(static_cast<int>(
+            profile_direction(sheet_profile_pending_->material_side))));
+        direction->setEnabled(!automatic);
+    }
     const bool show_width=!automatic||centered;
     if(sheet_profile_width_panel_)sheet_profile_width_panel_->setVisible(show_width);
     if(auto* scroll=findChild<QScrollArea*>("sheetProfileWidthScroll")) {
