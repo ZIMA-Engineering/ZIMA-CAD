@@ -100,7 +100,13 @@ void verify_manufacturer_download(QApplication& app,bool live) {
     const auto meta=moved+"/0000-index/metadata.ini",link=moved+"/0000-index/overview.ini";
     check(!updateFolder(root,moved,skf,allow),"Unchanged item updated");
     {
-        QSettings local(meta,QSettings::IniFormat);local.setValue("Directory/Label/cs","Moje ložiska");
+        QSettings local(meta,QSettings::IniFormat);
+        for(const auto* lang:{"cs","en","de","fr","ru","pl","it","es"}){
+            const auto key=QStringLiteral("Directory/Label/")+lang;
+            check(local.contains(key)==skf.labels.contains(lang)&&local.value(key).toString()==skf.labels.value(lang).toString(),
+                  "Supplier metadata must preserve only published labels");
+        }
+        local.setValue("Directory/Label/cs","Moje ložiska");
     }
     QFile example(moved+"/local.txt");
     check(example.open(QIODevice::WriteOnly) && example.write("test")==4,"Sample data");

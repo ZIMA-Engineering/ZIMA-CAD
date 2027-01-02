@@ -94,7 +94,7 @@ void writeMetadata(const QString& index,const QJsonObject& labels,const QByteArr
     meta.setValue("Directory/AutoIndex",true);
     meta.setValue("Directory/SubdirectoriesAsParts",true);
     for (const auto& lang : directory_label_languages)
-        meta.setValue("Directory/Label/" + lang,labels[lang].toString());
+        if (labels.contains(lang)) meta.setValue("Directory/Label/" + lang,labels[lang].toString());
     if (!icon.isEmpty()) {
         save(index + "/catalogue.png",icon);
         meta.setValue("Directory/LogoMode","logo-text");
@@ -234,7 +234,11 @@ Catalogue verifiedCatalogue(QByteArray data) {
         require(!QUuid(e.id).isNull() && !ids.contains(e.id) && !paths.contains(path) &&
                 legal.match(e.directory).hasMatch() && !reserved.match(e.directory).hasMatch() &&
                 (e.parent.isEmpty() || categories.contains(e.parent)));
-        for (const auto& lang : directory_label_languages) require(!e.labels[lang].toString().trimmed().isEmpty());
+        // The signed v1 catalogue requires the languages in build-manufacturer-catalogue.py.
+        // Adding a UI language must not invalidate previously published catalogues.
+        for (const auto* lang : {"cs","en","de","fr","ru","pl","it"}) require(e.labels.contains(lang));
+        for (const auto& lang : directory_label_languages)
+            if (e.labels.contains(lang)) require(!e.labels[lang].toString().trimmed().isEmpty());
         if (!e.url.isEmpty()) {
             const QUrl url(e.url,QUrl::StrictMode);
             require(url.isValid() && url.scheme()=="https" && !url.host().isEmpty() && url.userInfo().isEmpty());
