@@ -626,7 +626,11 @@ zima::kernel::ViewerReferenceGeometry load_reference_geometry(
             {reference.owner_id, reference.semantic_key,
              reference.instance_path}});
         result.points.back().surface_result=source.at("point_surfaces").at(index).get<bool>();
-        if (axis_endpoint(reference.semantic_key))
+        // Incremental sheet edits can reuse these points in the result mesh.
+        // Restore the same marker policy as for the final packet: topology
+        // vertices are selectable, only authored axis endpoints stay visible.
+        result.points.back().always_visible=axis_endpoint(reference.semantic_key);
+        if (result.points.back().always_visible)
             result.points.back().display_owner_id = reference.owner_id;
     }
     for (const auto& value : source.at("axes")) {

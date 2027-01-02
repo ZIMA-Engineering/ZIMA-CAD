@@ -367,6 +367,13 @@ void axis_display_contract(const kernel::OcctKernel& kernel) {
             check(found,"Drawing source did not expose the current curved rotation axis");
         }
         const auto saved=document::load_body_result(document::serialize_body_result(calculated.back()));
+        for(const auto& source:calculated.back().mesh.original_references.points) {
+            if(source.always_visible)continue;
+            const auto& points=saved.mesh.original_references.points;
+            const auto found=std::ranges::find(points,source.reference,&kernel::ViewerPoint::reference);
+            check(found!=points.end()&&!found->always_visible,"A cached vertex became a visible marker");
+            near(found->position,source.position);
+        }
         const auto& axes=saved.mesh.original_references.axes;
         const auto axis=std::ranges::find_if(axes,[](const auto& a){return a.reference.semantic_key=="axis:primary";});
         check(axis!=axes.end(),"Standalone circular/rotation axis missing");
